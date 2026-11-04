@@ -61,4 +61,7 @@ partial interface Window {
 // https://cookiestore.spec.whatwg.org/#ServiceWorkerGlobalScope
 partial interface ServiceWorkerGlobalScope {
     [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute CookieStore cookieStore;
+    // FIXME: attribute EventHandler oncookiechange;
 };
+
+// FIXME: Add CookieStoreManager, ServiceWorkerRegistration's cookies attribute and ExtendableCookieChangeEvent.

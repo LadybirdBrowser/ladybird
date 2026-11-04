@@ -1,0 +1,2 @@
+Worker reads the page's cookie: 2
+Page reads the worker's cookie: 1

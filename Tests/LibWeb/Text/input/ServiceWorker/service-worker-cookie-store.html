@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // The Cookie Store API sets only Secure cookies, which a page served over HTTP cannot store.
+        const secureHost = `service-worker-cookie-store-${uniqueID()}.not-localhost.localhost`;
+        const onSecureHost = url => {
+            const result = new URL(url);
+            result.protocol = "https:";
+            result.hostname = secureHost;
+            result.port = internals.getHttpsEchoServerPort();
+            return result.href;
+        };
+        const echo = async (name, contentType, body) =>
+            onSecureHost(await server.createEcho("GET", `/service-worker-cookie-store/${name}`, { status: 200, headers: { "Content-Type": contentType }, body }));
+
+        const script = await echo("worker.js", "text/javascript", `
+            self.addEventListener("message", async event => {
+                await cookieStore.set("from-worker", "1");
+                event.source.postMessage({ page: (await cookieStore.get("from-page"))?.value ?? null });
+            });
+        `);
+        const pageURL = await echo("page.html", "text/html", `<!DOCTYPE html><script>
+            (async () => {
+                await cookieStore.set("from-page", "2");
+                const registration = await navigator.serviceWorker.register("${script}");
+                const worker = registration.installing ?? registration.waiting ?? registration.active;
+
+                const message = new Promise(resolve => {
+                    navigator.serviceWorker.onmessage = event => resolve(event.data);
+                });
+                worker.postMessage("set");
+                const results = await message;
+                results.pageSeesWorkerCookie = (await cookieStore.get("from-worker"))?.value ?? null;
+
+                await registration.unregister();
+                opener.postMessage(results, "*");
+            })();
+        <\/script>`);
+
+        const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const popup = window.open(pageURL);
+        const { page, pageSeesWorkerCookie } = await results;
+        popup.close();
+
+        println(`Worker reads the page's cookie: ${page}`);
+        println(`Page reads the worker's cookie: ${pageSeesWorkerCookie}`);
+    });
+</script>

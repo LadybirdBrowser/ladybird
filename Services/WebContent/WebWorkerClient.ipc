@@ -1,5 +1,6 @@
 #include <AK/ByteBuffer.h>
 #include <LibHTTP/Cookie/Cookie.h>
+#include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
@@ -25,6 +26,8 @@ endpoint WebWorkerClient {
     did_fail_loading_worker_script() =|
     did_report_outside_settings_content_security_policy_violation(u64 policy_index, String effective_directive, URL::URL resource) =|
     did_request_cookie(URL::URL url, HTTP::Cookie::Source source) => (HTTP::Cookie::VersionedCookie cookie)
+    did_request_all_cookies_cookiestore(Web::HTML::EnvironmentId environment_id, URL::URL url) => (Vector<HTTP::Cookie::Cookie> cookies)
+    did_set_cookie(Web::HTML::EnvironmentId environment_id, URL::URL url, HTTP::Cookie::ParsedCookie cookie) => ()
     did_request_file(ByteString path, i32 request_id) =|
     did_request_permission_snapshot(URL::Origin top_level_origin) => (Web::Permissions::PermissionSnapshot snapshot)
     // Answered with media_server_connection_ready() once the Browser knows what the system lets a MediaServer use.
