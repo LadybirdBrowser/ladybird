@@ -60,4 +60,5 @@ enum Web::InputRoutingDecision : u8 {
     FinishedHandled,
     FinishedCancelled,
     FinishedDropped,
+    FinishedNothingToScroll,
 }

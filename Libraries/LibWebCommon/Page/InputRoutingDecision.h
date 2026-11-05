@@ -67,7 +67,8 @@ namespace Web {
     X(FinishedAccepted, "finished-accepted")                                                       \
     X(FinishedHandled, "finished-handled")                                                         \
     X(FinishedCancelled, "finished-cancelled")                                                     \
-    X(FinishedDropped, "finished-dropped")
+    X(FinishedDropped, "finished-dropped")                                                         \
+    X(FinishedNothingToScroll, "finished-nothing-to-scroll")
 
 enum class InputRoutingDecision : u8 {
 #define __ENUMERATE_INPUT_ROUTING_DECISION(name, string) name,

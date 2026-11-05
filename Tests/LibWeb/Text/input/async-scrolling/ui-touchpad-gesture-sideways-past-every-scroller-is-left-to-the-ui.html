@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 2000px;
+    }
+    .scroller {
+        width: 200px;
+        height: 100px;
+        overflow-x: scroll;
+        overflow-y: hidden;
+    }
+    .scroller div {
+        width: 1000px;
+        height: 100px;
+    }
+    #contained {
+        overscroll-behavior-x: contain;
+    }
+</style>
+<div class="scroller" id="free"><div></div></div>
+<div class="scroller" id="contained"><div></div></div>
+<script>
+    async function firstStepFinish(x, y, deltaX, deltaY) {
+        internals.beginInputTrace();
+        await internals.wheelThroughUIProcess(x, y, deltaX, deltaY, true, "ongoing");
+        const trace = internals.takeInputTrace();
+        await internals.wheelThroughUIProcess(x, y, 0, 0, true, "ended");
+        await animationFrame();
+        await animationFrame();
+        return JSON.stringify(trace).match(/finished-[a-z-]+/)?.[0];
+    }
+
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+
+        println(`sideways over a page that only scrolls vertically: ${await firstStepFinish(400, 300, -20, 0)}`);
+        println(`sideways with some vertical movement: ${await firstStepFinish(400, 300, 20, 3)}`);
+        println(`vertical: ${await firstStepFinish(400, 300, 3, 20)}`);
+        println(`towards the room a scroller has: ${await firstStepFinish(100, 50, 20, 0)}`);
+        free.scrollLeft = 0;
+        await animationFrame();
+        await animationFrame();
+        println(`past the edge of a scroller: ${await firstStepFinish(100, 50, -20, 0)}`);
+        println(`past the edge of a scroller that keeps its scrolls: ${await firstStepFinish(100, 150, -20, 0)}`);
+
+        document.body.style.height = "auto";
+        document.documentElement.style.overscrollBehaviorX = "none";
+        await animationFrame();
+        await animationFrame();
+        println(`sideways over a page that fits and whose viewport keeps its scrolls: ${await firstStepFinish(400, 300, -20, 0)}`);
+        document.documentElement.style.overscrollBehaviorX = "";
+        document.body.style.height = "";
+
+        const cancel = event => event.preventDefault();
+        window.addEventListener("wheel", cancel, { passive: false });
+        await animationFrame();
+        await animationFrame();
+        println(`sideways with the page canceling the wheel event: ${await firstStepFinish(400, 300, -20, 0)}`);
+        window.removeEventListener("wheel", cancel);
+    });
+</script>
