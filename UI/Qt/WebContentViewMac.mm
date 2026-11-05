@@ -6,6 +6,7 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibGfx/SharedImageBuffer.h>
+#include <UI/Qt/Actions.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/MacWindow.h>
 #include <UI/Qt/WebContentView.h>
@@ -193,6 +194,39 @@ void WebContentView::update_remote_layer_host()
         m_remote_layer_host = host;
     }
     host.frame = page_layer.bounds;
+}
+
+void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_event, u64 appkit_gesture)
+{
+    auto* scroll_event = static_cast<NSEvent*>(latest_appkit_scroll_event_of_fingers_in(appkit_gesture));
+    if (!scroll_event || !NSEvent.isSwipeTrackingFromScrollEventsEnabled)
+        return;
+
+    // The step the page answered for says which way the swipe goes, as the fingers may have turned around since.
+    bool swipes_back = wheel_event.wheel_delta_x < 0;
+    auto* navigate_action = swipes_back ? &navigate_back_action() : &navigate_forward_action();
+    if (!navigate_action->enabled())
+        return;
+
+    // AppKit keeps the rest of the gesture's scroll events to itself, so nothing else ends the gesture for the
+    // compositor.
+    auto gesture_end = wheel_event.clone_without_browser_data();
+    gesture_end.wheel_delta_x = 0;
+    gesture_end.wheel_delta_y = 0;
+    gesture_end.wheel_tick_120ths_x = 0;
+    gesture_end.wheel_tick_120ths_y = 0;
+    gesture_end.scroll_gesture_phase = Web::ScrollGesturePhase::Ended;
+    enqueue_input_event(AK::move(gesture_end));
+
+    QPointer<WebContentView> view = this;
+    [scroll_event trackSwipeEventWithOptions:NSEventSwipeTrackingLockDirection | NSEventSwipeTrackingClampGestureAmount
+                    dampenAmountThresholdMin:swipes_back ? 0 : -1
+                                         max:swipes_back ? 1 : 0
+                                usingHandler:^(CGFloat gesture_amount, NSEventPhase, BOOL is_complete, BOOL*) {
+                                    if (!is_complete || !view || gesture_amount == 0)
+                                        return;
+                                    navigate_action->activate();
+                                }];
 }
 
 bool WebContentView::ensure_iosurface_layer_attached_to_native_view()

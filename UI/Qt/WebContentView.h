@@ -370,6 +370,8 @@ private:
     NativeGestureState m_native_gesture_state { NativeGestureState::None };
 
 #ifdef AK_OS_MACOS
+    void track_scroll_gesture_as_swipe(Web::MouseEvent const&, u64 appkit_gesture);
+
     NativeTextEditingBindings m_native_text_editing_bindings;
 
     // The end of a flick's fingers, held back while the momentum AppKit said would follow it has yet to begin.
