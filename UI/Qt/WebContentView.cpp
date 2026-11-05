@@ -36,6 +36,7 @@
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentClient.h>
+#include <UI/Qt/Actions.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
@@ -2741,6 +2742,12 @@ bool WebContentView::handle_native_gesture_event(QNativeGestureEvent const& even
         enqueue_input_event(AK::move(pinch_event));
         return true;
     }
+    case Qt::SwipeNativeGesture:
+        if (event.value() == 180)
+            navigate_back_action().activate();
+        else if (event.value() == 0)
+            navigate_forward_action().activate();
+        return true;
     default:
         return false;
     }
