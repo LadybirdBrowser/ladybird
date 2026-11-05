@@ -371,6 +371,9 @@ private:
 
 #ifdef AK_OS_MACOS
     void track_scroll_gesture_as_swipe(Web::MouseEvent const&, u64 appkit_gesture);
+    void show_swipe_indicator(bool swipes_back, qreal progress);
+    void confirm_swipe_indicator();
+    void hide_swipe_indicator(bool swipes_back);
 
     NativeTextEditingBindings m_native_text_editing_bindings;
 
@@ -401,6 +404,13 @@ private:
 
     void* m_iosurface_layer { nullptr };
     void* m_page_dim_layer { nullptr };
+    void* m_swipe_indicator_layer { nullptr };
+    enum class SwipeIndicatorState : u8 {
+        Hidden,
+        Shown,
+        Activated,
+    };
+    SwipeIndicatorState m_swipe_indicator_state { SwipeIndicatorState::Hidden };
 
     // The Compositor commits the page's frames into a remote layer, which this layer shows by the ID of its context.
     static bool can_host_remote_layers();

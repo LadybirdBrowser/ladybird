@@ -9,6 +9,9 @@
 #include <UI/Qt/Actions.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/MacWindow.h>
+#include <UI/Qt/Motion.h>
+#include <UI/Qt/SystemAppearance.h>
+#include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QChildEvent>
@@ -218,15 +221,190 @@ void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_
     gesture_end.scroll_gesture_phase = Web::ScrollGesturePhase::Ended;
     enqueue_input_event(AK::move(gesture_end));
 
+    // The swipe navigates if the indicator is all the way in when the fingers lift, rather than when AppKit finds that
+    // it succeeded, which it does for a quick flick however short it is and not for a slow swipe that went far enough.
+    // The indicator follows how far the fingers moved either way since it last stopped at either end, so it starts
+    // going back out as soon as the fingers turn around.
+    static constexpr qreal gesture_amount_to_navigate = 0.3;
+
     QPointer<WebContentView> view = this;
+    __block bool fingers_lifted = false;
+    __block qreal progress = 0;
+    __block qreal last_gesture_amount = 0;
     [scroll_event trackSwipeEventWithOptions:NSEventSwipeTrackingLockDirection | NSEventSwipeTrackingClampGestureAmount
                     dampenAmountThresholdMin:swipes_back ? 0 : -1
                                          max:swipes_back ? 1 : 0
-                                usingHandler:^(CGFloat gesture_amount, NSEventPhase, BOOL is_complete, BOOL*) {
-                                    if (!is_complete || !view || gesture_amount == 0)
+                                usingHandler:^(CGFloat gesture_amount, NSEventPhase phase, BOOL is_complete, BOOL*) {
+                                    if (!view || fingers_lifted)
                                         return;
-                                    navigate_action->activate();
+                                    auto gesture_amount_moved = AK::abs(gesture_amount) - last_gesture_amount;
+                                    last_gesture_amount = AK::abs(gesture_amount);
+                                    progress = clamp(progress + gesture_amount_moved / gesture_amount_to_navigate, 0., 1.);
+                                    if (phase != NSEventPhaseEnded && phase != NSEventPhaseCancelled && !is_complete) {
+                                        view->show_swipe_indicator(swipes_back, progress);
+                                        return;
+                                    }
+                                    fingers_lifted = true;
+                                    if (progress == 1) {
+                                        view->confirm_swipe_indicator();
+                                        navigate_action->activate();
+                                    } else {
+                                        view->hide_swipe_indicator(swipes_back);
+                                    }
                                 }];
+}
+
+static constexpr CGFloat SWIPE_INDICATOR_DIAMETER = 40;
+static constexpr CGFloat SWIPE_INDICATOR_TRAVEL = 16;
+
+static CGPoint swipe_indicator_position(QWidget const& view, bool swipes_back, qreal progress)
+{
+    if (SystemAppearance::prefers_reduced_motion())
+        progress = 1;
+    auto distance_from_edge = SWIPE_INDICATOR_DIAMETER / 2 + SWIPE_INDICATOR_TRAVEL * progress;
+    return CGPointMake(swipes_back ? distance_from_edge : view.width() - distance_from_edge, view.height() / 2.);
+}
+
+static void set_color_of_shape(CAShapeLayer* shape, NSString* key_path, QColor const& color)
+{
+    auto* cg_color = CGColorCreateSRGB(color.redF(), color.greenF(), color.blueF(), color.alphaF());
+    [shape setValue:(id)cg_color forKey:key_path];
+    CGColorRelease(cg_color);
+}
+
+static void crossfade_color_of_shape(CAShapeLayer* shape, NSString* key_path, QColor const& color)
+{
+    auto* crossfade = [CABasicAnimation animationWithKeyPath:key_path];
+    crossfade.fromValue = [shape valueForKey:key_path];
+    set_color_of_shape(shape, key_path, color);
+    crossfade.toValue = [shape valueForKey:key_path];
+    crossfade.duration = Motion::FAST / 1000.;
+    [shape addAnimation:crossfade forKey:key_path];
+}
+
+// An activated indicator, which navigates if the fingers lift, shows the chrome's colors inverted.
+static void set_swipe_indicator_colors(QWidget const& view, CAShapeLayer* indicator, bool activated, bool crossfade)
+{
+    auto palette = Theme::chrome_palette(view);
+    auto fill = palette.color(activated ? QPalette::WindowText : QPalette::Window);
+    auto stroke = palette.color(activated ? QPalette::Window : QPalette::WindowText);
+    auto* chevron = static_cast<CAShapeLayer*>(indicator.sublayers.firstObject);
+    auto* set_color = crossfade ? crossfade_color_of_shape : set_color_of_shape;
+    set_color(indicator, @"fillColor", fill);
+    set_color(chevron, @"strokeColor", stroke);
+}
+
+// The indicator is a sublayer of the page layer, which puts it above the page however that layer is stacked.
+void WebContentView::show_swipe_indicator(bool swipes_back, qreal progress)
+{
+    // The chevron is the back and forward icon of the chrome, 5 by 10 px on its 16 px grid. It is centered on its ink
+    // rather than its bounds, as Material's chevrons are: its arms spread toward its open side and overlap at its tip,
+    // which puts the middle of its ink 0.2 px of the grid toward the open side, so it moves that far toward its tip.
+    static constexpr CGFloat icon_scale = 1.5;
+    static constexpr CGFloat chevron_half_width = 2.5 * icon_scale;
+    static constexpr CGFloat chevron_half_height = 5 * icon_scale;
+    static constexpr CGFloat chevron_optical_shift = 0.2 * icon_scale;
+
+    if (!ensure_iosurface_layer_attached_to_native_view())
+        return;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    if (!m_swipe_indicator_layer) {
+        auto* indicator = [[CAShapeLayer alloc] init];
+        indicator.bounds = CGRectMake(0, 0, SWIPE_INDICATOR_DIAMETER, SWIPE_INDICATOR_DIAMETER);
+        auto* circle = CGPathCreateWithEllipseInRect(indicator.bounds, nullptr);
+        indicator.path = circle;
+        indicator.shadowPath = circle;
+        CGPathRelease(circle);
+        indicator.shadowOpacity = 0.25;
+        indicator.shadowRadius = 6;
+        indicator.shadowOffset = CGSizeZero;
+
+        auto* chevron = [CAShapeLayer layer];
+        chevron.frame = indicator.bounds;
+        chevron.lineWidth = 1.5 * icon_scale;
+        chevron.lineCap = kCALineCapRound;
+        chevron.lineJoin = kCALineJoinRound;
+        chevron.fillColor = nil;
+        [indicator addSublayer:chevron];
+        m_swipe_indicator_layer = indicator;
+    }
+
+    auto* indicator = static_cast<CAShapeLayer*>(m_swipe_indicator_layer);
+    auto* chevron = static_cast<CAShapeLayer*>(indicator.sublayers.firstObject);
+    auto* page_layer = as_layer(m_iosurface_layer);
+    if (page_layer.sublayers.lastObject != indicator)
+        [page_layer addSublayer:indicator];
+    bool starts_swipe = m_swipe_indicator_state == SwipeIndicatorState::Hidden;
+    if (starts_swipe) {
+        [indicator removeAllAnimations];
+        [chevron removeAllAnimations];
+
+        auto* chevron_path = CGPathCreateMutable();
+        auto center = SWIPE_INDICATOR_DIAMETER / 2;
+        auto toward_tail = swipes_back ? 1 : -1;
+        auto chevron_center_x = center - toward_tail * chevron_optical_shift;
+        auto tail_x = chevron_center_x + toward_tail * chevron_half_width;
+        CGPathMoveToPoint(chevron_path, nullptr, tail_x, center - chevron_half_height);
+        CGPathAddLineToPoint(chevron_path, nullptr, chevron_center_x - toward_tail * chevron_half_width, center);
+        CGPathAddLineToPoint(chevron_path, nullptr, tail_x, center + chevron_half_height);
+        chevron.path = chevron_path;
+        CGPathRelease(chevron_path);
+    }
+
+    bool activated = progress == 1;
+    bool was_activated = m_swipe_indicator_state == SwipeIndicatorState::Activated;
+    if (starts_swipe || activated != was_activated)
+        set_swipe_indicator_colors(*this, indicator, activated, !starts_swipe);
+    m_swipe_indicator_state = activated ? SwipeIndicatorState::Activated : SwipeIndicatorState::Shown;
+
+    indicator.position = swipe_indicator_position(*this, swipes_back, progress);
+    indicator.opacity = progress;
+
+    [CATransaction commit];
+    reinterpret_cast<NSView*>(winId()).window.viewsNeedDisplay = YES;
+}
+
+// The activated indicator holds a moment once the swipe navigates and leaves, rather than along with the rest of
+// AppKit's animation of the swipe. The fade is scheduled here so that nothing has to come back to start it.
+void WebContentView::confirm_swipe_indicator()
+{
+    if (!m_swipe_indicator_layer)
+        return;
+    auto* indicator = static_cast<CAShapeLayer*>(m_swipe_indicator_layer);
+    m_swipe_indicator_state = SwipeIndicatorState::Hidden;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    auto* fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @(indicator.opacity);
+    fade.toValue = @0;
+    fade.beginTime = [indicator convertTime:CACurrentMediaTime() fromLayer:nil] + Motion::FAST / 1000.;
+    fade.duration = Motion::BASE / 1000.;
+    fade.fillMode = kCAFillModeBackwards;
+    indicator.opacity = 0;
+    [indicator addAnimation:fade forKey:@"opacity"];
+    [CATransaction commit];
+    reinterpret_cast<NSView*>(winId()).window.viewsNeedDisplay = YES;
+}
+
+// An indicator let go of before it is activated goes back the way it came.
+void WebContentView::hide_swipe_indicator(bool swipes_back)
+{
+    if (!m_swipe_indicator_layer)
+        return;
+    auto* indicator = static_cast<CALayer*>(m_swipe_indicator_layer);
+    m_swipe_indicator_state = SwipeIndicatorState::Hidden;
+
+    [CATransaction begin];
+    [CATransaction setAnimationDuration:Motion::BASE / 1000.];
+    [CATransaction setAnimationTimingFunction:[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut]];
+    indicator.position = swipe_indicator_position(*this, swipes_back, 0);
+    indicator.opacity = 0;
+    [CATransaction commit];
+    reinterpret_cast<NSView*>(winId()).window.viewsNeedDisplay = YES;
 }
 
 bool WebContentView::ensure_iosurface_layer_attached_to_native_view()
@@ -451,6 +629,13 @@ void WebContentView::destroy_iosurface_layer()
     if (m_remote_layer_host) {
         [as_layer(m_remote_layer_host) release];
         m_remote_layer_host = nullptr;
+    }
+
+    if (m_swipe_indicator_layer) {
+        [as_layer(m_swipe_indicator_layer) removeFromSuperlayer];
+        [as_layer(m_swipe_indicator_layer) release];
+        m_swipe_indicator_layer = nullptr;
+        m_swipe_indicator_state = SwipeIndicatorState::Hidden;
     }
 
     if (m_page_dim_layer) {
