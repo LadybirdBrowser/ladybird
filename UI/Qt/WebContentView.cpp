@@ -130,6 +130,17 @@ static QWidget* initial_web_content_view_parent([[maybe_unused]] QWidget* window
 static Core::AnonymousBuffer make_system_theme_from_qt_palette(QWidget&, WebContentView::PaletteMode);
 static Optional<RemoteView::ScreenRects> screen_rects_from_qt();
 
+#ifdef AK_OS_MACOS
+struct AppKitScrollGestureData : Web::BrowserInputData {
+    explicit AppKitScrollGestureData(u64 gesture)
+        : gesture(gesture)
+    {
+    }
+
+    u64 gesture { 0 };
+};
+#endif
+
 WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebContentViewInitialState initial_state)
     : WebContentViewBase(initial_web_content_view_parent(window))
     , RemoteView(hub_view_id, {
@@ -368,6 +379,10 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 #ifdef AK_OS_MACOS
     on_request_dictionary_lookup = [this](auto const& lookup, auto position) {
         show_appkit_dictionary_lookup(*this, lookup, position);
+    };
+    on_finish_handling_mouse_event = [this](Web::MouseEvent const& event, Web::EventResult result) {
+        if (result == Web::EventResult::NothingToScroll && event.browser_data)
+            track_scroll_gesture_as_swipe(event, as<AppKitScrollGestureData>(*event.browser_data).gesture);
     };
 #endif
 
@@ -2774,6 +2789,7 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
     double wheel_tick_120ths_y = 0;
     auto wheel_delta_precision = Web::WheelDeltaPrecision::Discrete;
     auto scroll_gesture_phase = Web::ScrollGesturePhase::None;
+    OwnPtr<Web::BrowserInputData> browser_data;
 
     if (type == Web::MouseEvent::Type::MouseWheel) {
         auto const& wheel_event = static_cast<QWheelEvent const&>(event);
@@ -2784,9 +2800,12 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
         wheel_tick_120ths_y = wheel_delta.tick_120ths.y();
         wheel_delta_precision = wheel_delta.precision;
         scroll_gesture_phase = scroll_gesture_phase_the_platform_reports.value_or(scroll_gesture_phase_from_qt_event(wheel_event));
+#ifdef AK_OS_MACOS
+        browser_data = make<AppKitScrollGestureData>(appkit_scroll_gesture_of(wheel_event));
+#endif
     }
 
-    enqueue_input_event(Web::MouseEvent { type, position, screen_position.to_type<Web::DevicePixels>(), button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, m_click_count, nullptr });
+    enqueue_input_event(Web::MouseEvent { type, position, screen_position.to_type<Web::DevicePixels>(), button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, m_click_count, AK::move(browser_data) });
 }
 
 struct DragData : Web::BrowserInputData {

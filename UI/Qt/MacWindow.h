@@ -53,6 +53,8 @@ enum class AppKitScrollMomentumTransition {
     Began,
 };
 Optional<AppKitScrollMomentumTransition> take_appkit_scroll_momentum_transition_for(QWheelEvent const&);
+u64 appkit_scroll_gesture_of(QWheelEvent const&);
+void* latest_appkit_scroll_event_of_fingers_in(u64 gesture);
 void make_appkit_window_first_responder(QWidget&);
 // Rounds the corners of a native child widget's view, which shows what is below it through them, and outlines it.
 void round_appkit_view_corners(QWidget&, qreal radius, QColor const& border_color);
