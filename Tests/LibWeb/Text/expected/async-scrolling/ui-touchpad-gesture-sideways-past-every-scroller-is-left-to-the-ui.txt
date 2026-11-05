@@ -1,0 +1,8 @@
+sideways over a page that only scrolls vertically: finished-nothing-to-scroll
+sideways with some vertical movement: finished-nothing-to-scroll
+vertical: finished-handled
+towards the room a scroller has: finished-handled
+past the edge of a scroller: finished-nothing-to-scroll
+past the edge of a scroller that keeps its scrolls: finished-handled
+sideways over a page that fits and whose viewport keeps its scrolls: finished-handled
+sideways with the page canceling the wheel event: finished-cancelled

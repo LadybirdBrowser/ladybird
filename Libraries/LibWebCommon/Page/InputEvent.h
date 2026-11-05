@@ -156,6 +156,8 @@ struct WheelGestureMark {
     // of, rather than until its events pause.
     bool lasts_until_fingers_lift { false };
     u64 step_number { 0 };
+    // No scroller can take this first step of the gesture, so the UI may use the gesture unless the page cancels it.
+    bool left_to_ui { false };
 };
 
 struct WEBCOMMON_API MouseEvent {

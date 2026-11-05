@@ -119,6 +119,43 @@ impl ContextState {
             .note_delta_left_to_the_page(wheel_delta_in_css_pixels(event));
     }
 
+    /// Fingers rarely move along one axis exactly, so only the main axis of a step that goes sideways says whether a
+    /// scroller wants the gesture. A vertical scroller would otherwise claim every swipe with any vertical movement in it.
+    /// Shift turns vertical movement sideways, which does not make it a swipe.
+    fn no_scroller_can_take_wheel_step(&mut self, event: &MouseEvent) -> bool {
+        if !self.has_async_scrolling_state
+            || event.wheel_delta_precision != WheelDeltaPrecision::Precise
+            || event.scroll_gesture_phase != ScrollGesturePhase::Ongoing
+            || !(event.modifiers & KeyModifier::Mod_Shift).is_empty()
+        {
+            return false;
+        }
+        if self.scene.visual_viewport_scale().unwrap_or(1.0) > 1.0 {
+            return false;
+        }
+        let delta =
+            wheel_delta_in_css_pixels(event).scaled(self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
+        if delta.x.abs() <= delta.y.abs() {
+            return false;
+        }
+        let sideways_delta = FloatPoint { x: delta.x, y: 0.0 };
+        let scroll_target = self.route_first_wheel_step(
+            ContextState::wheel_event_position(event),
+            sideways_delta,
+            event.wheel_delta_precision,
+            WheelStepDispatch::DispatchedAndNotCanceled,
+            NestedContextRegions::LeaveToMainThread,
+            &[],
+        );
+        // https://drafts.csswg.org/css-overscroll-1/#scroll-chaining-and-boundary-default-actions
+        // A page that keeps its scrolls opts out of boundary default actions such as navigating its history.
+        scroll_target.outcome == WheelHitTestOutcome::NoScrollTarget
+            && scroll_target.scroll_node_index_keeping_the_scroll.is_none()
+            && !self
+                .async_scroll_tree
+                .viewport_keeps_scrolls_along_main_axis_of(sideways_delta)
+    }
+
     fn note_wheel_event(&mut self, event: &MouseEvent, now: MonotonicTime) -> NotedWheelEvent {
         assert_eq!(event.r#type, MouseEventType::MouseWheel);
         // The end of the gesture before this one may never have arrived.
@@ -136,6 +173,7 @@ impl ContextState {
                 gesture_id: self.wheel_gesture_routing.gesture_id().unwrap(),
                 lasts_until_fingers_lift: self.wheel_gesture_routing.gesture_lasts_until_fingers_lift(),
                 step_number: noted.step_number,
+                left_to_ui: false,
             },
             is_first_wheel_event_with_delta: noted.is_first_wheel_event_with_delta,
         }
@@ -145,7 +183,10 @@ impl ContextState {
     /// the page.
     pub fn note_wheel_event_from_ui(&mut self, event: &MouseEvent, now: MonotonicTime) -> NotedWheelEvent {
         let phase = event.scroll_gesture_phase;
-        let noted = self.note_wheel_event(event, now);
+        let mut noted = self.note_wheel_event(event, now);
+        if noted.is_first_wheel_event_with_delta && self.no_scroller_can_take_wheel_step(event) {
+            noted.wheel_gesture_mark.left_to_ui = true;
+        }
         if phase == ScrollGesturePhase::Momentum {
             self.last_reported_scroll_momentum_step = Some(event.clone());
             self.last_reported_scroll_momentum_step

@@ -514,6 +514,8 @@ static InputRoutingDecision input_routing_decision_for_finished_input_event(Even
         return InputRoutingDecision::FinishedDropped;
     case EventResult::Cancelled:
         return InputRoutingDecision::FinishedCancelled;
+    case EventResult::NothingToScroll:
+        return InputRoutingDecision::FinishedNothingToScroll;
     }
     VERIFY_NOT_REACHED();
 }
@@ -646,6 +648,13 @@ void EventLoop::process_input_events() const
                 mouse_event.position = page.css_to_device_point(remote_target->position);
                 page_client.forward_mouse_event_to_remote_navigable(event.page_id, remote_target->navigable_id, move(mouse_event));
                 continue;
+            }
+
+            if (auto const* mouse_event = event.event.get_pointer<Web::MouseEvent>();
+                mouse_event && mouse_event->wheel_gesture_mark.has_value()
+                && mouse_event->wheel_gesture_mark->left_to_ui
+                && first_is_one_of(result, EventResult::Accepted, EventResult::Handled)) {
+                result = EventResult::NothingToScroll;
             }
 
             page_client.did_handle_input_event(event.page_id, event.event);
