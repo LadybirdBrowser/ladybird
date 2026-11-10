@@ -1914,6 +1914,7 @@ void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*
 static_assert(sizeof(MicrotaskCheckpointState) == 32);
 static_assert(offsetof(MicrotaskCheckpointState, execution_pause_depth) == 4);
 static_assert(offsetof(MicrotaskCheckpointState, microtask_checkpoint_deferrals) == 8);
+static_assert(offsetof(MicrotaskCheckpointState, script_forbidden_depth) == 12);
 static_assert(offsetof(MicrotaskCheckpointState, microtasks_run) == 16);
 static_assert(offsetof(MicrotaskCheckpointState, microtask_queue_size) == 24);
 

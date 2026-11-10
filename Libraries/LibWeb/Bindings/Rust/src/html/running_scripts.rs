@@ -24,6 +24,7 @@ use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_re
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception, report_an_exception_for_script};
+use crate::html::microtask_queue::verify_script_is_allowed;
 use crate::html::scripts::javascript_state_of;
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
@@ -65,6 +66,8 @@ pub(crate) fn run_a_classic_script(
     let error_to_rethrow = state.error_to_rethrow();
 
     // FIXME: 3. Record classic script execution start time given script.
+
+    verify_script_is_allowed(vm);
 
     // 4. Prepare to run script given settings.
     prepare_to_run_script(vm, &settings);
@@ -189,6 +192,8 @@ fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting
     let error_to_rethrow = state.error_to_rethrow();
 
     // FIXME: 3. Record module script execution start time given script.
+
+    verify_script_is_allowed(vm);
 
     // 4. Prepare to run script given settings.
     prepare_to_run_script(vm, &settings);

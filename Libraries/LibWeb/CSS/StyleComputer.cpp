@@ -357,6 +357,8 @@ size_t StyleComputer::index_of_first_numbered_tree_scope_after(TreeScopeID tree_
 
 void StyleComputer::prepare_elements_for_style_computation()
 {
+    HTML::ForbidScript forbid_script { HTML::main_thread_event_loop() };
+
     for (;;) {
         auto elements = m_style_engine.take_elements_awaiting_preparation_for_style_computation();
         if (elements.is_empty())
