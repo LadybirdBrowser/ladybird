@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+    .changed {
+        background-color: red;
+    }
+</style>
+<script>
+    let styleSheet;
+    let adoptStyleSheet = false;
+    function handleLoad() {
+        if (!adoptStyleSheet)
+            return;
+        adoptStyleSheet = false;
+        for (let i = 0; i < 300; i++) {
+            const host = document.createElement("div");
+            document.body.appendChild(host);
+            host.attachShadow({ mode: "open" }).adoptedStyleSheets = [styleSheet];
+        }
+    }
+</script>
+<div id="target"></div>
+<svg>
+    <g id="referenced"><foreignObject><iframe onload="handleLoad()"></iframe></foreignObject></g>
+    <use href="#referenced"/>
+</svg>
+<script>
+    addEventListener("load", () => {
+        styleSheet = new CSSStyleSheet();
+        styleSheet.replaceSync(".unused { color: blue; }");
+        document.adoptedStyleSheets = [styleSheet];
+        document.body.offsetWidth;
+
+        const target = document.getElementById("target");
+        target.classList.add("changed");
+        target.offsetWidth;
+        document.getElementById("referenced").setAttribute("data-changed", "");
+        adoptStyleSheet = true;
+        styleSheet.disabled = true;
+    });
+</script>

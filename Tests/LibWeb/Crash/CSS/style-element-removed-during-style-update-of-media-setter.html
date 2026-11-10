@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    .changed {
+        background-color: red;
+    }
+</style>
+<style id="style" media="screen">
+    .unused {
+        color: blue;
+    }
+</style>
+<script>
+    let removeStyleElement = false;
+    function handleLoad() {
+        if (!removeStyleElement)
+            return;
+        removeStyleElement = false;
+        document.getElementById("style").remove();
+    }
+</script>
+<div id="target"></div>
+<svg>
+    <g id="referenced"><foreignObject><iframe onload="handleLoad()"></iframe></foreignObject></g>
+    <use href="#referenced"/>
+</svg>
+<script>
+    addEventListener("load", () => {
+        document.body.offsetWidth;
+
+        const target = document.getElementById("target");
+        target.classList.add("changed");
+        target.offsetWidth;
+        document.getElementById("referenced").setAttribute("data-changed", "");
+        removeStyleElement = true;
+        document.getElementById("style").media = "print";
+    });
+</script>
