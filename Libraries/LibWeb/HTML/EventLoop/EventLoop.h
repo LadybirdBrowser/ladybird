@@ -64,11 +64,15 @@ struct MicrotaskCheckpointState {
     // NB: Style and layout run no script. A temporary execution context they use ends with an empty stack, which would
     //     otherwise perform a checkpoint in the middle of them, for microtasks queued outside any script.
     u32 microtask_checkpoint_deferrals { 0 };
+    // How many HTML::ForbidScript scopes are open. Checkpoints wait, and a script or callback that starts asserts.
+    u32 script_forbidden_depth { 0 };
     // How many microtasks have run so far, which tells one microtask from the next.
     u64 microtasks_run { 0 };
     // The size of the microtask queue, https://html.spec.whatwg.org/multipage/webappapis.html#microtask-queue
     u64 microtask_queue_size { 0 };
 };
+
+class ForbidScript;
 
 class WEB_API EventLoop : public GC::Cell {
     GC_CELL(EventLoop, GC::Cell);
@@ -177,6 +181,13 @@ public:
     {
         VERIFY(m_microtask_checkpoint_state.microtask_checkpoint_deferrals > 0);
         --m_microtask_checkpoint_state.microtask_checkpoint_deferrals;
+    }
+
+    void forbid_script(Badge<ForbidScript>) { ++m_microtask_checkpoint_state.script_forbidden_depth; }
+    void allow_script(Badge<ForbidScript>)
+    {
+        VERIFY(m_microtask_checkpoint_state.script_forbidden_depth > 0);
+        --m_microtask_checkpoint_state.script_forbidden_depth;
     }
 
     void register_document(Badge<DOM::Document>, DOM::Document&);
@@ -377,6 +388,23 @@ private:
 
     bool m_destruction_requested { false };
     Function<void()> m_on_destroyed;
+};
+
+class [[nodiscard]] ForbidScript {
+    AK_MAKE_NONCOPYABLE(ForbidScript);
+    AK_MAKE_NONMOVABLE(ForbidScript);
+
+public:
+    explicit ForbidScript(EventLoop& event_loop)
+        : m_event_loop(event_loop)
+    {
+        m_event_loop->forbid_script({});
+    }
+
+    ~ForbidScript() { m_event_loop->allow_script({}); }
+
+private:
+    GC::Ref<EventLoop> m_event_loop;
 };
 
 // The event loop of the window agent, from that agent's thread only. Code that a worker can reach has to use

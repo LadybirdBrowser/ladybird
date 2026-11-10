@@ -83,6 +83,7 @@ pub(crate) struct MicrotaskCheckpointState {
     flushes_rendering_stats: Cell<bool>,
     execution_pause_depth: Cell<u32>,
     microtask_checkpoint_deferrals: Cell<u32>,
+    script_forbidden_depth: Cell<u32>,
     microtasks_run: Cell<u64>,
     microtask_queue_size: Cell<u64>,
 }
@@ -333,6 +334,17 @@ fn run_promise_job(vm: &Vm, job: &PromiseJob) {
     }
 }
 
+/// Stops the process if a script or a callback starts where LibWeb forbids script, in an HTML::ForbidScript scope.
+pub(crate) fn verify_script_is_allowed(vm: &Vm) {
+    let data = agent_data(vm);
+    let state = data.event_loop().checkpoint_state();
+    assert_eq!(
+        state.script_forbidden_depth.get(),
+        0,
+        "script runs where script is forbidden"
+    );
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
 pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
     let data = agent_data(vm);
@@ -345,7 +357,7 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
 
     // NB: The checkpoint at the end of the task, or of taking finished frames in between tasks, takes what is queued
     //     meanwhile.
-    if state.microtask_checkpoint_deferrals.get() > 0 {
+    if state.microtask_checkpoint_deferrals.get() > 0 || state.script_forbidden_depth.get() > 0 {
         return;
     }
 
