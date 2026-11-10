@@ -7,10 +7,9 @@
         const crossOrigin = `http://${uniqueLocalhostHostname("other")}:${new URL(server.baseURL).port}`;
 
         const svgBody = name => `<svg xmlns="http://www.w3.org/2000/svg">
-            <g id="x"><foreignObject width="20" height="20">
-                <img xmlns="http://www.w3.org/1999/xhtml" src="data:text/plain,not-an-image"
-                     onerror="parent.postMessage('${name}: handler ran', '*')" />
-            </foreignObject></g>
+            <g id="x">
+                <image onerror="parent.postMessage('${name}: handler ran', '*')" href="data:text/plain,not-an-image" />
+            </g>
         </svg>`;
         const createSVG = async name =>
             new URL(

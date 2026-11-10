@@ -1,2 +1,0 @@
-connectedCallback calls for the instance: 1
-frames loaded: 2

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .changed {
+        background-color: red;
+    }
+</style>
+<script>
+    let currentCall = null;
+    const callsWithLoadEvent = [];
+    function handleLoad() {
+        if (currentCall)
+            callsWithLoadEvent.push(currentCall);
+    }
+</script>
+<div id="target"></div>
+<svg>
+    <g id="referenced"><foreignObject><iframe onload="handleLoad()"></iframe></foreignObject></g>
+    <use href="#referenced"/>
+</svg>
+<script>
+    asyncTest(done => {
+        addEventListener("load", () => {
+            const styleSheet = new CSSStyleSheet();
+            styleSheet.replaceSync(".unused { color: blue; }");
+            document.adoptedStyleSheets = [styleSheet];
+            document.body.offsetWidth;
+
+            const target = document.getElementById("target");
+            const referenced = document.getElementById("referenced");
+
+            target.classList.add("changed");
+            target.offsetWidth;
+            referenced.setAttribute("data-changed", "1");
+            currentCall = "CSSStyleSheet.disabled";
+            styleSheet.disabled = true;
+
+            referenced.setAttribute("data-changed", "2");
+            currentCall = "getComputedStyle";
+            getComputedStyle(target).color;
+            currentCall = null;
+
+            println(`Calls that a load event handler ran in: [${callsWithLoadEvent.join(", ")}]`);
+            done();
+        });
+    });
+</script>
