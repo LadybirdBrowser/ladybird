@@ -27,6 +27,7 @@ use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
 };
+use crate::html::microtask_queue::verify_script_is_allowed;
 
 unsafe extern "C" {
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
@@ -181,6 +182,8 @@ impl CallbackType {
                 ak::Utf16String::from_utf8("Cannot run a callback from a window whose document is not fully active"),
             ));
         }
+
+        verify_script_is_allowed(vm);
 
         // Prepare to run script with relevant settings.
         prepare_to_run_script(vm, &relevant_settings);
