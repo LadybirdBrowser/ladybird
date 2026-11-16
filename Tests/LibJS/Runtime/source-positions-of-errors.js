@@ -170,6 +170,17 @@ test("patterns of declarations are where the declaration is", () => {
     ]);
 });
 
+test("comparisons that a jump branches on are where their operator is", () => {
+    expectProbePositions([
+        "if (value @< 0);",
+        "if (value @== key);",
+        "while (value @< 0);",
+        "do; while (value @< 0);",
+        "for (; value @< 0; );",
+        "value @< 0 ? 0 : 1;",
+    ]);
+});
+
 test("other constructs", () => {
     expectProbePositions([
         "@`${value}`;",

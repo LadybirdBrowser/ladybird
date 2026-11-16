@@ -159,6 +159,7 @@ struct Comparison {
     arith_feedback: u16,
     lhs: Operand,
     rhs: Operand,
+    source_offset: SourceOffset,
 }
 
 /// A comparison that was just emitted, in case it turns out to feed a conditional jump.
@@ -1697,6 +1698,7 @@ impl Generator<'_> {
             arith_feedback,
             lhs,
             rhs,
+            source_offset: self.current_source_offset,
         };
         self.put_fused_jump(comparison, true_target, false_target);
     }
@@ -1708,7 +1710,10 @@ impl Generator<'_> {
             arith_feedback,
             lhs,
             rhs,
+            source_offset,
         } = comparison;
+        // NB: An exception from the comparison points at its operator, not at the statement that branches on it.
+        let position = core::mem::replace(&mut self.current_source_offset, source_offset);
         macro_rules! fused {
             ($($operator:ident => $jump:ident, $jump_loop:ident;)*) => {
                 match operator {
@@ -1733,6 +1738,7 @@ impl Generator<'_> {
             StrictlyEquals => JumpStrictlyEquals, JumpStrictlyEqualsLoop;
             StrictlyInequals => JumpStrictlyInequals, JumpStrictlyInequalsLoop;
         );
+        self.current_source_offset = position;
     }
 
     // --- Leaves ---
@@ -2563,6 +2569,7 @@ impl Generator<'_> {
                     arith_feedback: u16::try_from(arith_feedback_before).unwrap_or(u16::MAX),
                     lhs,
                     rhs,
+                    source_offset: self.current_source_offset,
                 },
             });
         }
