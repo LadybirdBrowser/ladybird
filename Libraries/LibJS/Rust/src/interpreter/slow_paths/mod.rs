@@ -1605,10 +1605,10 @@ impl RuntimeFunctions for Runtime {
     fn throw_if_tdz(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::ThrowIfTDZ,
+        instruction: &op::ThrowIfTDZ,
         values: &mut op::ThrowIfTDZValues,
     ) -> SlowPathControl {
-        control::throw_if_tdz(vm, pc, values)
+        control::throw_if_tdz(vm, pc, instruction, values)
     }
 
     fn throw_if_not_object(
