@@ -12,3 +12,13 @@ test("let scoping", () => {
     }
     expect(i).toBe(1);
 });
+
+test("a read in the dead zone names the binding", () => {
+    expect(() => {
+        value;
+        let value;
+    }).toThrowWithMessage(ReferenceError, "Binding value is not initialized");
+
+    function f(a = b, b) {}
+    expect(() => f()).toThrowWithMessage(ReferenceError, "Binding b is not initialized");
+});

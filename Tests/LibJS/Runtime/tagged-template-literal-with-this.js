@@ -53,7 +53,7 @@ describe("tagged template literal this value in with statements", () => {
     test("local identifier tag throws ReferenceError when in TDZ", () => {
         expect(() => {
             (function (a = tag`test`, tag = () => {}) {})();
-        }).toThrowWithMessage(ReferenceError, "Binding <empty> is not initialized");
+        }).toThrowWithMessage(ReferenceError, "Binding tag is not initialized");
     });
 
     test("this value should be the binding object when tag is resolved via with with expressions", () => {

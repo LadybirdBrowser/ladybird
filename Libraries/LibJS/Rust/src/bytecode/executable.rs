@@ -2014,6 +2014,19 @@ impl Executable {
         &self.code.variable_names[self.local_variable_metadata().len()..]
     }
 
+    /// The name of the local or argument in frame slot `slot`, if it is one.
+    pub fn variable_name_of(&self, slot: usize) -> Option<&Utf16FlyString> {
+        let local_index_base = self.local_index_base() as usize;
+        if (local_index_base..self.registers_and_locals_count() as usize).contains(&slot) {
+            return self.local_variable_names().get(slot - local_index_base);
+        }
+        let argument_index_base = self.argument_index_base() as usize;
+        if slot >= argument_index_base {
+            return self.argument_variable_names().get(slot - argument_index_base);
+        }
+        None
+    }
+
     /// Whether the code at the bytecode offset `pc` is strict.
     pub fn is_strict_at(&self, pc: u32) -> bool {
         if self.is_strict_mode() {

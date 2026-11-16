@@ -47,7 +47,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_object::RegExpObject;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
-use crate::utf16::Utf16View;
+use crate::utf16::{Utf16Display, Utf16View};
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm().expect("slow paths run with a current realm")
@@ -734,15 +734,21 @@ pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
     SlowPathControl::continue_at(pc + op::Debugger::LENGTH)
 }
 
-pub fn throw_if_tdz(vm: &Vm, pc: u32, values: &op::ThrowIfTDZValues) -> SlowPathControl {
+pub fn throw_if_tdz(vm: &Vm, pc: u32, instruction: &op::ThrowIfTDZ, values: &op::ThrowIfTDZValues) -> SlowPathControl {
     let value = values.src;
     if value.is_empty() {
+        let executable = vm.current_executable();
+        // NB: A local in a slot too high for an operand is checked in a temporary, which has no name.
+        let name: &dyn Utf16Display = match executable.variable_name_of(instruction.src.index()) {
+            Some(name) => name,
+            None => &value,
+        };
         return throw_error(
             vm,
             pc,
             ErrorKind::ReferenceError,
             ErrorType::BindingNotInitialized,
-            &[&value],
+            &[name],
         );
     }
     SlowPathControl::continue_at(pc + op::ThrowIfTDZ::LENGTH)
