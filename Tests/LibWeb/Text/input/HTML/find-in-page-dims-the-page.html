@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<p id="target">needle</p>
+<script>
+    promiseTest(async () => {
+        const find = query => internals.findInPage(query, false, false, true);
+        const dimmed = () => (internals.isDimmedForFindInPage() ? "dimmed" : "not dimmed");
+
+        find("thimble");
+        println(`After a find without matches: ${dimmed()}`);
+
+        find("needle");
+        println(`After a find with a match: ${dimmed()}`);
+
+        internals.findInPageEnd();
+        println(`After the find ended: ${dimmed()}`);
+
+        find("needle");
+        internals.mouseDown(400, 300);
+        internals.mouseUp(400, 300);
+        println(`After a find and a mouse press on the page: ${dimmed()}`);
+
+        find("needle");
+        await animationFrame();
+        target.textContent = "thread";
+        await animationFrame();
+        println(`After a find and an edit that removed the match: ${dimmed()}`);
+
+        const addFrame = async srcdoc => {
+            const frame = document.createElement("iframe");
+            frame.srcdoc = srcdoc;
+            const frameLoaded = new Promise(resolve => (frame.onload = resolve));
+            document.body.append(frame);
+            await frameLoaded;
+            return frame;
+        };
+        const removeFrame = async frame => {
+            const frameUnloaded = new Promise(resolve => (frame.contentWindow.onunload = resolve));
+            frame.remove();
+            await frameUnloaded;
+            await animationFrame();
+        };
+
+        target.textContent = "needle";
+        const frame = await addFrame("<textarea></textarea>");
+        const frameRect = frame.getBoundingClientRect();
+        const pressInFrame = (x, y) => {
+            internals.mouseDown(frameRect.left + frame.clientLeft + x, frameRect.top + frame.clientTop + y);
+            internals.mouseUp(frameRect.left + frame.clientLeft + x, frameRect.top + frame.clientTop + y);
+        };
+        const textareaRect = frame.contentDocument.querySelector("textarea").getBoundingClientRect();
+
+        find("needle");
+        pressInFrame(textareaRect.right - 3, textareaRect.bottom - 3);
+        println(`After a find and a mouse press on a textarea's resize handle in an iframe: ${dimmed()}`);
+
+        find("needle");
+        pressInFrame(frame.clientWidth - 10, frame.clientHeight - 10);
+        println(`After a find and a mouse press on the page in an iframe: ${dimmed()}`);
+
+        const frameTarget = frame.contentDocument.createElement("p");
+        frameTarget.textContent = "needle";
+        frame.contentDocument.body.append(frameTarget);
+
+        find("needle");
+        await animationFrame();
+        target.textContent = "thread";
+        await animationFrame();
+        println(`After a find and an edit that removed the match outside an iframe but not the one inside it: ${dimmed()}`);
+
+        find("needle");
+        await animationFrame();
+        frameTarget.textContent = "thread";
+        await animationFrame();
+        println(`After a find and an edit that removed the only match, which was in an iframe: ${dimmed()}`);
+
+        target.textContent = "needle";
+        frameTarget.textContent = "needle";
+        find("needle");
+        await removeFrame(frame);
+        target.textContent = "thread";
+        internals.updateLayoutForTesting();
+        println(`After a find, the removal of an iframe that held a match, and an edit that removed the match outside it: ${dimmed()}`);
+
+        const frameWithOnlyMatch = await addFrame("needle");
+        find("needle");
+        await removeFrame(frameWithOnlyMatch);
+        println(`After a find and the removal of the iframe that held the only match: ${dimmed()}`);
+    });
+</script>

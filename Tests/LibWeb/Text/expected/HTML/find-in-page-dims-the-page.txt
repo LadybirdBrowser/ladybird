@@ -1,0 +1,11 @@
+After a find without matches: not dimmed
+After a find with a match: dimmed
+After the find ended: not dimmed
+After a find and a mouse press on the page: not dimmed
+After a find and an edit that removed the match: not dimmed
+After a find and a mouse press on a textarea's resize handle in an iframe: dimmed
+After a find and a mouse press on the page in an iframe: not dimmed
+After a find and an edit that removed the match outside an iframe but not the one inside it: dimmed
+After a find and an edit that removed the only match, which was in an iframe: not dimmed
+After a find, the removal of an iframe that held a match, and an edit that removed the match outside it: not dimmed
+After a find and the removal of the iframe that held the only match: not dimmed
