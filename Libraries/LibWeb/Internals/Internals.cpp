@@ -1199,12 +1199,13 @@ Utf16String Internals::selected_text_for_clipboard()
     return {};
 }
 
-void Internals::find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive)
+void Internals::find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page)
 {
     page().find_in_page({
         .string = query,
         .case_sensitivity = case_sensitive ? CaseSensitivity::CaseSensitive : CaseSensitivity::CaseInsensitive,
         .highlight_all_matches = highlight_all,
+        .dim_page = dim_page,
     });
 }
 
@@ -1216,6 +1217,11 @@ void Internals::find_in_page_next_match()
 void Internals::find_in_page_end()
 {
     page().find_in_page_end();
+}
+
+bool Internals::is_dimmed_for_find_in_page()
+{
+    return page().is_dimmed_for_find_in_page(window().associated_document());
 }
 
 WebIDL::ExceptionOr<void> Internals::set_clipboard_file(Utf16String const& name, Utf16String const& mime_type, Utf16String const& data)
