@@ -281,8 +281,8 @@ if (NOT APPLE AND USE_VULKAN_DMABUF_IMAGES)
 endif()
 
 if (HAS_DIRECTX)
-    target_sources(ladybird_impl PRIVATE WebContentViewWindows.cpp)
-    target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate d3d11)
+    target_sources(ladybird_impl PRIVATE FloatingSurfaceLayerWindows.cpp WebContentViewWindows.cpp)
+    target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate d3d11 dcomp dxgi)
 endif()
 
 if (WIN32)
