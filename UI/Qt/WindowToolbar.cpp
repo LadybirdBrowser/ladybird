@@ -35,6 +35,9 @@
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 #include <UI/Qt/WindowControlButton.h>
 #include <UI/Qt/WindowToolbar.h>
 
@@ -735,10 +738,10 @@ static constexpr int FIELD_PANEL_DIVIDER_INSET = 8;
 static constexpr int FIELD_PANEL_LIST_VERTICAL_PADDING = 6;
 static constexpr int FIELD_PANEL_LIST_HORIZONTAL_PADDING = 3;
 
-// The address field floats over its place in the toolbar, in a panel that is a native child of the window wherever the
-// page stays native under it. So the panel stacks above the native views of the sidebar and the page, and can grow over
-// the page, while the field keeps the keyboard focus. Elsewhere, the page steps aside while the panel is grown, and Qt
-// paints them both.
+// The address field floats over its place in the toolbar, in a panel that stacks above the page and the sidebar, so that
+// it can grow over the page while the field keeps the keyboard focus. On macOS, the panel is a native child of the
+// window. On Windows, it is shown in a layer of the window's composition tree. Elsewhere, the page steps aside while the
+// panel is grown, and Qt paints them both.
 class FieldPanel final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -747,9 +750,11 @@ public:
         : QWidget(&window)
     {
         setObjectName("LadybirdFieldPanel");
-#if defined(AK_OS_MACOS) || defined(LADYBIRD_QT_USE_RHI_WIDGET)
+#if defined(AK_OS_MACOS)
         setAttribute(Qt::WA_DontCreateNativeAncestors);
         setAttribute(Qt::WA_NativeWindow);
+#elif defined(USE_DIRECTX)
+        m_layer = new FloatingSurfaceLayer(*this, nullptr, 0);
 #endif
     }
 
@@ -764,6 +769,9 @@ public:
             m_shadow = &cast_floating_shadow(*this, ChromeStyle::LOCATION_EDIT_CORNER_RADIUS, FloatingShadowTone::FollowTheme, FloatingShadowKind::FocusedField);
         else
             delete m_shadow.data();
+#if defined(USE_DIRECTX)
+        m_layer->set_shadow(m_shadow);
+#endif
         round_corners();
         update();
     }
@@ -788,6 +796,8 @@ public:
             round_appkit_view_corners(*this, ChromeStyle::LOCATION_EDIT_CORNER_RADIUS, Qt::transparent);
         else
             round_appkit_view_corners(*this, 0, Qt::transparent);
+#elif defined(USE_DIRECTX)
+        m_layer->set_corner_radius(m_expanded ? ChromeStyle::LOCATION_EDIT_CORNER_RADIUS : 0);
 #endif
     }
 
@@ -827,6 +837,9 @@ private:
     bool m_in_sidebar { false };
     QPointer<QWidget> m_shadow;
     QPointer<QWidget> m_suggestions_area;
+#if defined(USE_DIRECTX)
+    FloatingSurfaceLayer* m_layer { nullptr };
+#endif
 };
 
 // NB: Window controls run to the window's edge. Without them, the address field ends the toolbar, and the room for its

@@ -15,6 +15,9 @@
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 
 #include <AK/Platform.h>
 #include <AK/StdLibExtras.h>
@@ -46,7 +49,7 @@ static constexpr int DIALOG_WIDTH = 440;
 static constexpr int DIALOG_MAX_MESSAGE_HEIGHT = 240;
 static constexpr int DIALOG_MARGIN = 24;
 static constexpr int PANEL_HORIZONTAL_PADDING = 20;
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(USE_DIRECTX)
 static constexpr int PANEL_CORNER_RADIUS = 12;
 #endif
 static constexpr int OPENING_SLIDE_DISTANCE = 12;
@@ -61,7 +64,7 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     // NB: The page is presented above anything Qt paints over it, and a native view over it cannot let it show through.
     //     So only the sheet is a native view, with its shadow cast by another, and the page view dims the page itself.
     //     This overlay only takes the input meant for the page.
-#elif defined(USE_DIRECTX) || defined(USE_VULKAN_DMABUF_IMAGES)
+#elif defined(USE_VULKAN_DMABUF_IMAGES)
     // Native rendering surfaces stack above ordinary child widgets. Match their native stacking level so the dialog
     // remains above the page.
     setAttribute(Qt::WA_DontCreateNativeAncestors);
@@ -84,6 +87,11 @@ JavaScriptDialog::JavaScriptDialog(QWidget* parent)
     m_panel->setAttribute(Qt::WA_DontCreateNativeAncestors);
     m_panel->setAttribute(Qt::WA_NativeWindow);
     m_panel_floating_shadow = &cast_floating_shadow(*m_panel, PANEL_CORNER_RADIUS, FloatingShadowTone::FollowTheme, FloatingShadowKind::Sheet);
+#elif defined(USE_DIRECTX)
+    // The dim and the sheet are layers above the page, and the sheet's shadow is in the sheet's layer.
+    m_panel_floating_shadow = &cast_floating_shadow(*m_panel, PANEL_CORNER_RADIUS, FloatingShadowTone::FollowTheme, FloatingShadowKind::Sheet);
+    new FloatingSurfaceLayer(*this, QColor(0, 0, 0, 56));
+    new FloatingSurfaceLayer(*m_panel, m_panel_floating_shadow, 0);
 #else
     m_panel_shadow = new QGraphicsDropShadowEffect(m_panel);
     m_panel_shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(40));
@@ -472,6 +480,9 @@ void JavaScriptDialog::set_opening_progress(qreal progress)
     set_floating_window_opacity(*m_panel_floating_shadow, progress);
     if (on_page_dim_change)
         on_page_dim_change(progress);
+#elif defined(USE_DIRECTX)
+    set_floating_window_opacity(*this, progress);
+    set_floating_window_opacity(*m_panel, progress);
 #else
     if (progress >= 1.0) {
         setGraphicsEffect(nullptr);
@@ -510,7 +521,7 @@ void JavaScriptDialog::update_chrome_style()
     auto style_sheet = ChromeStyle::javascript_dialog_style_sheet(palette());
     if (styleSheet() != style_sheet)
         setStyleSheet(style_sheet);
-#if !defined(AK_OS_MACOS)
+#if !defined(AK_OS_MACOS) && !defined(USE_DIRECTX)
     if (m_panel_shadow)
         m_panel_shadow->setColor(QColor(0, 0, 0, Theme::is_dark() ? 140 : 56));
 #endif

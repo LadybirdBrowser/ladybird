@@ -14,6 +14,9 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Menu.h>
@@ -1465,10 +1468,13 @@ BookmarksBarContainer::BookmarksBarContainer(WindowToolbar& toolbar, QWidget& pa
 {
     setObjectName("LadybirdBookmarksBarContainer");
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-#if defined(AK_OS_MACOS) || defined(LADYBIRD_QT_USE_RHI_WIDGET)
-    // The web view is native on these presentation paths, so the bar that can overlay it must also be native.
+#if defined(AK_OS_MACOS)
+    // The web view is native on macOS, so the bar that can overlay it must also be native.
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
+#elif defined(USE_DIRECTX)
+    // The bar can overlay the page, so it is shown in a layer above it.
+    new FloatingSurfaceLayer(*this, nullptr, 0);
 #endif
 
     m_bar = new BookmarksBar(this);

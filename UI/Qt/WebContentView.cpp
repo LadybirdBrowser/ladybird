@@ -118,15 +118,6 @@ static bool websites_prefer_dark()
     VERIFY_NOT_REACHED();
 }
 
-static QWidget* initial_web_content_view_parent([[maybe_unused]] QWidget* window)
-{
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    return nullptr;
-#else
-    return window;
-#endif
-}
-
 static Core::AnonymousBuffer make_system_theme_from_qt_palette(QWidget&, WebContentView::PaletteMode);
 static Optional<RemoteView::ScreenRects> screen_rects_from_qt();
 
@@ -142,7 +133,7 @@ struct AppKitScrollGestureData : Web::BrowserInputData {
 #endif
 
 WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebContentViewInitialState initial_state)
-    : WebContentViewBase(initial_web_content_view_parent(window))
+    : WebContentViewBase(window)
     , RemoteView(hub_view_id, {
                                   .is_private = initial_state.is_private,
                                   .device_pixel_ratio = devicePixelRatio(),
@@ -156,15 +147,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
                                   .is_tab = initial_state.is_tab,
                               })
 {
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    // Keep the QRhiWidget out of the top-level QWidget backing store. If it is
-    // parented before becoming native, Qt propagates its RHI config to the whole
-    // browser window and uploads the full backing store texture on chrome repaints.
-    setAttribute(Qt::WA_DontCreateNativeAncestors);
-    setAttribute(Qt::WA_NativeWindow);
-    setParent(window);
-    setApi(QRhiWidget::Api::Direct3D11);
-#elif defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
     // The page is shown by a layer of this widget's own native view, and Qt paints the widget only while that layer does
     // not cover it (see update_whether_qt_paints_view()).
     setAttribute(Qt::WA_DontCreateNativeAncestors);
@@ -345,11 +328,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 
         // Nothing of the page shows while an overlay covers it, which repaints the page once it goes away.
         if (!is_page_covered_by_overlay()) {
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-            schedule_frame_damage_repaint();
-#else
             schedule_repaint();
-#endif
         }
     };
 
@@ -457,14 +436,7 @@ WebContentView::~WebContentView()
 
 void WebContentView::prepare_for_window_move()
 {
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    hide();
-
-    QEvent window_about_to_change_event { QEvent::WindowAboutToChangeInternal };
-    QCoreApplication::sendEvent(this, &window_about_to_change_event);
-
-    destroy();
-#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     release_vulkan_window_surface_for_move();
 #endif
 }
@@ -475,13 +447,8 @@ void WebContentView::finish_window_move()
     if (m_select_dropdown->parentWidget() != window())
         m_select_dropdown->setParent(window(), m_select_dropdown->windowFlags());
 
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    create();
-#    if defined(Q_OS_MACOS)
-    // create() gave the view a new NSView, and the accessibility overlay went away with the old one.
-    install_accessibility(this);
-#    endif
-    show();
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    update_whether_view_hosts_remote_layer();
 #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     if (m_vulkan_window && QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
         schedule_vulkan_window_update();
@@ -1222,52 +1189,20 @@ void WebContentView::schedule_repaint()
 #elif defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
     present_current_paintable_as_layer_contents();
 #else
-#    ifdef LADYBIRD_QT_USE_D3D_RHI_WIDGET
+#    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    m_frame_read_from_gpu = {};
     update_whether_view_hosts_remote_layer();
-#    endif
-#    ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    m_force_full_repaint = true;
 #    endif
     update();
 #endif
 }
 
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-void WebContentView::schedule_frame_damage_repaint()
-{
-    if (m_force_full_repaint) {
-        update();
-        return;
-    }
-
-    if (!m_has_pending_frame_damage || m_pending_frame_damage.is_empty()) {
-        m_has_pending_frame_damage = false;
-        m_pending_frame_damage = {};
-        return;
-    }
-
-    auto logical_left = static_cast<int>(floor(m_pending_frame_damage.x() / device_pixel_ratio()));
-    auto logical_top = static_cast<int>(floor(m_pending_frame_damage.y() / device_pixel_ratio()));
-    auto logical_right = static_cast<int>(ceil(m_pending_frame_damage.right() / device_pixel_ratio()));
-    auto logical_bottom = static_cast<int>(ceil(m_pending_frame_damage.bottom() / device_pixel_ratio()));
-    update(QRect(logical_left, logical_top, logical_right - logical_left, logical_bottom - logical_top).intersected(rect()));
-}
-#endif
-
 void WebContentView::did_accept_presented_backing_store(i32, Gfx::IntRect damage_rect)
 {
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    if (m_has_pending_frame_damage)
-        m_pending_frame_damage.unite(damage_rect);
-    else
-        m_pending_frame_damage = damage_rect;
-    m_has_pending_frame_damage = true;
-#else
     (void)damage_rect;
-#endif
 }
 
-#if !defined(LADYBIRD_QT_USE_RHI_WIDGET) && !defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
+#if !defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
 void WebContentView::paintEvent(QPaintEvent*)
 {
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
@@ -1344,9 +1279,11 @@ void WebContentView::paintEvent(QPaintEvent*)
 }
 #endif
 
-#if !defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+#if !defined(LADYBIRD_QT_USE_VULKAN_WINDOW) && !defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
 RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_of(Paintable const& paintable) const
 {
+    if (!paintable.shared_image_buffer)
+        return {};
     return paintable.shared_image_buffer->bitmap_if_present();
 }
 
@@ -1382,18 +1319,18 @@ QImage WebContentView::visible_snapshot() const
         return image.copy(0, 0, width, height);
     }
 
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    // GPU-shared backing stores have no CPU-visible pixels, so grab the rendered widget instead.
-    return const_cast<WebContentView*>(this)->grabFramebuffer();
-#else
     return {};
-#endif
 }
 
 bool WebContentView::holds_displayed_frame() const
 {
     auto paintable = current_paintable();
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    // A frame that lives in GPU memory is the Compositor's to read back.
+    return paintable.has_value() && paintable->shared_image_buffer && paintable->shared_image_buffer->bitmap_if_present();
+#else
     return paintable.has_value() && paintable->shared_image_buffer;
+#endif
 }
 
 void WebContentView::take_visible_snapshot(Function<void(QImage)> on_snapshot)
@@ -2010,9 +1947,6 @@ void WebContentView::resizeEvent(QResizeEvent* event)
             overlay->setGeometry(rect());
     }
 
-#ifdef LADYBIRD_QT_USE_RHI_WIDGET
-    m_force_full_repaint = true;
-#endif
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     update_vulkan_window_geometry();
 #endif
@@ -2057,11 +1991,15 @@ void WebContentView::set_device_pixel_ratio(double device_pixel_ratio)
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     present_current_paintable_as_layer_contents();
 #endif
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    // The page's window is placed in device pixels, which the view may only now know the new size of.
+    update_remote_layer_window_position();
+#endif
 }
 
 void WebContentView::set_vertical_tab_overlay_insets([[maybe_unused]] int left, [[maybe_unused]] int right)
 {
-#ifdef LADYBIRD_QT_USE_D3D_RHI_WIDGET
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     m_vertical_tabs_overlay_page = left != 0 || right != 0;
     update_whether_view_hosts_remote_layer();
 #endif
@@ -2100,10 +2038,6 @@ void WebContentView::hide_image_over_page()
 
 void WebContentView::set_bookmarks_bar_overlay_height([[maybe_unused]] int height)
 {
-#ifdef LADYBIRD_QT_USE_D3D_RHI_WIDGET
-    m_bookmarks_bar_overlays_page = height != 0;
-    update_whether_view_hosts_remote_layer();
-#endif
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     if (m_bookmarks_bar_overlay_height == height)
         return;
@@ -2136,7 +2070,7 @@ void WebContentView::showEvent(QShowEvent* event)
     // A frame may have arrived before this view had a native view to attach its layer to.
     present_current_paintable_as_layer_contents();
 #endif
-#ifdef LADYBIRD_QT_USE_D3D_RHI_WIDGET
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     update_whether_view_hosts_remote_layer();
 #endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
@@ -2160,6 +2094,9 @@ void WebContentView::hideEvent(QHideEvent* event)
 {
     WebContentViewBase::hideEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    update_whether_view_hosts_remote_layer();
+#endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
         hide_page_surface();
@@ -2735,9 +2672,9 @@ bool WebContentView::event(QEvent* event)
     if (event->type() == QEvent::ActivationChange)
         update_page_focus();
 
-#ifdef LADYBIRD_QT_USE_D3D_RHI_WIDGET
-    if (event->type() == QEvent::WinIdChange)
-        native_window_changed();
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
+        update_remote_layer_window_position();
 #endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     if (event->type() == QEvent::WinIdChange)

@@ -16,6 +16,9 @@
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 
@@ -65,6 +68,9 @@ FindInPageWidget::FindInPageWidget(Tab* tab, WebContentView* content_view)
     setAttribute(Qt::WA_NativeWindow);
 #endif
     m_shadow = &cast_floating_shadow(*this, BAR_CORNER_RADIUS);
+#if defined(USE_DIRECTX)
+    new FloatingSurfaceLayer(*this, m_shadow, BAR_CORNER_RADIUS);
+#endif
     setFocusPolicy(Qt::FocusPolicy::StrongFocus);
     setFixedSize(BAR_WIDTH, BAR_HEIGHT);
     update_chrome_style();

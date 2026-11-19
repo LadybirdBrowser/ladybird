@@ -18,6 +18,9 @@
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 
 namespace Ladybird {
 
@@ -37,7 +40,12 @@ PageCard::PageCard(QWidget& parent, QString const& title, QString const& text, V
     setAttribute(Qt::WA_NativeWindow);
 #endif
     setFixedWidth(CARD_WIDTH);
-    cast_floating_shadow(*this, CARD_CORNER_RADIUS);
+    auto& shadow = cast_floating_shadow(*this, CARD_CORNER_RADIUS);
+#if defined(USE_DIRECTX)
+    new FloatingSurfaceLayer(*this, &shadow, CARD_CORNER_RADIUS);
+#else
+    (void)shadow;
+#endif
 
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(18, 14, 14, 14);
