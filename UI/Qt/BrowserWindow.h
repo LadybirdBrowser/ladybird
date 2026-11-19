@@ -312,6 +312,11 @@ private:
     void update_resize_cursor(QPoint const&);
     void refresh_resize_cursor_at_current_position(bool force_reapply = false);
     void clear_resize_cursor();
+    void set_client_side_decoration_flags(bool);
+#if defined(AK_OS_WINDOWS)
+    void give_frameless_window_native_frame_styles();
+    QMargins maximized_window_overhang() const;
+#endif
     bool should_draw_window_border() const;
     void update_window_border();
     void report_session_window_geometry();

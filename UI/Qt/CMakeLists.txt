@@ -285,6 +285,10 @@ if (HAS_DIRECTX)
     target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate d3d11)
 endif()
 
+if (WIN32)
+    target_link_libraries(ladybird_impl PRIVATE dwmapi)
+endif()
+
 qt_add_executable(ladybird main.cpp ladybird.qrc)
 target_link_libraries(ladybird PRIVATE ladybird_impl)
 
