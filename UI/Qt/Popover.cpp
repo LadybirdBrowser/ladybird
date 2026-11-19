@@ -35,6 +35,10 @@
 #include <QVariantAnimation>
 #include <QWindow>
 
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
+
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
@@ -830,6 +834,12 @@ void set_floating_window_opacity(QWidget& window, qreal opacity)
     else
         set_appkit_view_opacity(window, opacity);
 #else
+#    if defined(USE_DIRECTX)
+    if (auto* layer = FloatingSurfaceLayer::of(window)) {
+        layer->set_opacity(opacity);
+        return;
+    }
+#    endif
     // NB: Wayland has no window opacity, and a widget in a window has none either, so those fade by an effect instead.
     static auto const has_window_opacity = !QGuiApplication::platformName().startsWith(QStringLiteral("wayland"));
     if (window.isWindow() && has_window_opacity) {
