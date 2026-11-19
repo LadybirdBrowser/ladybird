@@ -34,11 +34,15 @@
 #include <QtMath>
 
 // These are only there for the platforms that link Qt::GuiPrivate.
-#if !defined(Q_OS_LINUX) && __has_include(<qpa/qplatformcursor.h>)
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_WIN) && __has_include(<qpa/qplatformcursor.h>)
 #    define LADYBIRD_QT_HAS_PLATFORM_CURSOR
 #    include <QtGui/private/qhighdpiscaling_p.h>
 #    include <qpa/qplatformcursor.h>
 #    include <qpa/qplatformscreen.h>
+#endif
+
+#if defined(Q_OS_WIN)
+#    include <AK/Windows.h>
 #endif
 
 namespace Ladybird {
@@ -94,6 +98,14 @@ static QSize cursor_size_for_tooltip([[maybe_unused]] QWidget const& widget, [[m
 
     if (auto size = qEnvironmentVariableIntValue("XCURSOR_SIZE"); size > 0)
         return QSize { size, size } / (is_x11 ? screen.devicePixelRatio() : 1);
+#elif defined(Q_OS_WIN)
+    // The pointer size setting is from 32 to 256, and the pointer is drawn at half that many logical pixels.
+    DWORD base_size = 32;
+    DWORD base_size_length = sizeof(base_size);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Cursors", L"CursorBaseSize", RRF_RT_REG_DWORD, nullptr, &base_size, &base_size_length) != ERROR_SUCCESS)
+        base_size = 32;
+    auto size = static_cast<int>(base_size / 2);
+    return QSize { size, size };
 #elif defined(LADYBIRD_QT_HAS_PLATFORM_CURSOR)
     if (auto const* platform_screen = screen.handle()) {
         auto const* cursor = platform_screen->cursor();

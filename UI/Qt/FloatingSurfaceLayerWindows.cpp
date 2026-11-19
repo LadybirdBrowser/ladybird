@@ -319,6 +319,25 @@ FloatingSurfaceLayer::FloatingSurfaceLayer(QWidget& surface, QWidget* shadow, qr
     schedule_update();
 }
 
+FloatingSurfaceLayer::FloatingSurfaceLayer(QWidget& surface, QColor fill_color)
+    : QObject(&surface)
+    , m_surface(&surface)
+    , m_fill_color(fill_color)
+{
+    if (!are_available())
+        return;
+    m_visual = new FloatingSurfaceVisual;
+    m_visual->surface = &surface;
+    s_layers.append(this);
+
+    surface.setProperty(layer_property, QVariant::fromValue<QObject*>(this));
+    surface.installEventFilter(this);
+    watch_ancestors();
+    if (!s_layers_need_recovery && !create_visual())
+        schedule_recovery();
+    schedule_update();
+}
+
 bool FloatingSurfaceLayer::create_visual()
 {
     auto* devices = composition_devices();
@@ -329,6 +348,11 @@ bool FloatingSurfaceLayer::create_visual()
         hr = devices->composition_device->CreateEffectGroup(&m_visual->effect_group);
     if (SUCCEEDED(hr))
         hr = m_visual->visual->SetEffect(m_visual->effect_group.Get());
+    // A color is stretched from a single pixel over the surface, so its edges stay sharp.
+    if (SUCCEEDED(hr) && m_fill_color.has_value())
+        hr = m_visual->visual->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    if (SUCCEEDED(hr) && m_fill_color.has_value())
+        hr = m_visual->visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD);
     if (FAILED(hr)) {
         dbgln("Unable to create the visual of a surface over the page: {}", Error::from_windows_error(hr));
         m_visual->visual = nullptr;
@@ -460,6 +484,8 @@ void FloatingSurfaceLayer::watch_ancestors()
 // Whether a widget is the surface or its shadow, or lies in either.
 bool FloatingSurfaceLayer::is_shown_in_layer(QObject const& object) const
 {
+    if (m_fill_color.has_value())
+        return &object == m_surface;
     for (auto const* ancestor = &object; ancestor; ancestor = ancestor->parent()) {
         if (ancestor == m_surface || ancestor == m_shadow)
             return true;
@@ -479,11 +505,13 @@ bool FloatingSurfaceLayer::eventFilter(QObject* watched, QEvent* event)
     case QEvent::Paint:
         if (!m_visual || !shown_in_layer || !is_painting_into_window(static_cast<QWidget const&>(*watched)))
             break;
+        if (m_fill_color.has_value())
+            return true;
         // What Qt would paint of the surface lies under the page, so it is only painted into the layer.
         add_damage(static_cast<QWidget const&>(*watched), static_cast<QPaintEvent*>(event)->region());
         return true;
     case QEvent::ChildAdded:
-        if (!shown_in_layer)
+        if (!shown_in_layer || m_fill_color.has_value())
             break;
         if (auto* child = qobject_cast<QWidget*>(static_cast<QChildEvent*>(event)->child()))
             watch(*child);
@@ -551,7 +579,13 @@ void FloatingSurfaceLayer::add_damage(QWidget const& widget, QRegion const& regi
     schedule_update();
 }
 
+struct UpdateAlongsideLayers {
+    QPointer<QWidget> widget;
+    Function<void(LayerUpdateStage)> callback;
+};
+
 static Vector<QPointer<FloatingSurfaceLayer>> s_layers_to_update;
+static Vector<UpdateAlongsideLayers> s_updates_alongside_layers;
 static bool s_layer_updates_are_posted { false };
 
 namespace {
@@ -586,6 +620,18 @@ void FloatingSurfaceLayer::schedule_update()
     post_layer_updates();
 }
 
+void FloatingSurfaceLayer::schedule_alongside_layer_updates(QWidget& widget, Function<void(LayerUpdateStage)> callback)
+{
+    for (auto& update : s_updates_alongside_layers) {
+        if (update.widget == &widget) {
+            update.callback = move(callback);
+            return;
+        }
+    }
+    s_updates_alongside_layers.append({ &widget, move(callback) });
+    post_layer_updates();
+}
+
 // The layers show what changed at the same time as their windows do, so the windows paint what changed in them first,
 // which may change what the layers show as well. All the layers then change in one commit, so that the Desktop Window
 // Manager shows them changed all at once.
@@ -599,6 +645,16 @@ void FloatingSurfaceLayer::update_scheduled_layers()
     for (auto const& layer : Vector { s_layers_to_update }) {
         if (layer && layer->m_surface)
             QCoreApplication::sendPostedEvents(layer->m_surface->window(), QEvent::UpdateRequest);
+    }
+    for (auto const& update : s_updates_alongside_layers) {
+        if (update.widget)
+            QCoreApplication::sendPostedEvents(update.widget->window(), QEvent::UpdateRequest);
+    }
+
+    auto updates_alongside_layers = exchange(s_updates_alongside_layers, {});
+    for (auto& update : updates_alongside_layers) {
+        if (update.widget)
+            update.callback(LayerUpdateStage::BeforeLayers);
     }
     auto layers_to_update = exchange(s_layers_to_update, {});
     for (auto const& layer : layers_to_update) {
@@ -616,6 +672,10 @@ void FloatingSurfaceLayer::update_scheduled_layers()
     auto recovered_recently = s_last_recovery.has_value() && MonotonicTime::now() - s_last_recovery.value() < AK::Duration::from_milliseconds(recovery_retry_delay_ms);
     if (!s_layers_need_recovery && !recovered_recently)
         s_recovery_attempts = 0;
+    for (auto& update : updates_alongside_layers) {
+        if (update.widget)
+            update.callback(LayerUpdateStage::AfterLayers);
+    }
 }
 
 FloatingSurfaceLayer* FloatingSurfaceLayer::of(QWidget& widget)
@@ -732,6 +792,48 @@ bool FloatingSurfaceLayer::draw(QRect pixels_to_draw, QPoint origin, qreal devic
     return true;
 }
 
+// The color is a single pixel, stretched over the surface.
+bool FloatingSurfaceLayer::fill(QRect pixels)
+{
+    if (!m_visual->content) {
+        auto* devices = composition_devices();
+        auto hr = devices->composition_device->CreateSurface(1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED, &m_visual->content);
+        ComPtr<ID3D11Texture2D> texture;
+        POINT offset {};
+        RECT rect { 0, 0, 1, 1 };
+        if (SUCCEEDED(hr))
+            hr = m_visual->content->BeginDraw(&rect, IID_PPV_ARGS(&texture), &offset);
+        if (FAILED(hr)) {
+            dbgln("Unable to fill the surface of a layer over the page: {}", Error::from_windows_error(hr));
+            m_visual->content = nullptr;
+            return false;
+        }
+        D3D11_BOX box {
+            .left = static_cast<UINT>(offset.x),
+            .top = static_cast<UINT>(offset.y),
+            .front = 0,
+            .right = static_cast<UINT>(offset.x + 1),
+            .bottom = static_cast<UINT>(offset.y + 1),
+            .back = 1,
+        };
+        auto pixel = static_cast<u32>(qPremultiply(m_fill_color->rgba()));
+        devices->d3d11_context->UpdateSubresource(texture.Get(), 0, &box, &pixel, sizeof(pixel), 0);
+        if (hr = m_visual->content->EndDraw(); FAILED(hr)) {
+            dbgln("Unable to fill the surface of a layer over the page: {}", Error::from_windows_error(hr));
+            m_visual->content = nullptr;
+            return false;
+        }
+        m_visual->visual->SetContent(m_visual->content.Get());
+    }
+    D2D_MATRIX_3X2_F transform {};
+    transform._11 = static_cast<float>(pixels.width());
+    transform._22 = static_cast<float>(pixels.height());
+    transform._31 = static_cast<float>(pixels.x());
+    transform._32 = static_cast<float>(pixels.y());
+    m_visual->visual->SetTransform(transform);
+    return true;
+}
+
 void FloatingSurfaceLayer::update()
 {
     auto* devices = composition_devices();
@@ -750,6 +852,18 @@ void FloatingSurfaceLayer::update()
     auto pixel_size = QSize { static_cast<int>(AK::ceil(extent.width() * device_pixel_ratio)), static_cast<int>(AK::ceil(extent.height() * device_pixel_ratio)) };
     if (pixel_size.isEmpty()) {
         m_visual->detach();
+        return;
+    }
+
+    if (m_fill_color.has_value()) {
+        auto device_origin = QPoint { static_cast<int>(AK::round(origin.x() * device_pixel_ratio)), static_cast<int>(AK::round(origin.y() * device_pixel_ratio)) };
+        if (!fill(QRect { device_origin, pixel_size })) {
+            schedule_recovery();
+            return;
+        }
+        m_visual->effect_group->SetOpacity(static_cast<float>(m_opacity));
+        if (!m_visual->attach(reinterpret_cast<HWND>(window->winId())))
+            schedule_recovery();
         return;
     }
 

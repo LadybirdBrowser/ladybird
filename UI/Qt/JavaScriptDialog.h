@@ -85,7 +85,7 @@ private:
 
     Optional<Type> m_type;
     QFrame* m_panel { nullptr };
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(USE_DIRECTX)
     QWidget* m_panel_floating_shadow { nullptr };
 #else
     QGraphicsDropShadowEffect* m_panel_shadow { nullptr };

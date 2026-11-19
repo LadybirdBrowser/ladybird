@@ -21,6 +21,9 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#if defined(USE_DIRECTX)
+#    include <UI/Qt/FloatingSurfaceLayer.h>
+#endif
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/SessionStore.h>
@@ -3800,6 +3803,14 @@ void TabWidget::set_vertical_tabs_expanded(bool expanded)
     m_vertical_tabs_toggle_animation->start();
 }
 
+static void set_picture_opacity(QWidget& picture, qreal opacity)
+{
+    auto& effect = static_cast<QGraphicsOpacityEffect&>(*picture.graphicsEffect());
+    effect.setOpacity(opacity);
+    // QWidget::render() draws a child whose graphics effect is fully opaque at twice its offset in the target.
+    effect.setEnabled(opacity < 1);
+}
+
 // On the left, the Ladybird and all-tabs buttons sit after the window controls, followed by the sidebar's toggle, in the toolbar
 // beside the collapsed sidebar. While the sidebar opens or closes, no layout holds them, so pictures of them stand in: The
 // Ladybird and all-tabs buttons keep their place, and the toggle rides the sidebar's edge. With everything in the sidebar,
@@ -3825,9 +3836,11 @@ void TabWidget::float_sidebar_buttons_while_toggling()
         m_floating_buttons_strip = new QWidget(this);
         m_floating_buttons_strip->setAttribute(Qt::WA_TransparentForMouseEvents);
         m_floating_buttons_strip->setAutoFillBackground(true);
-#if defined(AK_OS_MACOS) || defined(LADYBIRD_QT_USE_RHI_WIDGET)
+#if defined(AK_OS_MACOS)
         m_floating_buttons_strip->setAttribute(Qt::WA_DontCreateNativeAncestors);
         m_floating_buttons_strip->setAttribute(Qt::WA_NativeWindow);
+#elif defined(USE_DIRECTX)
+        new FloatingSurfaceLayer(*m_floating_buttons_strip, nullptr, 0);
 #endif
     }
     // The strip goes from the color of the open sidebar's top row to that of the toolbar beside the collapsed sidebar.
@@ -3846,6 +3859,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
             image = new QLabel(m_floating_buttons_strip);
             image->setAttribute(Qt::WA_TransparentForMouseEvents);
             image->setGraphicsEffect(new QGraphicsOpacityEffect(image));
+            set_picture_opacity(*image, 1);
         } else if (!take_pictures) {
             return;
         }
@@ -3883,7 +3897,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
         m_vertical_tabs_toggle_button->hide();
         m_floating_all_tabs_button->setVisible(m_show_all_tabs_button);
         m_floating_sidebar_toggle->setVisible(m_show_sidebar_button);
-        static_cast<QGraphicsOpacityEffect*>(m_floating_all_tabs_button->graphicsEffect())->setOpacity(1);
+        set_picture_opacity(*m_floating_all_tabs_button, 1);
 
         auto& all_tabs = *m_floating_all_tabs_button;
         auto& toggle = *m_floating_sidebar_toggle;
@@ -3924,7 +3938,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
     m_floating_sidebar_toggle->setVisible(toggle_floats);
 
     auto opacity = moves_toolbar ? clamp(1 - (static_cast<qreal>(sidebar_opening_time()) / TOOLBAR_ROW_FADE_DURATION), 0.0, 1.0) : 1.0;
-    static_cast<QGraphicsOpacityEffect*>(m_floating_all_tabs_button->graphicsEffect())->setOpacity(opacity);
+    set_picture_opacity(*m_floating_all_tabs_button, opacity);
 
     auto column_origin = m_vertical_tab_bar_column->mapTo(this, QPoint());
 
