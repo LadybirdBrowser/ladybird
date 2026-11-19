@@ -140,6 +140,7 @@
 #endif
 
 #if defined(AK_OS_WINDOWS)
+#    include <AK/TemporaryChange.h>
 #    include <AK/Windows.h>
 #    include <QAbstractNativeEventFilter>
 #endif
@@ -280,6 +281,26 @@ private:
     Core::TimeZoneWatcher& m_time_zone_watcher;
 };
 
+// While a window is resized or moved, or a menu or a native dialog is open, Windows runs a message loop of its own. Qt's
+// internal window then hears that there are posted events, but delivers them only once the message queue is empty,
+// which it never is while the pointer keeps moving. Our deferred work, such as pushing the page's new viewport size,
+// and the reads of IPC pipes are all posted, so they would wait until the pointer stops. So they are delivered as soon
+// as the internal window hears of them: within Qt's own loop, it hears of them only after Qt has delivered them.
+class NativeWindowsDispatcherEventFilter : public QAbstractNativeEventFilter {
+public:
+    bool nativeEventFilter(QByteArray const& event_type, void*, qintptr*) override
+    {
+        if (event_type != QByteArrayLiteral("windows_dispatcher_MSG") || m_is_delivering)
+            return false;
+        TemporaryChange delivering { m_is_delivering, true };
+        QCoreApplication::sendPostedEvents();
+        return false;
+    }
+
+private:
+    bool m_is_delivering { false };
+};
+
 #endif
 
 static constexpr int new_window_cascade_offset = 32;
@@ -313,6 +334,9 @@ public:
         install_appkit_popup_attachment();
 #endif
         installEventFilter(&m_plain_text_event_filter);
+#if defined(AK_OS_WINDOWS)
+        installNativeEventFilter(&m_dispatcher_event_filter);
+#endif
 
         // Suppress some warnings that end up flooding the console when Orca is in use. QSpiAccessibleBridge logs both
         // (1) one-time at startup, a couple warnings for some AT-SPI2 methods it doesn't implement, and (2) for *every*
@@ -683,6 +707,9 @@ private:
     OwnPtr<QWidget> m_application_widget { nullptr };
 
     PlainTextEventFilter m_plain_text_event_filter;
+#if defined(AK_OS_WINDOWS)
+    NativeWindowsDispatcherEventFilter m_dispatcher_event_filter;
+#endif
 
 #if defined(AK_OS_MACOS)
     QMenuBar* m_menu_bar { nullptr };
