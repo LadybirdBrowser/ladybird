@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Fail
+Fail	Property marker-end value 'none'
+Fail	Property marker-end value 'url("https://example.com/")'
+Fail	url values are made absolute
