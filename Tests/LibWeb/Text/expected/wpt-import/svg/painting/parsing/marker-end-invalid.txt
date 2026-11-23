@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	e.style['marker-end'] = "auto" should not set the property value
+Pass	e.style['marker-end'] = "none url(\"https://example.com/\")" should not set the property value
