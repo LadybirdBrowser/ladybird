@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<!-- Copyright © 2016 Chromium authors and World Wide Web Consortium, (Massachusetts Institute of Technology, ERCIM, Keio University, Beihang). -->
+<html>
+    <head>
+        <title>SourceBufferList test cases.</title>
+        <script src="../resources/testharness.js"></script>
+        <script src="../resources/testharnessreport.js"></script>
+        <script src="mediasource-util.js"></script>
+    </head>
+    <body>
+        <div id="log"></div>
+        <script>
+          function verifySourceBufferLists(mediaSource, expected)
+          {
+              assert_equals(mediaSource.sourceBuffers.length, expected.length, "sourceBuffers length");
+              assert_equals(mediaSource.activeSourceBuffers.length, 0, "activeSourceBuffers length");
+              for (var i = 0; i < expected.length; ++i) {
+                assert_equals(mediaSource.sourceBuffers[i], expected[i], "Verifying mediaSource.sourceBuffers[" + i + "]");
+              }
+              assert_equals(mediaSource.sourceBuffers[expected.length], undefined,
+                "If index is greater than or equal to the length attribute then return undefined.");
+          }
+
+          mediasource_test(function(test, mediaElement, mediaSource)
+          {
+              var sourceBufferA = mediaSource.addSourceBuffer(MediaSourceUtil.VIDEO_ONLY_TYPE);
+              verifySourceBufferLists(mediaSource, [sourceBufferA]);
+
+              var sourceBufferB = mediaSource.addSourceBuffer(MediaSourceUtil.AUDIO_ONLY_TYPE);
+              verifySourceBufferLists(mediaSource, [sourceBufferA, sourceBufferB]);
+              test.done();
+          }, "Test SourceBufferList getter method");
+
+          mediasource_test(function(test, mediaElement, mediaSource)
+          {
+              test.expectEvent(mediaSource.sourceBuffers, "addsourcebuffer", "sourceBuffers");
+              var sourceBufferA = mediaSource.addSourceBuffer(MediaSourceUtil.VIDEO_ONLY_TYPE);
+              var sourceBufferB = null;
+
+              test.waitForExpectedEvents(function()
+              {
+                  test.expectEvent(mediaSource.sourceBuffers, "addsourcebuffer", "sourceBuffers");
+                  sourceBufferB = mediaSource.addSourceBuffer(MediaSourceUtil.AUDIO_ONLY_TYPE);
+
+                  verifySourceBufferLists(mediaSource, [sourceBufferA, sourceBufferB]);
+              });
+
+              test.waitForExpectedEvents(function()
+              {
+                  test.expectEvent(mediaSource.sourceBuffers, "removesourcebuffer", "sourceBuffers");
+                  mediaSource.removeSourceBuffer(sourceBufferA);
+
+                  verifySourceBufferLists(mediaSource, [sourceBufferB]);
+
+                  test.expectEvent(mediaSource.sourceBuffers, "addsourcebuffer", "sourceBuffers");
+                  sourceBufferA = mediaSource.addSourceBuffer(MediaSourceUtil.VIDEO_ONLY_TYPE);
+
+                  verifySourceBufferLists(mediaSource, [sourceBufferB, sourceBufferA]);
+              });
+
+              test.waitForExpectedEvents(function()
+              {
+                  test.done();
+              });
+          }, "Test SourceBufferList event dispatching.");
+
+          mediasource_test(function(test, mediaElement, mediaSource)
+          {
+              test.expectEvent(mediaSource.sourceBuffers, "addsourcebuffer", "sourceBuffers");
+              test.expectEvent(mediaSource.sourceBuffers, "addsourcebuffer", "sourceBuffers");
+              var sourceBufferA = mediaSource.addSourceBuffer(MediaSourceUtil.VIDEO_ONLY_TYPE);
+              var sourceBufferB = mediaSource.addSourceBuffer(MediaSourceUtil.AUDIO_ONLY_TYPE);
+
+              verifySourceBufferLists(mediaSource, [sourceBufferA, sourceBufferB]);
+
+              test.waitForExpectedEvents(function()
+              {
+                  verifySourceBufferLists(mediaSource, [sourceBufferA, sourceBufferB]);
+
+                  // Force the media element to close the MediaSource object.
+                  test.expectEvent(mediaSource.sourceBuffers, "removesourcebuffer", "sourceBuffers");
+                  test.expectEvent(mediaSource, "sourceclose", "mediaSource closing");
+                  mediaElement.src = "";
+              });
+
+              test.waitForExpectedEvents(function()
+              {
+                  assert_equals(mediaSource.readyState, "closed", "mediaSource is closed.");
+
+                  verifySourceBufferLists(mediaSource, []);
+                  test.done();
+              });
+          }, "Test that only 1 removesourcebuffer event fires on each SourceBufferList when the MediaSource closes.");
+
+          mediasource_test(function(test, mediaElement, mediaSource)
+          {
+              var segmentInfo = MediaSourceUtil.SEGMENT_INFO;
+              var sourceBuffer = mediaSource.addSourceBuffer(segmentInfo.type);
+
+              MediaSourceUtil.loadBinaryData(test, segmentInfo.url, function(mediaData)
+              {
+                  // This test only exercises a single active SourceBuffer; covering two
+                  // active SourceBuffers needs demuxed content or multitrack support.
+                  var initSegment = MediaSourceUtil.extractSegmentData(mediaData, segmentInfo.init);
+
+                  test.expectEvent(sourceBuffer, "updateend", "initSegment append ended.");
+                  test.expectEvent(mediaElement, "loadedmetadata", "loadedmetadata done.");
+                  sourceBuffer.appendBuffer(initSegment);
+
+                  test.waitForExpectedEvents(function()
+                  {
+                      assert_equals(mediaSource.sourceBuffers.length, 1, "mediaSource sourceBuffers");
+                      assert_equals(mediaSource.activeSourceBuffers.length, 1, "mediaSource activeSourceBuffers");
+
+                      // Force the media element to close the MediaSource object.
+                      test.expectEvent(mediaSource.sourceBuffers, "removesourcebuffer", "sourcebuffers");
+                      test.expectEvent(mediaSource.activeSourceBuffers, "removesourcebuffer", "activesourcebuffers");
+                      test.expectEvent(mediaSource, "sourceclose", "mediaSource closing");
+                      mediaElement.src = "";
+                  });
+
+                  test.waitForExpectedEvents(function()
+                  {
+                      assert_equals(mediaSource.readyState, "closed", "mediaSource is closed.");
+                      assert_equals(mediaSource.sourceBuffers.length, 0, "mediaSource sourceBuffers");
+                      assert_equals(mediaSource.activeSourceBuffers.length, 0, "mediaSource activeSourceBuffers");
+                      test.done();
+                  });
+              });
+          }, "Test removesourcebuffer event firing on sourceBuffers and activeSourceBuffers when MediaSource closes.");
+
+          mediasource_testafterdataloaded(function(test, mediaElement, mediaSource, segmentInfo, sourceBuffer, mediaData)
+          {
+              // Basic checks
+              assert_equals(mediaSource.sourceBuffers.length, 1, "mediaSource sourceBuffers length");
+              assert_equals(mediaSource.sourceBuffers[0], sourceBuffer, "matching sourceBuffer");
+              assert_not_equals(undefined, null, "null is different from undefined");
+
+              // SourceBufferList's indexed property getter is anonymous. At least ensure no 'item' is defined.
+              assert_equals(mediaSource.sourceBuffers.item, undefined, "'item' is undefined for MediaSource.sourceBuffers");
+
+              // Out-of-range indices should result in undefined.
+              assert_equals(mediaSource.sourceBuffers[1], undefined, "undefined result for out-of-range (+1 index)");
+              assert_equals(mediaSource.sourceBuffers[2], undefined, "undefined result for out-of-range (+2 index)");
+              assert_equals(mediaSource.sourceBuffers[undefined], undefined, "undefined result for out-of-range (undefined index)");
+              assert_equals(mediaSource.sourceBuffers[null], undefined, "undefined result for out-of-range (null index)");
+              assert_equals(mediaSource.sourceBuffers[""], undefined, "undefined result for out-of-range (empty string index)");
+              assert_equals(mediaSource.sourceBuffers["invalid index"], undefined, "undefined result for out-of-range (string index)");
+
+              test.done();
+          }, "Test out-of-range SourceBufferList indexed property getter behavior");
+
+        </script>
+    </body>
+</html>

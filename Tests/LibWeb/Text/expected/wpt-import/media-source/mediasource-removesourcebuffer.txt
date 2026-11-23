@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Test addSourceBuffer(), removeSourceBuffer(), addSourceBuffer() sequence.
+Pass	Test removeSourceBuffer() with null
+Pass	Test calling removeSourceBuffer() twice with the same object.
+Pass	Test calling removeSourceBuffer() for a sourceBuffer belonging to a different mediaSource instance.
+Pass	Test calling removeSourceBuffer() in ended state.
+Pass	Test removesourcebuffer event on activeSourceBuffers.
+Pass	Test abort event when removeSourceBuffer() called while SourceBuffer is updating

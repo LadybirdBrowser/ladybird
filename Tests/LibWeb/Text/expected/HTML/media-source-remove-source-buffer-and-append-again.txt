@@ -1,0 +1,12 @@
+sourceBuffers after removal: 0
+activeSourceBuffers after removal: 0
+audio tracks after removal: 0
+video tracks after removal: 0
+removed tracks keep their state: true true
+media element buffered ranges after removal: 0
+buffered on the removed SourceBuffer throws InvalidStateError
+audio tracks after appending again: 1
+video tracks after appending again: 1
+media element buffered ranges after appending again: 1
+new tracks stay enabled after toggling the removed ones: true true
+video width after toggling the removed track: 854

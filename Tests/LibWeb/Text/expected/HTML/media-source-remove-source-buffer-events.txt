@@ -1,0 +1,17 @@
+updating after remove(): true
+updating after removeSourceBuffer(): false
+mode after removal: sequence
+timestampOffset after removal: 5
+abort at sourceBuffer
+change at sourceBuffer.audioTracks
+change at sourceBuffer.videoTracks
+change at video.audioTracks
+change at video.videoTracks
+removesourcebuffer at mediaSource.activeSourceBuffers
+removesourcebuffer at mediaSource.sourceBuffers
+removetrack at sourceBuffer.audioTracks
+removetrack at sourceBuffer.videoTracks
+removetrack at video.audioTracks
+removetrack at video.videoTracks
+updateend at sourceBuffer
+updatestart at sourceBuffer

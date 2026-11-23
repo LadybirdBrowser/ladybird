@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    // The tracks of a removed SourceBuffer leave playback, so the same media can be appended to a new SourceBuffer,
+    // and toggling the removed tracks does not affect the new ones.
+    asyncTest(done => {
+        function fail(name, error) {
+            println(`FAIL: ${name}: ${error}`);
+            done();
+        }
+
+        function append(sourceBuffer, data) {
+            return new Promise((resolve, reject) => {
+                sourceBuffer.addEventListener("updateend", resolve, { once: true });
+                sourceBuffer.addEventListener("error", () => reject(new Error("error event on SourceBuffer")), { once: true });
+                sourceBuffer.appendBuffer(data);
+            });
+        }
+
+        const mimeType = 'video/webm;codecs="vp9,opus"';
+        const video = document.getElementById("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+
+        mediaSource.addEventListener("sourceopen", async () => {
+            try {
+                const response = await fetch("../../../Assets/test-webm.webm");
+                if (!response.ok) {
+                    fail("fetch", `HTTP ${response.status}`);
+                    return;
+                }
+                const data = new Uint8Array(await response.arrayBuffer());
+
+                const removedSourceBuffer = mediaSource.addSourceBuffer(mimeType);
+                await append(removedSourceBuffer, data);
+                const removedAudioTrack = video.audioTracks[0];
+                const removedVideoTrack = video.videoTracks[0];
+
+                const removalEvents = Promise.all([
+                    new Promise(resolve => mediaSource.sourceBuffers.addEventListener("removesourcebuffer", resolve, { once: true })),
+                    new Promise(resolve => video.audioTracks.addEventListener("removetrack", resolve, { once: true })),
+                    new Promise(resolve => video.videoTracks.addEventListener("removetrack", resolve, { once: true })),
+                ]);
+                mediaSource.removeSourceBuffer(removedSourceBuffer);
+                println(`sourceBuffers after removal: ${mediaSource.sourceBuffers.length}`);
+                println(`activeSourceBuffers after removal: ${mediaSource.activeSourceBuffers.length}`);
+                println(`audio tracks after removal: ${video.audioTracks.length}`);
+                println(`video tracks after removal: ${video.videoTracks.length}`);
+                println(`removed tracks keep their state: ${removedAudioTrack.enabled} ${removedVideoTrack.selected}`);
+                println(`media element buffered ranges after removal: ${video.buffered.length}`);
+                try {
+                    removedSourceBuffer.buffered;
+                    println("buffered on the removed SourceBuffer did not throw");
+                } catch (e) {
+                    println(`buffered on the removed SourceBuffer throws ${e.name}`);
+                }
+                await removalEvents;
+
+                const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+                await append(sourceBuffer, data);
+                println(`audio tracks after appending again: ${video.audioTracks.length}`);
+                println(`video tracks after appending again: ${video.videoTracks.length}`);
+                println(`media element buffered ranges after appending again: ${video.buffered.length}`);
+
+                removedAudioTrack.enabled = false;
+                removedVideoTrack.selected = false;
+                println(`new tracks stay enabled after toggling the removed ones: ${video.audioTracks[0].enabled} ${video.videoTracks[0].selected}`);
+                println(`video width after toggling the removed track: ${video.videoWidth}`);
+
+                done();
+            } catch (e) {
+                fail("sourceopen handler", e);
+            }
+        }, { once: true });
+    });
+</script>
