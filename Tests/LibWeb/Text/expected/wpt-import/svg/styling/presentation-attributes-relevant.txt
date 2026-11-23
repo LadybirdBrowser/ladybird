@@ -1,8 +1,9 @@
 Harness status: OK
 
-Found 65 tests
+Found 68 tests
 
 65 Pass
+3 Fail
 Pass	alignment-baseline presentation attribute supported on a relevant element
 Pass	baseline-shift presentation attribute supported on a relevant element
 Pass	clip-path presentation attribute supported on a relevant element
@@ -33,6 +34,9 @@ Pass	font-weight presentation attribute supported on a relevant element
 Pass	height presentation attribute supported on a relevant element
 Pass	image-rendering presentation attribute supported on a relevant element
 Pass	letter-spacing presentation attribute supported on a relevant element
+Fail	marker-end presentation attribute supported on a relevant element
+Fail	marker-mid presentation attribute supported on a relevant element
+Fail	marker-start presentation attribute supported on a relevant element
 Pass	mask-type presentation attribute supported on a relevant element
 Pass	mask presentation attribute supported on a relevant element
 Pass	opacity presentation attribute supported on a relevant element
