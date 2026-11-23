@@ -2,9 +2,9 @@ Harness status: OK
 
 Found 5 tests
 
-5 Fail
-Fail	Property marker value 'none'
-Fail	Property marker value 'url("https://example.com/")'
-Fail	url values are made absolute
-Fail	Setting a single marker value results in empty marker computed value
-Fail	Setting a single marker value to "none" results in empty marker computed value
+5 Pass
+Pass	Property marker value 'none'
+Pass	Property marker value 'url("https://example.com/")'
+Pass	url values are made absolute
+Pass	Setting a single marker value results in empty marker computed value
+Pass	Setting a single marker value to "none" results in empty marker computed value

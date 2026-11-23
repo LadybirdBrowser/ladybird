@@ -3290,6 +3290,9 @@ fn serialize_shorthand(
         if entries.iter().all(|value| value.data() == first_value) {
             return serialize_style_value(sink, first_value, mode);
         }
+        if shorthand_property == property_id::MARKER {
+            return;
+        }
         let mut first = true;
         for (index, value) in entries.iter().enumerate() {
             let value_sink = sub_sink(value.data());

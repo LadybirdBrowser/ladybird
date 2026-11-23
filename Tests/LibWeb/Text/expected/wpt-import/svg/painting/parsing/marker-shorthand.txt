@@ -2,12 +2,12 @@ Harness status: OK
 
 Found 8 tests
 
-8 Fail
-Fail	e.style['marker'] = "none" should set marker-end
-Fail	e.style['marker'] = "none" should set marker-mid
-Fail	e.style['marker'] = "none" should set marker-start
-Fail	e.style['marker'] = "none" should not set unrelated longhands
-Fail	e.style['marker'] = "url(\"https://example.com/\")" should set marker-end
-Fail	e.style['marker'] = "url(\"https://example.com/\")" should set marker-mid
-Fail	e.style['marker'] = "url(\"https://example.com/\")" should set marker-start
-Fail	e.style['marker'] = "url(\"https://example.com/\")" should not set unrelated longhands
+8 Pass
+Pass	e.style['marker'] = "none" should set marker-end
+Pass	e.style['marker'] = "none" should set marker-mid
+Pass	e.style['marker'] = "none" should set marker-start
+Pass	e.style['marker'] = "none" should not set unrelated longhands
+Pass	e.style['marker'] = "url(\"https://example.com/\")" should set marker-end
+Pass	e.style['marker'] = "url(\"https://example.com/\")" should set marker-mid
+Pass	e.style['marker'] = "url(\"https://example.com/\")" should set marker-start
+Pass	e.style['marker'] = "url(\"https://example.com/\")" should not set unrelated longhands

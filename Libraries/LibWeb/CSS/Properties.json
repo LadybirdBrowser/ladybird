@@ -3839,6 +3839,14 @@
     ],
     "needs-layout-for-getcomputedstyle": true
   },
+  "marker": {
+    "initial": "none",
+    "longhands": [
+      "marker-start",
+      "marker-mid",
+      "marker-end"
+    ]
+  },
   "marker-end": {
     "style-group": "InheritedSVGValues",
     "animation-type": "discrete",

@@ -2,10 +2,9 @@ Harness status: OK
 
 Found 98 tests
 
-96 Pass
-2 Fail
-Fail	'marker' does not support 'none'
-Fail	'marker' does not support 'url(#m1)'
+98 Pass
+Pass	'marker' does not support 'none'
+Pass	'marker' does not support 'url(#m1)'
 Pass	Can set 'marker-start' to CSS-wide keywords: initial
 Pass	Can set 'marker-start' to CSS-wide keywords: inherit
 Pass	Can set 'marker-start' to CSS-wide keywords: unset
