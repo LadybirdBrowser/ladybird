@@ -87,6 +87,7 @@ private:
 
     virtual void create_source_buffer(u64 session_id, u64 source_buffer_id) override;
     virtual void destroy_source_buffer(u64 session_id, u64 source_buffer_id) override;
+    virtual void remove_source_buffer_media_source(u64 session_id, u64 seek_request_id, u64 source_buffer_id) override;
     virtual void set_source_buffer_content_type(u64 session_id, u64 source_buffer_id, String subtype) override;
     virtual void add_to_source_buffer_input(u64 session_id, u64 source_buffer_id, ByteBuffer data) override;
     virtual void run_source_buffer_append(u64 session_id, u64 source_buffer_id, u64 append_generation) override;
