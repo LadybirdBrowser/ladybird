@@ -832,6 +832,7 @@ All supported properties and their default values exposed from CSSStylePropertie
 'margin-right': '8px'
 'marginTop': '8px'
 'margin-top': '8px'
+'marker': 'none'
 'markerEnd': 'none'
 'marker-end': 'none'
 'markerMid': 'none'

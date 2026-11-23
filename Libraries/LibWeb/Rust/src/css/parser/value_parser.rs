@@ -5035,6 +5035,7 @@ fn parse_common_value_shorthand(context: &ParseContext, property: u16, values: &
         property_id::OVERFLOW_CLIP_MARGIN
             | property_id::OVERFLOW_CLIP_MARGIN_BLOCK
             | property_id::OVERFLOW_CLIP_MARGIN_INLINE
+            | property_id::MARKER
     ) {
         return ParseOutcome::NotHandled;
     }
