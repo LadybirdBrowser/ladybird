@@ -139,6 +139,8 @@ public:
     using AddMediaSourcePromise = Core::Promise<AddedTracks, DecoderError>;
     NonnullRefPtr<AddMediaSourcePromise> add_media_source(NonnullRefPtr<MediaStream> const&);
     NonnullRefPtr<AddMediaSourcePromise> add_media_source(NonnullRefPtr<Demuxer> const&);
+    // A source removed while it is still being added is abandoned, and its promise never settles.
+    void remove_media_source(Demuxer const&);
 
     // A live source supplies one track at the current playback position, synchronized with the other live sources.
     NonnullRefPtr<AddMediaSourcePromise> add_live_source(NonnullRefPtr<LiveDemuxer> const&);
@@ -228,6 +230,7 @@ private:
     void check_for_demuxed_duration_change(AK::Duration);
     void dispatch_error(DecoderError&&);
     static void reject_media_source(WeakPlaybackManager, NonnullRefPtr<AddMediaSourcePromise>&&, Core::EventLoop& main_thread_event_loop, DecoderError);
+    bool finish_media_source_addition(AddMediaSourcePromise const&);
     void dispatch_buffered_ranges_change();
 
     template<typename Self>
@@ -295,6 +298,12 @@ private:
     bool m_started { false };
 
     Vector<NonnullRefPtr<Demuxer>> m_demuxers;
+
+    struct MediaSourceBeingAdded {
+        AddMediaSourcePromise const* promise;
+        RefPtr<Demuxer> demuxer;
+    };
+    Vector<MediaSourceBeingAdded> m_media_sources_being_added;
 
     VideoTracks m_video_tracks;
     VideoTrackDatas m_video_track_datas;
