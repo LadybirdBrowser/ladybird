@@ -745,15 +745,16 @@ impl StyleEngine {
         if self.hover_row_moves_images(row) {
             return Some("images the host loads");
         }
-        // TODO: Apply hover changes to marker references and marker contents on the main thread.
+        if self.is_in_svg_resource(node, super::bridge::element_construction_fact::IS_SVG_MARKER_ELEMENT) {
+            return Some("a marker whose instances the host rebuilds");
+        }
         if self.hover_row_moves_svg_references(row) {
             return Some("SVG references the host publishes");
         }
         None
     }
 
-    /// Whether `row` may move what the host publishes of the SVG resources its element's style names: its mask, clip
-    /// path, fill and stroke. Only a paint server or a mask or clip path names one.
+    /// Whether `row` may move a mask, clip path, paint server or marker reference that the host publishes.
     fn hover_row_moves_svg_references(&self, row: &FfiStyleDelta) -> bool {
         use crate::css::computed_value_types::SVG_PAINT_URL;
         use crate::css::computed_value_views::ComputedValuesView;
@@ -764,15 +765,20 @@ impl StyleEngine {
         let Some(new) = view(row.new_style_record) else {
             return true;
         };
+        let markers_changed = |old: ComputedValuesView<'_>| {
+            let old = old.inherited_svg();
+            let new = new.inherited_svg();
+            old.marker_start != new.marker_start || old.marker_mid != new.marker_mid || old.marker_end != new.marker_end
+        };
         // A first style, below an element the host did not display, publishes what the new record names alone.
         if row.old_style_record == 0 {
             let initial = ComputedValuesView::of(self.default_groups().groups());
-            return paints_a_server(new) || initial.mask() != new.mask();
+            return paints_a_server(new) || markers_changed(initial) || initial.mask() != new.mask();
         }
         let Some(old) = view(row.old_style_record) else {
             return true;
         };
-        paints_a_server(old) || paints_a_server(new) || !std::ptr::eq(old.mask(), new.mask())
+        paints_a_server(old) || paints_a_server(new) || markers_changed(old) || !std::ptr::eq(old.mask(), new.mask())
     }
 
     /// Whether `row` moves its element to a record that holds other images than the one it held, which the host loads
