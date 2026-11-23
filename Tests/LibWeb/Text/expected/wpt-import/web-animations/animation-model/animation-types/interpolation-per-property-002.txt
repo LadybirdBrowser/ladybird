@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 441 tests
+Found 453 tests
 
-428 Pass
+440 Pass
 13 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
@@ -63,6 +63,18 @@ Pass	math-style (type: discrete) has testInterpolation function
 Pass	math-style uses discrete animation when animating between "normal" and "compact" with linear easing
 Pass	math-style uses discrete animation when animating between "normal" and "compact" with effect easing
 Pass	math-style uses discrete animation when animating between "normal" and "compact" with keyframe easing
+Pass	marker-end (type: discrete) has testInterpolation function
+Pass	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
+Pass	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
+Pass	marker-end uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
+Pass	marker-mid (type: discrete) has testInterpolation function
+Pass	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
+Pass	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
+Pass	marker-mid uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
+Pass	marker-start (type: discrete) has testInterpolation function
+Pass	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
+Pass	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing
+Pass	marker-start uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with keyframe easing
 Pass	mask (type: discrete) has testInterpolation function
 Pass	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with linear easing
 Pass	mask uses discrete animation when animating between "url("http://localhost/test-1")" and "url("http://localhost/test-2")" with effect easing

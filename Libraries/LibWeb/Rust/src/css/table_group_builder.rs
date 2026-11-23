@@ -2283,8 +2283,13 @@ fn build_inherited_svg_group(
         group_index::INHERITED_SVG,
         &entries,
         |payload: &mut InheritedSVGValues| {
+            let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
+
             payload.fill = lower_svg_paint(values, property_id::FILL, input);
             payload.stroke = lower_svg_paint(values, property_id::STROKE, input);
+            payload.marker_start = retained(property_id::MARKER_START);
+            payload.marker_mid = retained(property_id::MARKER_MID);
+            payload.marker_end = retained(property_id::MARKER_END);
             payload.stroke_dasharray = RetainedComputedSvgDashList::from_vec(dashes);
             payload.stroke_dashoffset = lower_svg_length_percentage_or_number(values, property_id::STROKE_DASHOFFSET);
             payload.stroke_width = lower_svg_length_percentage_or_number(values, property_id::STROKE_WIDTH);

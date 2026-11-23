@@ -3684,11 +3684,12 @@ const PAYLOAD_TYPED_LONGHANDS: [(u16, usize, usize, u8); 18] = {
 
 /// The longhands whose computed value a handle of their group's payload holds as it is, by the
 /// handle's offset: the group's values keep no second copy of them.
-const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 61] = {
+const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 64] = {
     use crate::css::computed_value_types::{BackgroundValues, EffectsValues, FontValues, MaskValues, SVGResetValues};
     use crate::css::property_metadata::property_id as p;
     use std::mem::offset_of;
     let font = group_index::FONT;
+    let inherited_svg = group_index::INHERITED_SVG;
     let background = group_index::BACKGROUND;
     let mask = group_index::MASK;
     let effects = group_index::EFFECTS;
@@ -3744,6 +3745,13 @@ const PAYLOAD_HANDLE_LONGHANDS: [(u16, usize, usize); 61] = {
             background,
             offset_of!(BackgroundValues, background_size),
         ),
+        (
+            p::MARKER_START,
+            inherited_svg,
+            offset_of!(InheritedSVGValues, marker_start),
+        ),
+        (p::MARKER_MID, inherited_svg, offset_of!(InheritedSVGValues, marker_mid)),
+        (p::MARKER_END, inherited_svg, offset_of!(InheritedSVGValues, marker_end)),
         (p::MASK_IMAGE, mask, offset_of!(MaskValues, mask_image)),
         (p::MASK_TYPE, mask, offset_of!(MaskValues, mask_type)),
         (p::CLIP_PATH, mask, offset_of!(MaskValues, clip_path)),
@@ -6282,6 +6290,9 @@ impl InheritedSVGValues {
         Self {
             fill: Self::initial_paint(1, 0xff00_0000),
             stroke: Self::initial_paint(0, 0),
+            marker_start: initial(property_id::MARKER_START),
+            marker_mid: initial(property_id::MARKER_MID),
+            marker_end: initial(property_id::MARKER_END),
             fill_rule: 0,
             clip_rule: 0,
             fill_opacity: 1.0,

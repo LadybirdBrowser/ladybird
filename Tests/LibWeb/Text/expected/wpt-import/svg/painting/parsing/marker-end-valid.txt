@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Fail
-Fail	e.style['marker-end'] = "none" should set the property value
-Fail	e.style['marker-end'] = "url(\"https://example.com/\")" should set the property value
+2 Pass
+Pass	e.style['marker-end'] = "none" should set the property value
+Pass	e.style['marker-end'] = "url(\"https://example.com/\")" should set the property value

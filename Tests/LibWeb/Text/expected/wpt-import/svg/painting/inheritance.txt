@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 38 tests
 
-32 Pass
-6 Fail
+38 Pass
 Pass	Property fill has initial value rgb(0, 0, 0)
 Pass	Property fill inherits
 Pass	Property fill-rule has initial value nonzero
@@ -26,12 +25,12 @@ Pass	Property stroke-dasharray has initial value none
 Pass	Property stroke-dasharray inherits
 Pass	Property stroke-dashoffset has initial value 0px
 Pass	Property stroke-dashoffset inherits
-Fail	Property marker-start has initial value none
-Fail	Property marker-start inherits
-Fail	Property marker-mid has initial value none
-Fail	Property marker-mid inherits
-Fail	Property marker-end has initial value none
-Fail	Property marker-end inherits
+Pass	Property marker-start has initial value none
+Pass	Property marker-start inherits
+Pass	Property marker-mid has initial value none
+Pass	Property marker-mid inherits
+Pass	Property marker-end has initial value none
+Pass	Property marker-end inherits
 Pass	Property paint-order has initial value normal
 Pass	Property paint-order inherits
 Pass	Property color-interpolation has initial value srgb

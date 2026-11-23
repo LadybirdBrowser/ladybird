@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 359 tests
+Found 368 tests
 
-349 Pass
+358 Pass
 10 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testAccumulation function
@@ -54,6 +54,15 @@ Pass	math-shift: "normal" onto "compact"
 Pass	math-style (type: discrete) has testAccumulation function
 Pass	math-style: "compact" onto "normal"
 Pass	math-style: "normal" onto "compact"
+Pass	marker-end (type: discrete) has testAccumulation function
+Pass	marker-end: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
+Pass	marker-end: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
+Pass	marker-mid (type: discrete) has testAccumulation function
+Pass	marker-mid: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
+Pass	marker-mid: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
+Pass	marker-start (type: discrete) has testAccumulation function
+Pass	marker-start: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
+Pass	marker-start: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
 Pass	mask (type: discrete) has testAccumulation function
 Pass	mask: "url("http://localhost/test-2")" onto "url("http://localhost/test-1")"
 Pass	mask: "url("http://localhost/test-1")" onto "url("http://localhost/test-2")"
