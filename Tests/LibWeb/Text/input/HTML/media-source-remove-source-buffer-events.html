@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    // Removing a SourceBuffer while it removes a range aborts the removal, takes its tracks out of both the
+    // SourceBuffer's lists and the media element's, and leaves its attributes readable.
+    asyncTest(done => {
+        function fail(name, error) {
+            println(`FAIL: ${name}: ${error}`);
+            done();
+        }
+
+        const video = document.getElementById("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+
+        mediaSource.addEventListener("sourceopen", async () => {
+            try {
+                const response = await fetch("../../../Assets/test-webm.webm");
+                if (!response.ok) {
+                    fail("fetch", `HTTP ${response.status}`);
+                    return;
+                }
+                const data = new Uint8Array(await response.arrayBuffer());
+
+                const sourceBuffer = mediaSource.addSourceBuffer('video/webm;codecs="vp9,opus"');
+                await new Promise((resolve, reject) => {
+                    sourceBuffer.addEventListener("updateend", resolve, { once: true });
+                    sourceBuffer.addEventListener("error", () => reject(new Error("error event on SourceBuffer")), { once: true });
+                    sourceBuffer.appendBuffer(data);
+                });
+                sourceBuffer.mode = "sequence";
+                sourceBuffer.timestampOffset = 5;
+
+                const events = [];
+                const record = (label, target, ...names) => {
+                    for (const name of names)
+                        target.addEventListener(name, () => events.push(`${name} at ${label}`));
+                };
+                record("sourceBuffer", sourceBuffer, "updatestart", "update", "updateend", "abort", "error");
+                record("sourceBuffer.audioTracks", sourceBuffer.audioTracks, "removetrack", "change");
+                record("sourceBuffer.videoTracks", sourceBuffer.videoTracks, "removetrack", "change");
+                record("video.audioTracks", video.audioTracks, "removetrack", "change");
+                record("video.videoTracks", video.videoTracks, "removetrack", "change");
+                record("mediaSource.sourceBuffers", mediaSource.sourceBuffers, "removesourcebuffer");
+                record("mediaSource.activeSourceBuffers", mediaSource.activeSourceBuffers, "removesourcebuffer");
+
+                const sourceBuffersEmptied = new Promise(resolve => mediaSource.sourceBuffers.addEventListener("removesourcebuffer", resolve, { once: true }));
+                sourceBuffer.remove(0, 1);
+                println(`updating after remove(): ${sourceBuffer.updating}`);
+                mediaSource.removeSourceBuffer(sourceBuffer);
+                println(`updating after removeSourceBuffer(): ${sourceBuffer.updating}`);
+                println(`mode after removal: ${sourceBuffer.mode}`);
+                println(`timestampOffset after removal: ${sourceBuffer.timestampOffset}`);
+
+                await sourceBuffersEmptied;
+                // Leave time for a range removal that was not aborted to report its completion.
+                await new Promise(resolve => setTimeout(resolve, 100));
+                for (const event of events.sort())
+                    println(event);
+                done();
+            } catch (e) {
+                fail("sourceopen handler", e);
+            }
+        }, { once: true });
+    });
+</script>

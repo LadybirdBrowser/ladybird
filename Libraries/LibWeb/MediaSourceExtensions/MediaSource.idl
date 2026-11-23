@@ -30,7 +30,7 @@ interface MediaSource : EventTarget {
     static readonly attribute boolean canConstructInDedicatedWorker;
 
     SourceBuffer addSourceBuffer(DOMString type);
-    [FIXME] undefined removeSourceBuffer(SourceBuffer sourceBuffer);
+    undefined removeSourceBuffer(SourceBuffer sourceBuffer);
     [ImplementedAs=end_of_stream] undefined endOfStream(optional EndOfStreamError error);
     undefined setLiveSeekableRange(double start, double end);
     undefined clearLiveSeekableRange();

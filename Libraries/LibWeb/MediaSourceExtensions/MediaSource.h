@@ -65,6 +65,7 @@ public:
     GC::Ptr<WebIDL::CallbackType> onsourceclose();
 
     WebIDL::ExceptionOr<GC::Ref<SourceBuffer>> add_source_buffer(Utf16String const& type);
+    WebIDL::ExceptionOr<void> remove_source_buffer(GC::Ref<SourceBuffer>);
 
     WebIDL::ExceptionOr<void> end_of_stream(Optional<EndOfStreamError> const& error = {});
 
