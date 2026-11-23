@@ -2688,7 +2688,7 @@ impl<'a> Planner<'a> {
         if svg_attributes.is_graphics_element {
             // NB: The box of an SVG resource a graphics element references is built again with the element's list.
             let in_unit_list = std::mem::take(&mut self.in_unit_list);
-            self.plan_svg_resources(element, node, *svg_attributes);
+            self.plan_svg_resources(element, node, svg_attributes.style_references);
             self.in_unit_list = in_unit_list;
         }
         if can_have_children && !children_are_discarded && !self.has_svg_root && !plans_window {
@@ -2742,7 +2742,8 @@ impl<'a> Planner<'a> {
             let atom = self
                 .arena
                 .style_node_svg_attribute_facts(element)
-                .clip_path_reference_atom;
+                .style_references
+                .clip_path;
             self.plan_css_box_clip_path(element, node, atom);
         }
         if has_style_containment {
@@ -2924,7 +2925,7 @@ impl<'a> Planner<'a> {
         &mut self,
         referrer: StyleNodeID,
         node: NodeSlotId,
-        svg_attributes: crate::layout::svg_formatting_context::FfiSvgAttributeFacts,
+        references: crate::layout::svg_formatting_context::FfiSvgStyleReferences,
     ) {
         let reference = |atom, required_fact: u32| {
             self.arena
@@ -2932,24 +2933,12 @@ impl<'a> Planner<'a> {
                 .filter(|&resolved| self.engine.element_adjustment_facts(resolved) & required_fact != 0)
         };
         let masks = [
-            reference(
-                svg_attributes.mask_reference_atom,
-                element_adjustment_fact::IS_SVG_MASK_ELEMENT,
-            ),
-            reference(
-                svg_attributes.clip_path_reference_atom,
-                element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT,
-            ),
+            reference(references.mask, element_adjustment_fact::IS_SVG_MASK_ELEMENT),
+            reference(references.clip_path, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT),
         ];
         let patterns = [
-            reference(
-                svg_attributes.fill_reference_atom,
-                element_adjustment_fact::IS_SVG_PATTERN_ELEMENT,
-            ),
-            reference(
-                svg_attributes.stroke_reference_atom,
-                element_adjustment_fact::IS_SVG_PATTERN_ELEMENT,
-            ),
+            reference(references.fill, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT),
+            reference(references.stroke, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT),
         ];
         for resource in masks.into_iter().flatten() {
             self.plan_svg_mask_or_clip_path(referrer, node, resource);
