@@ -139,7 +139,9 @@ void MediaSource::detach_from_media_element(Badge<HTML::HTMLMediaElement>)
     // 3. Set the readyState attribute to "closed".
     m_ready_state = ReadyState::Closed;
 
-    // FIXME: 4. If this is a ManagedMediaSource, then set streaming attribute to false.
+    // FIXME: 4. If this is a ManagedMediaSource and its streaming attribute is true, then run the following steps:
+    //           1. Set streaming attribute to false.
+    //           2. Queue a task to fire an event named endstreaming at the ManagedMediaSource.
 
     // 5. Update duration to NaN.
     m_duration = NAN;

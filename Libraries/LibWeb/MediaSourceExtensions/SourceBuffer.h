@@ -144,6 +144,12 @@ private:
     // https://w3c.github.io/media-source/#dfn-first-initialization-segment-received-flag
     bool m_first_initialization_segment_received { false };
 
+    // https://w3c.github.io/media-source/#dfn-audio-track-added-flag
+    bool m_audio_track_added { false };
+
+    // https://w3c.github.io/media-source/#dfn-video-track-added-flag
+    bool m_video_track_added { false };
+
     // https://w3c.github.io/media-source/#dom-sourcebuffer-audiotracks
     GC::Ref<HTML::AudioTrackList> m_audio_tracks;
 
