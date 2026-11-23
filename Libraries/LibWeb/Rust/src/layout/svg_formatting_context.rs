@@ -346,6 +346,19 @@ pub enum FfiSvgMarkerUnits {
     UserSpaceOnUse,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C, u8)]
+pub enum FfiSvgMarkerOrientation {
+    // The C++ bridge value-initializes marker facts to a fixed angle of zero.
+    Angle { radians: f32 } = 0,
+}
+
+impl Default for FfiSvgMarkerOrientation {
+    fn default() -> Self {
+        Self::Angle { radians: 0.0 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct FfiSvgMarkerAttributes {
@@ -354,6 +367,7 @@ pub struct FfiSvgMarkerAttributes {
     pub ref_x: FfiSvgLengthValue,
     pub ref_y: FfiSvgLengthValue,
     pub units: FfiSvgMarkerUnits,
+    pub orientation: FfiSvgMarkerOrientation,
 }
 
 /// The SVG attributes one element parses, as the document last published them under
@@ -536,6 +550,7 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: FfiSvgAttributeFacts = FfiSvgAttri
             ref_x: NO_LENGTH,
             ref_y: NO_LENGTH,
             units: FfiSvgMarkerUnits::StrokeWidth,
+            orientation: FfiSvgMarkerOrientation::Angle { radians: 0.0 },
         }
     },
 };
@@ -2070,9 +2085,12 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
-    fn marker_transform(&self, host: Node, marker: Node) -> libgfx_rust::AffineTransform {
-        // TODO: Rotate the marker by its fixed orient angle.
-        let attributes = self.svg_attributes(marker);
+    fn marker_transform(
+        &self,
+        host: Node,
+        marker: Node,
+        attributes: &FfiSvgAttributeFacts,
+    ) -> libgfx_rust::AffineTransform {
         // If 'markerUnits' equals 'strokeWidth', then the temporary new user coordinate system is the result of
         // scaling the current user coordinate system by the current value of property stroke-width.
         // If 'markerUnits' equals 'userSpaceOnUse', then no extra scale transformation is applied.
@@ -2111,7 +2129,9 @@ impl<'pass> SvgFormattingContext<'pass> {
             let marker = self.run.pass.children(shape).find(|&child| {
                 self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
             })?;
-            Some((marker, self.marker_transform(shape, marker)))
+            let marker_attributes = self.svg_attributes(marker);
+            let transform = self.marker_transform(shape, marker, marker_attributes);
+            Some((marker, transform, marker_attributes.marker.orientation))
         });
 
         if markers.iter().all(|marker| marker.is_none()) {
@@ -2132,7 +2152,13 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         let mut placements = Vec::new();
         let mut place = |marker, vertex: FloatPoint| {
-            if let Some((marker, viewport_transform)) = marker {
+            if let Some((marker, viewport_transform, orientation)) = marker {
+                // The axes of the temporary new user coordinate system are aligned according to the ‘orient’
+                // attribute on the ‘marker’ element.
+                // FIXME: Resolve 'auto' and 'auto-start-reverse' from the direction of the path at each vertex.
+                let FfiSvgMarkerOrientation::Angle { radians } = orientation;
+                let rotation = libgfx_rust::rotation_matrix([0.0, 0.0, 1.0], radians).extract_2d_affine();
+                let viewport_transform = libgfx_rust::multiply_affine(rotation, viewport_transform);
                 placements.push(fragment_tree::SvgMarkerPlacement {
                     marker,
                     viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
