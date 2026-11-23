@@ -160,6 +160,13 @@ bool publish_svg_style_references(DOM::Element& element, CSS::InstalledStyle con
     return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
 }
 
+void RustFFI::web_svg_set_referenced_marker_ids(DOM::Node const* element, uintptr_t start, uintptr_t mid, uintptr_t end)
+{
+    auto id = [](uintptr_t raw) { return raw ? Utf16FlyString::from_raw(raw) : Utf16FlyString {}; };
+    auto& svg_element = const_cast<SVG::SVGElement&>(as<SVG::SVGElement>(*element));
+    svg_element.set_referenced_marker_ids({ id(start), id(mid), id(end) });
+}
+
 void publish_pseudo_element_clip_path_references(DOM::Element& element)
 {
     VERIFY(element.style_node_id() != 0);

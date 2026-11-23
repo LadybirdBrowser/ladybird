@@ -1457,6 +1457,7 @@ public:
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
+    void update_svg_marker_references(Badge<SVG::SVGElement>, Element& referrer, Array<Utf16FlyString, 3> const& previous_marker_ids, Array<Utf16FlyString, 3> const& current_marker_ids);
     void register_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement&);
     void unregister_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement&);
     void republish_svg_patterns_inheriting_from(Utf16FlyString const& id);
@@ -1825,6 +1826,7 @@ private:
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
+    void svg_resource_id_changed(Utf16FlyString const&);
     void republish_svg_patterns_inheriting_from(Utf16FlyString const& id, HashTable<SVG::SVGPatternElement const*>& republished);
     void rebuild_css_box_clip_path_referrers(Utf16FlyString const& id);
 
@@ -2127,6 +2129,7 @@ private:
     // removal. This lets SVG elements notify interested use elements about mutations without traversing the entire
     // document. Not visited: registered elements are connected and thus kept alive by the tree.
     SVG::SVGUseElement::DocumentUseElementList m_svg_use_elements;
+    HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_svg_marker_referrers;
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress
     bool m_iframe_load_in_progress { false };

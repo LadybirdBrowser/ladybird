@@ -10,6 +10,7 @@
 use crate::css::computed_value_types::{ComputedSvgPaint, SVG_PAINT_URL};
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::style::host_atoms;
+use crate::css::style::index::StyleAtomID;
 use crate::css::style_value::{RetainedString, StyleValueData};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -21,6 +22,11 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    /// Records the marker IDs the connected element references, borrowed for the call.
+    fn web_svg_set_referenced_marker_ids(element: &NodeCell, start: usize, mid: usize, end: usize);
+}
 
 /// The URL `value` holds, where it is a `url()`.
 fn url_of(value: &StyleValueData) -> Option<&RetainedString> {
@@ -153,7 +159,22 @@ fn style_reference_atoms(host: &DocumentHost, element: NodeRef, style: Option<Co
     if !class_id.is_a(NodeClassId::SVGGraphicsElement) {
         return [0; 7];
     }
-    style_reference_urls(style, is_markable(class_id)).map(|url| reference_fragment_atom(host, url))
+    let markable = is_markable(class_id);
+    let atoms = style_reference_urls(style, markable).map(|url| reference_fragment_atom(host, url));
+    if markable && element.is_connected() {
+        // NB: Keep clients of unresolved IDs too, so inserting the first matching marker rebuilds its clients.
+        let [.., start, mid, end] = atoms;
+        let [start, mid, end] = [start, mid, end].map(|atom| match atom {
+            0 => 0,
+            _ => host
+                .style_atoms()
+                .local_raw_of(StyleAtomID(atom))
+                .expect("marker IDs are interned from fly strings"),
+        });
+        // SAFETY: The element is live and the host retains the interned names for the duration of the call.
+        unsafe { web_svg_set_referenced_marker_ids(element.cell(), start, mid, end) };
+    }
+    atoms
 }
 
 /// Whether the resources the styles `old` and `new` of an SVG element name differ.

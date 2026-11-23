@@ -40,6 +40,7 @@ public:
     void publish_svg_attribute_facts();
 
     bool is_resource_element() const;
+    void set_referenced_marker_ids(Array<Utf16FlyString, 3> const&);
     bool is_referenceable_in_display_none_subtree() const;
 
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
