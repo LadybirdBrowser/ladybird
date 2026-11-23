@@ -338,10 +338,18 @@ pub struct FfiSvgViewportFacts {
     pub view_box_aspect_ratio_denominator: CssPixels,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SvgMarkerUnits {
+    #[default]
+    StrokeWidth,
+    UserSpaceOnUse,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct SvgMarkerAttributes {
     pub width: FfiSvgLengthValue,
     pub height: FfiSvgLengthValue,
+    pub units: SvgMarkerUnits,
 }
 
 /// The SVG attributes one element parses, as the document last published them under
@@ -526,6 +534,7 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
         SvgMarkerAttributes {
             width: NO_LENGTH,
             height: NO_LENGTH,
+            units: SvgMarkerUnits::StrokeWidth,
         }
     },
 };
@@ -2020,6 +2029,22 @@ impl<'pass> SvgFormattingContext<'pass> {
             .path(attributes, self.style(node), || self.run.pass.arena().svg_points(node))
     }
 
+    // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
+    fn marker_transform(&self, host: Node, marker: Node) -> libgfx_rust::AffineTransform {
+        let attributes = self.svg_attributes(marker);
+        // If 'markerUnits' equals 'strokeWidth', then the temporary new user coordinate system is the result of
+        // scaling the current user coordinate system by the current value of property stroke-width.
+        // If 'markerUnits' equals 'userSpaceOnUse', then no extra scale transformation is applied.
+        let scale = match attributes.marker.units {
+            SvgMarkerUnits::StrokeWidth => {
+                // FIXME: Account for vector-effect: non-scaling-stroke when sizing strokeWidth markers.
+                self.stroke_width(self.style(host).inherited_svg())
+            }
+            SvgMarkerUnits::UserSpaceOnUse => 1.0,
+        };
+        libgfx_rust::AffineTransform::identity().scaled(scale, scale)
+    }
+
     /// The markers placed at a shape's vertices, in its user coordinate system.
     fn svg_marker_placements(
         &self,
@@ -2047,7 +2072,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             let marker = self.run.pass.children(shape).find(|&child| {
                 self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
             })?;
-            Some((marker, libgfx_rust::AffineTransform::identity()))
+            Some((marker, self.marker_transform(shape, marker)))
         });
 
         if markers.iter().all(|marker| marker.is_none()) {

@@ -10,9 +10,12 @@
 use crate::dom::element::Element;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::strings::units_equal_ascii;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::layout::svg_formatting_context::{FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts};
+use crate::layout::svg_formatting_context::{
+    FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts, SvgMarkerUnits,
+};
 use crate::svg::attribute_parser::parse_svg_units;
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
 use crate::svg::text::parse_length;
@@ -95,6 +98,13 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttribut
             // https://svgwg.org/svg2-draft/painting.html#MarkerElement
             facts.marker.width = marker_length(element, "markerWidth", 3.0);
             facts.marker.height = marker_length(element, "markerHeight", 3.0);
+            facts.marker.units = if attribute_in_no_namespace(element, "markerUnits")
+                .is_some_and(|value| units_equal_ascii(value.units(), "userSpaceOnUse"))
+            {
+                SvgMarkerUnits::UserSpaceOnUse
+            } else {
+                SvgMarkerUnits::StrokeWidth
+            };
         }
         NodeClassId::SVGClipPathElement => facts.content_units = clip_path_units(element),
         _ => {}

@@ -315,7 +315,11 @@ impl<O: Observer> PaintRecorder<'_, O> {
         for placement in placements {
             let marker = placement.marker;
 
-            if crate::painting::paintable_geometry::svg_marker_viewport(self.source, marker).is_empty() {
+            // https://drafts.csswg.org/css-transforms-1/#transform-function-lists
+            // NB: With markerUnits="strokeWidth", a zero stroke-width makes the placement transform non-invertible.
+            if crate::painting::paintable_geometry::svg_marker_viewport(self.source, marker).is_empty()
+                || placement.viewport_to_host.determinant() == 0.0
+            {
                 continue;
             }
 
