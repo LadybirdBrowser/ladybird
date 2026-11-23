@@ -1023,6 +1023,7 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
                         SVG::AttributeNames::markerUnits,
                         SVG::AttributeNames::refX,
                         SVG::AttributeNames::refY,
+                        SVG::AttributeNames::orient,
                         SVG::AttributeNames::x1,
                         SVG::AttributeNames::y1,
                         SVG::AttributeNames::x2,
