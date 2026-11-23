@@ -745,6 +745,9 @@ impl StyleEngine {
         if self.hover_row_moves_images(row) {
             return Some("images the host loads");
         }
+        if self.is_in_svg_resource(node, super::bridge::element_construction_fact::IS_SVG_MARKER_ELEMENT) {
+            return Some("marker content the host restyles under every reference");
+        }
         if self.hover_row_moves_svg_references(row) {
             return Some("SVG references the host publishes");
         }
