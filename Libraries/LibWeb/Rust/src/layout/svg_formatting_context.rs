@@ -337,11 +337,21 @@ pub struct FfiSvgStyleReferences {
     pub marker_end: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum FfiSvgMarkerUnits {
+    #[default]
+    StrokeWidth,
+    UserSpaceOnUse,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct FfiSvgMarkerAttributes {
     pub width: FfiSvgLengthValue,
     pub height: FfiSvgLengthValue,
+    pub units: FfiSvgMarkerUnits,
 }
 
 /// The SVG attributes one element parses, as the document last published them under
@@ -521,6 +531,7 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: FfiSvgAttributeFacts = FfiSvgAttri
         FfiSvgMarkerAttributes {
             width: NO_LENGTH,
             height: NO_LENGTH,
+            units: FfiSvgMarkerUnits::StrokeWidth,
         }
     },
 };
@@ -2019,12 +2030,21 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
-    fn marker_transform() -> libgfx_rust::AffineTransform {
+    fn marker_transform(&self, host: Node, marker: Node) -> libgfx_rust::AffineTransform {
         // TODO: Place the marker's reference point (refX, refY) at the vertex.
         // TODO: Rotate the marker by its fixed orient angle.
-        // TODO: Scale by the stroke width for markerUnits="strokeWidth", the SVG default.
+        let attributes = self.svg_attributes(marker);
+        // If 'markerUnits' equals 'strokeWidth', then the temporary new user coordinate system is the result of
+        // scaling the current user coordinate system by the current value of property stroke-width.
         // If 'markerUnits' equals 'userSpaceOnUse', then no extra scale transformation is applied.
-        libgfx_rust::AffineTransform::identity()
+        let scale = match attributes.marker.units {
+            FfiSvgMarkerUnits::StrokeWidth => {
+                // FIXME: Account for vector-effect: non-scaling-stroke when sizing strokeWidth markers.
+                self.stroke_width(self.style(host).inherited_svg())
+            }
+            FfiSvgMarkerUnits::UserSpaceOnUse => 1.0,
+        };
+        libgfx_rust::AffineTransform::identity().scaled(scale, scale)
     }
 
     /// The markers placed at a shape's vertices, in its user coordinate system.
@@ -2049,7 +2069,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             let marker = self.run.pass.children(shape).find(|&child| {
                 self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
             })?;
-            Some((marker, Self::marker_transform()))
+            Some((marker, self.marker_transform(shape, marker)))
         });
 
         if markers.iter().all(|marker| marker.is_none()) {
