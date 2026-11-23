@@ -22,5 +22,12 @@
         println(`Inherited marker references: ${resources()}`);
         shape.style.markerMid = "url(#b)";
         println(`Retargeting marker-mid: ${resources()}`);
+        const marker = document.getElementById("b");
+        marker.insertAdjacentHTML("beforebegin", '<g id="b"></g>');
+        println(`An earlier non-marker takes the ID: ${resources()}`);
+        marker.previousElementSibling.remove();
+        println(`Removing the earlier element restores the marker: ${resources()}`);
+        marker.id = "renamed";
+        println(`Renaming the referenced marker: ${resources()}`);
     });
 </script>

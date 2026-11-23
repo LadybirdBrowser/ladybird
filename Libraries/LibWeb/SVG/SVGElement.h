@@ -53,6 +53,7 @@ public:
     void publish_svg_attribute_facts();
 
     bool is_resource_element() const;
+    void set_referenced_marker_ids(Array<Utf16FlyString, 3> const&);
     bool is_referenceable_in_display_none_subtree() const;
 
     GC::Ref<SVGAnimatedLength> svg_animated_length_for_attribute(Utf16FlyString const&, SVGLength::Directionality, SVGLengthValue default_value);

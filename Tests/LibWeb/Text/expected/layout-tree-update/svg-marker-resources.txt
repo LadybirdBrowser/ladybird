@@ -1,2 +1,5 @@
 Inherited marker references: a
 Retargeting marker-mid: a,b
+An earlier non-marker takes the ID: a
+Removing the earlier element restores the marker: a,b
+Renaming the referenced marker: a

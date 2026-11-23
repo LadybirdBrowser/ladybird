@@ -48,6 +48,7 @@ struct SVGElement::RareData final : DOM::Element::RareData {
         visitor.visit(corresponding_element);
     }
 
+    Array<Utf16FlyString, 3> referenced_marker_ids;
     GC::Ptr<SVGElement> corresponding_element;
 
     // https://svgwg.org/svg2-draft/struct.html#TermElementInstance
@@ -494,6 +495,17 @@ bool SVGElement::describes_svg_paint_resource() const
     return false;
 }
 
+void SVGElement::set_referenced_marker_ids(Array<Utf16FlyString, 3> const& ids)
+{
+    if (!rare_data() && ids == Array<Utf16FlyString, 3> {})
+        return;
+    auto& previous = static_cast<RareData&>(ensure_rare_data()).referenced_marker_ids;
+    if (ids != previous) {
+        document().update_svg_marker_references({}, *this, previous, ids);
+        previous = ids;
+    }
+}
+
 bool SVGElement::is_resource_element() const
 {
     return is_svg_marker_element() || is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
@@ -601,6 +613,7 @@ void SVGElement::invalidate_element_instances(ElementInstancesToInvalidate eleme
 void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
+    set_referenced_marker_ids({});
     note_svg_paint_resource_description_may_have_changed();
 
     auto is_use_element_shadow_root = [](Node& node) {
