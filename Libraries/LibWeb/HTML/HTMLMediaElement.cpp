@@ -2288,14 +2288,32 @@ void HTMLMediaElement::handle_data_request(Optional<u64> offset)
 
 void HTMLMediaElement::set_audio_track_enabled(Badge<AudioTrack>, GC::Ptr<HTML::AudioTrack> audio_track, bool enabled)
 {
+    update_playback_of_audio_track(*audio_track, enabled);
+}
+
+void HTMLMediaElement::add_audio_track(AudioTrack& audio_track)
+{
+    m_audio_tracks->add_track(audio_track);
+    if (audio_track.enabled())
+        update_playback_of_audio_track(audio_track, true);
+}
+
+void HTMLMediaElement::remove_audio_track(AudioTrack& audio_track)
+{
+    if (m_audio_tracks->remove_track(audio_track) && audio_track.enabled())
+        update_playback_of_audio_track(audio_track, false);
+}
+
+void HTMLMediaElement::update_playback_of_audio_track(AudioTrack const& audio_track, bool enabled)
+{
     if (!m_playback_manager)
         return;
 
-    if (m_playback_manager->audio_tracks().contains_slow(audio_track->track_in_playback_manager())) {
+    if (m_playback_manager->audio_tracks().contains_slow(audio_track.track_in_playback_manager())) {
         if (enabled)
-            m_playback_manager->enable_an_audio_track(audio_track->track_in_playback_manager());
+            m_playback_manager->enable_an_audio_track(audio_track.track_in_playback_manager());
         else
-            m_playback_manager->disable_an_audio_track(audio_track->track_in_playback_manager());
+            m_playback_manager->disable_an_audio_track(audio_track.track_in_playback_manager());
         stop_suspending_the_download_after_a_track_change();
     }
 
@@ -2419,6 +2437,29 @@ void HTMLMediaElement::release_active_video_sink()
 }
 
 void HTMLMediaElement::set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML::VideoTrack> video_track)
+{
+    select_video_track(video_track);
+}
+
+void HTMLMediaElement::add_video_track(VideoTrack& video_track)
+{
+    m_video_tracks->add_track(video_track);
+    if (video_track.selected())
+        select_video_track(video_track);
+}
+
+void HTMLMediaElement::remove_video_track(VideoTrack& video_track)
+{
+    if (!m_video_tracks->remove_track(video_track) || m_selected_video_track.ptr() != &video_track)
+        return;
+    // Each SourceBuffer selects its own first video track, so another track in the list may still be selected.
+    GC::Ptr<VideoTrack> still_selected_track;
+    if (auto index = m_video_tracks->selected_index(); index != -1)
+        still_selected_track = m_video_tracks->item(index);
+    select_video_track(still_selected_track);
+}
+
+void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
 {
     if (!m_playback_manager)
         return;
@@ -2668,7 +2709,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         });
         if (video_track) {
             auto was_selected = video_track->selected();
-            self.m_video_tracks->remove_track(*video_track);
+            self.remove_video_track(*video_track);
 
             // 2. Fire an event named removetrack at the media element's aforementioned AudioTrackList or VideoTrackList
             //    object, using TrackEvent, with the track attribute initialized to the AudioTrack or VideoTrack object
@@ -2692,7 +2733,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         });
         if (!audio_track)
             return;
-        self.m_audio_tracks->remove_track(*audio_track);
+        self.remove_audio_track(*audio_track);
         self.m_audio_tracks->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
     }));
 }
