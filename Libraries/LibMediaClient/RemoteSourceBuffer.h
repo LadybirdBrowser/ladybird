@@ -31,12 +31,11 @@ public:
     ~RemoteSourceBuffer();
 
     u64 id() const { return m_id; }
+    // The playback manager this source buffer was created for, until it is destroyed.
+    RemotePlaybackManager* playback_manager() const { return m_playback_manager; }
 
     Media::MediaSourceExtensions::PublishedState const& published_state() const { return m_published_state; }
     Media::DemuxerScanState scan_state() const;
-
-    Vector<Media::Track> const& audio_tracks() const { return m_audio_tracks; }
-    Vector<Media::Track> const& video_tracks() const { return m_video_tracks; }
 
     void set_content_type_subtype(StringView subtype);
 
@@ -91,8 +90,6 @@ private:
     Media::MediaSourceExtensions::PublishedState m_published_state;
     // Whether the end of the stream has been reached is decided here, so it takes effect on the ranges at once.
     bool m_reached_end_of_stream { false };
-    Vector<Media::Track> m_audio_tracks;
-    Vector<Media::Track> m_video_tracks;
     Optional<ByteBuffer> m_pending_append;
     Optional<u64> m_append_generation_awaiting_outcome;
 };

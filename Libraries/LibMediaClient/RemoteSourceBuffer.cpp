@@ -189,8 +189,6 @@ void RemoteSourceBuffer::duration_received(Badge<RemotePlaybackManager>, double 
 
 void RemoteSourceBuffer::first_initialization_segment_received(Badge<RemotePlaybackManager>, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Vector<Media::Track> text_tracks)
 {
-    m_audio_tracks = audio_tracks;
-    m_video_tracks = video_tracks;
     if (on_first_initialization_segment_received)
         on_first_initialization_segment_received(move(audio_tracks), move(video_tracks), move(text_tracks));
 }

@@ -207,7 +207,7 @@ void PlaybackSession::add_source_buffer_demuxer(u64 source_buffer_id, u64 instan
     m_manager->add_media_source(demuxer)
         ->when_resolved([this, source_buffer_id, instance_id](Media::PlaybackManager::AddedTracks& added_tracks) {
             // A source buffer's ranges reach the renderer with each append or removal that it completes.
-            m_connection.async_playback_session_media_source_added(m_id, {}, move(added_tracks.audio_tracks), move(added_tracks.video_tracks), m_manager->preferred_audio_track(), m_manager->preferred_video_track(), m_manager->start_time_realtime(), m_manager->earliest_possible_position(), {});
+            m_connection.async_playback_session_source_buffer_media_source_added(m_id, source_buffer_id, move(added_tracks.audio_tracks), move(added_tracks.video_tracks), m_manager->preferred_audio_track(), m_manager->preferred_video_track(), m_manager->start_time_realtime(), m_manager->earliest_possible_position());
             finish_source_buffer_track_addition(source_buffer_id, instance_id, TrackAdditionOutcome::Added);
         })
         .when_rejected([this, source_buffer_id, instance_id](Media::DecoderError& error) {
@@ -228,6 +228,7 @@ void PlaybackSession::finish_source_buffer_track_addition(u64 source_buffer_id, 
 
     auto held_messages = move(source_buffer->held_messages);
     if (outcome == TrackAdditionOutcome::Failed) {
+        source_buffer->demuxer_in_playback = nullptr;
         // The segment's tracks cannot be played, so the append that delivered it fails, and nothing it produced is
         // reported. The renderer's append error algorithm resets the parser.
         auto failed_append_generation = source_buffer->first_initialization_segment_append_generation;
@@ -274,6 +275,7 @@ void PlaybackSession::create_source_buffer(u64 source_buffer_id)
 
         if (!segment.audio_tracks.is_empty() || !segment.video_tracks.is_empty()) {
             source_buffer->is_adding_tracks = true;
+            source_buffer->demuxer_in_playback = segment.demuxer;
             add_source_buffer_demuxer(source_buffer_id, source_buffer->instance_id, segment.demuxer);
         }
         send_or_hold(*source_buffer, source_buffer->append_generation, [this, source_buffer_id, audio_tracks = move(segment.audio_tracks), video_tracks = move(segment.video_tracks), text_tracks = move(segment.text_tracks)] mutable {
@@ -303,6 +305,20 @@ void PlaybackSession::create_source_buffer(u64 source_buffer_id)
 void PlaybackSession::destroy_source_buffer(u64 source_buffer_id)
 {
     m_source_buffers.remove(source_buffer_id);
+}
+
+void PlaybackSession::remove_source_buffer_media_source(u64 seek_request_id, u64 source_buffer_id)
+{
+    m_applied_seek_request_id = seek_request_id;
+    auto* source_buffer = find_source_buffer(source_buffer_id);
+    if (source_buffer && source_buffer->demuxer_in_playback) {
+        m_manager->remove_media_source(*source_buffer->demuxer_in_playback);
+        source_buffer->demuxer_in_playback = nullptr;
+        // The manager abandons an addition that is still in progress, so the messages it held are released here.
+        if (source_buffer->is_adding_tracks)
+            finish_source_buffer_track_addition(source_buffer_id, source_buffer->instance_id, TrackAdditionOutcome::Abandoned);
+    }
+    report_playback_state();
 }
 
 void PlaybackSession::set_source_buffer_content_type(u64 source_buffer_id, StringView subtype)

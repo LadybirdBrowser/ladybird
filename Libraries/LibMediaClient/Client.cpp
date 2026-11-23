@@ -315,6 +315,12 @@ void Client::playback_session_media_source_added(u64 session_id, Optional<u64> s
         playback_manager->media_source_added({}, stream_id, move(audio_tracks), move(video_tracks), move(preferred_audio_track), move(preferred_video_track), start_time_realtime, earliest_possible_position, move(scan_state));
 }
 
+void Client::playback_session_source_buffer_media_source_added(u64 session_id, u64 source_buffer_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position)
+{
+    if (auto* playback_manager = find_playback_manager(session_id))
+        playback_manager->source_buffer_media_source_added({}, source_buffer_id, move(audio_tracks), move(video_tracks), move(preferred_audio_track), move(preferred_video_track), start_time_realtime, earliest_possible_position);
+}
+
 void Client::playback_session_media_stream_source_failed(u64 session_id, u64 stream_id, Media::DecoderError error)
 {
     if (auto* playback_manager = find_playback_manager(session_id))

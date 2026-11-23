@@ -547,6 +547,12 @@ void ConnectionFromClient::destroy_source_buffer(u64 session_id, u64 source_buff
         session->destroy_source_buffer(source_buffer_id);
 }
 
+void ConnectionFromClient::remove_source_buffer_media_source(u64 session_id, u64 seek_request_id, u64 source_buffer_id)
+{
+    if (auto* session = find_playback_session(session_id))
+        session->remove_source_buffer_media_source(seek_request_id, source_buffer_id);
+}
+
 void ConnectionFromClient::set_source_buffer_content_type(u64 session_id, u64 source_buffer_id, String subtype)
 {
     if (auto* session = find_playback_session(session_id))

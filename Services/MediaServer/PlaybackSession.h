@@ -62,6 +62,7 @@ public:
 
     void create_source_buffer(u64 source_buffer_id);
     void destroy_source_buffer(u64 source_buffer_id);
+    void remove_source_buffer_media_source(u64 seek_request_id, u64 source_buffer_id);
     void set_source_buffer_content_type(u64 source_buffer_id, StringView subtype);
     void add_to_source_buffer_input(u64 source_buffer_id, ReadonlyBytes);
     void run_source_buffer_append(u64 source_buffer_id, u64 append_generation);
@@ -80,6 +81,7 @@ private:
     enum class TrackAdditionOutcome {
         Added,
         Failed,
+        Abandoned,
     };
 
     struct HeldMessage {
@@ -98,6 +100,7 @@ private:
         AppendOutcome append_outcome { AppendOutcome::Pending };
         u64 append_generation { 0 };
         bool has_parser { false };
+        RefPtr<Media::Demuxer> demuxer_in_playback {};
 
         // Until the manager has added the first initialization segment's tracks, the renderer's messages wait, so
         // that it knows the tracks before it processes the segment.
