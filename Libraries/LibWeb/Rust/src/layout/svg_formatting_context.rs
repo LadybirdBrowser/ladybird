@@ -1644,20 +1644,28 @@ impl SvgShapeGeometry {
         path
     }
 
-    fn svg_line_path(&self, attributes: &FfiSvgAttributeFacts) -> libgfx_rust::path::Path {
-        let mut path = libgfx_rust::path::Path::new();
+    fn svg_line_points(&self, attributes: &FfiSvgAttributeFacts) -> [FloatPoint; 2] {
         let viewport_width = self.viewport_width.to_float();
         let viewport_height = self.viewport_height.to_float();
+        [
+            FloatPoint {
+                x: attributes.line_x1.resolve_relative_to(viewport_width),
+                y: attributes.line_y1.resolve_relative_to(viewport_height),
+            },
+            FloatPoint {
+                x: attributes.line_x2.resolve_relative_to(viewport_width),
+                y: attributes.line_y2.resolve_relative_to(viewport_height),
+            },
+        ]
+    }
+
+    fn svg_line_path(&self, attributes: &FfiSvgAttributeFacts) -> libgfx_rust::path::Path {
+        let mut path = libgfx_rust::path::Path::new();
+        let [start, end] = self.svg_line_points(attributes);
         // 1. perform an absolute moveto operation to absolute location (x1,y1)
-        path.move_to(FloatPoint {
-            x: attributes.line_x1.resolve_relative_to(viewport_width),
-            y: attributes.line_y1.resolve_relative_to(viewport_height),
-        });
+        path.move_to(start);
         // 2. perform an absolute lineto operation to absolute location (x2,y2)
-        path.line_to(FloatPoint {
-            x: attributes.line_x2.resolve_relative_to(viewport_width),
-            y: attributes.line_y2.resolve_relative_to(viewport_height),
-        });
+        path.line_to(end);
         path
     }
 
@@ -1703,20 +1711,24 @@ impl SvgShapeGeometry {
         }
     }
 
-    /// The `d` property's path. It is already a shared, immutable blob on the computed style, so
-    /// the pass only has to realize it as geometry and stamp the shape's fill rule onto it.
-    fn svg_path_element_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
-        let Some(shape) = style
+    fn svg_path_shape(style: StyleValues<'_>) -> Option<&crate::css::style_value::BasicShapeData> {
+        let shape = style
             .svg_reset()
             .d
             .style_value()
-            .and_then(crate::css::style_value::StyleValueData::basic_shape)
-        else {
-            return libgfx_rust::path::Path::new();
-        };
+            .and_then(crate::css::style_value::StyleValueData::basic_shape)?;
         // The C++ BasicShape variant `d` holds is a path().
         const BASIC_SHAPE_PATH: u8 = 6;
         debug_assert_eq!(shape.kind, BASIC_SHAPE_PATH, "the d property holds a path()");
+        Some(shape)
+    }
+
+    /// The `d` property's path. It is already a shared, immutable blob on the computed style, so
+    /// the pass only has to realize it as geometry and stamp the shape's fill rule onto it.
+    fn svg_path_element_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
+        let Some(shape) = Self::svg_path_shape(style) else {
+            return libgfx_rust::path::Path::new();
+        };
         let mut path = shape.path.to_gfx_path();
         path.set_fill_rule(libgfx_rust::WindingRule::from_raw(i32::from(shape.fill_rule)));
         path
