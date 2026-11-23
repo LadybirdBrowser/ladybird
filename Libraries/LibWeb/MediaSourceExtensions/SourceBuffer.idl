@@ -11,9 +11,9 @@ interface SourceBuffer : EventTarget {
     readonly  attribute boolean updating;
     [NeedsCallerRealm] readonly attribute TimeRanges buffered;
     attribute double timestampOffset;
-    readonly  attribute AudioTrackList audioTracks;
-    readonly  attribute VideoTrackList videoTracks;
-    readonly  attribute TextTrackList textTracks;
+    [Exposed=Window] readonly  attribute AudioTrackList audioTracks;
+    [Exposed=Window] readonly  attribute VideoTrackList videoTracks;
+    [Exposed=Window] readonly  attribute TextTrackList textTracks;
     attribute double appendWindowStart;
     attribute unrestricted double appendWindowEnd;
 
