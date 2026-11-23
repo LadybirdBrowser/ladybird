@@ -7,6 +7,10 @@
 //! The areas and coordinate systems of SVG masks, clip paths and markers.
 //! https://drafts.csswg.org/css-masking/
 
+use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
+use crate::css::style_value::StyleValueData;
+use crate::css::table_group_builder::transform_angle_radians;
+use crate::css::value_codes::VALUE_TYPE_ANGLE;
 use crate::dom::element::Element;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
@@ -14,7 +18,7 @@ use crate::dom::strings::units_equal_ascii;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::svg_formatting_context::{
-    FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts, SvgMarkerUnits,
+    FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts, SvgMarkerOrientation, SvgMarkerUnits,
 };
 use crate::svg::attribute_parser::parse_svg_units;
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
@@ -65,6 +69,20 @@ fn marker_length(element: Element<'_>, name: &str, initial: f64) -> FfiSvgLength
         })
 }
 
+// https://svgwg.org/svg2-draft/painting.html#OrientAttribute
+fn marker_orientation(element: Element<'_>) -> SvgMarkerOrientation {
+    let Some(value) = attribute_in_no_namespace(element, "orient") else {
+        return SvgMarkerOrientation::default();
+    };
+    let value = code_units(value.units());
+    match parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_ANGLE, &value).as_deref() {
+        Some(angle @ StyleValueData::Angle { .. }) => SvgMarkerOrientation::Angle {
+            radians: transform_angle_radians(angle) as f32,
+        },
+        _ => SvgMarkerOrientation::default(),
+    }
+}
+
 /// Writes the area and coordinate system of an SVG resource into the element's attribute facts.
 pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttributeFacts) {
     match element.node().class_id() {
@@ -100,6 +118,7 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttribut
             facts.marker.height = marker_length(element, "markerHeight", 3.0);
             facts.marker.ref_x = marker_length(element, "refX", 0.0);
             facts.marker.ref_y = marker_length(element, "refY", 0.0);
+            facts.marker.orientation = marker_orientation(element);
             facts.marker.units = if attribute_in_no_namespace(element, "markerUnits")
                 .is_some_and(|value| units_equal_ascii(value.units(), "userSpaceOnUse"))
             {

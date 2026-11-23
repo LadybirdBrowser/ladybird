@@ -439,7 +439,7 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
     // NB: The boxes that reference a <mask>, <clipPath> or <marker> are laid out by its area and coordinate systems.
     if ((is<SVGMaskElement>(*this) && local_name.is_one_of(AttributeNames::maskUnits, AttributeNames::maskContentUnits, AttributeNames::x, AttributeNames::y, AttributeNames::width, AttributeNames::height))
         || (is<SVGClipPathElement>(*this) && local_name == AttributeNames::clipPathUnits)
-        || (is_svg_marker_element() && local_name.is_one_of(AttributeNames::markerWidth, AttributeNames::markerHeight, AttributeNames::markerUnits, AttributeNames::refX, AttributeNames::refY, AttributeNames::viewBox, AttributeNames::preserveAspectRatio)))
+        || (is_svg_marker_element() && local_name.is_one_of(AttributeNames::markerWidth, AttributeNames::markerHeight, AttributeNames::markerUnits, AttributeNames::refX, AttributeNames::refY, AttributeNames::orient, AttributeNames::viewBox, AttributeNames::preserveAspectRatio)))
         mark_resource_box_referencing_elements_for_layout_update();
 
     if (old_value != value) {

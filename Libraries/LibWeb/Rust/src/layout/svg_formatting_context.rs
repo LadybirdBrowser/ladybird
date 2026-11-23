@@ -345,6 +345,17 @@ pub(crate) enum SvgMarkerUnits {
     UserSpaceOnUse,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SvgMarkerOrientation {
+    Angle { radians: f32 },
+}
+
+impl Default for SvgMarkerOrientation {
+    fn default() -> Self {
+        Self::Angle { radians: 0.0 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct SvgMarkerAttributes {
     pub width: FfiSvgLengthValue,
@@ -352,6 +363,7 @@ pub(crate) struct SvgMarkerAttributes {
     pub ref_x: FfiSvgLengthValue,
     pub ref_y: FfiSvgLengthValue,
     pub units: SvgMarkerUnits,
+    pub orientation: SvgMarkerOrientation,
 }
 
 /// The SVG attributes one element parses, as the document last published them under
@@ -539,6 +551,7 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
             ref_x: NO_LENGTH,
             ref_y: NO_LENGTH,
             units: SvgMarkerUnits::StrokeWidth,
+            orientation: SvgMarkerOrientation::Angle { radians: 0.0 },
         }
     },
 };
@@ -2138,7 +2151,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 return None;
             }
             let transform = self.marker_transform(shape, marker, marker_attributes);
-            Some((marker, transform))
+            Some((marker, transform, marker_attributes.marker.orientation))
         });
 
         if markers.iter().all(|marker| marker.is_none()) {
@@ -2156,7 +2169,12 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         let mut placements = Vec::new();
         let mut place = |marker, vertex: FloatPoint| {
-            if let Some((marker, viewport_transform)) = marker {
+            if let Some((marker, viewport_transform, orientation)) = marker {
+                // The axes of the temporary new user coordinate system are aligned according to the ‘orient’
+                // attribute on the ‘marker’ element.
+                let SvgMarkerOrientation::Angle { radians } = orientation;
+                let rotation = libgfx_rust::rotation_matrix([0.0, 0.0, 1.0], radians).extract_2d_affine();
+                let viewport_transform = libgfx_rust::multiply_affine(rotation, viewport_transform);
                 placements.push(fragment_tree::SvgMarkerPlacement {
                     marker,
                     viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
