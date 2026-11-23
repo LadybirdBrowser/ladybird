@@ -1,0 +1,27 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 100px;
+        height: 20px;
+    }
+    #reference:hover ~ svg #hidden {
+        marker-end: url(#m);
+    }
+</style>
+<div id="reference"></div>
+<svg width="100" height="40">
+    <marker id="m"><rect width="3" height="3" /></marker>
+    <line id="hidden" style="display: none" x2="10" y2="10" />
+</svg>
+<script>
+    asyncTest(async done => {
+        const reference = await hoverSeal(50, 10);
+        println(`Clock lane presented the marker reference change: ${reference === "clock"}`);
+        done();
+    });
+</script>
