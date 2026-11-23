@@ -1742,20 +1742,24 @@ impl SvgShapeGeometry {
         }
     }
 
-    /// The `d` property's path. It is already a shared, immutable blob on the computed style, so
-    /// the pass only has to realize it as geometry and stamp the shape's fill rule onto it.
-    fn svg_path_element_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
-        let Some(shape) = style
+    fn svg_path_shape(style: StyleValues<'_>) -> Option<&crate::css::style_value::BasicShapeData> {
+        let shape = style
             .svg_reset()
             .d
             .style_value()
-            .and_then(crate::css::style_value::StyleValueData::basic_shape)
-        else {
-            return libgfx_rust::path::Path::new();
-        };
+            .and_then(crate::css::style_value::StyleValueData::basic_shape)?;
         // The C++ BasicShape variant `d` holds is a path().
         const BASIC_SHAPE_PATH: u8 = 6;
         debug_assert_eq!(shape.kind, BASIC_SHAPE_PATH, "the d property holds a path()");
+        Some(shape)
+    }
+
+    /// The `d` property's path. It is already a shared, immutable blob on the computed style, so
+    /// the pass only has to realize it as geometry and stamp the shape's fill rule onto it.
+    fn svg_path_element_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
+        let Some(shape) = Self::svg_path_shape(style) else {
+            return libgfx_rust::path::Path::new();
+        };
         let mut path = shape.path.to_gfx_path();
         path.set_fill_rule(libgfx_rust::WindingRule::from_raw(i32::from(shape.fill_rule)));
         path
