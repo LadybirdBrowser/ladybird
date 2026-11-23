@@ -75,6 +75,10 @@ void AudioTrack::set_enabled(bool enabled)
         }));
     }
 
+    // AD-HOC: Only the media element's list counts here, since a SourceBuffer's lists must not drive playback.
+    if (!m_audio_track_lists.contains_slow(media_element().audio_tracks()))
+        return;
+
     media_element().set_audio_track_enabled({}, this, enabled);
 
     if (auto source_buffer = source_buffer_in_attached_media_source())

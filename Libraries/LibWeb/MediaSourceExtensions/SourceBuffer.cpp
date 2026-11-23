@@ -888,7 +888,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 auto& media_element = *m_media_source->media_element_assigned_to();
 
                 //        7. Add new audio track to the audioTracks attribute on media element.
-                media_element.audio_tracks()->add_track(new_audio_track);
+                media_element.add_audio_track(new_audio_track);
                 // NOTE: This should trigger AudioTrackList [HTML] logic to queue a task to fire an event named
                 //       addtrack using TrackEvent with the track attribute initialized to new audio track, at the
                 //       AudioTrackList object referenced by the audioTracks attribute on media element.
@@ -974,7 +974,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 auto& media_element = *m_media_source->media_element_assigned_to();
 
                 //        7. Add new video track to the videoTracks attribute on media element.
-                media_element.video_tracks()->add_track(new_video_track);
+                media_element.add_video_track(new_video_track);
                 // NOTE: This should trigger VideoTrackList [HTML] logic to queue a task to fire an event named addtrack
                 //       using TrackEvent with the track attribute initialized to new video track, at the VideoTrackList
                 //       object referenced by the videoTracks attribute on media element.

@@ -91,6 +91,10 @@ void VideoTrack::set_selected(bool selected)
 
     m_selected = selected;
 
+    // AD-HOC: Only the media element's list counts here, since a SourceBuffer's lists must not drive playback.
+    if (!m_video_track_lists.contains_slow(media_element().video_tracks()))
+        return;
+
     // AD-HOC: Inform the element node that we have (un)selected a video track for layout.
     media_element().set_selected_video_track({}, m_selected ? this : nullptr);
 

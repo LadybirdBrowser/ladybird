@@ -181,6 +181,12 @@ public:
 
     void set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML::VideoTrack> video_track);
 
+    // Playback follows the state of the tracks in the element's lists. Callers fire the lists' events.
+    void add_audio_track(AudioTrack&);
+    void remove_audio_track(AudioTrack&);
+    void add_video_track(VideoTrack&);
+    void remove_video_track(VideoTrack&);
+
     void add_current_video_sink();
     enum class DocumentWasLaidOut {
         No,
@@ -339,6 +345,8 @@ private:
     void volume_or_muted_attribute_changed();
     void update_volume();
     void attach_selected_video_track_sink(Media::Track const&);
+    void update_playback_of_audio_track(AudioTrack const&, bool enabled);
+    void select_video_track(GC::Ptr<VideoTrack>);
 
     bool video_sink_should_tick(DocumentWasLaidOut) const;
     virtual bool is_shown_elsewhere() const { return false; }
