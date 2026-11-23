@@ -8299,7 +8299,7 @@ void Document::subtree_was_moved(Badge<DOM::Node>, DOM::Node& subtree, DOM::Node
         subtree.for_each_shadow_including_inclusive_descendant([&](Node& node) {
             if (auto* element = as_if<Element>(node); element && element->id().has_value()) {
                 republish_svg_patterns_inheriting_from(*element->id());
-                rebuild_css_box_clip_path_referrers(*element->id());
+                svg_resource_id_changed(*element->id());
             }
             return TraversalDecision::Continue;
         });
@@ -8325,11 +8325,11 @@ void Document::element_id_changed(Badge<DOM::Element>, GC::Ref<DOM::Element> ele
     note_svg_paint_resources_changed();
     if (old_id.has_value()) {
         republish_svg_patterns_inheriting_from(*old_id);
-        rebuild_css_box_clip_path_referrers(*old_id);
+        svg_resource_id_changed(*old_id);
     }
     if (new_id.has_value()) {
         republish_svg_patterns_inheriting_from(*new_id);
-        rebuild_css_box_clip_path_referrers(*new_id);
+        svg_resource_id_changed(*new_id);
     }
 }
 
@@ -8348,7 +8348,7 @@ void Document::element_with_id_was_added(Badge<DOM::Element>, GC::Ref<DOM::Eleme
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
         republish_svg_patterns_inheriting_from(*id);
-        rebuild_css_box_clip_path_referrers(*id);
+        svg_resource_id_changed(*id);
     }
 }
 
@@ -8363,7 +8363,7 @@ void Document::element_with_id_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Ele
     if (auto id = element->id(); id.has_value()) {
         note_svg_paint_resources_changed();
         republish_svg_patterns_inheriting_from(*id);
-        rebuild_css_box_clip_path_referrers(*id);
+        svg_resource_id_changed(*id);
     }
 }
 
@@ -9314,6 +9314,34 @@ void Document::request_frame_for_pending_repaint()
 
     if (auto container = navigable->container())
         container->document().request_frame_for_pending_repaint();
+}
+
+void Document::update_svg_marker_references(Badge<SVG::SVGElement>, Element& referrer, Array<Utf16FlyString, 3> const& previous_marker_ids, Array<Utf16FlyString, 3> const& current_marker_ids)
+{
+    for (auto const& previous_marker_id : previous_marker_ids) {
+        if (previous_marker_id.is_empty() || current_marker_ids.contains_slow(previous_marker_id))
+            continue;
+        if (auto referrers = m_svg_marker_referrers.get(previous_marker_id); referrers.has_value()) {
+            referrers->remove(referrer);
+            if (referrers->is_empty())
+                m_svg_marker_referrers.remove(previous_marker_id);
+        }
+    }
+
+    for (auto const& marker_id : current_marker_ids) {
+        if (!marker_id.is_empty() && !previous_marker_ids.contains_slow(marker_id))
+            m_svg_marker_referrers.ensure(marker_id).set(referrer);
+    }
+}
+
+void Document::svg_resource_id_changed(Utf16FlyString const& id)
+{
+    rebuild_css_box_clip_path_referrers(id);
+
+    if (auto referrers = m_svg_marker_referrers.get(id); referrers.has_value()) {
+        for (auto& element : *referrers)
+            element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    }
 }
 
 // A pattern connecting or disconnecting needs no republication of its own here: one that can be named has an id, and

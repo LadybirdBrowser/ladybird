@@ -1,3 +1,6 @@
 Inherited marker references: a,c,d
 Sharing a marker at both ends: a,c
 Retargeting marker-mid: a,b
+An earlier non-marker takes the ID: a
+Removing the earlier element restores the marker: a,b
+Renaming the referenced marker: a
