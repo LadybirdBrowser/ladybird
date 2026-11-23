@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	Test attribute values on a closed MediaSource object.
+Pass	Test addSourceBuffer() while closed.
+Pass	Test removeSourceBuffer() while closed.
+Pass	Test endOfStream() while closed.
+Pass	Test endOfStream(decode) while closed.
+Pass	Test endOfStream(network) while closed.
+Pass	Test setting duration while closed.
+Pass	Test setting duration while open->closed.
+Pass	Test getting duration while open->closed.
+Pass	Test sourcebuffer.abort when closed.

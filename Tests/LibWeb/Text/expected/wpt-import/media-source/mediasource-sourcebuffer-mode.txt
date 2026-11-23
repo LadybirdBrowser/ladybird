@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Test initial value of SourceBuffer.mode is "segments"
+Pass	Test setting SourceBuffer.mode
+Pass	Test setting a removed SourceBuffer's mode
+Pass	Test setting SourceBuffer.mode while still updating
+Pass	Test setting SourceBuffer.mode triggers parent MediaSource 'ended' to 'open' transition.
+Pass	Test setting SourceBuffer.mode and SourceBuffer.timestampOffset while parsing media segment.

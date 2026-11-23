@@ -219,7 +219,7 @@ void SourceBuffer::set_content_type(Utf16View type)
 // https://w3c.github.io/media-source/#dom-sourcebuffer-mode
 Bindings::AppendMode SourceBuffer::mode() const
 {
-    return to_bindings_append_mode(m_remote_source_buffer->published_state().mode);
+    return to_bindings_append_mode(published_state().mode);
 }
 
 // https://w3c.github.io/media-source/#dom-sourcebuffer-timestampoffset
@@ -228,7 +228,7 @@ double SourceBuffer::timestamp_offset() const
     // NB: The media server keeps the offset in nanoseconds, so reading it back would round the value that was
     //     assigned. Scripts compare the two to decide whether to assign it again, so hand back the assigned value
     //     until coded frame processing moves the offset elsewhere.
-    auto published_timestamp_offset = m_remote_source_buffer->published_state().timestamp_offset;
+    auto published_timestamp_offset = published_state().timestamp_offset;
     if (published_timestamp_offset == AK::Duration::from_seconds_f64(m_timestamp_offset_assigned_by_script))
         return m_timestamp_offset_assigned_by_script;
     return published_timestamp_offset.to_seconds_f64();
@@ -257,7 +257,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::set_timestamp_offset(double timestamp_of
 
     // 5. If the [[append state]] equals PARSING_MEDIA_SEGMENT, then throw an InvalidStateError exception and abort
     //    these steps.
-    if (m_remote_source_buffer->published_state().append_state == Media::MediaSourceExtensions::AppendState::ParsingMediaSegment)
+    if (published_state().append_state == Media::MediaSourceExtensions::AppendState::ParsingMediaSegment)
         return WebIDL::InvalidStateError::create("Cannot set timestampOffset while parsing a media segment"_utf16);
 
     // 6. If the mode attribute equals "sequence", then set the [[group start timestamp]] to new timestamp offset.
@@ -332,6 +332,13 @@ bool SourceBuffer::updating() const
     return m_updating;
 }
 
+Media::MediaSourceExtensions::PublishedState const& SourceBuffer::published_state() const
+{
+    if (!m_remote_source_buffer)
+        return m_published_state_after_destruction;
+    return m_remote_source_buffer->published_state();
+}
+
 void SourceBuffer::set_updating(bool updating)
 {
     m_updating = updating;
@@ -342,12 +349,14 @@ void SourceBuffer::set_updating(bool updating)
 }
 
 // https://w3c.github.io/media-source/#dom-sourcebuffer-buffered
-GC::Ref<HTML::TimeRanges> SourceBuffer::buffered()
+WebIDL::ExceptionOr<GC::Ref<HTML::TimeRanges>> SourceBuffer::buffered()
 {
-    auto time_ranges = HTML::TimeRanges::create();
+    // 1. If this object has been removed from the sourceBuffers attribute of the parent media source then throw an
+    //    InvalidStateError exception and abort these steps.
+    if (!m_media_source->source_buffers()->contains(*this))
+        return WebIDL::InvalidStateError::create("SourceBuffer has been removed"_utf16);
 
-    // FIXME: 1. If this object has been removed from the sourceBuffers attribute of the parent media source then throw
-    //           an InvalidStateError exception and abort these steps.
+    auto time_ranges = HTML::TimeRanges::create();
 
     // NB: The remaining steps are implemented by DemuxerScanState::buffered_ranges(), which the media server also uses
     //     to limit playback. The track buffer ranges are published after each command, so this read never observes a
@@ -361,12 +370,12 @@ GC::Ref<HTML::TimeRanges> SourceBuffer::buffered()
 
 AK::Duration SourceBuffer::highest_presentation_timestamp() const
 {
-    return m_remote_source_buffer->published_state().highest_presentation_timestamp;
+    return published_state().highest_presentation_timestamp;
 }
 
 AK::Duration SourceBuffer::highest_end_time() const
 {
-    return m_remote_source_buffer->published_state().highest_end_time;
+    return published_state().highest_end_time;
 }
 
 // https://w3c.github.io/media-source/#dom-sourcebuffer-mode
@@ -385,7 +394,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::set_mode(Bindings::AppendMode bindings_m
 
     // 3. If the [[generate timestamps flag]] equals true and the new value equals "segments",
     //    then throw a TypeError exception and abort these steps.
-    if (m_remote_source_buffer->published_state().generate_timestamps_flag && mode == Media::MediaSourceExtensions::AppendMode::Segments)
+    if (published_state().generate_timestamps_flag && mode == Media::MediaSourceExtensions::AppendMode::Segments)
         return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Cannot set mode to 'segments' when generate timestamps flag is true"_utf16 };
 
     // 4. If the readyState attribute of the parent media source is in the "ended" state then run the following steps:
@@ -397,7 +406,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::set_mode(Bindings::AppendMode bindings_m
 
     // 5. If the [[append state]] equals PARSING_MEDIA_SEGMENT, then throw an InvalidStateError exception
     //    and abort these steps.
-    if (m_remote_source_buffer->published_state().append_state == Media::MediaSourceExtensions::AppendState::ParsingMediaSegment)
+    if (published_state().append_state == Media::MediaSourceExtensions::AppendState::ParsingMediaSegment)
         return WebIDL::InvalidStateError::create("Cannot change mode while parsing a media segment"_utf16);
 
     // 6. If the new value equals "sequence", then set the [[group start timestamp]] to the [[group end timestamp]].
@@ -456,7 +465,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::prepare_append(size_t new_data_size)
     // AD-HOC: Decide whether to run the eviction synchronously. The estimate here errs on the side of synchronous
     //         eviction, so that the [[buffer full flag]], which we opt to set proactively during an eviction that
     //         cannot free enough space, will be updated before we decide whether to throw the QuotaExceededError.
-    auto const& state = m_remote_source_buffer->published_state();
+    auto const& state = published_state();
     auto must_wait_for_eviction = [&] {
         if (state.buffer_full)
             return true;
@@ -474,7 +483,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::prepare_append(size_t new_data_size)
     }
 
     // 7. If the [[buffer full flag]] equals true, then throw a QuotaExceededError exception and abort these steps.
-    if (m_remote_source_buffer->published_state().buffer_full)
+    if (published_state().buffer_full)
         return WebIDL::QuotaExceededError::create("Buffer is full"_utf16);
 
     return {};
@@ -550,6 +559,14 @@ void SourceBuffer::abort_if_updating(Badge<MediaSource>)
     m_media_source->queue_a_media_source_task(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
         self.dispatch_event(self.m_media_source->create_associated_event(EventNames::updateend));
     }));
+}
+
+void SourceBuffer::destroy_resources(Badge<MediaSource>)
+{
+    if (auto* playback_manager = m_remote_source_buffer->playback_manager())
+        playback_manager->remove_media_source(*m_remote_source_buffer);
+    m_published_state_after_destruction = m_remote_source_buffer->published_state();
+    m_remote_source_buffer = nullptr;
 }
 
 // https://w3c.github.io/media-source/#dom-sourcebuffer-abort
@@ -648,7 +665,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::change_type(Utf16String const& type)
     //    Otherwise:
     //       Keep the previous value of the mode attribute on this SourceBuffer object, without running
     //       any associated steps for that attribute being set.
-    if (m_remote_source_buffer->published_state().generate_timestamps_flag)
+    if (published_state().generate_timestamps_flag)
         TRY(set_mode(Bindings::AppendMode::Sequence));
 
     // 9. Set the [[pending initialization segment for changeType flag]] on this SourceBuffer object to true.

@@ -9,6 +9,7 @@
 
 #include <AK/NonnullRefPtr.h>
 #include <AK/Types.h>
+#include <LibMedia/MediaSourceExtensions/SourceBufferProcessor.h>
 #include <LibMedia/Track.h>
 #include <LibMediaClient/Forward.h>
 #include <LibWeb/Bindings/SourceBuffer.h>
@@ -63,7 +64,7 @@ public:
     bool first_initialization_segment_received() const { return m_first_initialization_segment_received; }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-buffered
-    GC::Ref<HTML::TimeRanges> buffered();
+    WebIDL::ExceptionOr<GC::Ref<HTML::TimeRanges>> buffered();
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-audiotracks
     GC::Ref<HTML::AudioTrackList> audio_tracks() const { return m_audio_tracks; }
@@ -97,6 +98,7 @@ public:
     void clear_reached_end_of_stream(Badge<MediaSource>);
 
     void abort_if_updating(Badge<MediaSource>);
+    void destroy_resources(Badge<MediaSource>);
 
 protected:
     SourceBuffer(MediaSource&, GC::Ref<HTML::AudioTrackList>, GC::Ref<HTML::VideoTrackList>, GC::Ref<HTML::TextTrackList>);
@@ -117,9 +119,12 @@ private:
     void update_ready_state_and_duration_after_coded_frame_processing(AK::Duration group_end_timestamp);
     void finish_buffer_append();
     void set_updating(bool);
+    Media::MediaSourceExtensions::PublishedState const& published_state() const;
 
     GC::Ref<MediaSource> m_media_source;
-    NonnullRefPtr<MediaClient::RemoteSourceBuffer> m_remote_source_buffer;
+    // Null once this SourceBuffer is removed from its parent media source.
+    RefPtr<MediaClient::RemoteSourceBuffer> m_remote_source_buffer;
+    Media::MediaSourceExtensions::PublishedState m_published_state_after_destruction;
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-updating
     bool m_updating { false };

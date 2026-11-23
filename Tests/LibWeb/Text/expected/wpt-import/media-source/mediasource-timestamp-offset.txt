@@ -1,0 +1,20 @@
+Harness status: OK
+
+Found 15 tests
+
+15 Pass
+Pass	Test setting SourceBuffer.timestampOffset to a positive number.
+Pass	Test setting SourceBuffer.timestampOffset to a negative number.
+Pass	Test setting SourceBuffer.timestampOffset to zero.
+Pass	Test setting SourceBuffer.timestampOffset to positive infinity.
+Pass	Test setting SourceBuffer.timestampOffset to negative infinity.
+Pass	Test setting SourceBuffer.timestampOffset to NaN.
+Pass	Test setting SourceBuffer.timestampOffset to undefined.
+Pass	Test setting SourceBuffer.timestampOffset to null.
+Pass	Test setting SourceBuffer.timestampOffset to false.
+Pass	Test setting SourceBuffer.timestampOffset to true.
+Pass	Test setting SourceBuffer.timestampOffset to a number string.
+Pass	Test setting SourceBuffer.timestampOffset to an empty string.
+Pass	Test setting timestampOffset in 'ended' state causes a transition to 'open'.
+Pass	Test getting the initial value of timestampOffset.
+Pass	Test setting timestampoffset after removing the sourcebuffer.

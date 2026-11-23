@@ -12,9 +12,11 @@
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/AudioTrackList.h>
+#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/TextTrackList.h>
+#include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -27,6 +29,37 @@
 namespace Web::MediaSourceExtensions {
 
 GC_DEFINE_ALLOCATOR(MediaSource);
+
+static void dispatch_removetrack_event(JS::Object& global_object, DOM::EventTarget& track_list, HTML::TrackType const& track)
+{
+    track_list.dispatch_event(HTML::create_track_event(HTML::relevant_realm(global_object), HTML::EventNames::removetrack, track));
+}
+
+template<typename Track>
+static void queue_track_removal_events_at_source_buffer_list(MediaSource& media_source, GC::Ref<DOM::EventTarget> track_list, GC::Ref<Track> track, bool track_was_active)
+{
+    media_source.queue_a_media_source_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(media_source), track_list, track), [](auto& media_source, auto& track_list, auto& track) {
+        dispatch_removetrack_event(media_source->relevant_global_object(), track_list, track);
+    }));
+    if (!track_was_active)
+        return;
+    media_source.queue_a_media_source_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(media_source), track_list), [](auto& media_source, auto& track_list) {
+        track_list->dispatch_event(media_source->create_associated_event(HTML::EventNames::change));
+    }));
+}
+
+template<typename Track>
+static void queue_track_removal_events_at_media_element_list(HTML::HTMLMediaElement& media_element, GC::Ref<DOM::EventTarget> track_list, GC::Ref<Track> track, bool track_was_active)
+{
+    media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(track_list, track), [](auto& track_list, auto& track, HTML::HTMLMediaElement& media_element) {
+        dispatch_removetrack_event(HTML::relevant_global_object(media_element), track_list, track);
+    }));
+    if (!track_was_active)
+        return;
+    media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(track_list), [](auto& track_list, HTML::HTMLMediaElement& media_element) {
+        track_list->dispatch_event(DOM::Event::create(HTML::EventNames::change, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(media_element))));
+    }));
+}
 
 GC::Ref<MediaSource> MediaSource::create(GC::Ref<DOM::EventTarget> relevant_global_object)
 {
@@ -343,6 +376,164 @@ WebIDL::ExceptionOr<GC::Ref<SourceBuffer>> MediaSource::add_source_buffer(Utf16S
 
     // 10. Return buffer.
     return buffer;
+}
+
+// https://w3c.github.io/media-source/#dom-mediasource-removesourcebuffer
+WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer> source_buffer)
+{
+    // 1. If sourceBuffer specifies an object that is not in sourceBuffers then throw a NotFoundError exception and
+    //    abort these steps.
+    if (!m_source_buffers->contains(source_buffer))
+        return WebIDL::NotFoundError::create("SourceBuffer is not in this MediaSource"_utf16);
+
+    // 2. If the sourceBuffer.updating attribute equals true, then run the following steps:
+    // NB: abort_if_updating() runs these steps.
+    source_buffer->abort_if_updating({});
+
+    // 3. Run the appropriate steps from the following list:
+    //    If the MediaSource was constructed in a Window:
+    // FIXME: Post the internal `remove track` message instead if the MediaSource was constructed in a
+    //        DedicatedWorkerGlobalScope.
+    //        1. Let SourceBuffer audioTracks list equal the AudioTrackList object returned by
+    //           sourceBuffer.audioTracks.
+    auto source_buffer_audio_tracks = source_buffer->audio_tracks();
+
+    //        2. Let media element be the media element that sourceBuffer's parent media source is attached to.
+    auto& media_element = *media_element_assigned_to();
+
+    //        3. Let HTMLMediaElement audioTracks list equal the AudioTrackList object returned by the audioTracks
+    //           attribute on media element.
+    auto media_element_audio_tracks = media_element.audio_tracks();
+
+    //        4. For each audio track in the SourceBuffer audioTracks list, run the following steps:
+    while (source_buffer_audio_tracks->length() > 0) {
+        GC::Ref audio_track = *source_buffer_audio_tracks->item(0);
+        auto audio_track_was_enabled = audio_track->enabled();
+
+        // 1. Set the sourceBuffer attribute on audio track to null.
+        audio_track->clear_source_buffer({});
+
+        // 2. Remove audio track from the SourceBuffer audioTracks list.
+        source_buffer_audio_tracks->remove_track(audio_track);
+        // NOTE: This should trigger AudioTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to audio track, at the SourceBuffer audioTracks
+        //       list. If the enabled attribute on audio track was true at the beginning of this removal step, then
+        //       this should also trigger AudioTrackList [HTML] logic to queue a task to fire an event named change at
+        //       the SourceBuffer audioTracks list.
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_audio_tracks, audio_track, audio_track_was_enabled);
+
+        // 3. Remove audio track from the HTMLMediaElement audioTracks list.
+        media_element.remove_audio_track(audio_track);
+        // NOTE: This should trigger AudioTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to audio track, at the HTMLMediaElement
+        //       audioTracks list. If the enabled attribute on audio track was true at the beginning of this removal
+        //       step, then this should also trigger AudioTrackList [HTML] logic to queue a task to fire an event
+        //       named change at the HTMLMediaElement audioTracks list.
+        queue_track_removal_events_at_media_element_list(media_element, media_element_audio_tracks, audio_track, audio_track_was_enabled);
+    }
+
+    // 4. Run the appropriate steps from the following list:
+    //    If the MediaSource was constructed in a Window:
+    // FIXME: Post the internal `remove track` message instead if the MediaSource was constructed in a
+    //        DedicatedWorkerGlobalScope.
+    //        1. Let SourceBuffer videoTracks list equal the VideoTrackList object returned by
+    //           sourceBuffer.videoTracks.
+    auto source_buffer_video_tracks = source_buffer->video_tracks();
+
+    //        2. Let media element be the media element that sourceBuffer's parent media source is attached to.
+    // NB: The media element from step 3.2 is reused.
+    //        3. Let HTMLMediaElement videoTracks list equal the VideoTrackList object returned by the videoTracks
+    //           attribute on media element.
+    auto media_element_video_tracks = media_element.video_tracks();
+
+    //        4. For each video track in the SourceBuffer videoTracks list, run the following steps:
+    while (source_buffer_video_tracks->length() > 0) {
+        GC::Ref video_track = *source_buffer_video_tracks->item(0);
+        auto video_track_was_selected = video_track->selected();
+
+        // 1. Set the sourceBuffer attribute on video track to null.
+        video_track->clear_source_buffer({});
+
+        // 2. Remove video track from the SourceBuffer videoTracks list.
+        source_buffer_video_tracks->remove_track(video_track);
+        // NOTE: This should trigger VideoTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to video track, at the SourceBuffer videoTracks
+        //       list. If the selected attribute on video track was true at the beginning of this removal step, then
+        //       this should also trigger VideoTrackList [HTML] logic to queue a task to fire an event named change at
+        //       the SourceBuffer videoTracks list.
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_video_tracks, video_track, video_track_was_selected);
+
+        // 3. Remove video track from the HTMLMediaElement videoTracks list.
+        media_element.remove_video_track(video_track);
+        // NOTE: This should trigger VideoTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to video track, at the HTMLMediaElement
+        //       videoTracks list. If the selected attribute on video track was true at the beginning of this removal
+        //       step, then this should also trigger VideoTrackList [HTML] logic to queue a task to fire an event
+        //       named change at the HTMLMediaElement videoTracks list.
+        queue_track_removal_events_at_media_element_list(media_element, media_element_video_tracks, video_track, video_track_was_selected);
+    }
+
+    // 5. Run the appropriate steps from the following list:
+    //    If the MediaSource was constructed in a Window:
+    // FIXME: Post the internal `remove track` message instead if the MediaSource was constructed in a
+    //        DedicatedWorkerGlobalScope.
+    //        1. Let SourceBuffer textTracks list equal the TextTrackList object returned by sourceBuffer.textTracks.
+    auto source_buffer_text_tracks = source_buffer->text_tracks();
+
+    //        2. Let media element be the media element that sourceBuffer's parent media source is attached to.
+    // NB: The media element from step 3.2 is reused.
+    //        3. Let HTMLMediaElement textTracks list equal the TextTrackList object returned by the textTracks
+    //           attribute on media element.
+    auto media_element_text_tracks = media_element.text_tracks();
+
+    //        4. For each text track in the SourceBuffer textTracks list, run the following steps:
+    while (source_buffer_text_tracks->length() > 0) {
+        GC::Ref text_track = *source_buffer_text_tracks->item(0);
+        auto text_track_mode = text_track->mode();
+        auto text_track_was_showing_or_hidden = text_track_mode == HTML::TextTrackMode::Showing || text_track_mode == HTML::TextTrackMode::Hidden;
+
+        // FIXME: 1. Set the sourceBuffer attribute on text track to null.
+
+        // 2. Remove text track from the SourceBuffer textTracks list.
+        source_buffer_text_tracks->remove_track(text_track);
+        // NOTE: This should trigger TextTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to text track, at the SourceBuffer textTracks
+        //       list. If the mode attribute on text track was "showing" or "hidden" at the beginning of this removal
+        //       step, then this should also trigger TextTrackList [HTML] logic to queue a task to fire an event named
+        //       change at the SourceBuffer textTracks list.
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_text_tracks, text_track, text_track_was_showing_or_hidden);
+
+        // 3. Remove text track from the HTMLMediaElement textTracks list.
+        media_element_text_tracks->remove_track(text_track);
+        media_element.text_track_cue_or_text_track_removed();
+        // NOTE: This should trigger TextTrackList [HTML] logic to queue a task to fire an event named removetrack
+        //       using TrackEvent with the track attribute initialized to text track, at the HTMLMediaElement
+        //       textTracks list. If the mode attribute on text track was "showing" or "hidden" at the beginning of
+        //       this removal step, then this should also trigger TextTrackList [HTML] logic to queue a task to fire
+        //       an event named change at the HTMLMediaElement textTracks list.
+        queue_track_removal_events_at_media_element_list(media_element, media_element_text_tracks, text_track, text_track_was_showing_or_hidden);
+    }
+
+    // 6. If sourceBuffer is in activeSourceBuffers, then remove sourceBuffer from activeSourceBuffers and queue a task
+    //    to fire an event named removesourcebuffer at the SourceBufferList returned by activeSourceBuffers.
+    if (m_active_source_buffers->contains(source_buffer)) {
+        m_active_source_buffers->remove(source_buffer);
+        queue_a_media_source_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), m_active_source_buffers), [](auto& media_source, auto& source_buffers) {
+            source_buffers->dispatch_event(media_source->create_associated_event(EventNames::removesourcebuffer));
+        }));
+    }
+
+    // 7. Remove sourceBuffer from sourceBuffers and queue a task to fire an event named removesourcebuffer at the
+    //    SourceBufferList returned by sourceBuffers.
+    m_source_buffers->remove(source_buffer);
+    queue_a_media_source_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), m_source_buffers), [](auto& media_source, auto& source_buffers) {
+        source_buffers->dispatch_event(media_source->create_associated_event(EventNames::removesourcebuffer));
+    }));
+
+    // 8. Destroy all resources for sourceBuffer.
+    source_buffer->destroy_resources({});
+
+    return {};
 }
 
 // https://w3c.github.io/media-source/#dom-mediasource-endofstream

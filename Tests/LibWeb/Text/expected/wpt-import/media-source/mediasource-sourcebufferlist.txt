@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Test SourceBufferList getter method
+Pass	Test SourceBufferList event dispatching.
+Pass	Test that only 1 removesourcebuffer event fires on each SourceBufferList when the MediaSource closes.
+Pass	Test removesourcebuffer event firing on sourceBuffers and activeSourceBuffers when MediaSource closes.
+Pass	Test out-of-range SourceBufferList indexed property getter behavior

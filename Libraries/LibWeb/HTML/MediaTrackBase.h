@@ -33,6 +33,7 @@ public:
     GC::Ptr<MediaSourceExtensions::SourceBuffer> source_buffer() const { return m_source_buffer; }
     GC::Ptr<MediaSourceExtensions::SourceBuffer> source_buffer_in_attached_media_source() const;
     void set_source_buffer(Badge<MediaSourceExtensions::SourceBuffer>, MediaSourceExtensions::SourceBuffer& source_buffer) { m_source_buffer = source_buffer; }
+    void clear_source_buffer(Badge<MediaSourceExtensions::MediaSource>) { m_source_buffer = nullptr; }
 
 protected:
     MediaTrackBase(GC::Ref<HTMLMediaElement>, Media::Track const&);
