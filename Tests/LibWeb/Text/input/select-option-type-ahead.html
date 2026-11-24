@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const kind of ["collapsed", "list box", "multiple"]) {
+            for (const keys of ["fi", "ff", "x"]) {
+                const select = document.createElement("select");
+                if (kind !== "collapsed")
+                    select.size = 6;
+                select.multiple = kind === "multiple";
+                select.innerHTML = '<option selected>Arabic</option><option disabled>Fiction</option><optgroup label="F group"><option>French</option><option>Finnish</option><option>Filipino</option></optgroup>';
+                document.body.append(select);
+                internals.sendText(select, keys);
+                println(kind + " " + keys + ": " + select.value);
+                select.remove();
+            }
+
+            const select = document.createElement("select");
+            if (kind !== "collapsed")
+                select.size = 6;
+            select.multiple = kind === "multiple";
+            select.innerHTML = "<option selected>Arabic</option><option>French</option>";
+            document.body.append(select);
+            select.addEventListener("keydown", () => {
+                select.innerHTML = "<option selected>Greek</option><option>Finnish</option>";
+            }, { once: true });
+            internals.sendText(select, "f");
+            println(kind + " options replaced on keydown: " + select.value);
+            select.remove();
+        }
+
+        for (const [keys, options] of [["new y", '<option>New Zealand</option><option label="New   York">a</option>'], ["\u{1F600}", "<option>\u{1F600} Smile</option>"]]) {
+            const select = document.createElement("select");
+            select.innerHTML = "<option selected>Arabic</option>" + options;
+            document.body.append(select);
+            internals.sendText(select, keys);
+            println(JSON.stringify(keys) + ": " + select.selectedIndex);
+            select.remove();
+        }
+    });
+</script>

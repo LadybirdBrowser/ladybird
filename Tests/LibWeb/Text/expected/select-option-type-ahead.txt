@@ -1,0 +1,14 @@
+collapsed fi: Finnish
+collapsed ff: Finnish
+collapsed x: Arabic
+collapsed options replaced on keydown: Finnish
+list box fi: Finnish
+list box ff: Finnish
+list box x: Arabic
+list box options replaced on keydown: Finnish
+multiple fi: Finnish
+multiple ff: Finnish
+multiple x: Arabic
+multiple options replaced on keydown: Finnish
+"new y": 2
+"😀": 1

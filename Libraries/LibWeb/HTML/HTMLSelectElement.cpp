@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
@@ -40,6 +41,7 @@
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
+#include <LibWebCommon/HTML/SelectTypeAhead.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
@@ -175,6 +177,7 @@ void HTMLSelectElement::set_is_open(bool open)
     if (open == m_is_open)
         return;
 
+    forget_type_ahead();
     m_is_open = open;
     CSS::Invalidation::invalidate_style_after_select_open_state_change(*this, open);
 }
@@ -830,6 +833,82 @@ void HTMLSelectElement::choose_list_box_row(size_t index, bool extend)
     }
     if (changed)
         send_select_update_notifications();
+}
+
+// NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
+//     holding one of its own.
+struct TypeAheadSearch {
+    UniqueNodeID select;
+    SelectTypeAhead search;
+};
+
+static TypeAheadSearch& type_ahead_search()
+{
+    static NeverDestroyed<TypeAheadSearch> search;
+    return *search;
+}
+
+static SelectTypeAhead& type_ahead_of(HTMLSelectElement const& select)
+{
+    auto& search = type_ahead_search();
+    if (search.select != select.unique_id())
+        search = { select.unique_id(), {} };
+    return search.search;
+}
+
+void HTMLSelectElement::forget_type_ahead() const
+{
+    if (type_ahead_search().select == unique_id())
+        type_ahead_search() = {};
+}
+
+void HTMLSelectElement::did_lose_focus()
+{
+    HTMLElement::did_lose_focus();
+    forget_type_ahead();
+}
+
+bool HTMLSelectElement::type_ahead(u32 code_point)
+{
+    if (!is_mutable() || is_open())
+        return false;
+
+    bool list_box = renders_as_list_box();
+    if (list_box && !m_list_box_state)
+        return false;
+    // A keydown listener can replace the options before its default action runs.
+    if (list_box && m_list_box_state->update_queued)
+        update_list_box();
+    auto collapsed_options = list_box ? Vector<GC::Root<HTMLOptionElement>> {} : list_of_options();
+    size_t option_count = list_box ? m_list_box_state->options.size() : collapsed_options.size();
+    auto option_at = [&](size_t i) -> HTMLOptionElement& {
+        return list_box ? *m_list_box_state->options[i] : *collapsed_options[i];
+    };
+    Optional<size_t> current = list_box ? m_list_box_state->focus_index : Optional<size_t> {};
+    if (!current.has_value()) {
+        for (size_t i = 0; i < option_count; ++i) {
+            if (option_selectedness(option_at(i))) {
+                current = i;
+                break;
+            }
+        }
+    }
+    auto match = type_ahead_of(*this).find(Utf16String::from_code_point(code_point), option_count, current, [&](size_t i) {
+        auto& option = option_at(i);
+        if (option_is_disabled(option) || (list_box && option.get_client_rects().is_empty()))
+            return Utf16String {};
+        return Infra::strip_and_collapse_whitespace(option_label(option));
+    });
+    if (!match.has_value())
+        return true;
+    if (list_box) {
+        choose_list_box_row(*match, false);
+    } else if (!option_selectedness(option_at(*match))) {
+        option_set_selected(option_at(*match), true);
+        clone_selected_option_into_select_button();
+        send_select_update_notifications();
+    }
+    return true;
 }
 
 bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers)

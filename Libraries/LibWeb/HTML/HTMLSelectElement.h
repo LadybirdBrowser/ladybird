@@ -63,6 +63,7 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
     bool renders_as_list_box() const;
     void list_box_options_did_change();
+    bool type_ahead(u32 code_point);
     bool handle_list_box_key(UIEvents::KeyCode, u32 modifiers);
 
     bool user_validity() const { return m_select_core.user_validity; }
@@ -125,6 +126,9 @@ private:
     };
     GC::Ptr<DOM::Element> list_box_element() const { return m_list_box_state ? m_list_box_state->element : nullptr; }
     OwnPtr<ListBoxState> m_list_box_state;
+
+    virtual void did_lose_focus() override;
+    void forget_type_ahead() const;
 };
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item

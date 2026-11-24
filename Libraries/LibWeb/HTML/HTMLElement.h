@@ -189,6 +189,8 @@ public:
     static void update_inertness_after_assigned_slot_change(DOM::Node& slottable, DOM::Node* old_slot, DOM::Node* new_slot);
 
 protected:
+    virtual void did_lose_focus() override;
+
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
     virtual ~HTMLElement() override;
@@ -231,7 +233,6 @@ private:
     FormAssociatedElement::RareData& ensure_form_associated_rare_data();
 
     virtual void did_receive_focus() override;
-    virtual void did_lose_focus() override;
 };
 
 // https://html.spec.whatwg.org/multipage/scripting.html#template-contents, which libweb_rust keeps, see

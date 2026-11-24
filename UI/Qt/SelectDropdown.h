@@ -12,6 +12,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibWebCommon/HTML/SelectItem.h>
+#include <LibWebCommon/HTML/SelectTypeAhead.h>
 
 #include <QMenu>
 #include <QPoint>
@@ -32,6 +33,9 @@ public:
     Function<void(Optional<u32> const& selected_item_id)> on_closed;
 
 private:
+    void keyPressEvent(QKeyEvent*) override;
+
+    Web::HTML::SelectTypeAhead m_type_ahead;
     bool m_suppress_close_report { false };
 };
 
