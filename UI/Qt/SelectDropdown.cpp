@@ -25,6 +25,21 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
 protected:
+    void keyboardSearch(QString const& text) override
+    {
+        Optional<size_t> current;
+        if (currentRow() >= 0)
+            current = currentRow();
+        auto match = m_type_ahead.find(utf16_string_from_qstring(text), count(), current, [&](size_t row) {
+            auto* candidate = item(row);
+            if (!candidate->flags().testFlag(Qt::ItemIsEnabled) || !candidate->data(Qt::UserRole).isValid())
+                return Utf16String {};
+            return utf16_string_from_qstring(candidate->text());
+        });
+        if (match.has_value())
+            setCurrentRow(static_cast<int>(*match));
+    }
+
     void keyPressEvent(QKeyEvent* event) override
     {
         if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return) {
@@ -34,6 +49,9 @@ protected:
         }
         QListWidget::keyPressEvent(event);
     }
+
+private:
+    Web::HTML::SelectTypeAhead m_type_ahead;
 };
 
 SelectDropdown::SelectDropdown(QWidget* parent)
@@ -47,9 +65,37 @@ SelectDropdown::SelectDropdown(QWidget* parent)
     setFont(menu_font);
 }
 
+void SelectDropdown::keyPressEvent(QKeyEvent* event)
+{
+    auto text = event->text();
+    if (text.isEmpty() || !QChar::isPrint(text.toUcs4().value(0)) || (event->key() == Qt::Key_Space && !m_type_ahead.is_searching()) || event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        QMenu::keyPressEvent(event);
+        return;
+    }
+
+    auto const items = actions();
+    Optional<size_t> current;
+    for (qsizetype i = 0; i < items.size(); ++i) {
+        if (activeAction() ? items[i] == activeAction() : items[i]->isChecked()) {
+            current = static_cast<size_t>(i);
+            break;
+        }
+    }
+    auto match = m_type_ahead.find(utf16_string_from_qstring(text), items.size(), current, [&](size_t index) {
+        auto* action = items[index];
+        if (!action->isEnabled() || !action->data().isValid())
+            return Utf16String {};
+        return utf16_string_from_qstring(unescape_ampersands(action->text()));
+    });
+    if (match.has_value())
+        setActiveAction(items[*match]);
+    event->accept();
+}
+
 void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const& items)
 {
     m_suppress_close_report = false;
+    m_type_ahead = {};
     clear();
     setMinimumWidth(minimum_width);
 

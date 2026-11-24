@@ -321,3 +321,93 @@ TEST_CASE(labels_show_their_ampersands)
         dropdown.close();
     });
 }
+
+TEST_CASE(typing_a_prefix_highlights_the_matching_option_until_enter)
+{
+    QWidget parent;
+    Ladybird::SelectDropdown dropdown(&parent);
+    Report report;
+    record_reports(dropdown, report);
+
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Arabic"_utf16 });
+    Vector<Web::HTML::SelectItemOption> grouped_options;
+    grouped_options.append(Web::HTML::SelectItemOption { .id = 2, .disabled = true, .label = "Fiction"_utf16 });
+    grouped_options.append(Web::HTML::SelectItemOption { .id = 3, .label = "French"_utf16 });
+    grouped_options.append(Web::HTML::SelectItemOption { .id = 4, .label = "Finnish"_utf16 });
+    items.append(Web::HTML::SelectItemOptionGroup { .label = "F"_utf16, .items = move(grouped_options) });
+
+    for (bool scrollable : { false, true }) {
+        if (scrollable) {
+            for (u32 id = 5; id <= 25; ++id)
+                items.append(Web::HTML::SelectItemOption { .id = id, .label = Utf16String::formatted("Option {}", id) });
+        }
+        report = {};
+        open_and_interact(dropdown, items, [&] {
+            auto* list = dropdown.findChild<QListWidget*>();
+            EXPECT_EQ(list != nullptr, scrollable);
+            QWidget& target = list ? static_cast<QWidget&>(*list) : dropdown;
+            QKeyEvent f { QEvent::KeyPress, Qt::Key_F, Qt::NoModifier, "f" };
+            QKeyEvent i { QEvent::KeyPress, Qt::Key_I, Qt::NoModifier, "i" };
+            QApplication::sendEvent(&target, &f);
+            QApplication::sendEvent(&target, &i);
+            EXPECT_EQ(report.calls, 0);
+            send_key(target, Qt::Key_Return);
+            if (dropdown.isVisible())
+                dropdown.close();
+        });
+        EXPECT_EQ(report.calls, 1);
+        EXPECT_EQ(report.selected_item_id.value_or(0), 4u);
+    }
+}
+
+TEST_CASE(a_space_typed_during_a_search_extends_it)
+{
+    QWidget parent;
+    Ladybird::SelectDropdown dropdown(&parent);
+    Report report;
+    record_reports(dropdown, report);
+
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Arabic"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 2, .label = "New Zealand"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 3, .label = "New York"_utf16 });
+
+    open_and_interact(dropdown, items, [&] {
+        for (auto [key, text] : { std::pair { Qt::Key_N, "n" }, { Qt::Key_E, "e" }, { Qt::Key_W, "w" }, { Qt::Key_Space, " " }, { Qt::Key_Y, "y" } }) {
+            QKeyEvent press { QEvent::KeyPress, key, Qt::NoModifier, QString::fromLatin1(text) };
+            QApplication::sendEvent(&dropdown, &press);
+        }
+        EXPECT_EQ(report.calls, 0);
+        send_key(dropdown, Qt::Key_Return);
+        if (dropdown.isVisible())
+            dropdown.close();
+    });
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.selected_item_id.value_or(0), 3u);
+}
+
+TEST_CASE(a_search_continues_past_an_ampersand)
+{
+    QWidget parent;
+    Ladybird::SelectDropdown dropdown(&parent);
+    Report report;
+    record_reports(dropdown, report);
+
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Arabic"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 2, .label = "Q&A"_utf16 });
+    items.append(Web::HTML::SelectItemOption { .id = 3, .label = "Q&B"_utf16 });
+
+    open_and_interact(dropdown, items, [&] {
+        for (auto [key, text] : { std::pair { Qt::Key_Q, "q" }, { Qt::Key_Ampersand, "&" }, { Qt::Key_B, "b" } }) {
+            QKeyEvent press { QEvent::KeyPress, key, Qt::NoModifier, QString::fromLatin1(text) };
+            QApplication::sendEvent(&dropdown, &press);
+        }
+        send_key(dropdown, Qt::Key_Return);
+        if (dropdown.isVisible())
+            dropdown.close();
+    });
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.selected_item_id.value_or(0), 3u);
+}
