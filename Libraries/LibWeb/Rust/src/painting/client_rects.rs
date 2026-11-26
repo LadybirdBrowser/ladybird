@@ -31,12 +31,9 @@ pub(crate) fn can_compute_client_rects_without_visual_context_update(
     let mut exited_svg = false;
     while let Some(row) = arena.node(node) {
         let (kind, flags, parent) = (row.kind(), row.flags(), row.parent());
-        // NB: The content of a mask, a clip path, or a pattern has no visual context of its own place, so its rects are
+        // NB: The content of an SVG resource has no visual context of its own place, so its rects are
         //     what the visual context path gives it.
-        if matches!(
-            kind,
-            NodeKind::SVGForeignObjectBox | NodeKind::SVGClipBox | NodeKind::SVGMaskBox | NodeKind::SVGPatternBox
-        ) {
+        if kind == NodeKind::SVGForeignObjectBox || node_facts::kind_is_svg_resource_box(kind) {
             return false;
         }
         if node_facts::kind_is_svg_box(kind) {
