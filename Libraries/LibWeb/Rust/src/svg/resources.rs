@@ -12,7 +12,7 @@ use crate::dom::element::Element;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::layout::svg_formatting_context::FfiSvgAttributeFacts;
+use crate::layout::svg_formatting_context::SvgAttributeFacts;
 use crate::svg::attribute_parser::parse_svg_units;
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
 
@@ -48,7 +48,7 @@ fn clip_path_units(element: Element<'_>) -> u8 {
 }
 
 /// Writes the coordinate systems of a `<mask>` or `<clipPath>` `element`, and the area of a `<mask>`, into `facts`.
-pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut FfiSvgAttributeFacts) {
+pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttributeFacts) {
     match element.node().class_id() {
         NodeClassId::SVGMaskElement => {
             facts.content_units = mask_content_units(element);

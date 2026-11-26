@@ -16,9 +16,9 @@ use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::layout_changes::set_svg_attribute_facts;
 use crate::layout::svg_formatting_context::{
-    FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgNumberPercentage, SVG_GEOMETRY_KIND_CIRCLE, SVG_GEOMETRY_KIND_ELLIPSE,
+    FfiFloatPoint, FfiSvgNumberPercentage, FfiSvgViewportFacts, SVG_GEOMETRY_KIND_CIRCLE, SVG_GEOMETRY_KIND_ELLIPSE,
     SVG_GEOMETRY_KIND_LINE, SVG_GEOMETRY_KIND_NONE, SVG_GEOMETRY_KIND_PATH, SVG_GEOMETRY_KIND_POLYGON,
-    SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT,
+    SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT, SvgAttributeFacts,
 };
 use crate::render_state::DocumentHost;
 use crate::svg::attribute_parser::{parse_svg_number, parse_svg_number_percentage, parse_svg_points};
@@ -45,7 +45,7 @@ fn coordinate_attribute(element: Element<'_>, name: &str) -> FfiSvgNumberPercent
 
 /// Writes the shape `element` draws, the endpoints of a `<line>` and the `pathLength` of a geometry element into
 /// `facts`.
-pub(crate) fn write_geometry_facts(element: Element<'_>, facts: &mut FfiSvgAttributeFacts) {
+pub(crate) fn write_geometry_facts(element: Element<'_>, facts: &mut SvgAttributeFacts) {
     let class_id = element.node().class_id();
     facts.geometry_kind = match class_id {
         NodeClassId::SVGPathElement => SVG_GEOMETRY_KIND_PATH,
@@ -97,16 +97,16 @@ pub(crate) fn shape_points(element: Element<'_>) -> Box<[FfiFloatPoint]> {
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[FfiFloatPoint]>) {
+pub(crate) unsafe fn shape_of(element: NodeRef) -> (SvgAttributeFacts, Box<[FfiFloatPoint]>) {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     let element = element.read(&main_thread).as_element().expect("a shape is an element");
-    let mut facts = FfiSvgAttributeFacts::default();
+    let mut facts = SvgAttributeFacts::default();
     write_geometry_facts(element, &mut facts);
     (facts, shape_points(element))
 }
 
-/// Publishes what the attributes of the SVG element `element` parse to: `facts`, the natural size and active view box
+/// Publishes what the attributes of the SVG element `element` parse to: `viewport`, the natural size and active view box
 /// of an `<svg>`, which C++ parsed, with what kind of graphics element it is, the resources its style names, the
 /// geometry of a shape, the areas and coordinate systems of a mask, clip path or pattern, the view box and ‘preserveAspectRatio’ of
 /// an element that fits its content into a viewport, and what positions, fits and references text written into it.
@@ -119,13 +119,22 @@ pub(crate) unsafe fn shape_of(element: NodeRef) -> (FfiSvgAttributeFacts, Box<[F
 pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     host: &DocumentHost,
     element: &NodeCell,
-    facts: &FfiSvgAttributeFacts,
+    viewport: &FfiSvgViewportFacts,
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let mut facts = *facts;
+    let mut facts = SvgAttributeFacts {
+        has_active_view_box: viewport.has_active_view_box,
+        active_view_box: viewport.active_view_box,
+        natural_width: viewport.natural_width,
+        natural_height: viewport.natural_height,
+        has_view_box_aspect_ratio: viewport.has_view_box_aspect_ratio,
+        view_box_aspect_ratio_numerator: viewport.view_box_aspect_ratio_numerator,
+        view_box_aspect_ratio_denominator: viewport.view_box_aspect_ratio_denominator,
+        ..Default::default()
+    };
     let class_id = element.class_id();
     facts.is_graphics_element = class_id.is_a(NodeClassId::SVGGraphicsElement);
     facts.is_use_element = class_id.is_a(NodeClassId::SVGUseElement);

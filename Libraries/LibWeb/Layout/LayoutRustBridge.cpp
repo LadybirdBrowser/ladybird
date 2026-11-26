@@ -96,9 +96,9 @@ bool css_box_references_clip_path(DOM::Element const& element, Utf16FlyString co
 // What an <svg>'s natural size is negotiated from: its width and height where they are a <length>, which layout
 // resolves against the box's style, and the aspect ratio its active SVG view or viewBox gives it. Everything else an SVG
 // element's attributes parse to, rust_svg_publish_attribute_facts() writes.
-static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom_node)
+static RustFFI::FfiSvgViewportFacts build_svg_viewport_facts(DOM::Element& dom_node)
 {
-    RustFFI::FfiSvgAttributeFacts facts {};
+    RustFFI::FfiSvgViewportFacts facts {};
     auto const* svg_element = as_if<SVG::SVGSVGElement>(dom_node);
     if (!svg_element)
         return facts;
@@ -126,7 +126,7 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
 void publish_svg_attribute_facts(DOM::Element& element)
 {
     VERIFY(element.style_node_id() != 0);
-    auto facts = build_svg_attribute_facts(element);
+    auto facts = build_svg_viewport_facts(element);
     RustFFI::rust_svg_publish_attribute_facts(element.document().layout_node_arena().host(), &element, &facts);
 }
 
