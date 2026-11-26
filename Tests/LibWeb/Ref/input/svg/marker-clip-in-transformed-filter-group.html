@@ -1,0 +1,13 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-clip-in-transformed-filter-group-ref.html" />
+<svg width="160" height="80">
+    <marker id="m" markerWidth="10" markerHeight="10">
+        <rect width="20" height="20" fill="red" opacity="0.5" />
+    </marker>
+    <pattern id="tile" width="160" height="80" patternUnits="userSpaceOnUse">
+        <g transform="translate(100 0)" filter="brightness(0.5)">
+            <path d="M10 20 H20" marker-end="url(#m)" />
+        </g>
+    </pattern>
+    <rect width="160" height="80" fill="url(#tile)" />
+</svg>
