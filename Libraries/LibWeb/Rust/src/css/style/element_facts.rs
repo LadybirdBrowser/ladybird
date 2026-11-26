@@ -124,6 +124,7 @@ fn is_svg_resource_element(element: NodeRef) -> bool {
         || class.is_a(NodeClassId::SVGClipPathElement)
         || class.is_a(NodeClassId::SVGMaskElement)
         || class.is_a(NodeClassId::SVGFilterElement)
+        || class.is_a(NodeClassId::SVGMarkerElement)
 }
 
 /// The box-type adjustment facts that hang on the element itself or on where it stands.

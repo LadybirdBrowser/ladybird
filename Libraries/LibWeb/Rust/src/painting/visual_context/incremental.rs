@@ -108,7 +108,10 @@ impl SvgResourceUsers {
     }
 
     fn user_of(layout_arena: &impl PaintableRowsRead, resource: NodeSlotId) -> SvgResourceUser {
-        if layout_arena.node_kind_if_live(resource) == Some(NodeKind::SVGPatternBox) {
+        if matches!(
+            layout_arena.node_kind_if_live(resource),
+            Some(NodeKind::SVGPatternBox | NodeKind::SVGMarkerBox)
+        ) {
             return SvgResourceUser::NoNode;
         }
         let mut ancestor = layout_arena.node_parent_if_live(resource);
