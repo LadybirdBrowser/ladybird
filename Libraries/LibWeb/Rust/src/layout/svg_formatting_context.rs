@@ -3764,10 +3764,10 @@ impl<'pass> SvgFormattingContext<'pass> {
             );
             let rect = rect.to_float_rect();
             if let Some(mask) = self.first_child_of_kind(child, NodeKind::SVGMaskBox) {
-                self.layout_mask_or_clip(run, mask, rect);
+                self.layout_svg_resource(run, mask, rect);
             }
             if let Some(clip) = self.first_child_of_kind(child, NodeKind::SVGClipBox) {
-                self.layout_mask_or_clip(run, clip, rect);
+                self.layout_svg_resource(run, clip, rect);
             }
             // NB: The foreign object's fragment arrives from its own run, so its geometry goes to its parent alone.
             return Some(self.geometry_of(child, rect, rect));
@@ -3853,14 +3853,14 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         if !self.first_child(graphics_box).is_invalid() {
             if let Some(mask) = self.first_child_of_kind(graphics_box, NodeKind::SVGMaskBox) {
-                self.layout_mask_or_clip(run, mask, geometry.object_bounding_box);
+                self.layout_svg_resource(run, mask, geometry.object_bounding_box);
             }
             if let Some(clip) = self.first_child_of_kind(graphics_box, NodeKind::SVGClipBox) {
-                self.layout_mask_or_clip(run, clip, geometry.object_bounding_box);
+                self.layout_svg_resource(run, clip, geometry.object_bounding_box);
             }
             for child in self.run.pass.children(graphics_box) {
                 if self.node_kind(child) == NodeKind::SVGPatternBox {
-                    self.layout_mask_or_clip(run, child, geometry.object_bounding_box);
+                    self.layout_svg_resource(run, child, geometry.object_bounding_box);
                 }
             }
         }
@@ -4121,7 +4121,7 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     /// Lays out `resource`, a mask, clip or pattern of an element whose object bounding box is `target_bounding_box`.
-    fn layout_mask_or_clip(
+    fn layout_svg_resource(
         &mut self,
         run: &FormattingContextRun<'pass>,
         resource: Node,
@@ -4349,7 +4349,7 @@ pub(crate) fn lay_out_clip_path_of_css_box(
         inline_size: AvailableSize::definite(width),
         block_size: AvailableSize::definite(height),
     });
-    context.layout_mask_or_clip(run, child, context.viewport_user_rect);
+    context.layout_svg_resource(run, child, context.viewport_user_rect);
 }
 
 // https://www.w3.org/TR/SVG2/coords.html#SizingSVGInCSS
