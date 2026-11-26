@@ -80,10 +80,10 @@ impl SvgResourceUsers {
                 known_user = Some(user);
                 break;
             }
-            if matches!(
-                layout_arena.node_kind_if_live(current),
-                Some(NodeKind::SVGMaskBox | NodeKind::SVGClipBox | NodeKind::SVGPatternBox)
-            ) {
+            if layout_arena
+                .node_kind_if_live(current)
+                .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
+            {
                 outermost_resource = Some(current);
             }
             node = layout_arena.node_parent_if_live(current);
