@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 57 tests
 
-54 Pass
-3 Fail
+57 Pass
 Pass	alignment-baseline presentation attribute supported on an unknown SVG element
 Pass	baseline-shift presentation attribute supported on an unknown SVG element
 Pass	clip-path presentation attribute supported on an unknown SVG element
@@ -30,9 +29,9 @@ Pass	font-variant presentation attribute supported on an unknown SVG element
 Pass	font-weight presentation attribute supported on an unknown SVG element
 Pass	image-rendering presentation attribute supported on an unknown SVG element
 Pass	letter-spacing presentation attribute supported on an unknown SVG element
-Fail	marker-end presentation attribute supported on an unknown SVG element
-Fail	marker-mid presentation attribute supported on an unknown SVG element
-Fail	marker-start presentation attribute supported on an unknown SVG element
+Pass	marker-end presentation attribute supported on an unknown SVG element
+Pass	marker-mid presentation attribute supported on an unknown SVG element
+Pass	marker-start presentation attribute supported on an unknown SVG element
 Pass	mask-type presentation attribute supported on an unknown SVG element
 Pass	mask presentation attribute supported on an unknown SVG element
 Pass	opacity presentation attribute supported on an unknown SVG element
