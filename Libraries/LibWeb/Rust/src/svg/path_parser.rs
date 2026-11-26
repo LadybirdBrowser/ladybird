@@ -390,6 +390,22 @@ impl ParsedPath {
         path
     }
 
+    /// The endpoints of the original SVG commands. An arc can become several curves in the graphics path.
+    pub(crate) fn vertices(&self) -> Vec<FloatPoint> {
+        // https://svgwg.org/svg2-draft/paths.html#ArcOutOfRangeParameters
+        // If the endpoint (x, y) of the segment is identical to the current point (e.g., the endpoint of the
+        // previous segment), then this is equivalent to omitting the elliptical arc segment entirely.
+        let has_vertex =
+            |&(command, start, end): &_| !matches!(command, PathInstruction::EllipticalArc { .. }) || start != end;
+        let mut vertices = Vec::with_capacity(self.instructions.len());
+        vertices.extend(
+            self.resolved_instructions()
+                .filter(has_vertex)
+                .map(|(_, _, end)| float_point(end)),
+        );
+        vertices
+    }
+
     /// Each command, its starting point, and its endpoint, resolved to absolute coordinates.
     fn resolved_instructions(&self) -> impl ExactSizeIterator<Item = (PathInstruction, [f32; 2], [f32; 2])> + '_ {
         let mut current_point = [0.0f32, 0.0];

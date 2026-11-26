@@ -5,6 +5,7 @@
  */
 
 use crate::css::css_pixels::CssPixelRect;
+use crate::layout::fragment_tree::SvgMarkerPlacement;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::ContextRef;
@@ -309,6 +310,34 @@ impl<O: Observer> PaintRecorder<'_, O> {
             border::ALL_PIECE_EDGES,
             border_box_rect,
         );
+    }
+
+    // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
+    pub(crate) fn paint_svg_markers(&mut self, placements: &[SvgMarkerPlacement]) {
+        let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
+        for placement in placements {
+            let marker = placement.marker;
+
+            if crate::painting::paintable_geometry::absolute_rect(self.source, marker).is_empty() {
+                continue;
+            }
+
+            let mut viewport_to_recorded_space =
+                scale_affine_for_device_pixels(placement.viewport_to_host, device_scale);
+            if let Some(enclosing) = self.recorder.ambient_inline_transform() {
+                viewport_to_recorded_space = multiply_affine(enclosing, viewport_to_recorded_space);
+            }
+
+            // TODO: Clip marker contents to the marker viewport when overflow requires it.
+            let consumer_clip = self
+                .svg_resource_walk
+                .map_or_else(crate::painting::display_list::placement::extent_limit_rect, |walk| {
+                    walk.consumer_clip_rect
+                });
+
+            // The placement supplies the root transform. Paint the marker as ordinary SVG content.
+            self.walk_svg_resource(marker, viewport_to_recorded_space, false, false, consumer_clip);
+        }
     }
 
     pub(crate) fn walk_svg_resource(

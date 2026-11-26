@@ -1,0 +1,14 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-vertices-ref.html" />
+<svg width="120" height="40" fill="none">
+    <marker id="mid" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4">
+        <rect width="4" height="4" fill="blue" />
+    </marker>
+    <path
+        style="d: path(&quot;M10 30 A20 20 0 1 1 50 30 M70 30 l30 0&quot;)"
+        stroke="black"
+        stroke-width="2"
+        marker-mid="url(#mid)"
+        paint-order="markers stroke"
+    />
+</svg>

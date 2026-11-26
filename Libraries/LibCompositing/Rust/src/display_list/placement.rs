@@ -54,7 +54,7 @@ const LARGEST_DEVICE_PIXEL_RATIO_EXTENTS_COVER_PAGES_AT: f32 = 8.0;
 pub(crate) const EXTENT_LIMIT_IN_DEVICE_PIXELS: f32 =
     (crate::css_pixels::MAX_INTEGER_VALUE as f32 + 1.0) * LARGEST_DEVICE_PIXEL_RATIO_EXTENTS_COVER_PAGES_AT;
 
-pub(crate) fn extent_limit_rect() -> FloatRect {
+pub fn extent_limit_rect() -> FloatRect {
     FloatRect::new(
         -EXTENT_LIMIT_IN_DEVICE_PIXELS,
         -EXTENT_LIMIT_IN_DEVICE_PIXELS,

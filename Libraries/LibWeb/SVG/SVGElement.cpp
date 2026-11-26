@@ -524,6 +524,7 @@ bool SVGElement::is_referenceable_in_display_none_subtree() const
 
 void SVGElement::note_svg_paint_resource_description_may_have_changed()
 {
+    // TODO: Rebuild the referring shapes when a marker definition changes.
     if (describes_svg_paint_resource())
         document().note_svg_paint_resources_changed();
 }

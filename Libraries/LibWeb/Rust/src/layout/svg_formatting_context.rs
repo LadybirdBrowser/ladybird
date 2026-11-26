@@ -1711,6 +1711,43 @@ impl SvgShapeGeometry {
         }
     }
 
+    /// https://svgwg.org/svg2-draft/painting.html#VertexMarkerProperties
+    /// For all shapes, the path that must be used when calculating marker positions is the equivalent path.
+    /// NB: Derive the vertices from the shape's SVG data. When building the graphics path, LibGfx can
+    ///     split arcs into several curves and merge consecutive moveto commands.
+    fn vertices(
+        &self,
+        attributes: &FfiSvgAttributeFacts,
+        style: StyleValues<'_>,
+        points: Option<&[FfiFloatPoint]>,
+    ) -> Vec<FloatPoint> {
+        match attributes.geometry_kind {
+            SVG_GEOMETRY_KIND_PATH => Self::svg_path_shape(style).map_or_else(Vec::new, |shape| {
+                shape.path.parsed().expect("a path() has parsed commands").vertices()
+            }),
+            SVG_GEOMETRY_KIND_LINE => self.svg_line_points(attributes).into(),
+            SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
+                let Some(points) = points else {
+                    return Vec::new();
+                };
+
+                let mut vertices: Vec<_> = points
+                    .iter()
+                    .map(|point| FloatPoint { x: point.x, y: point.y })
+                    .collect();
+
+                if attributes.geometry_kind == SVG_GEOMETRY_KIND_POLYGON {
+                    // NB: The polygon's implicit closepath adds an endpoint at the first listed point.
+                    //     That vertex takes marker-end, leaving the subsequent listed points as middle vertices.
+                    vertices.push(vertices[0]);
+                }
+
+                vertices
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn svg_path_shape(style: StyleValues<'_>) -> Option<&crate::css::style_value::BasicShapeData> {
         let shape = style
             .svg_reset()
@@ -1979,6 +2016,76 @@ impl<'pass> SvgFormattingContext<'pass> {
         let points = self.run.pass.arena().svg_points(node);
         self.shape_geometry()
             .path(self.svg_attributes(node), self.style(node), points.as_deref())
+    }
+
+    // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
+    fn marker_transform() -> libgfx_rust::AffineTransform {
+        // TODO: Place the marker's reference point (refX, refY) at the vertex.
+        // TODO: Rotate the marker by its fixed orient angle.
+        // TODO: Scale by the stroke width for markerUnits="strokeWidth", the SVG default.
+        // If 'markerUnits' equals 'userSpaceOnUse', then no extra scale transformation is applied.
+        libgfx_rust::AffineTransform::identity()
+    }
+
+    /// The markers placed at a shape's vertices, in its user coordinate system.
+    fn svg_marker_placements(
+        &self,
+        shape: Node,
+        attributes: &FfiSvgAttributeFacts,
+    ) -> Box<[fragment_tree::SvgMarkerPlacement]> {
+        let references = attributes.style_references;
+        if references.marker_start == 0 && references.marker_mid == 0 && references.marker_end == 0 {
+            return Box::default();
+        }
+
+        let arena = self.run.pass.arena();
+        let referring_element = arena
+            .node_style_node(shape)
+            .expect("a geometry element has a style node");
+
+        // The shape has its own layout box for each marker definition it references.
+        let markers = [references.marker_start, references.marker_mid, references.marker_end].map(|reference| {
+            let marker_element = arena.element_by_svg_reference(referring_element, reference)?;
+            let marker = self.run.pass.children(shape).find(|&child| {
+                self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
+            })?;
+            Some((marker, Self::marker_transform()))
+        });
+
+        if markers.iter().all(|marker| marker.is_none()) {
+            return Box::default();
+        }
+
+        let points = arena.svg_points(shape);
+        let vertices = self
+            .shape_geometry()
+            .vertices(attributes, self.style(shape), points.as_deref());
+
+        let (&first_vertex, middle_vertices, &last_vertex) = match vertices.as_slice() {
+            [first_vertex, middle_vertices @ .., last_vertex] => (first_vertex, middle_vertices, last_vertex),
+            // NB: If we have only a single vertex, it serves as both the start and the end (with no middle vertices).
+            [vertex] => (vertex, &[][..], vertex),
+            [] => return Box::default(),
+        };
+
+        let mut placements = Vec::new();
+        let mut place = |marker, vertex: FloatPoint| {
+            if let Some((marker, viewport_transform)) = marker {
+                placements.push(fragment_tree::SvgMarkerPlacement {
+                    marker,
+                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
+                });
+            }
+        };
+
+        let [start_marker, mid_marker, end_marker] = markers;
+        place(start_marker, first_vertex);
+        for &vertex in middle_vertices {
+            place(mid_marker, vertex);
+        }
+        place(end_marker, last_vertex);
+
+        placements.into_boxed_slice()
     }
 
     /// Resolve a number, length or percentage against the element's style and the supplied percentage basis.
@@ -3902,7 +4009,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             self.layout_image_element(graphics_box, &graphics_box_cells)
         } else {
             // Assume this is a path-like element.
-            self.layout_path_like_element(run, graphics_box, &graphics_box_cells, facts)
+            self.layout_path_like_element(run, graphics_box, &graphics_box_cells, facts, attributes)
         };
 
         if !self.first_child(graphics_box).is_invalid() {
@@ -4025,6 +4132,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         graphics_box: Node,
         cells: &Cell<used_values::RootInputCells>,
         facts: SvgElementFacts,
+        attributes: &FfiSvgAttributeFacts,
     ) -> SvgGeometry {
         // A shape's geometry is its own attributes and computed style against the viewport, and
         // text is its own character data shaped with its own font cascade, so the pass draws both.
@@ -4086,8 +4194,12 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         let character_cells = character_cells.map(std::sync::Arc::new);
         self.last_text_subtree_cells = character_cells.clone();
+        let mut path = fragment_tree::CommittedSvgPath::new(path);
+        if kind == NodeKind::SVGGeometryBox {
+            path.marker_placements = self.svg_marker_placements(graphics_box, attributes);
+        }
         self.update_svg_payload_of(graphics_box, |svg| {
-            svg.path = Some(std::sync::Arc::new(fragment_tree::CommittedSvgPath::new(path)));
+            svg.path = Some(std::sync::Arc::new(path));
             svg.text_segments = text_segments.map(std::sync::Arc::new);
             svg.text_character_cells = character_cells;
             svg.text_own_character_cells = own_character_cells;

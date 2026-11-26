@@ -745,6 +745,7 @@ impl StyleEngine {
         if self.hover_row_moves_images(row) {
             return Some("images the host loads");
         }
+        // TODO: Apply hover changes to marker references and marker contents on the main thread.
         if self.hover_row_moves_svg_references(row) {
             return Some("SVG references the host publishes");
         }
