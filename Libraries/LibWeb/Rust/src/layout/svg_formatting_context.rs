@@ -1732,8 +1732,17 @@ impl SvgShapeGeometry {
 
     /// https://svgwg.org/svg2-draft/painting.html#VertexMarkerProperties
     /// For all shapes, the path that must be used when calculating marker positions is the equivalent path.
-    fn vertices(attributes: &SvgAttributeFacts, path: &libgfx_rust::path::Path) -> Vec<FloatPoint> {
+    fn vertices(
+        attributes: &SvgAttributeFacts,
+        style: StyleValues<'_>,
+        path: &libgfx_rust::path::Path,
+    ) -> Vec<FloatPoint> {
         match attributes.geometry_kind {
+            // NB: For <path>, use the original SVG commands. LibGfx can split arcs into several curves
+            //     and merge consecutive moveto commands.
+            SVG_GEOMETRY_KIND_PATH => Self::svg_path_shape(style).map_or_else(Vec::new, |shape| {
+                shape.path.parsed().expect("a path() has parsed commands").vertices()
+            }),
             SVG_GEOMETRY_KIND_LINE | SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
                 // NB: LibGfx's close() appends the polygon's starting point, which takes marker-end.
                 path.points().to_vec()
@@ -2045,7 +2054,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             return Box::default();
         }
 
-        let vertices = SvgShapeGeometry::vertices(attributes, path);
+        let vertices = SvgShapeGeometry::vertices(attributes, self.style(shape), path);
 
         let (&first_vertex, middle_vertices, &last_vertex) = match vertices.as_slice() {
             [first_vertex, middle_vertices @ .., last_vertex] => (first_vertex, middle_vertices, last_vertex),
