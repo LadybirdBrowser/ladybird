@@ -52,7 +52,7 @@ fn length_value(style_value: Option<StyleValueArc>) -> Option<FfiSvgLengthValue>
 }
 
 /// `value` parsed using the CSS syntax [ <number> | <length> | <percentage> ], if it parses to a scalar value.
-fn parse_length(value: &[u16]) -> Option<FfiSvgLengthValue> {
+pub(super) fn parse_length(value: &[u16]) -> Option<FfiSvgLengthValue> {
     // https://svgwg.org/svg2-draft/types.html#presentation-attribute-css-value
     // When a presentation attribute defined using the CSS Value Definition Syntax is parsed, this is done as follows:
     // Replace all instances of <length-percentage> in grammar with [<length-percentage> | <number>].

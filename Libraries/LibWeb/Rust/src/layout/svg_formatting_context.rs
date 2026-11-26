@@ -338,6 +338,12 @@ pub struct FfiSvgViewportFacts {
     pub view_box_aspect_ratio_denominator: CssPixels,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct SvgMarkerAttributes {
+    pub width: FfiSvgLengthValue,
+    pub height: FfiSvgLengthValue,
+}
+
 /// The SVG attributes one element parses, as the document last published them under
 /// its style node. They are element data, not layout output: the document writes them when the
 /// style tree names the element and whenever an attribute changes, so a running pass reads the
@@ -406,6 +412,7 @@ pub(crate) struct SvgAttributeFacts {
     pub has_view_box_aspect_ratio: bool,
     pub view_box_aspect_ratio_numerator: CssPixels,
     pub view_box_aspect_ratio_denominator: CssPixels,
+    pub marker: SvgMarkerAttributes,
 }
 
 pub const SVG_GEOMETRY_KIND_NONE: u8 = 0;
@@ -510,6 +517,17 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
     has_view_box_aspect_ratio: false,
     view_box_aspect_ratio_numerator: CssPixels::from_raw(0),
     view_box_aspect_ratio_denominator: CssPixels::from_raw(0),
+    marker: {
+        const NO_LENGTH: FfiSvgLengthValue = FfiSvgLengthValue {
+            value: 0.0,
+            kind: SVG_LENGTH_KIND_NONE,
+            unit: 0,
+        };
+        SvgMarkerAttributes {
+            width: NO_LENGTH,
+            height: NO_LENGTH,
+        }
+    },
 };
 
 impl FfiSvgNumberPercentage {
@@ -1945,6 +1963,29 @@ impl<'pass> SvgFormattingContext<'pass> {
         SvgShapeGeometry {
             viewport_width: self.viewport_width,
             viewport_height: self.viewport_height,
+        }
+    }
+
+    fn resolve_marker_length(&self, marker: Node, value: FfiSvgLengthValue, basis: f64) -> f32 {
+        match value.kind {
+            SVG_LENGTH_KIND_NUMBER => value.value as f32,
+            SVG_LENGTH_KIND_PERCENTAGE => (basis * value.value / 100.0) as f32,
+            SVG_LENGTH_KIND_LENGTH => resolve_svg_length_in_user_units(&self.run.pass, marker, value) as f32,
+            _ => 0.0,
+        }
+    }
+
+    fn marker_viewport_size(&self, marker: Node, attributes: &SvgAttributeFacts) -> FloatSize {
+        // https://svgwg.org/svg2-draft/painting.html#MarkerElement
+        // The ‘markerWidth’ and ‘markerHeight’ attributes represent the size of the SVG viewport into which the
+        // marker is to be fitted according to the ‘viewBox’ and ‘preserveAspectRatio’ attributes.
+        FloatSize {
+            width: self
+                .resolve_marker_length(marker, attributes.marker.width, self.viewport_width.to_double())
+                .max(0.0),
+            height: self
+                .resolve_marker_length(marker, attributes.marker.height, self.viewport_height.to_double())
+                .max(0.0),
         }
     }
 
@@ -4146,6 +4187,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.commit_svg_element_facts(resource, attributes);
         self.commit_resource_facts_for_target(resource, attributes, target_bounding_box);
 
+        let marker_viewport = (kind == NodeKind::SVGMarkerBox).then(|| self.marker_viewport_size(resource, attributes));
         let (width, height) = if kind == NodeKind::SVGPatternBox && attributes.has_active_view_box {
             if attributes.pattern_units == SVG_UNITS_USER_SPACE_ON_USE {
                 (
@@ -4168,6 +4210,13 @@ impl<'pass> SvgFormattingContext<'pass> {
                     CssPixels::nearest_value_for_f32(attributes.pattern_height.value * target_bounding_box.height),
                 )
             }
+        } else if let Some(size) = marker_viewport {
+            // NB: A marker can be scaled by the stroke width. Round only its layout box, keeping the viewport in
+            //     user units even when it is smaller than the smallest nonzero layout pixel value.
+            (
+                CssPixels::nearest_value_for_f32(size.width),
+                CssPixels::nearest_value_for_f32(size.height),
+            )
         } else {
             (self.viewport_width, self.viewport_height)
         };
@@ -4191,7 +4240,10 @@ impl<'pass> SvgFormattingContext<'pass> {
             height: self.viewport_height,
         };
         nested_context.lay_out_contents(run, self.nested_layout_input(), &resource_cells, Some(percentage_basis));
-        let resource_rect = FloatRect::new(0.0, 0.0, width.to_float(), height.to_float());
+        let resource_rect = match marker_viewport {
+            Some(size) => FloatRect::new(0.0, 0.0, size.width, size.height),
+            None => FloatRect::new(0.0, 0.0, width.to_float(), height.to_float()),
+        };
         self.place_child(
             resource,
             &resource_cells,

@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The areas and coordinate systems that the attributes of the SVG `<mask>` and `<clipPath>` elements give them, which
-//! layout sizes masks and clip paths by.
+//! The areas and coordinate systems of SVG masks, clip paths and markers.
 //! https://drafts.csswg.org/css-masking/
 
 use crate::dom::element::Element;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
+use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::layout::svg_formatting_context::SvgAttributeFacts;
+use crate::layout::svg_formatting_context::{FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts};
 use crate::svg::attribute_parser::parse_svg_units;
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
+use crate::svg::text::parse_length;
 
 /// The value of objectBoundingBox in a units attribute, as the attribute facts number it.
 const UNITS_OBJECT_BOUNDING_BOX: u8 = 0;
@@ -47,7 +48,21 @@ fn clip_path_units(element: Element<'_>) -> u8 {
     units_attribute(element, "clipPathUnits", UNITS_USER_SPACE_ON_USE)
 }
 
-/// Writes the coordinate systems of a `<mask>` or `<clipPath>` `element`, and the area of a `<mask>`, into `facts`.
+fn marker_length(element: Element<'_>, name: &str, initial: f64) -> FfiSvgLengthValue {
+    let is_dimension = matches!(name, "markerWidth" | "markerHeight");
+    attribute_in_no_namespace(element, name)
+        .and_then(|value| parse_length(&code_units(value.units())))
+        // https://w3c.github.io/svgwg/svg2-draft/painting.html#MarkerWidthAttribute
+        // A negative value is out of range, so the attribute is treated as its initial value.
+        .filter(|length| !is_dimension || length.value >= 0.0)
+        .unwrap_or(FfiSvgLengthValue {
+            value: initial,
+            kind: SVG_LENGTH_KIND_NUMBER,
+            unit: 0,
+        })
+}
+
+/// Writes the area and coordinate system of an SVG resource into the element's attribute facts.
 pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttributeFacts) {
     match element.node().class_id() {
         NodeClassId::SVGMaskElement => {
@@ -75,6 +90,11 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttribut
             // rendering of the element. If the attribute is not specified but at least one of the attributes x, y or
             // width are specified, the effect is as if a value of '120%' were specified.
             facts.mask_height = number_percentage_attribute(element, "height").unwrap_or(percentage(120.0));
+        }
+        NodeClassId::SVGMarkerElement => {
+            // https://svgwg.org/svg2-draft/painting.html#MarkerElement
+            facts.marker.width = marker_length(element, "markerWidth", 3.0);
+            facts.marker.height = marker_length(element, "markerHeight", 3.0);
         }
         NodeClassId::SVGClipPathElement => facts.content_units = clip_path_units(element),
         _ => {}
