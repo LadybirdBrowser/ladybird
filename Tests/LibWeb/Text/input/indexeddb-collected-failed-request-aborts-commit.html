@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-collected-failed-request-" + Date.now() + Math.random();
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("store");
+    open.onsuccess = () => {
+        const db = open.result;
+        const transaction = db.transaction("store", "readwrite");
+        const store = transaction.objectStore("store");
+        store.put("first", "taken");
+        let last;
+        for (let i = 0; i < 100; ++i)
+            last = store.put(i, i);
+        last.onsuccess = () => internals.gc();
+        store.add("second", "taken");
+        transaction.commit();
+        transaction.oncomplete = () => println("FAIL: the transaction committed");
+        transaction.onabort = () => {
+            println(`abort: ${transaction.error.name}`);
+            const count = db.transaction("store").objectStore("store").count();
+            count.onsuccess = () => {
+                println(`records after the abort: ${count.result}`);
+                db.close();
+                indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+            };
+        };
+    };
+});
+</script>

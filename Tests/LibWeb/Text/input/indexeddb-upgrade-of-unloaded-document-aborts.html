@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-upgrade-of-unloaded-document-" + Date.now() + Math.random();
+
+    const setup = indexedDB.open(dbName, 1);
+    setup.onupgradeneeded = () => setup.result.createObjectStore("first");
+    setup.onsuccess = () => {
+        const db = setup.result;
+
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const request = iframe.contentWindow.indexedDB.open(dbName, 2);
+        request.onupgradeneeded = () => request.result.createObjectStore("second");
+        request.onblocked = () => {
+            println("iframe's open blocked");
+            iframe.remove();
+            db.close();
+            const check = indexedDB.open(dbName);
+            check.onsuccess = () => {
+                const names = Array.from(check.result.objectStoreNames).join(",");
+                println(`version ${check.result.version}, stores: ${names}`);
+                check.result.close();
+                indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+            };
+        };
+    };
+});
+</script>

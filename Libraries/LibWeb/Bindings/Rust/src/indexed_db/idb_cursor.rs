@@ -18,22 +18,28 @@ use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm}
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::html::structured_serialize::structured_serialize_for_storage;
 use crate::indexed_db::idb_cursor_with_value::IDBCursorWithValue;
 use crate::indexed_db::idb_index::IDBIndex;
 use crate::indexed_db::idb_key_range::IDBKeyRange;
 use crate::indexed_db::idb_object_store::{
-    IDBObjectStore, data_error, idb_cursor_result, invalid_state_error, request_of, transaction_inactive_error,
+    IDBObjectStore, data_error, invalid_state_error, request_of, transaction_inactive_error,
 };
 use crate::indexed_db::idb_request::{AnyIDBRequest, IDBRequest, IDBRequestSource};
 use crate::indexed_db::idb_transaction::IDBTransaction;
 use crate::indexed_db::internal::algorithms::{
-    RecordSource, asynchronously_execute_a_request, clone_in_realm, convert_a_key_to_a_value, convert_a_value_to_a_key,
-    delete_records_from_an_object_store, extract_a_key_from_a_value_using_a_key_path, iterate_a_cursor,
-    store_a_record_into_an_object_store,
+    RecordSource, asynchronously_execute_a_remote_request, clone_in_realm, convert_a_key_to_a_value,
+    convert_a_value_to_a_key, extract_a_key_from_a_value_using_a_key_path,
 };
-use crate::indexed_db::internal::function::{NoCells, create_operation};
 use crate::indexed_db::internal::key::Key;
 use crate::indexed_db::internal::object_store::ObjectStoreRef;
+use crate::indexed_db::remote;
+use crate::indexed_db::remote::name_from;
+use crate::indexed_db::remote_ops::{
+    backend_key, cursor_conversion, index_keys_of, key_conversion, undefined_conversion,
+};
+use libwebcommon_rust::indexed_db::backend::Operation as BackendOperation;
+use libwebcommon_rust::indexed_db::key_range::KeyRange;
 
 /// The enumeration IDBCursorDirection of IndexedDB/IDBCursor.idl.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,6 +82,11 @@ struct CachedKeyValue {
 }
 
 // https://w3c.github.io/IndexedDB/#cursor-interface
+pub(crate) struct IteratedRecord {
+    pub(crate) key: Rc<Key>,
+    pub(crate) object_store_position: Option<Rc<Key>>,
+}
+
 #[derive(Trace)]
 pub(crate) struct IDBCursor {
     // A cursor has a key and a value which represent the key and the value of the last iterated record.
@@ -115,6 +126,14 @@ pub(crate) struct IDBCursor {
 
     // NB: The cursor as the interface it was created as, for the members of IDBCursor to return and pass on.
     this: Cell<Option<AnyIDBCursor>>,
+
+    #[gc(untraced)]
+    remote_id: Cell<u64>,
+
+    // NB: What an iteration found, which the cursor takes on just before its request's success event fires.
+    #[gc(untraced)]
+    found: RefCell<Option<Option<IteratedRecord>>>,
+    found_value: Cell<Option<Value>>,
 }
 
 impl Wrappable for IDBCursor {}
@@ -151,6 +170,9 @@ impl IDBCursor {
                 value: Value::UNDEFINED,
             }),
             this: Cell::new(None),
+            remote_id: Cell::new(0),
+            found: RefCell::new(None),
+            found_value: Cell::new(None),
         }
     }
 
@@ -184,7 +206,12 @@ impl IDBCursor {
             AnyIDBCursor::IDBCursorWithValue(allocate(vm, |_| IDBCursorWithValue::new(cursor)))
         };
         cursor.this.set(Some(cursor));
+        cursor.remote_id.set(remote::next_id(vm));
         cursor
+    }
+
+    pub(crate) fn remote_id(&self) -> u64 {
+        self.remote_id.get()
     }
 
     fn this(&self) -> AnyIDBCursor {
@@ -196,14 +223,6 @@ impl IDBCursor {
             CursorSourceHandle::ObjectStore(object_store) => object_store.realm(),
             CursorSourceHandle::Index(index) => index.realm(),
         }
-    }
-
-    pub(crate) fn direction_value(&self) -> IDBCursorDirection {
-        self.direction
-    }
-
-    pub(crate) fn range(&self) -> Ref<IDBKeyRange> {
-        self.range
     }
 
     pub(crate) fn position(&self) -> Option<Rc<Key>> {
@@ -248,6 +267,62 @@ impl IDBCursor {
 
     pub(crate) fn set_object_store_position(&self, object_store_position: Option<Rc<Key>>) {
         *self.object_store_position.borrow_mut() = object_store_position;
+    }
+
+    pub(crate) fn set_found(&self, found: Option<IteratedRecord>, value: Option<Value>) {
+        *self.found.borrow_mut() = Some(found);
+        self.found_value.set(value);
+        if let Some(request) = self.request.get() {
+            request.set_iterated_cursor(self.this.get());
+        }
+    }
+
+    // https://w3c.github.io/IndexedDB/#iterate-a-cursor
+    // NB: The backend selects the record; the agent applies its state when delivering the request's result.
+    pub(crate) fn take_on_found_record(&self) {
+        let Some(found) = self.found.borrow_mut().take() else {
+            return;
+        };
+        let value = self.found_value.take();
+        let source_is_index = matches!(self.internal_source(), RecordSource::Index(_));
+
+        // 9.2. If found record is not defined, then:
+        let Some(record) = found else {
+            // 9.2.1. Set cursor’s key to undefined.
+            self.set_key(None);
+
+            // 9.2.2. If source is an index, set cursor’s object store position to undefined.
+            if source_is_index {
+                self.set_object_store_position(None);
+            }
+
+            // 9.2.3. If cursor’s key only flag is false, set cursor’s value to undefined.
+            if !self.key_only() {
+                self.set_value(Some(Value::UNDEFINED));
+            }
+            return;
+        };
+
+        // 10. Set cursor's position to position.
+        self.set_position(Some(record.key.clone()));
+
+        // 11. If source is an index, set cursor's object store position to object store position.
+        if source_is_index {
+            self.set_object_store_position(record.object_store_position);
+        }
+
+        // 12. Set cursor's key to found record's key.
+        self.set_key(Some(record.key));
+
+        // 13. If cursor’s key only flag is false, then:
+        if !self.key_only() {
+            // 13.2. Set cursor’s value to ! StructuredDeserialize(serialized, targetRealm)
+            // NB: remote_ops::cursor_conversion() deserialized the value.
+            self.set_value(value);
+        }
+
+        // 14. Set cursor's got value flag to true.
+        self.set_got_value(true);
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-source
@@ -418,21 +493,20 @@ impl IDBCursor {
         request.set_done(false);
 
         // 10. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, and key (if given).
-        let operation = create_operation(
-            vm,
-            (self.this(), realm, NoCells(key_value)),
-            |vm, &(this, realm, ref key_value)| {
-                let cx = CallContext::new(vm, realm);
-                let result = iterate_a_cursor(&cx, this, key_value.0.clone(), None, 1)?;
-                Ok(idb_cursor_result(&cx, result))
-            },
-        );
+        let operation = BackendOperation::IterateCursor {
+            cursor: self.remote_id(),
+            key: key_value.as_ref().map(backend_key),
+            primary_key: None,
+            count: 1,
+        };
+        let conversion = cursor_conversion(vm, realm, self.this());
 
         // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
-        asynchronously_execute_a_request(
+        asynchronously_execute_a_remote_request(
             vm,
             self.source_handle.into(),
             operation,
+            conversion,
             Some(AnyIDBRequest::IDBRequest(request)),
         );
 
@@ -492,17 +566,20 @@ impl IDBCursor {
         request.set_done(false);
 
         // 10. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, and count.
-        let operation = create_operation(vm, (self.this(), realm, count), |vm, &(this, realm, count)| {
-            let cx = CallContext::new(vm, realm);
-            let result = iterate_a_cursor(&cx, this, None, None, u64::from(count))?;
-            Ok(idb_cursor_result(&cx, result))
-        });
+        let operation = BackendOperation::IterateCursor {
+            cursor: self.remote_id(),
+            key: None,
+            primary_key: None,
+            count,
+        };
+        let conversion = cursor_conversion(vm, realm, self.this());
 
         // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
-        asynchronously_execute_a_request(
+        asynchronously_execute_a_remote_request(
             vm,
             self.source_handle.into(),
             operation,
+            conversion,
             Some(AnyIDBRequest::IDBRequest(request)),
         );
 
@@ -624,21 +701,20 @@ impl IDBCursor {
         request.set_done(false);
 
         // 21. Let operation be an algorithm to run iterate a cursor with the current Realm record, this, key, and primaryKey.
-        let operation = create_operation(
-            vm,
-            (self.this(), realm, NoCells((key, primary_key))),
-            |vm, &(this, realm, ref keys)| {
-                let cx = CallContext::new(vm, realm);
-                let result = iterate_a_cursor(&cx, this, Some(keys.0.0.clone()), Some(keys.0.1.clone()), 1)?;
-                Ok(idb_cursor_result(&cx, result))
-            },
-        );
+        let operation = BackendOperation::IterateCursor {
+            cursor: self.remote_id(),
+            key: Some(backend_key(&key)),
+            primary_key: Some(backend_key(&primary_key)),
+            count: 1,
+        };
+        let conversion = cursor_conversion(vm, realm, self.this());
 
         // 22. Run asynchronously execute a request with this’s source handle, operation, and request.
-        asynchronously_execute_a_request(
+        asynchronously_execute_a_remote_request(
             vm,
             self.source_handle.into(),
             operation,
+            conversion,
             Some(AnyIDBRequest::IDBRequest(request)),
         );
 
@@ -735,33 +811,36 @@ impl IDBCursor {
         }
 
         // 10. Let operation be an algorithm to run store a record into an object store with this’s effective object store, clone, this’s effective key, and false.
-        let operation = create_operation(vm, (self.this(), realm, clone), |vm, &(this, realm, clone)| {
-            with_temporary_execution_context_and_callbacks(realm, || {
-                let cx = CallContext::new(vm, realm);
-                let optional_key = store_a_record_into_an_object_store(
-                    &cx,
-                    this.effective_object_store(),
-                    clone,
-                    Some(
-                        this.effective_key()
-                            .expect("a cursor with a value has an effective key"),
-                    ),
-                    false,
-                )?;
-
-                let Some(optional_key) = optional_key.filter(|key| !key.is_invalid()) else {
-                    return Ok(Value::UNDEFINED);
-                };
-
-                Ok(convert_a_key_to_a_value(&cx, &optional_key))
+        let store = self.effective_object_store();
+        let operation = with_temporary_execution_context_and_callbacks(realm, || -> WebIdlResult<BackendOperation> {
+            let cx = CallContext::new(vm, realm);
+            // https://w3c.github.io/IndexedDB/#store-a-record-into-an-object-store
+            // 4. Store a record in store containing key as its key and ! StructuredSerializeForStorage(value) as
+            //    its value. The record is stored in the object store’s list of records such that the list is sorted
+            //    according to the key of the records in ascending order.
+            // NB: The agent serializes value; the backend stores the record.
+            let value = structured_serialize_for_storage(&cx, clone)?;
+            let index_keys = index_keys_of(&cx, store, clone, false);
+            Ok(BackendOperation::Put {
+                store: name_from(&store.name()),
+                value,
+                key: Some(backend_key(
+                    &self
+                        .effective_key()
+                        .expect("a cursor with a value has an effective key"),
+                )),
+                index_keys,
+                no_overwrite: false,
             })
-        });
+        })?;
+        let conversion = key_conversion(vm, realm);
 
         // 11. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_request(
+        Ok(request_of(asynchronously_execute_a_remote_request(
             vm,
             IDBRequestSource::Cursor(self.this()),
             operation,
+            conversion,
             None,
         )))
     }
@@ -804,23 +883,21 @@ impl IDBCursor {
         }
 
         // 7. Let operation be an algorithm to run delete records from an object store with this’s effective object store and this’s effective key.
-        let operation = create_operation(vm, self.this(), |vm, &this| {
-            let effective_key = this
-                .effective_key()
-                .expect("a cursor with a value has an effective key");
-            let range = IDBKeyRange::create(vm, Some(effective_key.clone()), Some(effective_key), false, false);
-            Ok(delete_records_from_an_object_store(
-                vm,
-                this.effective_object_store(),
-                &range,
-            ))
-        });
+        let effective_key = self
+            .effective_key()
+            .expect("a cursor with a value has an effective key");
+        let operation = BackendOperation::Delete {
+            store: name_from(&self.effective_object_store().name()),
+            range: KeyRange::only(backend_key(&effective_key)),
+        };
+        let conversion = undefined_conversion(vm);
 
         // 8. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_request(
+        Ok(request_of(asynchronously_execute_a_remote_request(
             vm,
             IDBRequestSource::Cursor(self.this()),
             operation,
+            conversion,
             None,
         )))
     }

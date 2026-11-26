@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-transaction-of-unloaded-document-" + Date.now() + Math.random();
+
+    const setup = indexedDB.open(dbName, 1);
+    setup.onupgradeneeded = () => setup.result.createObjectStore("store");
+    setup.onsuccess = () => {
+        setup.result.close();
+
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const request = iframe.contentWindow.indexedDB.open(dbName, 1);
+        request.onsuccess = () => {
+            const store = request.result.transaction("store", "readwrite").objectStore("store");
+            store.put("first", "first").onsuccess = () => store.put("second", "second");
+            iframe.remove();
+
+            const check = indexedDB.open(dbName);
+            check.onsuccess = () => {
+                const count = check.result.transaction("store").objectStore("store").count();
+                count.onsuccess = () => {
+                    println(`records: ${count.result}`);
+                    check.result.close();
+                    indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+                };
+            };
+        };
+    };
+});
+</script>
