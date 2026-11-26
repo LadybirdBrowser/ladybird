@@ -7,19 +7,19 @@
 #include <LibMediaCodecs/Codecs/AV1.h>
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
-#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
+#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 
 namespace Media::Codecs {
 
-HighDynamicRangeMetadataTracker::HighDynamicRangeMetadataTracker(CodecID codec_id, ReadonlyBytes configuration)
+VideoBitstreamMetadataTracker::VideoBitstreamMetadataTracker(CodecID codec_id, ReadonlyBytes configuration)
     : m_codec_id(codec_id)
 {
     apply_configuration(configuration);
 }
 
-void HighDynamicRangeMetadataTracker::apply_configuration(ReadonlyBytes configuration)
+void VideoBitstreamMetadataTracker::apply_configuration(ReadonlyBytes configuration)
 {
     if (configuration.is_empty())
         return;
@@ -45,7 +45,7 @@ void HighDynamicRangeMetadataTracker::apply_configuration(ReadonlyBytes configur
     }
 }
 
-ColorMetadata const& HighDynamicRangeMetadataTracker::apply_coded_frame(CodedFrame const& coded_frame)
+ColorMetadata const& VideoBitstreamMetadataTracker::apply_coded_frame(CodedFrame const& coded_frame)
 {
     if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
         apply_configuration(*configuration);
@@ -54,7 +54,7 @@ ColorMetadata const& HighDynamicRangeMetadataTracker::apply_coded_frame(CodedFra
     return m_metadata;
 }
 
-void HighDynamicRangeMetadataTracker::apply_frame_data(ReadonlyBytes data)
+void VideoBitstreamMetadataTracker::apply_frame_data(ReadonlyBytes data)
 {
     switch (m_codec_id) {
     case CodecID::H264:
@@ -72,14 +72,14 @@ void HighDynamicRangeMetadataTracker::apply_frame_data(ReadonlyBytes data)
     }
 }
 
-void HighDynamicRangeMetadataTracker::forget_stream()
+void VideoBitstreamMetadataTracker::forget_stream()
 {
     m_metadata = {};
     m_next_picture_begins_coded_video_sequence = false;
 }
 
 // A message replaces the one before it, so a level it leaves unknown does not fall back to the earlier message's.
-void HighDynamicRangeMetadataTracker::take_bitstream_metadata(ColorMetadata const& metadata)
+void VideoBitstreamMetadataTracker::take_bitstream_metadata(ColorMetadata const& metadata)
 {
     if (metadata.mastering_display_color_volume.has_value())
         m_metadata.mastering_display_color_volume = metadata.mastering_display_color_volume;
@@ -89,14 +89,14 @@ void HighDynamicRangeMetadataTracker::take_bitstream_metadata(ColorMetadata cons
         m_metadata.maximum_scene_luminance = metadata.maximum_scene_luminance;
 }
 
-void HighDynamicRangeMetadataTracker::begin_frame(CodedFrame const& coded_frame)
+void VideoBitstreamMetadataTracker::begin_frame(CodedFrame const& coded_frame)
 {
     m_metadata.maximum_scene_luminance = coded_frame.maximum_scene_luminance();
     m_frame_gave_mastering_display_color_volume = false;
     m_frame_gave_content_light_level_information = false;
 }
 
-void HighDynamicRangeMetadataTracker::apply_nal_unit(ReadonlyBytes nal_unit)
+void VideoBitstreamMetadataTracker::apply_nal_unit(ReadonlyBytes nal_unit)
 {
     if (nal_unit.is_empty())
         return;

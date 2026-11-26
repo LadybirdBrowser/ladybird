@@ -14,10 +14,10 @@
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
 #include <LibMediaCodecs/Codecs/HDR10Plus.h>
-#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
+#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibTest/TestCase.h>
 
@@ -1830,7 +1830,7 @@ TEST_CASE(av1_configuration_obus_give_the_content_light_levels_to_frames_without
         0x80, // trailing bits
     });
     // clang-format on
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::AV1, configuration };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::AV1, configuration };
 
     auto timestamp = AK::Duration::zero();
     Media::CodedFrame frame(Media::CodecID::AV1, timestamp, timestamp, AK::Duration::from_milliseconds(33), Media::FrameFlags::Keyframe, MUST(FixedArray<u8>::create(to_array<u8>({ 0x12, 0x00 }).span())));
@@ -2204,7 +2204,7 @@ static Media::CodedFrame h265_coded_frame(Vector<ReadonlyBytes> nal_units, i64 m
 
 TEST_CASE(h265_static_metadata_ends_with_its_coded_video_sequence)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0)).content_light_level_information.has_value());
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_trailing_slice }, 33)).content_light_level_information.has_value());
     EXPECT(!tracker.apply_coded_frame(h265_coded_frame({ h265_idr_slice }, 67)).content_light_level_information.has_value());
@@ -2212,7 +2212,7 @@ TEST_CASE(h265_static_metadata_ends_with_its_coded_video_sequence)
 
 TEST_CASE(h265_static_metadata_ends_at_an_end_of_sequence)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0)).content_light_level_information.has_value());
     // A CRA picture alone may be in the middle of a coded video sequence.
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_clean_random_access_slice }, 33)).content_light_level_information.has_value());
@@ -2222,7 +2222,7 @@ TEST_CASE(h265_static_metadata_ends_at_an_end_of_sequence)
 
 TEST_CASE(h265_content_light_level_message_replaces_the_previous_one)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0));
     auto const& metadata = tracker.apply_coded_frame(h265_coded_frame({ h265_unknown_peak_content_light_level_sei, h265_idr_slice }, 33));
     EXPECT(metadata.content_light_level_information.has_value());
