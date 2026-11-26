@@ -2,7 +2,7 @@
 <script src="../include.js"></script>
 <svg>
     <defs style="display: none">
-        <marker id="a"><rect width="2" height="2" /></marker>
+        <marker id="a" markerWidth="7" markerHeight="11"><rect width="2" height="2" /></marker>
         <marker id="b"><circle r="1" /></marker>
     </defs>
     <g marker-start="url(#a)" marker-mid="url(#a)" marker-end="url(#a)">
@@ -20,6 +20,10 @@
             return [...new Set(ids)].sort().join(",") || "none";
         }
         println(`Inherited marker references: ${resources()}`);
+        const [, width, height] = internals
+            .dumpLayoutTree(shape)
+            .match(/SVGMarkerBox <marker#a> at \S+ \[\S+ (\S+) \S+\] \[\S+ (\S+) /);
+        println(`Marker viewport: ${width} × ${height}`);
         shape.style.markerMid = "url(#b)";
         println(`Retargeting marker-mid: ${resources()}`);
         const marker = document.getElementById("b");

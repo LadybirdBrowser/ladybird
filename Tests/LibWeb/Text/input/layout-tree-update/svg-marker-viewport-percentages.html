@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg width="100" height="200">
+    <marker id="percentage" markerWidth="7.01%" markerHeight="5.505%"></marker>
+    <marker id="numeric" markerWidth="7.01" markerHeight="11.01"></marker>
+    <line id="withPercentage" x2="10" marker-start="url(#percentage)" />
+    <line id="withNumeric" x2="10" marker-start="url(#numeric)" />
+</svg>
+<script>
+    test(() => {
+        function markerViewport(line) {
+            const [, width, height] = internals
+                .dumpLayoutTree(document.getElementById(line))
+                .match(/SVGMarkerBox <marker#\w+> at \S+ \[\S+ (\S+) \S+\] \[\S+ (\S+) /);
+            return `${width} × ${height}`;
+        }
+        println(`Percentage marker viewport: ${markerViewport("withPercentage")}`);
+        println(`Numeric marker viewport: ${markerViewport("withNumeric")}`);
+    });
+</script>

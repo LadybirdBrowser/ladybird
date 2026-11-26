@@ -44,11 +44,13 @@
 #include <LibWeb/MathML/AttributeNames.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/ScrollSnap.h>
+#include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SVGCircleElement.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGEllipseElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
+#include <LibWeb/SVG/SVGLength.h>
 #include <LibWeb/SVG/SVGLineElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPathElement.h>
@@ -396,6 +398,16 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         view_box_aspect_ratio = SVG::SVGSVGElement::view_box_natural_aspect_ratio(*svg_element);
     }
 
+    RustFFI::FfiSvgMarkerAttributes marker {};
+    if (dom_node.is_svg_marker_element()) {
+        auto marker_length = [&](Utf16FlyString const& name, float initial) {
+            auto value = SVG::SVGLength::parse_scalar_value(dom_node.get_attribute_value(name));
+            return to_ffi_svg_length_value(value.value_or(SVG::SVGLengthValue::number(initial)));
+        };
+        marker.width = marker_length(SVG::AttributeNames::markerWidth, 3);
+        marker.height = marker_length(SVG::AttributeNames::markerHeight, 3);
+    }
+
     return {
         .is_graphics_element = is<SVG::SVGGraphicsElement>(dom_node),
         .is_use_element = is<SVG::SVGUseElement>(dom_node),
@@ -433,6 +445,7 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .has_view_box_aspect_ratio = view_box_aspect_ratio.has_value(),
         .view_box_aspect_ratio_numerator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->numerator() : 0,
         .view_box_aspect_ratio_denominator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->denominator() : 0,
+        .marker = marker,
     };
 }
 
