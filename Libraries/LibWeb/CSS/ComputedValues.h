@@ -483,6 +483,7 @@ private:
     void borrow_style_record_groups(ComputedValuesFFI::StyleRecordGroups const* groups);
 
     RefPtr<StyleValue const> style_value_from_handle(PropertyID, RustStyleValueHandle const&) const;
+    static Optional<URL> url_from_style_value(ComputedValuesFFI::ComputedStyleValueHandle const&);
 
     ComputedValuesFFI::ComputedStyleValueHandle const* anchor_inset_handle(PropertyID property_id) const
     {

@@ -359,13 +359,18 @@ Optional<URL> ComputedValues::MaskValues::mask_url_value() const
     return {};
 }
 
-Optional<URL> ComputedValues::MaskValues::clip_path_value() const
+Optional<URL> ComputedValues::url_from_style_value(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
 {
-    auto const* value_data = static_cast<StyleValueFFI::StyleValueData const*>(clip_path.pointer);
+    auto const* value_data = static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer);
     VERIFY(value_data);
     if (value_data->tag == StyleValueFFI::StyleValueData::Tag::Url)
         return url_from_rust_data(value_data->url._0->url, value_data->url._0->url_type, value_data->url._0->modifiers);
     return {};
+}
+
+Optional<URL> ComputedValues::MaskValues::clip_path_value() const
+{
+    return url_from_style_value(clip_path);
 }
 
 Vector<RefPtr<AbstractImageStyleValue const>> ComputedValues::MaskValues::mask_images_value() const
