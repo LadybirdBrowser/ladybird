@@ -4316,15 +4316,20 @@ fn document_element_style<'pass>(pass: &LayoutPass<'pass>, node: Node) -> Option
 
 /// The pixels an absolute or relative `<length>` an SVG element's attribute gives resolves to.
 fn resolve_svg_length(pass: &LayoutPass<'_>, node: Node, length: FfiSvgLengthValue) -> CssPixels {
+    CssPixels::nearest_value_for(resolve_svg_length_in_user_units(pass, node, length))
+}
+
+/// Resolve an absolute or relative SVG length before rounding to layout pixels.
+fn resolve_svg_length_in_user_units(pass: &LayoutPass<'_>, node: Node, length: FfiSvgLengthValue) -> f64 {
     // OPTIMIZATION: Unitless and `px` SVG lengths resolve directly without reading root style or font metrics. The
     //               resolution context below has a zoom of 1, so a `px` length resolves to its own value.
     if length.unit == crate::css::style_compute::px_length_unit() {
-        return CssPixels::nearest_value_for(length.value);
+        return length.value;
     }
     let context = length_resolution_context(pass, node, length.unit);
     let absolutized =
         crate::css::style_compute::absolutize_length_for_calc(length.value, length.unit as usize, &context);
-    CssPixels::nearest_value_for(absolutized.px)
+    absolutized.px
 }
 
 /// Lays out the box of the `<clipPath>` that `target`, a CSS box with the physical border box size `border_box_size`,
