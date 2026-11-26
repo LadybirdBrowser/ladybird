@@ -3529,6 +3529,10 @@ impl<'pass> SvgFormattingContext<'pass> {
         if !stroke_is_visible {
             return 0.0;
         }
+        self.stroke_width(svg)
+    }
+
+    fn stroke_width(&self, svg: &InheritedSVGValues) -> f32 {
         let percentage_basis = crate::svg::stroke_style::percentage_basis(FfiCssPixelSize {
             width: self.viewport_width,
             height: self.viewport_height,
