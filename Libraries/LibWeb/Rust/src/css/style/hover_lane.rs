@@ -766,12 +766,8 @@ impl StyleEngine {
         };
         // A first style, below an element the host did not display, publishes what the new record names alone.
         if row.old_style_record == 0 {
-            use crate::css::computed_values::GroupPayloadRef;
-            use crate::css::table_group_builder::group_index;
-            // SAFETY: The mask payload is the record's, which stays live while the row is read.
-            let masks = unsafe { GroupPayloadRef::new(group_index::MASK, std::ptr::from_ref(new.mask()).cast()) }
-                .is_none_or(|mask| !mask.holds_the_defaults());
-            return paints_a_server(new) || masks;
+            let initial = ComputedValuesView::of(self.default_groups().groups());
+            return paints_a_server(new) || initial.mask() != new.mask();
         }
         let Some(old) = view(row.old_style_record) else {
             return true;
