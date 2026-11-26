@@ -66,6 +66,7 @@ static Media::VideoFrameMetadata make_metadata()
             .content_light_level_information = {},
             .maximum_scene_luminance = {},
         },
+        .alpha_type = {},
     };
 }
 
@@ -402,7 +403,7 @@ TEST_CASE(frames_keep_an_identity_matrix_only_without_subsampling)
     Media::ColorMetadata color_metadata;
     color_metadata.cicp.set_matrix_coefficients(Media::MatrixCoefficients::Identity);
     auto make_frame = [&](Media::Subsampling subsampling) {
-        return make_ref_counted<Media::VideoFrame>(AK::Duration::zero(), AK::Duration::zero(), RESOLVED_FRAME_SIZE.to_type<u32>(), 8, subsampling, color_metadata, slot.storage);
+        return make_ref_counted<Media::VideoFrame>(AK::Duration::zero(), AK::Duration::zero(), RESOLVED_FRAME_SIZE.to_type<u32>(), 8, subsampling, color_metadata, slot.storage, Optional<Gfx::AlphaType> {});
     };
     EXPECT_EQ(make_frame(Media::Subsampling::yuv444())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Identity);
     EXPECT_EQ(make_frame(Media::Subsampling::yuv420())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);

@@ -21,9 +21,12 @@
 #include <core/SkColorFilter.h>
 #include <core/SkData.h>
 #include <core/SkImage.h>
+#include <core/SkShader.h>
+#include <core/SkString.h>
 #include <core/SkSurface.h>
 #include <core/SkYUVAInfo.h>
 #include <core/SkYUVAPixmaps.h>
+#include <effects/SkRuntimeEffect.h>
 #include <gpu/ganesh/GrBackendSurface.h>
 #include <gpu/ganesh/GrDirectContext.h>
 #include <gpu/ganesh/GrYUVABackendTextures.h>
@@ -94,15 +97,17 @@ Gfx::ColorSpace color_space_of(Media::CodingIndependentCodePoints cicp)
     return color_space.release_value();
 }
 
-sk_sp<SkImage> sk_image_from_two_plane_textures(GrDirectContext& gr_context, GrBackendTexture const& luma, GrBackendTexture const& chroma, Gfx::IntSize size, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp)
+sk_sp<SkImage> sk_image_from_plane_textures(GrDirectContext& gr_context, GrBackendTexture const& luma, GrBackendTexture const& chroma, GrBackendTexture const* alpha, Gfx::IntSize size, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp)
 {
     SkYUVAInfo yuva_info {
         SkISize::Make(size.width(), size.height()),
-        SkYUVAInfo::PlaneConfig::kY_UV,
+        alpha ? SkYUVAInfo::PlaneConfig::kY_UV_A : SkYUVAInfo::PlaneConfig::kY_UV,
         skia_subsampling(subsampling),
         skia_yuv_color_space(cicp),
     };
     GrBackendTexture plane_textures[SkYUVAInfo::kMaxPlanes] { luma, chroma };
+    if (alpha)
+        plane_textures[2] = *alpha;
     GrYUVABackendTextures yuva_textures { yuva_info, plane_textures, kTopLeft_GrSurfaceOrigin };
     return SkImages::TextureFromYUVATextures(&gr_context, yuva_textures, Gfx::to_skia_color_space(color_space_of(cicp)));
 }
@@ -137,9 +142,10 @@ SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const& yuv_data)
     auto size = yuv_data.size();
     auto skia_size = SkISize::Make(size.width(), size.height());
 
+    auto const& alpha_plane = yuv_data.alpha_plane();
     auto yuva_info = SkYUVAInfo(
         skia_size,
-        SkYUVAInfo::PlaneConfig::kY_U_V,
+        alpha_plane.has_value() ? SkYUVAInfo::PlaneConfig::kY_U_V_A : SkYUVAInfo::PlaneConfig::kY_U_V,
         skia_subsampling(yuv_data.subsampling()),
         skia_yuv_color_space(yuv_data.cicp()));
 
@@ -161,6 +167,8 @@ SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const& yuv_data)
         auto uv_size = yuv_data.subsampling().subsampled_size(size);
         copy_plane_expanded_to_full_16_bit_range(yuv_data.u_data(), pixmaps.plane(1), uv_size, yuv_data.bit_depth());
         copy_plane_expanded_to_full_16_bit_range(yuv_data.v_data(), pixmaps.plane(2), uv_size, yuv_data.bit_depth());
+        if (alpha_plane.has_value())
+            copy_plane_expanded_to_full_16_bit_range(alpha_plane->data, pixmaps.plane(3), size, yuv_data.bit_depth());
 
         return pixmaps;
     }
@@ -187,6 +195,8 @@ SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const& yuv_data)
         uv_row_bytes);
 
     SkPixmap plane_pixmaps[SkYUVAInfo::kMaxPlanes] = { y_pixmap, u_pixmap, v_pixmap, {} };
+    if (alpha_plane.has_value())
+        plane_pixmaps[3] = SkPixmap(SkImageInfo::Make(skia_size, color_type, kOpaque_SkAlphaType), alpha_plane->data.data(), y_row_bytes);
 
     return SkYUVAPixmaps::FromExternalPixmaps(yuva_info, plane_pixmaps);
 }
@@ -440,6 +450,43 @@ static Gfx::ColorSpace color_space_of(Media::VideoFrame const& frame)
     return color_space_of(frame.cicp());
 }
 
+// Draws a shader over a new surface of an image's size and colour space, so that colour is worked on as the image
+// encodes it.
+static sk_sp<SkImage> image_drawn_by_shader(SkImage const& image, sk_sp<SkShader> shader, GrDirectContext* gr_context)
+{
+    auto image_info = SkImageInfo::Make(image.width(), image.height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType, image.refColorSpace());
+    auto surface = gr_context ? SkSurfaces::RenderTarget(gr_context, skgpu::Budgeted::kYes, image_info) : SkSurfaces::Raster(image_info);
+    if (!surface)
+        return nullptr;
+    SkPaint paint;
+    paint.setShader(move(shader));
+    paint.setBlendMode(SkBlendMode::kSrc);
+    surface->getCanvas()->drawPaint(paint);
+    return surface->makeImageSnapshot();
+}
+
+// Skia takes the colour in planes with alpha to be unpremultiplied, and multiplies it by the alpha as it samples them.
+// A frame whose colour is premultiplied already is drawn once to divide that back out.
+static sk_sp<SkImage> with_color_multiplied_by_alpha_only_once(sk_sp<SkImage> image, GrDirectContext* gr_context)
+{
+    static auto& effect = *SkRuntimeEffect::MakeForShader(SkString(R"(
+        uniform shader image;
+        half4 main(float2 coordinates) {
+            half4 color = image.eval(coordinates);
+            if (color.a <= 0)
+                return half4(0);
+            return half4(min(color.rgb / color.a, half3(color.a)), color.a);
+        }
+    )"))
+                               .effect.release();
+
+    sk_sp<SkShader> image_shader = image->makeShader(SkSamplingOptions {});
+    auto divided_image = image_drawn_by_shader(*image, effect.makeShader(nullptr, &image_shader, 1), gr_context);
+    if (!divided_image)
+        return image;
+    return divided_image;
+}
+
 sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     sk_sp<SkImage> image;
@@ -463,6 +510,9 @@ sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<
             false,
             Gfx::to_skia_color_space(color_space));
     }
+
+    if (image && frame.alpha_type() == Gfx::AlphaType::Premultiplied)
+        image = with_color_multiplied_by_alpha_only_once(move(image), gr_context);
 
     if (!image) {
         // Without a GPU to sample a surface on, its pixels have to be read back into memory to be drawn.
@@ -490,7 +540,9 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(M
     auto size = frame.size().to_type<int>();
     auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context);
     auto rect = SkRect::MakeIWH(size.width(), size.height());
-    surface->canvas().drawImageRect(image.get(), rect, rect, Gfx::to_skia_sampling_options(Gfx::ScalingMode::NearestNeighbor), nullptr, SkCanvas::kStrict_SrcRectConstraint);
+    SkPaint paint;
+    paint.setBlendMode(SkBlendMode::kSrc);
+    surface->canvas().drawImageRect(image.get(), rect, rect, Gfx::to_skia_sampling_options(Gfx::ScalingMode::NearestNeighbor), &paint, SkCanvas::kStrict_SrcRectConstraint);
     auto bitmap = TRY(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size));
     surface->read_into_bitmap(*bitmap);
     return bitmap;

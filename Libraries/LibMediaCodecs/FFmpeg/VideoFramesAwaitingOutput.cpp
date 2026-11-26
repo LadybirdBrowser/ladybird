@@ -24,13 +24,19 @@ DecoderErrorOr<u64> VideoFramesAwaitingOutput::add(CodedFrame const& coded_frame
             dbgln("FFmpeg: {} frames were never output", stale_frame_count);
     }
     auto const& high_dynamic_range_metadata = m_bitstream_metadata_tracker.apply_coded_frame(coded_frame);
-    DECODER_TRY_ALLOC(m_frames.try_set(key, { coded_frame.presentation_timestamp(), coded_frame.duration(), intent, high_dynamic_range_metadata }));
+    DECODER_TRY_ALLOC(m_frames.try_set(key, { coded_frame.presentation_timestamp(), coded_frame.duration(), intent, high_dynamic_range_metadata, m_bitstream_metadata_tracker.alpha_type_declared_by_frame(), m_bitstream_metadata_tracker.alpha_type_of_configuration() }));
     return key;
 }
 
 Optional<VideoFramesAwaitingOutput::Frame> VideoFramesAwaitingOutput::take(i64 key)
 {
-    return m_frames.take(static_cast<u64>(key));
+    auto frame = m_frames.take(static_cast<u64>(key));
+    if (!frame.has_value())
+        return {};
+    if (frame.value().declared_alpha_type.has_value())
+        m_alpha_type_in_output_order = frame.value().declared_alpha_type;
+    frame.value().alpha_type = m_alpha_type_in_output_order.value_or(frame.value().alpha_type);
+    return frame;
 }
 
 }

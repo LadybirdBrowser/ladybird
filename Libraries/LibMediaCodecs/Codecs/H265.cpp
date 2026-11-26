@@ -231,6 +231,14 @@ ColorMetadata H265::high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_un
     return {};
 }
 
+Optional<Gfx::AlphaType> H265::alpha_type_of_nal_unit(ReadonlyBytes nal_unit)
+{
+    auto header = parse_nal_unit_header(nal_unit);
+    if (!header.has_value() || header.value().nal_unit_type != PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE)
+        return {};
+    return alpha_type_of_sei_payload(nal_unit.slice(NAL_UNIT_HEADER_SIZE));
+}
+
 // ITU-T H.265 (07/2024), 7.3.3: the spec notes that the constraint flag branches do not affect the structure's
 // width, so reaching what follows the general part only takes counting bits.
 static void skip_sub_layer_profile_tier_levels(RBSPBitReader& reader, u8 max_sub_layers_minus1)
@@ -615,14 +623,53 @@ H265::ParameterSetStore::StoredPPS const* H265::ParameterSetStore::picture_param
     return &m_picture[m_picture_indices[id]];
 }
 
+// ITU-T H.265 (07/2024), F.7.3.2.2.1: a sequence parameter set of a layer above the base layer may leave its format to
+// the video parameter set, and then its ID follows sps_ext_or_max_sub_layers_minus1 of 7.
+static Optional<u8> multi_layer_extension_sequence_parameter_set_id(ReadonlyBytes nal_unit)
+{
+    constexpr u8 multi_layer_extension_marker = 7;
+    constexpr u32 maximum_sequence_parameter_set_id = 15;
+
+    RBSPBitReader reader { nal_unit.slice(NAL_UNIT_HEADER_SIZE) };
+    reader.skip_bits(4); // sps_video_parameter_set_id
+    if (reader.read_bits<u8>(3) != multi_layer_extension_marker)
+        return {};
+    auto id = reader.read_unsigned_exp_golomb();
+    if (reader.has_overrun() || id > maximum_sequence_parameter_set_id)
+        return {};
+    return static_cast<u8>(id);
+}
+
 ErrorOr<bool> H265::ParameterSetStore::apply_nal_unit(ReadonlyBytes nal_unit)
 {
     auto header = parse_nal_unit_header(nal_unit);
     if (!header.has_value())
         return Error::from_string_literal("Invalid H.265 NAL unit header");
-    // An enhancement layer's sets describe a stream this decoder is not configured for.
-    if (header->nuh_layer_id != 0)
-        return false;
+    if (header.value().nuh_layer_id != 0) {
+        Optional<u8> id;
+        if (header.value().nal_unit_type == SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE) {
+            id = multi_layer_extension_sequence_parameter_set_id(nal_unit);
+            if (auto parameters = parse_sequence_parameter_set(nal_unit); !id.has_value() && parameters.has_value())
+                id = parameters.value().sps_seq_parameter_set_id;
+        } else if (header.value().nal_unit_type == PICTURE_PARAMETER_SET_NAL_UNIT_TYPE) {
+            if (auto parameters = parse_picture_parameter_set(nal_unit); parameters.has_value())
+                id = parameters.value().pps_pic_parameter_set_id;
+        }
+        if (!id.has_value())
+            return false;
+
+        for (auto& set : m_enhancement_layer) {
+            if (set.nal_unit_type != header.value().nal_unit_type || set.nuh_layer_id != header.value().nuh_layer_id || set.id != id.value())
+                continue;
+            if (set.nal_unit.bytes() == nal_unit)
+                return false;
+            set.nal_unit = TRY(ByteBuffer::copy(nal_unit));
+            return true;
+        }
+        auto bytes = TRY(ByteBuffer::copy(nal_unit));
+        TRY(m_enhancement_layer.try_append({ header.value().nal_unit_type, header.value().nuh_layer_id, id.value(), move(bytes) }));
+        return true;
+    }
 
     // ITU-T H.265 (07/2024), 7.4.2.4.1: Replace only the matching ID; retain other definitions.
     // Append new IDs without removing or reordering entries, so indices survive vector growth.
@@ -708,8 +755,17 @@ Optional<H265::ParameterSets> H265::parse_parameter_sets_from_configuration_reco
                 return parameter_sets;
 
             auto header = parse_nal_unit_header(*nal_unit);
-            if (!header.has_value() || header->nuh_layer_id != 0)
+            if (!header.has_value())
                 continue;
+            if (header.value().nal_unit_type == PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE) {
+                parameter_sets.supplemental_enhancement_information.append(nal_unit.value());
+                continue;
+            }
+            if (header.value().nuh_layer_id != 0) {
+                if (header.value().nal_unit_type == SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE || header.value().nal_unit_type == PICTURE_PARAMETER_SET_NAL_UNIT_TYPE)
+                    parameter_sets.enhancement_layer.append(nal_unit.value());
+                continue;
+            }
             switch (header->nal_unit_type) {
             case VIDEO_PARAMETER_SET_NAL_UNIT_TYPE:
                 parameter_sets.video.append(*nal_unit);

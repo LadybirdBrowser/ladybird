@@ -420,7 +420,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegHardwareVideoDecoder::take_next_
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.timing.high_dynamic_range_metadata);
     color_metadata.cicp.adopt_specified_values(output.cicp);
-    return make_ref_counted<VideoFrame>(output.timing.timestamp, output.timing.duration, output.size, output.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull());
+    return make_ref_counted<VideoFrame>(output.timing.timestamp, output.timing.duration, output.size, output.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull(), Optional<Gfx::AlphaType> {});
 }
 
 void FFmpegHardwareVideoDecoder::flush()

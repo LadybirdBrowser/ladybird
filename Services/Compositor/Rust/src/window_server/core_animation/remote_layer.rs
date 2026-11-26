@@ -21,8 +21,8 @@ use crate::surfaces::painting_surface::PixelRange;
 use crate::surfaces::presentable_surface::PresentableSurfaceLease;
 use crate::window_server::shown_sublayers::{NativeSublayers, ShownSublayers, SublayerKind};
 use crate::window_server::{
-    Backdrop, Frame, Group, MediaToShow, PlacedContent, RemoteLayer, SublayerContent, VideoFrameForWindowServer,
-    rect_fitting_frame,
+    Backdrop, Frame, Group, MediaToShow, PlacedContent, RemoteLayer, SublayerContent, VideoFrameAlpha,
+    VideoFrameForWindowServer, rect_fitting_frame,
 };
 use libcompositing_rust::display_list::window_server_placement::{RoundedCorners, WindowServerPlacement};
 use libcompositing_rust::ipc_types::{Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind};
@@ -89,9 +89,10 @@ fn masked_corners(top_left: bool, top_right: bool, bottom_right: bool, bottom_le
 }
 
 /// AVFoundation tone maps PQ and HLG video differently from how the window server maps the same surface as a layer's
-/// contents, and it is how the system's own players show such video, so it shows HDR video here too.
+/// contents, and it is how the system's own players show such video, so it shows HDR video here too. The layer it
+/// shows them in is opaque.
 fn is_shown_through_sample_buffers(content: &PlacedContent) -> bool {
-    matches!(content, PlacedContent::Video(frame) if frame.color.holds_high_dynamic_range())
+    matches!(content, PlacedContent::Video(frame) if frame.color.holds_high_dynamic_range() && frame.alpha == VideoFrameAlpha::Opaque)
 }
 
 /// The layer that shows placed content.
@@ -259,9 +260,12 @@ impl RemoteLayer for CoreAnimationRemoteLayer {
             MediaToShow::Surface(surface) => surface.io_surface().is_some(),
             // A frame that a decoder left in memory has no surface that the window server could read. The window
             // server converts a surface from YCbCr by the matrix it is tagged with, and no tag names the identity
-            // matrix that an RGB surface needs.
+            // matrix that an RGB surface needs. It blends a surface's color as having been multiplied by its alpha
+            // already.
             MediaToShow::Video(frame) => {
-                !frame.surface().is_null() && frame.color.matrix_coefficients != MATRIX_COEFFICIENTS_IDENTITY
+                !frame.surface().is_null()
+                    && frame.color.matrix_coefficients != MATRIX_COEFFICIENTS_IDENTITY
+                    && frame.alpha != VideoFrameAlpha::Straight
             }
         }
     }
@@ -779,7 +783,8 @@ impl Natives {
                             rect_of_size(shown_size),
                             surface_size,
                         ));
-                        layer.set_opaque(true);
+                        layer.set_opaque(frame.alpha == VideoFrameAlpha::Opaque);
+                        layer.let_show_high_dynamic_range(frame.color.holds_high_dynamic_range());
                         layer.set_contents(surface.cast_const());
                     }
                 }
@@ -801,6 +806,7 @@ impl Natives {
                 let layer = content_layer.layer();
                 layer.set_contents_rect(CGRect::new(0.0, 0.0, 1.0, 1.0));
                 layer.set_opaque(false);
+                layer.let_show_high_dynamic_range(false);
                 layer.set_contents(io_surface.cast_const());
                 let shown = std::mem::replace(&mut native.content, ShownContent::Surface(lease));
                 if let ShownContent::Video(shown_frame) = shown {
