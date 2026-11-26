@@ -1043,7 +1043,7 @@ pub(crate) struct StaleWalkFacts {
 }
 
 /// How many interned names one SVG element's attribute publication can name.
-const PUBLISHED_REFERENCE_ATOM_COUNT: usize = 7;
+const PUBLISHED_REFERENCE_ATOM_COUNT: usize = 10;
 
 /// The counters sets and the generated content of the elements, while a resolution of counters or generated content
 /// holds them apart from the arena.
@@ -3789,7 +3789,7 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Replace only the four names a graphics element's style carries.
+    /// Replace only the resource names the element's style carries.
     pub(crate) fn set_style_node_svg_style_references(
         &mut self,
         style_node: StyleNodeID,
@@ -3843,8 +3843,8 @@ impl LayoutNodeArena {
             && self.with_style_store(|engine| engine.first_element_child(style_node).is_some())
     }
 
-    /// The names a publication holds a sweep retention on: the one an `href` names, the four
-    /// a graphics element's style names, and the two the styles of its `::before` and `::after` name.
+    /// The names a publication holds a sweep retention on: the one an `href` names, the ones
+    /// the element's style names, and the two the styles of its `::before` and `::after` name.
     fn published_reference_atoms(
         facts: &super::svg_formatting_context::FfiSvgAttributeFacts,
     ) -> [u32; PUBLISHED_REFERENCE_ATOM_COUNT] {
@@ -3854,6 +3854,9 @@ impl LayoutNodeArena {
             facts.style_references.clip_path,
             facts.style_references.fill,
             facts.style_references.stroke,
+            facts.style_references.marker_start,
+            facts.style_references.marker_mid,
+            facts.style_references.marker_end,
             facts.before_clip_path_reference_atom,
             facts.after_clip_path_reference_atom,
         ]

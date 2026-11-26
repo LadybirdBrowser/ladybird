@@ -170,6 +170,7 @@ pub enum NodeKind {
     FrameSetBox = 39,
     /// A `<wbr>`, which gives the line a soft wrap opportunity.
     WordBreakOpportunityNode = 40,
+    SVGMarkerBox = 41,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

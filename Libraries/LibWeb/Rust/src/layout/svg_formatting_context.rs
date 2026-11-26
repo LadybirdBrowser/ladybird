@@ -332,6 +332,9 @@ pub struct FfiSvgStyleReferences {
     pub clip_path: u32,
     pub fill: u32,
     pub stroke: u32,
+    pub marker_start: u32,
+    pub marker_mid: u32,
+    pub marker_end: u32,
 }
 
 /// The SVG attributes one element parses, as the document last published them under
@@ -478,6 +481,9 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: FfiSvgAttributeFacts = FfiSvgAttri
         clip_path: 0,
         fill: 0,
         stroke: 0,
+        marker_start: 0,
+        marker_mid: 0,
+        marker_end: 0,
     },
     before_clip_path_reference_atom: 0,
     after_clip_path_reference_atom: 0,
@@ -3859,7 +3865,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 self.layout_svg_resource(run, clip, geometry.object_bounding_box);
             }
             for child in self.run.pass.children(graphics_box) {
-                if self.node_kind(child) == NodeKind::SVGPatternBox {
+                if matches!(self.node_kind(child), NodeKind::SVGPatternBox | NodeKind::SVGMarkerBox) {
                     self.layout_svg_resource(run, child, geometry.object_bounding_box);
                 }
             }
@@ -4120,7 +4126,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.set_content_rect(image_box, cells, bounding_box, bounding_box.to_float_rect())
     }
 
-    /// Lays out `resource`, a mask, clip or pattern of an element whose object bounding box is `target_bounding_box`.
+    /// Lays out `resource`, a mask, clip, pattern or marker of an element whose object bounding box is `target_bounding_box`.
     fn layout_svg_resource(
         &mut self,
         run: &FormattingContextRun<'pass>,
@@ -4136,6 +4142,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.commit_svg_element_facts(resource, facts, attributes);
         self.commit_resource_facts_for_target(resource, attributes, target_bounding_box);
 
+        // TODO: Size marker viewports from markerWidth and markerHeight.
         let (width, height) = if kind == NodeKind::SVGPatternBox && attributes.has_active_view_box {
             if attributes.pattern_units == SVG_UNITS_USER_SPACE_ON_USE {
                 (

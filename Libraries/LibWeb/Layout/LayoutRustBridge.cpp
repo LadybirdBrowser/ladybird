@@ -147,20 +147,29 @@ static CSS::StyleAtomID svg_style_reference_fragment_atom(DOM::Element& element,
     return element.document().style_computer().style_engine().intern_atom(*fragment);
 }
 
-// The four resources `mask`, `clip-path`, `fill` and `stroke` name. Read from the record's group payloads rather than
+// The resources an SVG graphics element's style names. Read from the record's group payloads rather than
 // through a materialized view: this runs for every SVG graphics element whose style record is replaced, and pinning a
-// record to look at four properties is most of the cost of looking at them.
-static Array<Optional<CSS::URL>, 4> svg_style_reference_urls(CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
+// record to look at these properties is most of the cost of looking at them.
+static Array<Optional<CSS::URL>, 7> svg_style_reference_urls(DOM::Element const& element, CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
 {
     if (!record_groups)
         return {};
     auto const& mask = CSS::style_record_group<CSS::ComputedValues::MaskValues>(record_groups);
     auto const& svg = CSS::style_record_group<CSS::ComputedValues::InheritedSVGValues>(record_groups);
+
+    // https://svgwg.org/svg2-draft/painting.html#VertexMarkerProperties
+    // AD-HOC: The spec says that markers apply to all shapes, but other browsers only support them on <line>,
+    //          <polyline>, <polygon> and <path> - match that.
+    bool const is_markable = element.is_svg_line_element() || element.is_svg_polyline_element() || element.is_svg_polygon_element() || element.is_svg_path_element();
+
     return {
         mask.mask_url_value(),
         mask.clip_path_value(),
         svg.fill_url_value(),
         svg.stroke_url_value(),
+        is_markable ? svg.marker_start_url_value() : Optional<CSS::URL> {},
+        is_markable ? svg.marker_mid_url_value() : Optional<CSS::URL> {},
+        is_markable ? svg.marker_end_url_value() : Optional<CSS::URL> {},
     };
 }
 
@@ -191,12 +200,16 @@ static RustFFI::FfiSvgStyleReferences svg_style_reference_atoms(DOM::Element& el
     }
     if (!is<SVG::SVGGraphicsElement>(element))
         return {};
-    auto urls = svg_style_reference_urls(element.style_record_groups());
+    auto urls = svg_style_reference_urls(element, element.style_record_groups());
+    // TODO: Track marker IDs so changes to the target can rebuild the referring shapes.
     return {
         .mask = svg_style_reference_fragment_atom(element, urls[0]).value(),
         .clip_path = svg_style_reference_fragment_atom(element, urls[1]).value(),
         .fill = svg_style_reference_fragment_atom(element, urls[2]).value(),
         .stroke = svg_style_reference_fragment_atom(element, urls[3]).value(),
+        .marker_start = svg_style_reference_fragment_atom(element, urls[4]).value(),
+        .marker_mid = svg_style_reference_fragment_atom(element, urls[5]).value(),
+        .marker_end = svg_style_reference_fragment_atom(element, urls[6]).value(),
     };
 }
 
@@ -237,8 +250,8 @@ bool svg_style_references_differ(DOM::Element const& element, CSS::InstalledStyl
         return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
     }
 
-    auto old_urls = svg_style_reference_urls(old_groups);
-    auto new_urls = svg_style_reference_urls(new_groups);
+    auto old_urls = svg_style_reference_urls(element, old_groups);
+    auto new_urls = svg_style_reference_urls(element, new_groups);
     for (size_t i = 0; i < old_urls.size(); ++i) {
         if (old_urls[i].has_value() != new_urls[i].has_value())
             return true;
@@ -625,7 +638,7 @@ void publish_math_attribute_facts(DOM::Element const& element)
 }
 
 // Republished on its own when an element's style record is replaced: the presentation attributes it sits beside are
-// unchanged, and parsing all of them again for four names would make every style change on every SVG element pay for
+// unchanged, and parsing all of them again for these names would make every style change on every SVG element pay for
 // it.
 void publish_svg_style_references(DOM::Element& element)
 {

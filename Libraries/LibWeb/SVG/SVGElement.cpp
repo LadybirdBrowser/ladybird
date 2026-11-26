@@ -496,7 +496,7 @@ bool SVGElement::describes_svg_paint_resource() const
 
 bool SVGElement::is_resource_element() const
 {
-    return is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
+    return is_svg_marker_element() || is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
 }
 
 bool SVGElement::is_referenceable_in_display_none_subtree() const

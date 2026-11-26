@@ -876,7 +876,7 @@ pub(crate) fn kind_is_replaced_box(kind: NodeKind) -> bool {
 pub(crate) fn kind_is_svg_resource_box(kind: NodeKind) -> bool {
     matches!(
         kind,
-        NodeKind::SVGMaskBox | NodeKind::SVGClipBox | NodeKind::SVGPatternBox
+        NodeKind::SVGMarkerBox | NodeKind::SVGMaskBox | NodeKind::SVGClipBox | NodeKind::SVGPatternBox
     )
 }
 
@@ -892,6 +892,7 @@ pub(crate) fn kind_is_svg_box(kind: NodeKind) -> bool {
             | NodeKind::SVGGeometryBox
             | NodeKind::SVGGraphicsBox
             | NodeKind::SVGImageBox
+            | NodeKind::SVGMarkerBox
             | NodeKind::SVGMaskBox
             | NodeKind::SVGPatternBox
             | NodeKind::SVGTextBox

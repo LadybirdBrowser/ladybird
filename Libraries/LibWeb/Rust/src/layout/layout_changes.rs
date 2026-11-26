@@ -102,7 +102,7 @@ pub(crate) enum LayoutChange {
         element: StyleNodeID,
         facts: Box<FfiMathAttributeFacts>,
     },
-    /// The resources an SVG graphics element's style names: its mask, clip path, fill and stroke.
+    /// The mask, clip path, paint servers and markers an SVG graphics element's style names.
     SvgStyleReferences {
         element: StyleNodeID,
         references: FfiSvgStyleReferences,
@@ -703,7 +703,7 @@ pub extern "C" fn render_state_set_svg_attribute_facts(
 
 /// Publishes only the resources a graphics element's style names, leaving what its attributes parse to alone. Style
 /// records are replaced far more often than an SVG attribute changes, and parsing every presentation attribute again
-/// to carry four names would make every style change pay for it.
+/// to carry the resource names would make every style change pay for it.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_set_svg_style_references(
     host: &DocumentHost,

@@ -20,6 +20,7 @@ use super::{
 };
 use crate::css::style::RetainedState;
 use crate::css::style::bridge::{ElementBoxKind, element_adjustment_fact, element_construction_fact};
+use crate::css::style::fast_hash::FastSet as HashSet;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::ComputedValuesView;
 use crate::layout::FfiDisplay;
@@ -2338,7 +2339,6 @@ impl<'a> Planner<'a> {
         prepared: &PreparedElement,
         is_active_top_layer_member: bool,
     ) {
-        let type_facts = prepared.type_facts;
         let Some(prepared_style) = prepared.style else {
             // Nothing published a style for the element, so it gets no box in this build: the document styles it once
             // the build is over, and builds its box in the next one.
@@ -2371,8 +2371,8 @@ impl<'a> Planner<'a> {
             return self.plan_display_contents(element);
         }
         match layout_kind {
-            // Only direct mask and clip-path uses inherit this construction mode.
-            ElementLayoutKind::SvgMask | ElementLayoutKind::SvgClipPath => {
+            // Only directly referenced masks, clip paths and markers inherit this construction mode.
+            ElementLayoutKind::SvgMask | ElementLayoutKind::SvgClipPath | ElementLayoutKind::SvgMarker => {
                 self.layout_svg_resource_with_forced_root = false;
             }
             // Only the directly referenced pattern inherits this construction mode.
@@ -2415,12 +2415,7 @@ impl<'a> Planner<'a> {
 
         let parent = self.current_parent();
         let is_inline_outside = box_facts & box_fact::INLINE_OUTSIDE != 0;
-        if type_facts
-            & (element_adjustment_fact::IS_SVG_MASK_ELEMENT
-                | element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
-                | element_adjustment_fact::IS_SVG_PATTERN_ELEMENT)
-            != 0
-        {
+        if node_facts::kind_is_svg_resource_box(kind) {
             self.latest_resource_boxes.insert(element, node);
         }
         // A backdrop is a sibling of its originating top-layer element, placed before it.
@@ -2919,8 +2914,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Plans the boxes of the SVG resources a graphics element's `mask`, `clip-path`, `fill` and `stroke` name, as
-    /// children of the element's box, `node`.
+    /// Plans the masks, clip paths, patterns and markers a graphics element references as children of its box.
     fn plan_svg_resources(
         &mut self,
         referrer: StyleNodeID,
@@ -2932,7 +2926,7 @@ impl<'a> Planner<'a> {
                 .element_by_svg_reference(referrer, atom)
                 .filter(|&resolved| self.engine.element_adjustment_facts(resolved) & required_fact != 0)
         };
-        let masks = [
+        let mask_and_clip = [
             reference(references.mask, element_adjustment_fact::IS_SVG_MASK_ELEMENT),
             reference(references.clip_path, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT),
         ];
@@ -2940,7 +2934,18 @@ impl<'a> Planner<'a> {
             reference(references.fill, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT),
             reference(references.stroke, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT),
         ];
-        for resource in masks.into_iter().flatten() {
+
+        let mut markers = HashSet::default();
+        for marker_reference in [references.marker_start, references.marker_mid, references.marker_end] {
+            if let Some(marker) = self.arena.element_by_svg_reference(referrer, marker_reference)
+                && self.engine.element_construction_facts(marker) & element_construction_fact::IS_SVG_MARKER_ELEMENT
+                    != 0
+            {
+                markers.insert(marker);
+            }
+        }
+
+        for resource in mask_and_clip.into_iter().flatten().chain(markers) {
             self.plan_svg_resource_with_forced_root(referrer, node, resource);
         }
         let mut seen_content_elements: smallvec::SmallVec<[StyleNodeID; 2]> = smallvec::SmallVec::new();
@@ -4054,7 +4059,7 @@ pub(crate) fn element_holds_highlight_style(engine: &RetainedState, element: Sty
 
 /// What the walk reads of an element to plan its box, before it places anything: what the style mirror published for
 /// it, and what its row is stamped with. It depends on nothing the walk decided but whether the walk plans the
-/// content of an SVG mask, clip path or pattern, so the walk reads it for the children of a long child list ahead of
+/// content of an SVG mask, clip path, marker or pattern, so the walk reads it for the children of a long child list ahead of
 /// placing them, on as many threads as it has.
 #[derive(Clone, Copy)]
 pub(crate) struct PreparedElement {
@@ -4156,7 +4161,14 @@ fn prepare_element(
     let summary = published.summary();
     let record = published.raw;
     let box_kind = inputs.box_kind;
-    let published_display = summary.display;
+    let mut published_display = summary.display;
+
+    if layout_svg_resource_with_forced_root
+        && inputs.construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0
+    {
+        published_display = used_display_of_box(NodeKind::SVGMarkerBox, 0, published_display);
+    }
+
     let mut prepared_style = PreparedStyle {
         record,
         display: published_display,
@@ -4178,6 +4190,7 @@ fn prepare_element(
     let layout_kind = crate::layout::tree_builder::element_layout_kind(
         has_content_replacement,
         type_facts,
+        construction_facts,
         layout_svg_resource_with_forced_root,
         layout_svg_pattern,
     );
@@ -4199,6 +4212,7 @@ fn prepare_element(
         ElementLayoutKind::SvgMask => Some(NodeKind::SVGMaskBox),
         ElementLayoutKind::SvgClipPath => Some(NodeKind::SVGClipBox),
         ElementLayoutKind::SvgPattern => Some(NodeKind::SVGPatternBox),
+        ElementLayoutKind::SvgMarker => Some(NodeKind::SVGMarkerBox),
         ElementLayoutKind::Normal => match node_kind_for_element_box_kind(box_kind, kind_display, summary.appearance) {
             Some(NodeKind::ListItemBox) if uses_button_layout => Some(NodeKind::BlockContainer),
             kind => kind,

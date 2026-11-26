@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg>
+    <defs style="display: none">
+        <marker id="a"><rect width="2" height="2" /></marker>
+        <marker id="b"><circle r="1" /></marker>
+    </defs>
+    <g marker-start="url(#a)" marker-mid="url(#a)" marker-end="url(#a)">
+        <path id="shape" d="M 5 5 L 10 5 L 15 5" />
+    </g>
+</svg>
+<script>
+    test(() => {
+        const shape = document.getElementById("shape");
+        function resources() {
+            const ids = Array.from(
+                internals.dumpLayoutTree(shape).matchAll(/SVGMarkerBox <marker#(\w+)>/g),
+                match => match[1]
+            );
+            return [...new Set(ids)].sort().join(",") || "none";
+        }
+        println(`Inherited marker references: ${resources()}`);
+        shape.style.markerMid = "url(#b)";
+        println(`Retargeting marker-mid: ${resources()}`);
+    });
+</script>
