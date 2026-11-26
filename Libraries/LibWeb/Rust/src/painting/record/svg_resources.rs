@@ -328,12 +328,17 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 viewport_to_recorded_space = multiply_affine(enclosing, viewport_to_recorded_space);
             }
 
-            // TODO: Clip marker contents to the marker viewport when overflow requires it.
-            let consumer_clip = self
-                .svg_resource_walk
-                .map_or_else(crate::painting::display_list::placement::extent_limit_rect, |walk| {
-                    walk.consumer_clip_rect
-                });
+            let consumer_clip = crate::painting::visual_context::node_values::overflow_clip_rect(self.source, marker)
+                .map(|rect| {
+                    // The walk maps the consumer clip from outside the enclosing groups into each group's space.
+                    let mut viewport_to_clip_space = viewport_to_recorded_space;
+                    if let Some(group_transform) = self.recorder.enclosing_group_transform() {
+                        viewport_to_clip_space = multiply_affine(group_transform, viewport_to_clip_space);
+                    }
+                    viewport_to_clip_space.map_rect(self.converter.enclosing_device_rect(rect).to_float())
+                })
+                .or_else(|| self.svg_resource_walk.map(|walk| walk.consumer_clip_rect))
+                .unwrap_or_else(crate::painting::display_list::placement::extent_limit_rect);
 
             // The placement supplies the root transform. Paint the marker as ordinary SVG content.
             self.walk_svg_resource(marker, viewport_to_recorded_space, false, false, consumer_clip);
