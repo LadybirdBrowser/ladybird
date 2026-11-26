@@ -364,7 +364,7 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
 
     // The tracker can only start following HDR metadata before it is given the configuration.
     auto format_tracker = TRY(Codecs::StreamFormatTracker::create(configured_codec, {}));
-    format_tracker->follow_high_dynamic_range_metadata();
+    format_tracker->follow_bitstream_metadata();
     TRY(format_tracker->apply_configuration(codec_initialization_data));
 
     auto* ready_event = transform->ready_event;
@@ -495,7 +495,7 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
     auto format_tracking = m_format_tracker->apply_coded_frame(coded_frame);
     if (m_surface_budget)
         TRY(refuse_sizes_that_cannot_be_decoded_into_textures(format_tracking));
-    auto const& high_dynamic_range_metadata = m_format_tracker->high_dynamic_range_metadata_tracker().metadata();
+    auto const& high_dynamic_range_metadata = m_format_tracker->bitstream_metadata_tracker().metadata();
 
     auto sample = TRY(create_input_sample(access_unit, coded_frame.presentation_timestamp(), coded_frame.duration()));
     auto sample_time = sample_time_from_duration(coded_frame.presentation_timestamp());
@@ -850,7 +850,7 @@ void WindowsMediaFoundationVideoDecoder::flush()
     m_transform->surface_cache.clear();
     m_transform->textures_in_surface_cache.clear();
     m_submitted_frames.clear();
-    m_format_tracker->high_dynamic_range_metadata_tracker().forget_stream();
+    m_format_tracker->bitstream_metadata_tracker().forget_stream();
     m_draining = false;
     m_drained = false;
     m_next_input_is_discontinuous = true;

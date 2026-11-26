@@ -16,9 +16,9 @@ namespace Media::Codecs {
 
 // Follows the HDR metadata a video bitstream carries alongside its pictures. The scene peak is each frame's own, while
 // the rest carries over to the frames that follow until the bitstream changes it or a new configuration starts over.
-class MEDIACODECS_API HighDynamicRangeMetadataTracker {
+class MEDIACODECS_API VideoBitstreamMetadataTracker {
 public:
-    HighDynamicRangeMetadataTracker(CodecID, ReadonlyBytes configuration);
+    VideoBitstreamMetadataTracker(CodecID, ReadonlyBytes configuration);
 
     // Takes the frame's new configuration if it has one, then gives back the metadata of the frame.
     ColorMetadata const& apply_coded_frame(CodedFrame const&);
