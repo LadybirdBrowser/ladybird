@@ -227,13 +227,13 @@ pub(crate) fn node_kind_for_element_box_kind(
 pub(crate) fn element_layout_kind(
     has_content_replacement: bool,
     element_type_facts: u32,
-    layout_svg_mask_or_clip_path: bool,
+    layout_svg_resource_with_forced_root: bool,
     layout_svg_pattern: bool,
 ) -> ElementLayoutKind {
     let has = |fact: u32| element_type_facts & fact != 0;
     if has_content_replacement {
         ElementLayoutKind::ContentReplacement
-    } else if layout_svg_mask_or_clip_path {
+    } else if layout_svg_resource_with_forced_root {
         if has(element_adjustment_fact::IS_SVG_MASK_ELEMENT) {
             ElementLayoutKind::SvgMask
         } else {
