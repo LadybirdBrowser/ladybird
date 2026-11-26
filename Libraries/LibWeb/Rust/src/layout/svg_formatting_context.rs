@@ -384,12 +384,15 @@ pub(crate) struct SvgAttributeFacts {
     /// the element names nothing, or names a URL with no fragment.
     pub reference_fragment_atom: u32,
     /// The resources this element's style names, in the same form. These come from `mask`,
-    /// `clip-path`, `fill` and `stroke`, so they are republished whenever the element's style
+    /// `clip-path`, `fill`, `stroke` and the marker properties, so they are republished whenever the element's style
     /// record is replaced rather than when an attribute changes.
     pub mask_reference_atom: u32,
     pub clip_path_reference_atom: u32,
     pub fill_reference_atom: u32,
     pub stroke_reference_atom: u32,
+    pub marker_start_reference_atom: u32,
+    pub marker_mid_reference_atom: u32,
+    pub marker_end_reference_atom: u32,
     pub before_clip_path_reference_atom: u32,
     pub after_clip_path_reference_atom: u32,
     /// The `startOffset` of a `<textPath>`, against the length of the path it follows.
@@ -485,6 +488,9 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
     clip_path_reference_atom: 0,
     fill_reference_atom: 0,
     stroke_reference_atom: 0,
+    marker_start_reference_atom: 0,
+    marker_mid_reference_atom: 0,
+    marker_end_reference_atom: 0,
     before_clip_path_reference_atom: 0,
     after_clip_path_reference_atom: 0,
     text_path_start_offset: FfiSvgNumberPercentage {
@@ -3842,7 +3848,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 self.layout_svg_resource(run, clip, geometry.object_bounding_box);
             }
             for child in self.run.pass.children(graphics_box) {
-                if self.node_kind(child) == NodeKind::SVGPatternBox {
+                if matches!(self.node_kind(child), NodeKind::SVGPatternBox | NodeKind::SVGMarkerBox) {
                     self.layout_svg_resource(run, child, geometry.object_bounding_box);
                 }
             }
@@ -4126,7 +4132,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.set_content_rect(image_box, bounding_box, bounding_box.to_float_rect())
     }
 
-    /// Lays out `resource`, a mask, clip or pattern of an element whose object bounding box is `target_bounding_box`.
+    /// Lays out `resource`, a mask, clip, pattern or marker of an element whose object bounding box is `target_bounding_box`.
     fn layout_svg_resource(
         &mut self,
         run: &FormattingContextRun<'pass>,

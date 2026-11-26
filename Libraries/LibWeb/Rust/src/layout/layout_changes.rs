@@ -106,10 +106,10 @@ pub(crate) enum LayoutChange {
         element: StyleNodeID,
         facts: Box<MathAttributeFacts>,
     },
-    /// The resources an SVG graphics element's style names: its mask, clip path, fill and stroke.
+    /// The resources an SVG graphics element's style names: its mask, clip path, fill, stroke and markers.
     SvgStyleReferences {
         element: StyleNodeID,
-        references: [u32; 4],
+        references: [u32; 7],
     },
     /// The clip paths the styles of an element's `::before` and `::after` name.
     PseudoElementClipPathReferences {
@@ -757,11 +757,11 @@ pub extern "C" fn render_state_set_svg_style_references(
     let Some(element) = StyleNodeID::from_raw(element) else {
         return;
     };
-    set_svg_style_references(host, element, [mask, clip_path, fill, stroke]);
+    set_svg_style_references(host, element, [mask, clip_path, fill, stroke, 0, 0, 0]);
 }
 
-/// Publishes the resources the `mask`, `clip-path`, `fill` and `stroke` of the style of the element `element` name.
-pub(crate) fn set_svg_style_references(host: &DocumentHost, element: StyleNodeID, references: [u32; 4]) {
+/// Publishes the resources the style of the element `element` names.
+pub(crate) fn set_svg_style_references(host: &DocumentHost, element: StyleNodeID, references: [u32; 7]) {
     queue(host, LayoutChange::SvgStyleReferences { element, references });
 }
 

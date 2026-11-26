@@ -1,0 +1,13 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg>
+    <clipPath id="outer" clip-path="url(#inner)" style="content: linear-gradient(red, red)"></clipPath>
+    <clipPath id="inner" clip-path="url(#outer)"></clipPath>
+    <rect id="subject" clip-path="url(#outer)" />
+</svg>
+<script>
+    test(() => {
+        const tree = internals.dumpLayoutTree(document.getElementById("subject"));
+        for (const [box] of tree.matchAll(/\w+ <clipPath#\w+>/g)) println(box);
+    });
+</script>

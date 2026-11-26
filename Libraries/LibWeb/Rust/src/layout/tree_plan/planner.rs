@@ -2396,8 +2396,8 @@ impl<'a> Planner<'a> {
             return self.plan_display_contents(element);
         }
         match layout_kind {
-            // Only direct mask and clip-path uses inherit this construction mode.
-            ElementLayoutKind::SvgMask | ElementLayoutKind::SvgClipPath => {
+            // Only direct mask, clip-path and marker uses inherit this construction mode.
+            ElementLayoutKind::SvgMask | ElementLayoutKind::SvgClipPath | ElementLayoutKind::SvgMarker => {
                 self.layout_svg_resource_with_forced_root = false;
             }
             // Only the directly referenced pattern inherits this construction mode.
@@ -2458,6 +2458,7 @@ impl<'a> Planner<'a> {
                 | element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
                 | element_adjustment_fact::IS_SVG_PATTERN_ELEMENT)
             != 0
+            || construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0
         {
             self.latest_resource_boxes.insert(element, node);
         }
@@ -2987,7 +2988,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Plans the boxes of the SVG resources a graphics element's `mask`, `clip-path`, `fill` and `stroke` name, as
+    /// Plans the boxes of the SVG resources a graphics element's style names, as
     /// children of the element's box, `node`.
     fn plan_svg_resources(
         &mut self,
@@ -3023,6 +3024,23 @@ impl<'a> Planner<'a> {
         for resource in masks.into_iter().flatten() {
             self.plan_svg_resource_with_forced_root(referrer, node, resource);
         }
+        let marker_fragments = [
+            svg_attributes.marker_start_reference_atom,
+            svg_attributes.marker_mid_reference_atom,
+            svg_attributes.marker_end_reference_atom,
+        ];
+        for (index, &fragment) in marker_fragments.iter().enumerate() {
+            // NB: Marker positions that reference the same fragment share one resource box.
+            if fragment == 0 || marker_fragments[..index].contains(&fragment) {
+                continue;
+            }
+            if let Some(marker) = self.arena.element_by_svg_reference(referrer, fragment)
+                && self.engine.element_construction_facts(marker) & element_construction_fact::IS_SVG_MARKER_ELEMENT
+                    != 0
+            {
+                self.plan_svg_resource_with_forced_root(referrer, node, marker);
+            }
+        }
         let mut seen_content_elements: smallvec::SmallVec<[StyleNodeID; 2]> = smallvec::SmallVec::new();
         for pattern in patterns.into_iter().flatten() {
             let Some(content_element) = self.svg_pattern_content_element(pattern) else {
@@ -3049,7 +3067,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Plans the box of `resource`, the `<mask>` or `<clipPath>` that `referrer` references, as a child of the box of
+    /// Plans the box of `resource`, the mask, clip path or marker `referrer` references, as a child of the box of
     /// `referrer`, `node`.
     fn plan_svg_resource_with_forced_root(&mut self, referrer: StyleNodeID, node: NodeSlotId, resource: StyleNodeID) {
         let enclosing_mode = self.layout_svg_resource_with_forced_root;
@@ -4169,7 +4187,7 @@ pub(crate) fn element_holds_highlight_style(engine: &RetainedState, element: Sty
 
 /// What the walk reads of an element to plan its box, before it places anything: what the style mirror published for
 /// it, and what its row is stamped with. It depends on nothing the walk decided but whether the walk plans the
-/// content of an SVG mask, clip path or pattern, so the walk reads it for the children of a long child list ahead of
+/// content of an SVG resource, so the walk reads it for the children of a long child list ahead of
 /// placing them, on as many threads as it has.
 #[derive(Clone, Copy)]
 pub(crate) struct PreparedElement {
@@ -4272,7 +4290,14 @@ fn prepare_element(
     let summary = published.summary();
     let record = published.raw;
     let box_kind = inputs.box_kind;
-    let published_display = summary.display;
+    let mut published_display = summary.display;
+
+    if layout_svg_resource_with_forced_root
+        && inputs.construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0
+    {
+        published_display = used_display_of_box(NodeKind::SVGMarkerBox, 0, published_display);
+    }
+
     let mut prepared_style = PreparedStyle {
         record,
         display: published_display,
@@ -4294,6 +4319,7 @@ fn prepare_element(
     let layout_kind = crate::layout::tree_builder::element_layout_kind(
         has_content_replacement,
         type_facts,
+        construction_facts,
         layout_svg_resource_with_forced_root,
         layout_svg_pattern,
     );
@@ -4315,6 +4341,7 @@ fn prepare_element(
         ElementLayoutKind::SvgMask => Some(NodeKind::SVGMaskBox),
         ElementLayoutKind::SvgClipPath => Some(NodeKind::SVGClipBox),
         ElementLayoutKind::SvgPattern => Some(NodeKind::SVGPatternBox),
+        ElementLayoutKind::SvgMarker => Some(NodeKind::SVGMarkerBox),
         ElementLayoutKind::Normal => match node_kind_for_element_box_kind(box_kind, kind_display, summary.appearance) {
             Some(NodeKind::ListItemBox) if uses_button_layout => Some(NodeKind::BlockContainer),
             kind => kind,

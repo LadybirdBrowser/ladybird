@@ -1,0 +1,3 @@
+Inherited marker references: a,c,d
+Sharing a marker at both ends: a,c
+Retargeting marker-mid: a,b
