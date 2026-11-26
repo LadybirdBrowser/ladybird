@@ -10815,6 +10815,23 @@ void Document::set_needs_accumulated_visual_contexts_update()
     set_needs_repaint(InvalidateDisplayList::No);
 }
 
+void Document::svg_marker_content_changed(Badge<SVG::SVGElement>, SVG::SVGElement const& marker)
+{
+    if (!marker.is_connected() || !marker.id().has_value())
+        return;
+    auto clients = m_svg_marker_referrers.find(*marker.id());
+    if (clients == m_svg_marker_referrers.end())
+        return;
+
+    auto const& root = as<ParentNode>(marker.root());
+    if (root.get_element_by_id(*marker.id()).ptr() != &marker)
+        return;
+    for (auto& element : clients->value) {
+        if (root.is_document() || &element.root() == &root)
+            element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
+    }
+}
+
 void Document::update_svg_marker_references(Badge<SVG::SVGElement>, Element& referrer, Array<Utf16FlyString, 3> const& previous_marker_ids, Array<Utf16FlyString, 3> const& current_marker_ids)
 {
     for (auto const& previous_marker_id : previous_marker_ids) {

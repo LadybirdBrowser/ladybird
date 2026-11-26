@@ -1139,6 +1139,13 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
                         SVG::AttributeNames::href,
                         SVG::AttributeNames::startOffset))
                     return true;
+                if (local_name.is_one_of(
+                        SVG::AttributeNames::markerWidth,
+                        SVG::AttributeNames::markerHeight,
+                        SVG::AttributeNames::markerUnits,
+                        SVG::AttributeNames::refX,
+                        SVG::AttributeNames::refY))
+                    return svg_element->is_svg_marker_element();
                 if (local_name.is_one_of(SVG::AttributeNames::x, SVG::AttributeNames::y))
                     return is<SVG::SVGTextPositioningElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element);
                 if (local_name.is_one_of(SVG::AttributeNames::width, SVG::AttributeNames::height))

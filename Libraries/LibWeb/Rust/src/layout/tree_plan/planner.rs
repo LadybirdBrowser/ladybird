@@ -3028,6 +3028,10 @@ impl<'a> Planner<'a> {
     /// Tells the document that a graphics element's box holds the content of an SVG resource, which it has to rebuild
     /// the referencing subtree for when the resource goes away or changes.
     fn report_svg_resource_reference(&mut self, resource: StyleNodeID, graphics_element: StyleNodeID) {
+        // The document tracks marker clients by ID as soon as their style names one, including unresolved references.
+        if self.engine.element_construction_facts(resource) & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0 {
+            return;
+        }
         self.reports.push(FfiCommitMessage {
             style_node: resource.raw(),
             other_style_node: graphics_element.raw(),

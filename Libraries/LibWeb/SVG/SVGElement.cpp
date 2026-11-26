@@ -486,13 +486,19 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
     }
 }
 
-bool SVGElement::describes_svg_paint_resource() const
+void SVGElement::note_svg_paint_resource_description_may_have_changed()
 {
+    bool describes_paint_resource = false;
     for (auto const* element = this; element; element = as_if<SVGElement>(element->parent_element().ptr())) {
         if (is<SVGGradientElement>(*element) || is<SVGPatternElement>(*element) || is<SVGFilterElement>(*element))
-            return true;
+            describes_paint_resource = true;
+
+        // Each marker referrer has its own instance of the contents. Rebuild those subtrees when the contents change.
+        if (element->is_svg_marker_element())
+            document().svg_marker_content_changed({}, *element);
     }
-    return false;
+    if (describes_paint_resource)
+        document().note_svg_paint_resources_changed();
 }
 
 void SVGElement::set_referenced_marker_ids(Array<Utf16FlyString, 3> const& ids)
@@ -522,19 +528,12 @@ bool SVGElement::is_referenceable_in_display_none_subtree() const
     return false;
 }
 
-void SVGElement::note_svg_paint_resource_description_may_have_changed()
-{
-    // TODO: Rebuild the referring shapes when a marker definition changes.
-    if (describes_svg_paint_resource())
-        document().note_svg_paint_resources_changed();
-}
-
 void SVGElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
 {
     Base::moved_from(is_subtree_root, old_ancestor);
-    auto const* old_svg_ancestor = as_if<SVGElement>(old_ancestor.ptr());
-    if (describes_svg_paint_resource() || (old_svg_ancestor && old_svg_ancestor->describes_svg_paint_resource()))
-        document().note_svg_paint_resources_changed();
+    note_svg_paint_resource_description_may_have_changed();
+    if (auto* old_svg_ancestor = as_if<SVGElement>(old_ancestor.ptr()))
+        old_svg_ancestor->note_svg_paint_resource_description_may_have_changed();
 }
 
 void SVGElement::adopted_from(DOM::Document& old_document)
@@ -669,6 +668,11 @@ void SVGElement::mark_resource_box_referencing_elements_for_layout_tree_update()
 
 void SVGElement::mark_resource_box_referencing_elements_for_content_change()
 {
+    if (is_svg_marker_element()) {
+        document().svg_marker_content_changed({}, *this);
+        return;
+    }
+
     m_resource_box_referencing_elements.remove_all_matching([](auto& weak_element) { return !weak_element; });
     for (auto& weak_referencing_element : m_resource_box_referencing_elements)
         weak_referencing_element->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
