@@ -343,6 +343,13 @@ pub(crate) fn committed_svg_geometry(
     arena.with_committed_fragment_link(slot, |link| link.and_then(|link| Some(link.fragment.svg()?.geometry)))
 }
 
+/// A marker's viewport in user units, before its size is rounded for layout.
+pub(crate) fn svg_marker_viewport(arena: &impl GeometryRead, marker: NodeSlotId) -> libgfx_rust::FloatRect {
+    committed_svg_geometry(arena, marker)
+        .expect("a referenced marker has committed SVG geometry")
+        .object_bounding_box
+}
+
 /// The `pathLength` the box of a geometry element committed, where its element has one.
 pub(crate) fn committed_svg_author_path_length(arena: &impl GeometryRead, slot: NodeSlotId) -> Option<f32> {
     arena.with_committed_fragment_link(slot, |link| {

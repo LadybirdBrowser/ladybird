@@ -128,6 +128,9 @@ pub(crate) fn own_ink_overflow(
         ink.rect.unite(fragment_ink.rect);
         ink.unbounded |= fragment_ink.unbounded;
     }
+    // Marker contents can extend beyond the shape's bounds.
+    ink.unbounded |=
+        paintable_geometry::committed_svg_path(source, owner).is_some_and(|path| !path.marker_placements.is_empty());
     ink.unbounded |= style_queries::node_is_root_element(source, owner);
     if source.node_kind_if_live(owner) == Some(NodeKind::SVGSVGBox) {
         ink.unbounded |= source

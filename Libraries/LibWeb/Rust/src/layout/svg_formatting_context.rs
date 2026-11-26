@@ -1730,6 +1730,18 @@ impl SvgShapeGeometry {
         }
     }
 
+    /// https://svgwg.org/svg2-draft/painting.html#VertexMarkerProperties
+    /// For all shapes, the path that must be used when calculating marker positions is the equivalent path.
+    fn vertices(attributes: &SvgAttributeFacts, path: &libgfx_rust::path::Path) -> Vec<FloatPoint> {
+        match attributes.geometry_kind {
+            SVG_GEOMETRY_KIND_LINE | SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
+                // NB: LibGfx's close() appends the polygon's starting point, which takes marker-end.
+                path.points().to_vec()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The `d` property's path. It is already a shared, immutable blob on the computed style, so
     /// the pass only has to realize it as geometry and stamp the shape's fill rule onto it.
     fn svg_path_element_path(&self, style: StyleValues<'_>) -> libgfx_rust::path::Path {
@@ -1993,6 +2005,69 @@ impl<'pass> SvgFormattingContext<'pass> {
     fn svg_geometry_path(&self, node: Node, attributes: &SvgAttributeFacts) -> libgfx_rust::path::Path {
         self.shape_geometry()
             .path(attributes, self.style(node), || self.run.pass.arena().svg_points(node))
+    }
+
+    /// The markers placed at a shape's vertices, in its user coordinate system.
+    fn svg_marker_placements(
+        &self,
+        shape: Node,
+        attributes: &SvgAttributeFacts,
+        path: &libgfx_rust::path::Path,
+    ) -> Box<[fragment_tree::SvgMarkerPlacement]> {
+        let references = [
+            attributes.marker_start_reference_atom,
+            attributes.marker_mid_reference_atom,
+            attributes.marker_end_reference_atom,
+        ];
+        if references == [0; 3] {
+            return Box::default();
+        }
+
+        let arena = self.run.pass.arena();
+        let referring_element = arena
+            .node_style_node(shape)
+            .expect("a geometry element has a style node");
+
+        // The shape has its own layout box for each marker definition it references.
+        let markers = references.map(|reference| {
+            let marker_element = arena.element_by_svg_reference(referring_element, reference)?;
+            let marker = self.run.pass.children(shape).find(|&child| {
+                self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
+            })?;
+            Some((marker, libgfx_rust::AffineTransform::identity()))
+        });
+
+        if markers.iter().all(|marker| marker.is_none()) {
+            return Box::default();
+        }
+
+        let vertices = SvgShapeGeometry::vertices(attributes, path);
+
+        let (&first_vertex, middle_vertices, &last_vertex) = match vertices.as_slice() {
+            [first_vertex, middle_vertices @ .., last_vertex] => (first_vertex, middle_vertices, last_vertex),
+            // NB: If we have only a single vertex, it serves as both the start and the end (with no middle vertices).
+            [vertex] => (vertex, &[][..], vertex),
+            [] => return Box::default(),
+        };
+
+        let mut placements = Vec::new();
+        let mut place = |marker, vertex: FloatPoint| {
+            if let Some((marker, viewport_transform)) = marker {
+                placements.push(fragment_tree::SvgMarkerPlacement {
+                    marker,
+                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
+                });
+            }
+        };
+
+        let [start_marker, mid_marker, end_marker] = markers;
+        place(start_marker, first_vertex);
+        for &vertex in middle_vertices {
+            place(mid_marker, vertex);
+        }
+        place(end_marker, last_vertex);
+
+        placements.into_boxed_slice()
     }
 
     /// The pixel value one of the text positioning attributes resolves to. A relative length is
@@ -4085,8 +4160,12 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         let character_cells = character_cells.map(std::sync::Arc::new);
         self.last_text_subtree_cells = character_cells.clone();
+        let mut path = fragment_tree::CommittedSvgPath::new(path);
+        if kind == NodeKind::SVGGeometryBox {
+            path.marker_placements = self.svg_marker_placements(graphics_box, attributes, &path);
+        }
         self.update_svg_payload_of(graphics_box, |svg| {
-            svg.path = Some(std::sync::Arc::new(fragment_tree::CommittedSvgPath::new(path)));
+            svg.path = Some(std::sync::Arc::new(path));
             svg.text_segments = text_segments.map(std::sync::Arc::new);
             svg.text_character_cells = character_cells;
             svg.text_own_character_cells = own_character_cells;
