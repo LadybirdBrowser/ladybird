@@ -2993,7 +2993,7 @@ impl<'a> Planner<'a> {
         &mut self,
         referrer: StyleNodeID,
         node: NodeSlotId,
-        svg_attributes: crate::layout::svg_formatting_context::FfiSvgAttributeFacts,
+        svg_attributes: crate::layout::svg_formatting_context::SvgAttributeFacts,
     ) {
         let reference = |atom, required_fact: u32| {
             self.arena

@@ -10,7 +10,7 @@
 use super::LayoutNodeArena;
 use super::math_formatting_context::MathAttributeFacts;
 use super::node_data::{NodeFlag, NodeSlotId};
-use super::svg_formatting_context::{FfiFloatPoint, FfiSvgAttributeFacts, FfiSvgTextPosition};
+use super::svg_formatting_context::{FfiFloatPoint, FfiSvgTextPosition, SvgAttributeFacts};
 use super::tree_mutation::{HostCalls, HostWorkDue, OwedHostWork};
 use super::used_values::FfiCssPixelPoint;
 use crate::css::css_pixels::CssPixelPoint;
@@ -97,7 +97,7 @@ pub(crate) enum LayoutChange {
     /// What the SVG element's presentation attributes parse to, with the points of a `<polyline>` or `<polygon>`.
     SvgAttributeFacts {
         element: StyleNodeID,
-        facts: Box<FfiSvgAttributeFacts>,
+        facts: Box<SvgAttributeFacts>,
         points: Box<[FfiFloatPoint]>,
         text_positions: Box<[FfiSvgTextPosition]>,
     },
@@ -729,7 +729,7 @@ pub(crate) fn set_identity_in_focused_text_control(host: &DocumentHost, node: St
 pub(crate) fn set_svg_attribute_facts(
     host: &DocumentHost,
     element: StyleNodeID,
-    facts: FfiSvgAttributeFacts,
+    facts: SvgAttributeFacts,
     points: Box<[FfiFloatPoint]>,
     text_positions: Box<[FfiSvgTextPosition]>,
 ) {

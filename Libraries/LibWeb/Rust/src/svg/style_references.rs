@@ -15,7 +15,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::layout_changes::set_svg_style_references;
-use crate::layout::svg_formatting_context::FfiSvgAttributeFacts;
+use crate::layout::svg_formatting_context::SvgAttributeFacts;
 use crate::painting::style_queries::{SEPARATOR_COMMA, handle_value};
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -148,7 +148,7 @@ pub(crate) fn write_style_reference_facts(
     main_thread: &MainThread<'_>,
     host: &DocumentHost,
     element: NodeRef,
-    facts: &mut FfiSvgAttributeFacts,
+    facts: &mut SvgAttributeFacts,
 ) {
     let read = element.read(main_thread);
     let style = read.as_element().and_then(|element| element.installed_style());

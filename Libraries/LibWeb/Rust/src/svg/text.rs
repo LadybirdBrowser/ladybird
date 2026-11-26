@@ -20,8 +20,8 @@ use crate::dom::strings::units_equal_ascii;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute_in_no_namespace, in_quirks_mode};
 use crate::layout::svg_formatting_context::{
-    FfiSvgAttributeFacts, FfiSvgLengthValue, FfiSvgNumberPercentage, FfiSvgTextPosition, SVG_LENGTH_KIND_LENGTH,
-    SVG_LENGTH_KIND_NUMBER, SVG_LENGTH_KIND_PERCENTAGE,
+    FfiSvgLengthValue, FfiSvgNumberPercentage, FfiSvgTextPosition, SVG_LENGTH_KIND_LENGTH, SVG_LENGTH_KIND_NUMBER,
+    SVG_LENGTH_KIND_PERCENTAGE, SvgAttributeFacts,
 };
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -192,7 +192,7 @@ pub(crate) fn write_text_facts(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     element: NodeRef,
-    facts: &mut FfiSvgAttributeFacts,
+    facts: &mut SvgAttributeFacts,
 ) {
     let class_id = element.class_id();
     if class_id == NodeClassId::SVGTextPathElement || class_id == NodeClassId::SVGPatternElement {

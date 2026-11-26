@@ -24,7 +24,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
-use crate::layout::svg_formatting_context::{FfiSvgAttributeFacts, FfiSvgNumberPercentage};
+use crate::layout::svg_formatting_context::{FfiSvgNumberPercentage, SvgAttributeFacts};
 use crate::painting::display_list::commands::OptionalAffineTransform;
 use crate::painting::host::{
     FfiSvgGradientDescription, FfiSvgGradientKind, FfiSvgGradientSpreadMethod, FfiSvgPatternDescription,
@@ -341,11 +341,7 @@ fn pattern_content_units(main_thread: &MainThread<'_>, chain: &[NodeRef]) -> u8 
 
 /// Writes the coordinate systems and the tile size of a `<pattern>` `element`, which it inherits from the patterns its
 /// href references where it has none, into `facts`.
-pub(crate) fn write_pattern_facts(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    facts: &mut FfiSvgAttributeFacts,
-) {
+pub(crate) fn write_pattern_facts(main_thread: &mut MainThread<'_>, element: NodeRef, facts: &mut SvgAttributeFacts) {
     if element.class_id() != NodeClassId::SVGPatternElement {
         return;
     }

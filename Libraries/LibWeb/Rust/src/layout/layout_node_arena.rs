@@ -1069,7 +1069,7 @@ struct StyleNodeTables {
     /// The maps are borrowed for writing only by the publication entry points, which can run while a
     /// tree build is under way: an element styled on the build's behalf replaces its style record,
     /// which republishes the resources its style names. No reader holds a borrow across a host call.
-    svg_attribute_facts: CowMap<StyleNodeID, super::svg_formatting_context::FfiSvgAttributeFacts>,
+    svg_attribute_facts: CowMap<StyleNodeID, super::svg_formatting_context::SvgAttributeFacts>,
     /// The parsed MathML attributes each MathML element published, keyed by its style node.
     math_attribute_facts: CowMap<StyleNodeID, super::math_formatting_context::MathAttributeFacts>,
     /// The `points` list each <polyline> and <polygon> published beside its facts.
@@ -3771,7 +3771,7 @@ impl LayoutNodeArena {
         answer
     }
 
-    pub(crate) fn svg_attribute_facts(&self, id: NodeSlotId) -> &super::svg_formatting_context::FfiSvgAttributeFacts {
+    pub(crate) fn svg_attribute_facts(&self, id: NodeSlotId) -> &super::svg_formatting_context::SvgAttributeFacts {
         match self.node_style_node(id) {
             Some(style_node) => self.style_node_svg_attribute_facts(style_node),
             None => &super::svg_formatting_context::DEFAULT_SVG_ATTRIBUTE_FACTS,
@@ -3784,7 +3784,7 @@ impl LayoutNodeArena {
     pub(crate) fn style_node_svg_attribute_facts(
         &self,
         style_node: StyleNodeID,
-    ) -> &super::svg_formatting_context::FfiSvgAttributeFacts {
+    ) -> &super::svg_formatting_context::SvgAttributeFacts {
         self.style_node_tables
             .svg_attribute_facts
             .get(&style_node)
@@ -3868,7 +3868,7 @@ impl LayoutNodeArena {
     pub(crate) fn set_style_node_svg_attribute_facts(
         &mut self,
         style_node: StyleNodeID,
-        facts: super::svg_formatting_context::FfiSvgAttributeFacts,
+        facts: super::svg_formatting_context::SvgAttributeFacts,
         points: &[super::svg_formatting_context::FfiFloatPoint],
         text_positions: &[super::svg_formatting_context::FfiSvgTextPosition],
     ) {
@@ -3953,7 +3953,7 @@ impl LayoutNodeArena {
     /// The names a publication holds a sweep retention on: the one an `href` names, the four
     /// a graphics element's style names, and the two the styles of its `::before` and `::after` name.
     fn published_reference_atoms(
-        facts: &super::svg_formatting_context::FfiSvgAttributeFacts,
+        facts: &super::svg_formatting_context::SvgAttributeFacts,
     ) -> [u32; PUBLISHED_REFERENCE_ATOM_COUNT] {
         [
             facts.reference_fragment_atom,
