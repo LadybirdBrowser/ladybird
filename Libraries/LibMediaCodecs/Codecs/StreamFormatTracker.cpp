@@ -232,6 +232,8 @@ DecoderErrorOr<void> H265StreamFormatTracker::start_from_configuration(ReadonlyB
         TRY(apply_nal_unit(nal_unit));
     for (auto nal_unit : sets->picture)
         TRY(apply_nal_unit(nal_unit));
+    for (auto nal_unit : sets.value().enhancement_layer)
+        TRY(apply_nal_unit(nal_unit));
     return {};
 }
 
@@ -280,6 +282,9 @@ DecoderErrorOr<void> H265StreamFormatTracker::apply_nal_unit(ReadonlyBytes nal_u
     if (!TRY(stored_parameter_set(m_parameter_sets.apply_nal_unit(nal_unit))))
         return {};
     note_format_change();
+    // An enhancement layer's sets describe pictures that accompany the stream's own, such as their alpha.
+    if (auto header = H265::parse_nal_unit_header(nal_unit); !header.has_value() || header.value().nuh_layer_id != 0)
+        return {};
     if (auto set = H265::parse_sequence_parameter_set(nal_unit); set.has_value())
         set_bitstream_codec(ParsedCodec { set->parameters });
     return {};

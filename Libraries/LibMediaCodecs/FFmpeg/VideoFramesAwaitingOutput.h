@@ -26,6 +26,7 @@ public:
         AK::Duration duration;
         DecodeIntent intent;
         ColorMetadata high_dynamic_range_metadata;
+        Gfx::AlphaType alpha_type { Gfx::AlphaType::Unpremultiplied };
     };
 
     VideoFramesAwaitingOutput(CodecID codec_id, ReadonlyBytes configuration)

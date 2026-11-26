@@ -26,7 +26,8 @@ VideoFrame::VideoFrame(
     u8 bit_depth,
     Subsampling subsampling,
     ColorMetadata color_metadata,
-    NonnullRefPtr<VideoFrameStorage> storage)
+    NonnullRefPtr<VideoFrameStorage> storage,
+    Optional<Gfx::AlphaType> alpha_type)
     : m_id(next_frame_id())
     , m_timestamp(timestamp)
     , m_duration(duration)
@@ -34,6 +35,7 @@ VideoFrame::VideoFrame(
     , m_bit_depth(bit_depth)
     , m_subsampling(subsampling)
     , m_color_metadata(move(color_metadata))
+    , m_alpha_type(alpha_type)
     , m_storage(move(storage))
 {
     // Only a picture without chroma subsampling can hold RGB, so an identity matrix on any other is a mislabel.
@@ -55,7 +57,7 @@ Core::AnonymousBuffer VideoFrame::pixel_buffer() const
 
 Optional<Gfx::YUVData> VideoFrame::yuv_data() const
 {
-    auto yuv_data = yuv_data_in_buffer(pixel_buffer(), m_size.to_type<int>(), m_bit_depth, m_subsampling, cicp());
+    auto yuv_data = yuv_data_in_buffer(pixel_buffer(), m_size.to_type<int>(), m_bit_depth, m_subsampling, cicp(), m_alpha_type);
     if (yuv_data.is_error())
         return {};
     return yuv_data.release_value();
@@ -64,7 +66,7 @@ Optional<Gfx::YUVData> VideoFrame::yuv_data() const
 ErrorOr<NonnullRefPtr<Gfx::Bitmap>> VideoFrame::to_bitmap() const
 {
     if (auto surface = this->surface())
-        return surface->read_back_bitmap(cicp());
+        return surface->read_back_bitmap(cicp(), m_alpha_type);
     auto yuv_data = this->yuv_data();
     if (!yuv_data.has_value())
         return Error::from_string_literal("Video frame has no pixels to read");

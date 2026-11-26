@@ -31,8 +31,9 @@ SkYUVColorSpace skia_yuv_color_space(Media::CodingIndependentCodePoints);
 // The colour space that the code points name, or the default one when they name none that can be made.
 Gfx::ColorSpace color_space_of(Media::CodingIndependentCodePoints);
 
-// Joins a luma plane and a plane of interleaved chroma, which the GPU samples where they are, into one image.
-sk_sp<SkImage> sk_image_from_two_plane_textures(GrDirectContext&, GrBackendTexture const& luma, GrBackendTexture const& chroma, Gfx::IntSize, Media::Subsampling, Media::CodingIndependentCodePoints);
+// Joins a luma plane and a plane of interleaved chroma, which the GPU samples where they are, into one image. A null
+// alpha plane leaves the image opaque.
+sk_sp<SkImage> sk_image_from_plane_textures(GrDirectContext&, GrBackendTexture const& luma, GrBackendTexture const& chroma, GrBackendTexture const* alpha, Gfx::IntSize, Media::Subsampling, Media::CodingIndependentCodePoints);
 
 // Views the planes of the YUV data as Skia pixmaps. Samples deeper than 8 bits are copied and stretched to 16 bits.
 SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const&);

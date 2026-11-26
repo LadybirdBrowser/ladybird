@@ -12,6 +12,7 @@
 #include <AK/Time.h>
 #include <AK/Variant.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibGfx/Color.h>
 #include <LibGfx/Size.h>
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
@@ -35,7 +36,8 @@ public:
         u8 bit_depth,
         Subsampling subsampling,
         ColorMetadata color_metadata,
-        NonnullRefPtr<VideoFrameStorage>);
+        NonnullRefPtr<VideoFrameStorage>,
+        Optional<Gfx::AlphaType> alpha_type);
     ~VideoFrame();
 
     // Tells this frame apart from every other frame in this process, including ones whose storage it shares.
@@ -56,6 +58,8 @@ public:
     Subsampling subsampling() const { return m_subsampling; }
     ColorMetadata const& color_metadata() const { return m_color_metadata; }
     CodingIndependentCodePoints const& cicp() const { return m_color_metadata.cicp; }
+    // How the frame's alpha relates to its colour. A frame without one is opaque.
+    Optional<Gfx::AlphaType> alpha_type() const { return m_alpha_type; }
 
     // A view of the planes in the frame's buffer, absent when a surface holds them instead.
     Optional<Gfx::YUVData> yuv_data() const;
@@ -79,6 +83,7 @@ private:
     u8 m_bit_depth;
     Subsampling m_subsampling;
     ColorMetadata m_color_metadata;
+    Optional<Gfx::AlphaType> m_alpha_type;
     NonnullRefPtr<VideoFrameStorage> m_storage;
 };
 

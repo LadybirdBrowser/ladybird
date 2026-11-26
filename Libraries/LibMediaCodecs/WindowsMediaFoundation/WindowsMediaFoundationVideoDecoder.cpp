@@ -803,7 +803,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::co
 
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.high_dynamic_range_metadata);
-    return DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, subsampling, move(color_metadata), acquired_slot->storage));
+    return DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, subsampling, move(color_metadata), acquired_slot->storage, Optional<Gfx::AlphaType> {}));
 }
 
 DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::share_output_texture(DecodedOutput const& output, ColorMetadata const& container_color_metadata)
@@ -839,7 +839,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::sh
 
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.high_dynamic_range_metadata);
-    return make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull());
+    return make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull(), Optional<Gfx::AlphaType> {});
 }
 
 void WindowsMediaFoundationVideoDecoder::flush()

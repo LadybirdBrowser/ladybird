@@ -24,7 +24,7 @@ DecoderErrorOr<u64> VideoFramesAwaitingOutput::add(CodedFrame const& coded_frame
             dbgln("FFmpeg: {} frames were never output", stale_frame_count);
     }
     auto const& high_dynamic_range_metadata = m_bitstream_metadata_tracker.apply_coded_frame(coded_frame);
-    DECODER_TRY_ALLOC(m_frames.try_set(key, { coded_frame.presentation_timestamp(), coded_frame.duration(), intent, high_dynamic_range_metadata }));
+    DECODER_TRY_ALLOC(m_frames.try_set(key, { coded_frame.presentation_timestamp(), coded_frame.duration(), intent, high_dynamic_range_metadata, m_bitstream_metadata_tracker.alpha_type() }));
     return key;
 }
 

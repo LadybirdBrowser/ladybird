@@ -24,6 +24,7 @@ void VideoBitstreamMetadataTracker::apply_configuration(ReadonlyBytes configurat
     if (configuration.is_empty())
         return;
     forget_stream();
+    m_configuration_alpha_type = Gfx::AlphaType::Unpremultiplied;
 
     switch (m_codec_id) {
     case CodecID::H264:
@@ -31,8 +32,13 @@ void VideoBitstreamMetadataTracker::apply_configuration(ReadonlyBytes configurat
             m_nal_unit_length_size = sets->nal_unit_length_size;
         break;
     case CodecID::H265:
-        if (auto sets = H265::parse_parameter_sets_from_configuration_record(configuration); sets.has_value())
+        if (auto sets = H265::parse_parameter_sets_from_configuration_record(configuration); sets.has_value()) {
             m_nal_unit_length_size = sets->nal_unit_length_size;
+            for (auto nal_unit : sets->supplemental_enhancement_information) {
+                if (auto alpha_type = H265::alpha_type_of_nal_unit(nal_unit); alpha_type.has_value())
+                    m_configuration_alpha_type = alpha_type.value();
+            }
+        }
         break;
     case CodecID::AV1: {
         static constexpr size_t fixed_fields_size = 4;
@@ -75,6 +81,7 @@ void VideoBitstreamMetadataTracker::apply_frame_data(ReadonlyBytes data)
 void VideoBitstreamMetadataTracker::forget_stream()
 {
     m_metadata = {};
+    m_stream_alpha_type = {};
     m_next_picture_begins_coded_video_sequence = false;
 }
 
@@ -94,6 +101,7 @@ void VideoBitstreamMetadataTracker::begin_frame(CodedFrame const& coded_frame)
     m_metadata.maximum_scene_luminance = coded_frame.maximum_scene_luminance();
     m_frame_gave_mastering_display_color_volume = false;
     m_frame_gave_content_light_level_information = false;
+    m_frame_gave_alpha_type = false;
 }
 
 void VideoBitstreamMetadataTracker::apply_nal_unit(ReadonlyBytes nal_unit)
@@ -115,6 +123,10 @@ void VideoBitstreamMetadataTracker::apply_nal_unit(ReadonlyBytes nal_unit)
             return;
         }
         nal_unit_metadata = H265::high_dynamic_range_metadata_of_nal_unit(nal_unit);
+        if (auto alpha_type = H265::alpha_type_of_nal_unit(nal_unit); alpha_type.has_value()) {
+            m_stream_alpha_type = alpha_type;
+            m_frame_gave_alpha_type = true;
+        }
         begins_coded_video_sequence = H265::begins_coded_video_sequence(header.value());
         if (H265::is_coded_slice(header.value()) && header->nuh_layer_id == 0)
             begins_coded_video_sequence |= exchange(m_next_picture_begins_coded_video_sequence, false);
@@ -133,6 +145,10 @@ void VideoBitstreamMetadataTracker::apply_nal_unit(ReadonlyBytes nal_unit)
             m_metadata.mastering_display_color_volume = {};
         if (!m_frame_gave_content_light_level_information)
             m_metadata.content_light_level_information = {};
+        // ITU-T H.265 (07/2024), F.14.3.8: alpha_channel_info() persists no further than its coded layer-wise video
+        // sequence.
+        if (!m_frame_gave_alpha_type)
+            m_stream_alpha_type = {};
     }
 }
 

@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGfx/Bitmap.h>
 #include <LibMedia/DemuxerRegistry.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 
@@ -112,4 +114,37 @@ TEST_CASE(h265_frames_carry_their_own_dolby_vision_scene_peaks)
     });
     EXPECT_EQ(frame_count, 6u);
     scene_peaks.expect_every_frame_checked();
+}
+
+TEST_CASE(an_alpha_layer_is_decoded_into_a_plane_of_the_frame)
+{
+    auto const* library = h265_library();
+    if (library == nullptr)
+        return;
+    // https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/eedf8f0165fe6523be692c5a91ebf6744808335d
+    constexpr unsigned first_libavcodec_version_decoding_the_alpha_layer_of_the_clip = (62u << 16) | (29u << 8) | 101u;
+    if (library->functions().avcodec_version() < first_libavcodec_version_decoding_the_alpha_layer_of_the_clip) {
+        warnln("The system FFmpeg does not decode the alpha layer that VideoToolbox encoded, skipping");
+        return;
+    }
+
+    size_t checked_frame_count = 0;
+    for_each_frame(*library, "./hevc_alpha_ramp_premultiplied.mp4"sv, [&](Media::VideoFrame const& frame) {
+        if (checked_frame_count++ > 0)
+            return;
+        EXPECT(frame.alpha_type() == Gfx::AlphaType::Premultiplied);
+        auto yuv_data = frame.yuv_data();
+        EXPECT(yuv_data.has_value());
+        if (yuv_data.has_value())
+            EXPECT(yuv_data->alpha_plane().has_value());
+
+        // The clip is the colour (200, 100, 50) under alpha that rises with each column, already multiplied by it.
+        auto bitmap = MUST(frame.to_bitmap());
+        auto const* pixel = bitmap->scanline_u8(32) + (128 * 4);
+        EXPECT(abs(pixel[0] - 100) <= 6);
+        EXPECT(abs(pixel[1] - 50) <= 6);
+        EXPECT(abs(pixel[2] - 25) <= 6);
+        EXPECT(abs(pixel[3] - 128) <= 6);
+    });
+    EXPECT(checked_frame_count > 0);
 }

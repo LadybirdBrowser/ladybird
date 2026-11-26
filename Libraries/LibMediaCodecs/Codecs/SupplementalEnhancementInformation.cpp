@@ -134,4 +134,40 @@ ColorMetadata high_dynamic_range_metadata_of_sei_payload(ReadonlyBytes escaped_s
     return metadata;
 }
 
+// ITU-T H.265 (07/2024), F.14.2.8: alpha_channel_info().
+Optional<Gfx::AlphaType> alpha_type_of_sei_payload(ReadonlyBytes escaped_sei_payload)
+{
+    constexpr u32 alpha_channel_information_payload_type = 165;
+    // ITU-T H.265 (07/2024), F.14.3.8: with alpha_channel_use_idc equal to 1, the colour is not to be multiplied by
+    // the alpha to blend it, as it has been already.
+    constexpr u8 alpha_channel_use_without_multiplying = 1;
+
+    Optional<Gfx::AlphaType> alpha_type;
+    RBSPBitReader reader { escaped_sei_payload };
+    while (reader.remaining_byte_count() > 1) {
+        auto payload_type = read_sei_message_value(reader);
+        auto payload_size = read_sei_message_value(reader);
+        if (!payload_type.has_value() || !payload_size.has_value() || payload_size.value() > reader.remaining_byte_count())
+            break;
+
+        auto unread_bit_count = static_cast<size_t>(payload_size.value()) * 8;
+        Optional<Gfx::AlphaType> alpha_type_of_message;
+        if (payload_type == alpha_channel_information_payload_type && unread_bit_count >= 4) {
+            auto alpha_channel_cancel_flag = reader.read_bit();
+            auto alpha_channel_use_idc = reader.read_bits<u8>(3);
+            unread_bit_count -= 4;
+            alpha_type_of_message = Gfx::AlphaType::Unpremultiplied;
+            if (!alpha_channel_cancel_flag && alpha_channel_use_idc == alpha_channel_use_without_multiplying)
+                alpha_type_of_message = Gfx::AlphaType::Premultiplied;
+        }
+        reader.skip_bits(unread_bit_count);
+        // A message that runs into the RBSP trailing bits is missing some of its own.
+        if (reader.has_overrun() || reader.remaining_byte_count() == 0)
+            break;
+        if (alpha_type_of_message.has_value())
+            alpha_type = alpha_type_of_message;
+    }
+    return alpha_type;
+}
+
 }

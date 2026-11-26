@@ -79,7 +79,7 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
         plane_textures[plane] = GrBackendTextures::MakeD3D(plane_sizes[plane].width(), plane_sizes[plane].height(), texture_info);
     }
 
-    return sk_image_from_two_plane_textures(*gr_context, plane_textures[0], plane_textures[1], size, Media::Subsampling::yuv420(), cicp);
+    return sk_image_from_plane_textures(*gr_context, plane_textures[0], plane_textures[1], nullptr, size, Media::Subsampling::yuv420(), cicp);
 }
 
 }

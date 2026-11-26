@@ -164,18 +164,26 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegVideoDecoder::take_next_output(C
         case AV_PIX_FMT_YUVJ444P:
         case AV_PIX_FMT_GBRP:
         case AV_PIX_FMT_GRAY8:
+        case AV_PIX_FMT_YUVA420P:
+        case AV_PIX_FMT_YUVA422P:
+        case AV_PIX_FMT_YUVA444P:
             return 8;
         case AV_PIX_FMT_YUV420P10:
         case AV_PIX_FMT_YUV422P10:
         case AV_PIX_FMT_YUV444P10:
         case AV_PIX_FMT_GBRP10:
         case AV_PIX_FMT_GRAY10:
+        case AV_PIX_FMT_YUVA420P10:
+        case AV_PIX_FMT_YUVA422P10:
+        case AV_PIX_FMT_YUVA444P10:
             return 10;
         case AV_PIX_FMT_YUV420P12:
         case AV_PIX_FMT_YUV422P12:
         case AV_PIX_FMT_YUV444P12:
         case AV_PIX_FMT_GBRP12:
         case AV_PIX_FMT_GRAY12:
+        case AV_PIX_FMT_YUVA422P12:
+        case AV_PIX_FMT_YUVA444P12:
             return 12;
         default:
             return {};
@@ -190,6 +198,8 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegVideoDecoder::take_next_output(C
         case AV_PIX_FMT_YUV420P10:
         case AV_PIX_FMT_YUV420P12:
         case AV_PIX_FMT_YUVJ420P:
+        case AV_PIX_FMT_YUVA420P:
+        case AV_PIX_FMT_YUVA420P10:
         // A picture with no chroma is given the smallest chroma planes there are.
         case AV_PIX_FMT_GRAY8:
         case AV_PIX_FMT_GRAY10:
@@ -199,14 +209,22 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegVideoDecoder::take_next_output(C
         case AV_PIX_FMT_YUV422P10:
         case AV_PIX_FMT_YUV422P12:
         case AV_PIX_FMT_YUVJ422P:
+        case AV_PIX_FMT_YUVA422P:
+        case AV_PIX_FMT_YUVA422P10:
+        case AV_PIX_FMT_YUVA422P12:
             return Subsampling::yuv422();
         default:
             return Subsampling::yuv444();
         }
     }();
 
+    // The bitstream says how a picture's alpha relates to its colour, which FFmpeg does not pass on.
+    Optional<Gfx::AlphaType> alpha_type;
+    if (first_is_one_of(pixel_format, AV_PIX_FMT_YUVA420P, AV_PIX_FMT_YUVA422P, AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUVA420P10, AV_PIX_FMT_YUVA422P10, AV_PIX_FMT_YUVA444P10, AV_PIX_FMT_YUVA422P12, AV_PIX_FMT_YUVA444P12))
+        alpha_type = m_pending_frame->alpha_type;
+
     Gfx::IntSize size { m_frame->width, m_frame->height };
-    auto layout_result = frame_plane_layout(size, *bit_depth, subsampling);
+    auto layout_result = frame_plane_layout(size, *bit_depth, subsampling, alpha_type.has_value());
     if (layout_result.is_error())
         return DecoderError::format(DecoderErrorCategory::Invalid, "Failed to compute video frame plane layout: {}", layout_result.release_error());
     auto layout = layout_result.release_value();
@@ -215,13 +233,10 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegVideoDecoder::take_next_output(C
     if (!acquired_slot.has_value())
         return DecoderError::with_description(DecoderErrorCategory::TryAgain, "Every video frame slot is held elsewhere"sv);
 
-    auto yuv_data = DECODER_TRY_ALLOC(Gfx::YUVData::create(size, *bit_depth, subsampling, color_metadata.cicp,
-        acquired_slot->bytes.slice(0, layout.y_size),
-        acquired_slot->bytes.slice(layout.u_offset, layout.u_size),
-        acquired_slot->bytes.slice(layout.v_offset, layout.v_size)));
+    auto yuv_data = DECODER_TRY_ALLOC(yuv_data_in_slot(acquired_slot->bytes, size, *bit_depth, subsampling, color_metadata.cicp, alpha_type));
     TRY(copy_pending_frame_into(yuv_data));
 
-    auto frame = DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(m_pending_frame->timestamp, m_pending_frame->duration, size.to_type<u32>(), *bit_depth, subsampling, move(color_metadata), acquired_slot->storage));
+    auto frame = DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(m_pending_frame->timestamp, m_pending_frame->duration, size.to_type<u32>(), *bit_depth, subsampling, move(color_metadata), acquired_slot->storage, alpha_type));
     m_pending_frame.clear();
     return frame;
 }
@@ -232,15 +247,20 @@ DecoderErrorOr<void> FFmpegVideoDecoder::copy_pending_frame_into(Gfx::YUVData& y
     auto y_plane_size = size.to_type<size_t>();
     auto uv_plane_size = yuv_data.subsampling().subsampled_size(size).to_type<size_t>();
 
-    Bytes buffers[] = { yuv_data.y_data(), yuv_data.u_data(), yuv_data.v_data() };
-    Gfx::Size<size_t> plane_sizes[] = { y_plane_size, uv_plane_size, uv_plane_size };
+    Bytes buffers[] = { yuv_data.y_data(), yuv_data.u_data(), yuv_data.v_data(), {} };
+    Gfx::Size<size_t> plane_sizes[] = { y_plane_size, uv_plane_size, uv_plane_size, y_plane_size };
+    u32 plane_count = 3;
+    if (auto const& alpha_plane = yuv_data.alpha_plane(); alpha_plane.has_value()) {
+        buffers[3] = alpha_plane.value().data;
+        plane_count = 4;
+    }
 
     auto component_size = yuv_data.bit_depth() <= 8 ? 1 : 2;
 
     auto pixel_format = static_cast<AVPixelFormat>(m_frame->format);
     auto has_chroma = !first_is_one_of(pixel_format, AV_PIX_FMT_GRAY8, AV_PIX_FMT_GRAY10, AV_PIX_FMT_GRAY12);
 
-    for (u32 plane = 0; plane < 3; plane++) {
+    for (u32 plane = 0; plane < plane_count; plane++) {
         if (plane > 0 && !has_chroma) {
             // The chroma planes of a picture without chroma are filled with the level that adds no color.
             auto neutral_chroma = 1u << (yuv_data.bit_depth() - 1);
