@@ -1933,9 +1933,8 @@ impl<'pass> SvgFormattingContext<'pass> {
             .path(self.svg_attributes(node), self.style(node), points.as_deref())
     }
 
-    /// The pixel value one of the text positioning attributes resolves to. A relative length is
-    /// absolutized against the element's own style, exactly as the attribute's parse used to be.
-    fn resolve_svg_text_length(&self, node: Node, value: FfiSvgLengthValue, reference: CssPixels) -> f32 {
+    /// Resolve a number, length or percentage against the element's style and the supplied percentage basis.
+    fn resolve_length_attribute(&self, node: Node, value: FfiSvgLengthValue, reference: CssPixels) -> f32 {
         match value.kind {
             SVG_LENGTH_KIND_NUMBER => value.value as f32,
             SVG_LENGTH_KIND_PERCENTAGE => {
@@ -2049,7 +2048,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                             (&mut position.dy, value.dy, self.viewport_height),
                         ] {
                             if coordinate.is_none() && length.kind != SVG_LENGTH_KIND_NONE {
-                                *coordinate = Some(self.resolve_svg_text_length(element, length, reference));
+                                *coordinate = Some(self.resolve_length_attribute(element, length, reference));
                             }
                         }
                     }
@@ -2931,7 +2930,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         if attributes.text_length.kind == SVG_LENGTH_KIND_NONE {
             return None;
         }
-        let length = self.resolve_svg_text_length(text_box, attributes.text_length, self.viewport_width);
+        let length = self.resolve_length_attribute(text_box, attributes.text_length, self.viewport_width);
         (length.is_finite() && length > 0.0).then_some(length)
     }
 
