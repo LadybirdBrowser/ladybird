@@ -115,7 +115,10 @@ private:
 };
 
 // Views the planes laid out within a frame's buffer, failing if they do not fit its capacity.
-MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const&, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&);
+MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const&, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
+
+// Views the planes laid out within a pool slot's bytes, for a decoder to fill.
+MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_slot(Bytes, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
 
 // Refuses a frame the pixels could not hold, releasing them.
 MEDIACODECS_API ErrorOr<NonnullRefPtr<VideoFrame>> create_received_video_frame(VideoFrameMetadata const&, VideoFramePixels, u64 sender_id, Function<void()> on_release);

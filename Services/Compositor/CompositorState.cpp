@@ -1238,6 +1238,7 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
         RustFFI::FfiCppObject frame_object {};
         void* frame_surface = nullptr;
         RustFFI::FfiVideoColorMetadata frame_color {};
+        Optional<Gfx::AlphaType> frame_alpha_type;
         if (frame) {
             frame_object.object = make<VideoFrameForRust>(*frame).leak_ptr();
             frame_object.destroy = [](void* object) { delete static_cast<VideoFrameForRust*>(object); };
@@ -1247,6 +1248,7 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
                 frame_surface = surface->io_surface().core_foundation_pointer();
 #endif
             frame_color = ffi_video_color_metadata_of(frame->color_metadata());
+            frame_alpha_type = frame->alpha_type();
         }
         video_sinks.unchecked_append({
             .handle = handle.value(),
@@ -1256,6 +1258,8 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
             .frame_surface = frame_surface,
             .frame_visible_size = frame ? frame->size().to_type<int>() : Gfx::IntSize {},
             .frame_color = frame_color,
+            .frame_has_alpha = frame_alpha_type.has_value(),
+            .frame_alpha_is_premultiplied = frame_alpha_type == Gfx::AlphaType::Premultiplied,
         });
     }
     Vector<RustFFI::FfiImageFrameContent> image_frames;

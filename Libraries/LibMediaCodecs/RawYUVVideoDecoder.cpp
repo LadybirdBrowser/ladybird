@@ -80,7 +80,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> RawYUVVideoDecoder::take_next_output(C
     ColorMetadata color_metadata;
     color_metadata.cicp = pending.format.cicp;
     color_metadata.adopt_specified_values(container_color_metadata);
-    auto frame = DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(pending.timestamp, pending.duration, pending.format.size.to_type<u32>(), pending.format.bit_depth, pending.format.subsampling, move(color_metadata), acquired_slot->storage));
+    auto frame = DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(pending.timestamp, pending.duration, pending.format.size.to_type<u32>(), pending.format.bit_depth, pending.format.subsampling, move(color_metadata), acquired_slot->storage, Optional<Gfx::AlphaType> {}));
     m_pending_frames.dequeue();
     return frame;
 }

@@ -51,16 +51,21 @@ public:
 private:
     struct Session;
     struct DecodedOutput {
-        NonnullRefPtr<VideoSurface> surface;
+        // Null for a frame that was decoded only for reference. It is queued among the frames that have pictures so that
+        // what it declared takes effect where it lies in the order they come out in.
+        RefPtr<VideoSurface> surface;
         // Keeps the media engine from decoding over the surface, from the reorder window until the frame it goes out
         // in is released.
-        NonnullRefPtr<VideoSurfaceContents> contents;
+        RefPtr<VideoSurfaceContents> contents;
         AK::Duration timestamp;
         AK::Duration duration;
         Gfx::IntSize size;
         u8 bit_depth { 0 };
         Subsampling subsampling;
         ColorMetadata color_metadata;
+        bool has_alpha { false };
+        Optional<Gfx::AlphaType> declared_alpha_type;
+        Gfx::AlphaType alpha_type_of_configuration { Gfx::AlphaType::Unpremultiplied };
     };
 
     // What a frame in the media engine was submitted with, which its output is given. The media engine hands the
@@ -70,6 +75,9 @@ private:
         AK::Duration timestamp;
         AK::Duration duration;
         ColorMetadata high_dynamic_range_metadata;
+        // What the frame's coded data said of how alpha relates to colour, if anything.
+        Optional<Gfx::AlphaType> declared_alpha_type;
+        Gfx::AlphaType alpha_type_of_configuration { Gfx::AlphaType::Unpremultiplied };
     };
 
     VideoToolboxVideoDecoder(CodecID, NonnullOwnPtr<FormatState>);
@@ -78,7 +86,8 @@ private:
 
     void note_decode_completed(CodingIndependentCodePoints const& cicp, u64 submission_id, i32 status, void* image_buffer);
 
-    void enqueue_decoded_output_while_locked(ColorMetadata const&, void* image_buffer, AK::Duration timestamp, AK::Duration duration);
+    void enqueue_decoded_output_while_locked(ColorMetadata const&, InFlightFrame const&, void* image_buffer);
+    void retire_frames_without_pictures_while_locked();
     void note_decode_failure_while_locked(i32 status);
     void note_frame_left_the_media_engine_while_locked();
 
@@ -105,6 +114,9 @@ private:
     Function<void(DecodeCompletion)> m_decode_completed_callback;
     Vector<DecodedOutput> m_outputs;
     Vector<InFlightFrame> m_in_flight_frames;
+
+    // What the last frame to declare an alpha type declared, among those that have come out or been retired.
+    Optional<Gfx::AlphaType> m_alpha_type_in_output_order;
     u8 m_reorder_frame_count { 0 };
     Optional<DecoderError> m_decode_failure;
 

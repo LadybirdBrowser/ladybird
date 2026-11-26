@@ -177,16 +177,24 @@ CodingIndependentCodePoints cicp_of_parameter_sets(CMVideoFormatDescriptionRef d
     return cicp;
 }
 
+bool format_description_contains_alpha(CMVideoFormatDescriptionRef description)
+{
+    auto contains_alpha = CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_ContainsAlphaChannel);
+    return contains_alpha != nullptr && CFGetTypeID(contains_alpha) == CFBooleanGetTypeID() && CFBooleanGetValue(static_cast<CFBooleanRef>(contains_alpha));
+}
+
 // Left to choose for itself, a decoder hands back layouts that pack samples across element boundaries, which nothing
 // downstream can sample or read. Asking for the documented biplanar formats keeps the output to one sample per
 // component, in whichever range the stream is in.
 // An RGB picture comes back with green, blue and red in place of luma and chroma. The decoder converts between ranges
 // as if they were luma and chroma, so they are only asked for in the range the stream is in.
-RetainedRef<CFMutableDictionaryRef> destination_attributes(u8 bit_depth, Subsampling subsampling, CodingIndependentCodePoints const& cicp)
+RetainedRef<CFMutableDictionaryRef> destination_attributes(u8 bit_depth, Subsampling subsampling, CodingIndependentCodePoints const& cicp, bool has_alpha = false)
 {
-    auto formats = Gfx::biplanar_pixel_formats_holding(bit_depth, subsampling);
+    auto formats = Gfx::video_surface_pixel_formats_holding(bit_depth, subsampling, has_alpha);
+    if (formats.is_empty() && has_alpha)
+        formats = Gfx::video_surface_pixel_formats_holding(bit_depth, subsampling);
     if (formats.is_empty()) {
-        formats = Gfx::biplanar_pixel_formats_holding(bit_depth, Subsampling::yuv420());
+        formats = Gfx::video_surface_pixel_formats_holding(bit_depth, Subsampling::yuv420());
     } else if (cicp.matrix_coefficients() == MatrixCoefficients::Identity && subsampling == Subsampling::yuv444()) {
         auto range = cicp.video_full_range_flag() == VideoFullRangeFlag::Studio ? VideoFullRangeFlag::Studio : VideoFullRangeFlag::Full;
         formats.remove_all_matching([&](auto const& format) { return format.range != range; });
@@ -426,12 +434,16 @@ struct H265State final : FormatState {
         if (set_pointers.size() == sequence_count)
             return {};
 
+        for (auto const& set : parameter_sets.enhancement_layer_sets())
+            append(set);
+
         CMVideoFormatDescriptionRef description = nullptr;
         if (CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault, set_pointers.size(), set_pointers.data(), set_sizes.data(), tracker.nal_unit_length_size(), nullptr, &description) != noErr)
             return {};
 
         auto cicp = cicp_of_parameter_sets(description, sequence_cicp);
-        return DecoderFormat { RetainedRef<CMVideoFormatDescriptionRef> { description }, destination_attributes(bit_depth, subsampling.value(), cicp), cicp, reorder_frame_count };
+        auto attributes = destination_attributes(bit_depth, subsampling.value(), cicp, format_description_contains_alpha(description));
+        return DecoderFormat { RetainedRef<CMVideoFormatDescriptionRef> { description }, move(attributes), cicp, reorder_frame_count };
     }
 };
 
@@ -707,6 +719,14 @@ DecoderErrorOr<void> VideoToolboxVideoDecoder::ensure_session_for_frame(CodedFra
     return {};
 }
 
+void VideoToolboxVideoDecoder::retire_frames_without_pictures_while_locked()
+{
+    while (!m_outputs.is_empty() && !m_outputs.first().surface && may_pull_frame_from_reorder_queue_while_locked()) {
+        if (auto declared_alpha_type = m_outputs.take_first().declared_alpha_type; declared_alpha_type.has_value())
+            m_alpha_type_in_output_order = declared_alpha_type;
+    }
+}
+
 void VideoToolboxVideoDecoder::note_decode_completed(CodingIndependentCodePoints const& cicp, u64 submission_id, i32 status, void* image_buffer)
 {
     auto completion = DecodeCompletion::ProducedNothing;
@@ -720,8 +740,23 @@ void VideoToolboxVideoDecoder::note_decode_completed(CodingIndependentCodePoints
             if (status != noErr)
                 note_decode_failure_while_locked(status);
             else if (image_buffer != nullptr)
-                enqueue_decoded_output_while_locked(color_metadata, image_buffer, frame->timestamp, frame->duration);
+                enqueue_decoded_output_while_locked(color_metadata, frame.value(), image_buffer);
             auto frame_was_decoded_for_reference_only = status == noErr && image_buffer == nullptr;
+            if (frame_was_decoded_for_reference_only) {
+                insert_output_in_presentation_order_while_locked({
+                    .surface = nullptr,
+                    .contents = nullptr,
+                    .timestamp = frame->timestamp,
+                    .duration = frame->duration,
+                    .size = {},
+                    .bit_depth = 0,
+                    .subsampling = {},
+                    .color_metadata = {},
+                    .has_alpha = false,
+                    .declared_alpha_type = frame->declared_alpha_type,
+                    .alpha_type_of_configuration = frame->alpha_type_of_configuration,
+                });
+            }
             if (!frame_was_decoded_for_reference_only)
                 completion = DecodeCompletion::ProducedOutput;
         }
@@ -764,9 +799,10 @@ void VideoToolboxVideoDecoder::insert_output_in_presentation_order_while_locked(
     while (insertion_index > 0 && m_outputs[insertion_index - 1].timestamp > output.timestamp)
         insertion_index--;
     m_outputs.insert(insertion_index, move(output));
+    retire_frames_without_pictures_while_locked();
 }
 
-void VideoToolboxVideoDecoder::enqueue_decoded_output_while_locked(ColorMetadata const& color_metadata, void* image_buffer, AK::Duration timestamp, AK::Duration duration)
+void VideoToolboxVideoDecoder::enqueue_decoded_output_while_locked(ColorMetadata const& color_metadata, InFlightFrame const& frame, void* image_buffer)
 {
     auto* pixel_buffer = static_cast<CVPixelBufferRef>(image_buffer);
     auto* io_surface = CVPixelBufferGetIOSurface(pixel_buffer);
@@ -777,7 +813,7 @@ void VideoToolboxVideoDecoder::enqueue_decoded_output_while_locked(ColorMetadata
     if (surface_or_error.is_error())
         return;
 
-    auto pixel_format = Gfx::biplanar_pixel_format(CVPixelBufferGetPixelFormatType(pixel_buffer));
+    auto pixel_format = Gfx::video_surface_pixel_format(CVPixelBufferGetPixelFormatType(pixel_buffer));
     if (!pixel_format.has_value())
         return;
 
@@ -791,13 +827,19 @@ void VideoToolboxVideoDecoder::enqueue_decoded_output_while_locked(ColorMetadata
     DecodedOutput output {
         .surface = surface_or_error.release_value(),
         .contents = contents_or_error.release_value(),
-        .timestamp = timestamp,
-        .duration = duration,
+        .timestamp = frame.timestamp,
+        .duration = frame.duration,
         .size = { static_cast<int>(CVPixelBufferGetWidth(pixel_buffer)), static_cast<int>(CVPixelBufferGetHeight(pixel_buffer)) },
         .bit_depth = pixel_format->bit_depth,
         .subsampling = pixel_format->subsampling,
         .color_metadata = color_metadata,
+        .has_alpha = pixel_format->has_alpha,
+        .declared_alpha_type = frame.declared_alpha_type,
+        .alpha_type_of_configuration = frame.alpha_type_of_configuration,
     };
+    if (pixel_format->has_alpha) {
+        output.color_metadata.cicp.set_video_full_range_flag(pixel_format->range);
+    }
     insert_output_in_presentation_order_while_locked(move(output));
 }
 
@@ -864,7 +906,8 @@ DecoderErrorOr<void> VideoToolboxVideoDecoder::receive_coded_data(CodedFrame con
                 m_caller_is_waiting_for_output = false;
             }
             m_frames_in_flight.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
-            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), m_format_state->format_tracker().bitstream_metadata_tracker().metadata() });
+            auto const& bitstream_metadata_tracker = m_format_state->format_tracker().bitstream_metadata_tracker();
+            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), bitstream_metadata_tracker.metadata(), bitstream_metadata_tracker.alpha_type_declared_by_frame(), bitstream_metadata_tracker.alpha_type_of_configuration() });
         }
 
         VTDecodeInfoFlags info_flags = 0;
@@ -903,16 +946,20 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> VideoToolboxVideoDecoder::take_next_ou
 {
     MutexLocker locker { m_output_mutex };
     while (true) {
+        // The end of the stream lets every frame be pulled, those without pictures included.
+        retire_frames_without_pictures_while_locked();
+
         // The frame covering a target is the one the caller is after, and nothing decoded later can precede it, so
         // it need not wait behind the reorder window.
         if (target.has_value()) {
             for (size_t index = 0; index < m_outputs.size(); index++) {
                 auto const& output = m_outputs[index];
-                if (*target < output.timestamp || *target >= output.timestamp + output.duration)
+                if (!output.surface || *target < output.timestamp || *target >= output.timestamp + output.duration)
                     continue;
                 auto frame = TRY(adopt_output_while_locked(container_color_metadata, index));
                 // Everything the covering frame was queued behind precedes the target.
                 m_outputs.remove(0, index + 1);
+                retire_frames_without_pictures_while_locked();
                 return frame;
             }
         }
@@ -934,6 +981,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> VideoToolboxVideoDecoder::take_next_ou
 
     auto frame = TRY(adopt_output_while_locked(container_color_metadata, 0));
     m_outputs.remove(0);
+    retire_frames_without_pictures_while_locked();
     return frame;
 }
 
@@ -941,16 +989,25 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> VideoToolboxVideoDecoder::adopt_output
 {
     auto const& output = m_outputs[index];
 
-    auto storage = m_surface_budget->try_hold(output.surface, output.contents);
+    auto storage = m_surface_budget->try_hold(*output.surface, *output.contents);
     if (!storage)
         return DecoderError::with_description(DecoderErrorCategory::TryAgain, "Every video surface the decoder may hand out is held elsewhere"sv);
 
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.color_metadata);
 
+    // Every output queued ahead of this one precedes it, whether or not it is handed out.
+    for (size_t preceding_index = 0; preceding_index <= index; preceding_index++) {
+        if (auto declared_alpha_type = m_outputs[preceding_index].declared_alpha_type; declared_alpha_type.has_value())
+            m_alpha_type_in_output_order = declared_alpha_type;
+    }
+    Optional<Gfx::AlphaType> alpha_type;
+    if (output.has_alpha)
+        alpha_type = m_alpha_type_in_output_order.value_or(output.alpha_type_of_configuration);
+
     return DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(
         output.timestamp, output.duration, output.size.to_type<u32>(),
-        output.bit_depth, output.subsampling, move(color_metadata), storage.release_nonnull()));
+        output.bit_depth, output.subsampling, move(color_metadata), storage.release_nonnull(), alpha_type));
 }
 
 void VideoToolboxVideoDecoder::flush()
@@ -964,6 +1021,7 @@ void VideoToolboxVideoDecoder::flush()
     m_in_flight_frames.clear();
     m_outputs.clear();
     m_decode_failure.clear();
+    m_alpha_type_in_output_order = {};
 }
 
 }

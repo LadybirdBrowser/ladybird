@@ -16,7 +16,7 @@ use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, PresentOutcome, VideoFrameCopy, WebGLHost,
 };
-use crate::window_server::{VideoColorMetadata, VideoFrameForWindowServer};
+use crate::window_server::{VideoColorMetadata, VideoFrameAlpha, VideoFrameForWindowServer};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, DisplayListCommandType};
 use libcompositing_rust::display_list::storage::{
@@ -88,6 +88,8 @@ pub struct FfiVideoSinkContent {
     pub frame_surface: *mut c_void,
     pub frame_visible_size: IntSize,
     pub frame_color: FfiVideoColorMetadata,
+    pub frame_has_alpha: bool,
+    pub frame_alpha_is_premultiplied: bool,
 }
 
 /// SMPTE ST 2086 mastering display color volume, with chromaticities as x and y, and luminances in cd/m².
@@ -721,6 +723,11 @@ impl RasterHost {
                                 sink.frame_surface,
                                 sink.frame_visible_size,
                                 sink.frame_color.metadata(),
+                                match (sink.frame_has_alpha, sink.frame_alpha_is_premultiplied) {
+                                    (false, _) => VideoFrameAlpha::Opaque,
+                                    (true, true) => VideoFrameAlpha::Premultiplied,
+                                    (true, false) => VideoFrameAlpha::Straight,
+                                },
                             ))
                         }),
                     };
