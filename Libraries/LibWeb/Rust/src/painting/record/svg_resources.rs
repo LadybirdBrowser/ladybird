@@ -407,6 +407,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
     ) {
         let walk = self
             .svg_resource_walk
+            .as_mut()
             .expect("resource content paints inside a resource walk");
         let (facts, svg_filter_bounds) = BoxFacts::gather_for_resource_content(
             self.source,
@@ -417,6 +418,20 @@ impl<O: Observer> PaintRecorder<'_, O> {
         if facts.is_hidden_by_empty_svg_mask_or_clip() {
             return;
         }
+        let is_resource_root = self
+            .source
+            .node_kind_if_live(svg_box)
+            .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box);
+        if is_resource_root && let Some(clip) = facts.overflow_clip {
+            // NB: The walk bounds effect groups in the recording's space, outside any enclosing filter groups.
+            //     The transformed clip below still clips descendants to the exact shape of the viewport.
+            let transform = self
+                .recorder
+                .accumulated_inline_transform()
+                .expect("the resource walk installed its root transform");
+            walk.consumer_clip_rect = transform.map_rect(clip.rect);
+        }
+        let walk = *walk;
         self.recorder.set_accumulated_visual_context(walk.enclosing_context);
 
         let mut to_enclosing_space = parent_to_enclosing_space;
@@ -428,11 +443,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
         }
 
         let clip_path_depth = self.recorder.ambient_inline_clip_depth();
+        // FIXME: Support clip-path on markers. Use the content bounds and viewBox transform for basic shapes,
+        //        and build and lay out the referenced <clipPath> for url(...).
         if let Some((path, _, winding_rule)) = &facts.clip_path
-            && !self
-                .source
-                .node_kind_if_live(svg_box)
-                .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
+            && !is_resource_root
         {
             self.recorder
                 .push_ambient_inline_clips(&[PendingInlineClip::intersecting_path(
