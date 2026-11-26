@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-close-during-upgrade-" + Date.now() + Math.random();
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => {
+        const db = open.result;
+        const store = db.createObjectStore("store");
+        store.put("value", "key").onsuccess = () => db.close();
+    };
+    open.onsuccess = () => {
+        println("FAIL: the open succeeded");
+        done();
+    };
+    open.onerror = () => {
+        println(`open: ${open.error.name}`);
+        indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+    };
+});
+</script>

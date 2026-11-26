@@ -80,6 +80,9 @@ pub(crate) struct IDBRequest {
 
     // AD-HOC: Set to true to prevent queued operations and result events from executing.
     aborted: Cell<bool>,
+
+    // NB: The cursor whose iteration this request reports, which takes on what it found when the success event fires.
+    iterated_cursor: Cell<Option<AnyIDBCursor>>,
 }
 
 impl Wrappable for IDBRequest {
@@ -110,6 +113,7 @@ impl IDBRequest {
             realm,
             transaction: Cell::new(None),
             aborted: Cell::new(false),
+            iterated_cursor: Cell::new(None),
         }
     }
 
@@ -141,6 +145,14 @@ impl IDBRequest {
 
     pub(crate) fn set_done(&self, done: bool) {
         self.done.set(done);
+    }
+
+    pub(crate) fn set_iterated_cursor(&self, cursor: Option<AnyIDBCursor>) {
+        self.iterated_cursor.set(cursor);
+    }
+
+    pub(crate) fn take_iterated_cursor(&self) -> Option<AnyIDBCursor> {
+        self.iterated_cursor.take()
     }
 
     pub(crate) fn set_result(&self, result: Value) {

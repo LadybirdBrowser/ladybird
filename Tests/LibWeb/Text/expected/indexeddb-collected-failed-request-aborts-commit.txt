@@ -1,0 +1,2 @@
+abort: ConstraintError
+records after the abort: 0

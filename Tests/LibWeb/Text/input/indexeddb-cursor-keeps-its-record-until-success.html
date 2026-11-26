@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-cursor-keeps-its-record-" + Date.now() + Math.random();
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => {
+        const store = open.result.createObjectStore("store");
+        for (const key of [1, 2, 3])
+            store.put(`value ${key}`, key);
+    };
+    open.onsuccess = () => {
+        const db = open.result;
+        const transaction = db.transaction("store", "readwrite");
+        const store = transaction.objectStore("store");
+        let iterations = 0;
+        const request = store.openCursor();
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor || ++iterations > 1)
+                return;
+            store.get(1).onsuccess = () => {
+                println(`key before the iteration's success: ${cursor.key}`);
+                try {
+                    cursor.delete();
+                    println("delete: no exception");
+                } catch (error) {
+                    println(`delete: ${error.name}`);
+                }
+            };
+            cursor.continue();
+        };
+        transaction.oncomplete = () => {
+            const count = db.transaction("store").objectStore("store").count();
+            count.onsuccess = () => {
+                println(`records: ${count.result}`);
+                db.close();
+                indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+            };
+        };
+    };
+});
+</script>

@@ -1,0 +1,3 @@
+key before the iteration's success: 1
+delete: InvalidStateError
+records: 3

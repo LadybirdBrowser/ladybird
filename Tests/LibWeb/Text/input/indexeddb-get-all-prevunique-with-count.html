@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(done => {
+    const dbName = "test-get-all-prevunique-with-count-" + Date.now() + Math.random();
+    const open = indexedDB.open(dbName, 1);
+    open.onupgradeneeded = () => {
+        const store = open.result.createObjectStore("store");
+        store.createIndex("index", "letter");
+        for (const [key, letter] of [[1, "a"], [3, "a"], [2, "b"], [5, "b"], [4, "c"]])
+            store.put({ letter }, key);
+    };
+    open.onsuccess = () => {
+        const db = open.result;
+        const index = db.transaction("store").objectStore("store").index("index");
+        const keys = index.getAllKeys(null, 2);
+        const records = index.getAllRecords({ count: 2, direction: "prevunique" });
+        records.onsuccess = () => {
+            println(`next, count 2: ${keys.result.join(",")}`);
+            println(`prevunique, count 2: ${records.result.map(record => record.key + record.primaryKey).join(",")}`);
+            db.close();
+            indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+        };
+    };
+});
+</script>
