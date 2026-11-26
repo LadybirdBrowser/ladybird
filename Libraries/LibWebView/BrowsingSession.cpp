@@ -11,6 +11,7 @@
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/IndexedDBStore.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/StorageJar.h>
 

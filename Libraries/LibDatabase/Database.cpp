@@ -436,7 +436,8 @@ ErrorOr<void> Database::execute_raw(ByteString const& sql)
 
 ErrorOr<void> Database::Transaction::begin()
 {
-    TRY(m_database.execute_raw("BEGIN IMMEDIATE;"));
+    VERIFY(!m_active);
+    TRY(m_database.execute_raw(m_kind == Kind::Write ? "BEGIN IMMEDIATE;" : "BEGIN DEFERRED;"));
     m_active = true;
     return {};
 }
@@ -463,6 +464,29 @@ ErrorOr<void> Database::transaction(Function<ErrorOr<void>()> callback)
     TRY(transaction.begin());
     TRY(callback());
     TRY(transaction.commit());
+    return {};
+}
+
+ErrorOr<void> Database::read_transaction(Function<ErrorOr<void>()> callback)
+{
+    Transaction transaction { *this, Transaction::Kind::Read };
+    TRY(transaction.begin());
+    TRY(callback());
+    TRY(transaction.commit());
+    return {};
+}
+
+ErrorOr<void> Database::durable_transaction(Function<ErrorOr<void>()> callback)
+{
+    // NB: On macOS, only F_FULLFSYNC flushes the drive's own cache, which fullfsync makes SQLite use.
+    TRY(set_synchronous_pragma(Synchronous::Full));
+    TRY(execute_raw("PRAGMA fullfsync=ON;"));
+    auto result = transaction(move(callback));
+    auto restored_fullfsync = execute_raw("PRAGMA fullfsync=OFF;");
+    auto restored_synchronous = set_synchronous_pragma(m_options.synchronous);
+    TRY(result);
+    TRY(restored_fullfsync);
+    TRY(restored_synchronous);
     return {};
 }
 

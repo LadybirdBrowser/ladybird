@@ -4204,6 +4204,7 @@ Messages::WebContentClient::DidRequestStorageUsageResponse WebContentPage::did_r
     auto usage = client().session().storage_jar->usage(*canonical_key);
     if (auto* store = client().session().file_system_store.ptr())
         usage += store->usage(*canonical_key);
+    usage += IndexedDBRegistry::the().usage(client().session(), *canonical_key);
     return usage;
 }
 

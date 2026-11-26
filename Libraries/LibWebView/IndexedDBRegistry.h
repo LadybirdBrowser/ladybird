@@ -11,6 +11,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Time.h>
 #include <AK/kmalloc.h>
 #include <LibWebCommon/IndexedDB/Backend.h>
 #include <LibWebView/Export.h>
@@ -45,6 +46,10 @@ public:
     void remove_owner(IndexedDBClientOwner&);
     void remove_session(u64 session_id);
 
+    void clear_site_data_since(BrowsingSession&, UnixDateTime);
+
+    u64 usage(BrowsingSession&, String const& storage_key);
+
 private:
     IndexedDBRegistry() = default;
 
@@ -53,7 +58,8 @@ private:
         IndexedDBClientOwner* owner { nullptr };
     };
 
-    Web::IndexedDB::Backend& backend_for_session(u64 session_id);
+    Web::IndexedDB::Backend& backend_for_session(BrowsingSession&);
+    Web::IndexedDB::Backend& backend_of_client(Client const&);
     void deliver_events(Web::IndexedDB::Backend&);
 
     HashMap<u64, NonnullOwnPtr<Web::IndexedDB::Backend>> m_backends;
