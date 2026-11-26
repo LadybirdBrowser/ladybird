@@ -1,0 +1,30 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../../expected/svg/marker-attributes-update-ref.html" />
+    <svg width="110" height="30">
+        <marker id="width" markerWidth="4" markerHeight="4"><rect width="8" height="4" /></marker>
+        <marker id="height" markerWidth="4" markerHeight="4"><rect width="4" height="8" /></marker>
+        <marker id="units" markerWidth="4" markerHeight="4" markerUnits="userSpaceOnUse">
+            <rect width="4" height="4" />
+        </marker>
+        <marker id="ref-x" markerWidth="4" markerHeight="4"><rect width="4" height="4" /></marker>
+        <marker id="ref-y" markerWidth="4" markerHeight="4"><rect width="4" height="4" /></marker>
+        <line x2="10" y2="10" marker-end="url(#width)" />
+        <line x2="30" y2="10" marker-end="url(#height)" />
+        <line x2="50" y2="10" stroke-width="2" marker-end="url(#units)" />
+        <line x2="70" y2="10" marker-end="url(#ref-x)" />
+        <line x2="90" y2="10" marker-end="url(#ref-y)" />
+    </svg>
+    <script>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                document.getElementById("width").setAttribute("markerWidth", "8");
+                document.getElementById("height").setAttribute("markerHeight", "8");
+                document.getElementById("units").setAttribute("markerUnits", "strokeWidth");
+                document.getElementById("ref-x").setAttribute("refX", "2");
+                document.getElementById("ref-y").setAttribute("refY", "2");
+                document.documentElement.classList.remove("reftest-wait");
+            })
+        );
+    </script>
+</html>
