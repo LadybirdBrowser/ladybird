@@ -50,6 +50,7 @@ public:
     // NB: Null for the ordinary session until Application fills these in during startup.
     OwnPtr<CookieJar> cookie_jar;
     OwnPtr<StorageJar> storage_jar;
+    OwnPtr<IndexedDBStore> indexed_db_store;
     OwnPtr<BlobURLStore> blob_url_store;
     // NB: Null if the store could not be created, which leaves the session without an origin private file system.
     OwnPtr<FileSystemStore> file_system_store;

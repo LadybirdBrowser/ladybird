@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+asyncTest(async done => {
+    const dbName = "test-counts-in-storage-estimate-" + Date.now() + Math.random();
+    const before = (await navigator.storage.estimate()).usage;
+    const db = await new Promise(resolve => {
+        const open = indexedDB.open(dbName, 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("store");
+        open.onsuccess = () => resolve(open.result);
+    });
+    await new Promise(resolve => {
+        const transaction = db.transaction("store", "readwrite");
+        transaction.objectStore("store").put(new Uint8Array(1024 * 1024), "key");
+        transaction.oncomplete = resolve;
+    });
+    const after = (await navigator.storage.estimate()).usage;
+    println(`usage grew by at least 1 MiB: ${after - before >= 1024 * 1024}`);
+    db.close();
+    indexedDB.deleteDatabase(dbName).onsuccess = () => done();
+});
+</script>

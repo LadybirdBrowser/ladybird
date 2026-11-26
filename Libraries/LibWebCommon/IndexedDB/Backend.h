@@ -11,7 +11,10 @@
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
+#include <AK/String.h>
 #include <AK/StringView.h>
+#include <AK/Time.h>
+#include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibWebCommon/Export.h>
 
@@ -23,6 +26,27 @@ struct IndexedDbBackend;
 
 namespace Web::IndexedDB {
 
+// Persistence receives opaque metadata and record rows; writes between begin_write() and end_write() are atomic.
+class WEBCOMMON_API BackendPersistence {
+public:
+    virtual ~BackendPersistence() = default;
+
+    using OnDatabase = Function<void(ReadonlyBytes name, ReadonlyBytes metadata)>;
+    using OnRecord = Function<void(ReadonlyBytes database, u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys)>;
+    // Returns whether every row could be read; none is handed over if not.
+    virtual bool load(StringView storage_key, OnDatabase const&, OnRecord const&) = 0;
+
+    virtual void begin_write(StringView storage_key, ReadonlyBytes database) = 0;
+    virtual void put_metadata(ReadonlyBytes metadata) = 0;
+    virtual void put_record(u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys) = 0;
+    virtual void delete_record(u64 store, ReadonlyBytes key) = 0;
+    virtual void delete_store(u64 store) = 0;
+    virtual void delete_database() = 0;
+    // Returns whether the changes were made.
+    // A durable write returns only once its changes have reached the disk.
+    virtual bool end_write(bool durable) = 0;
+};
+
 class WEBCOMMON_API Backend {
     AK_MAKE_NONCOPYABLE(Backend);
     AK_MAKE_NONMOVABLE(Backend);
@@ -31,6 +55,10 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     Backend();
+
+    // A backend that keeps its databases between runs in the persistence, which must outlive it.
+    explicit Backend(BackendPersistence&);
+
     ~Backend();
 
     void connect_client(u64 client_id, StringView storage_key);
@@ -45,6 +73,13 @@ public:
 
     // Hands over each client's events since the last call, as one encoded list per client.
     void take_events(Function<void(u64 client_id, ReadonlyBytes events)> const&);
+
+    Vector<String> storage_keys_written_since(UnixDateTime) const;
+
+    u64 usage(StringView storage_key);
+
+    // Aborts transactions and closes connections. Returns false, keeping affected databases, if row deletion fails.
+    bool clear_storage_key(StringView storage_key);
 
 private:
     FFI::IndexedDbBackend* m_backend { nullptr };
