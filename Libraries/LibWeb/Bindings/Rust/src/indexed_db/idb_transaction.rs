@@ -372,8 +372,10 @@ impl IDBTransaction {
             log.revert(vm, *store, database, self.connection);
         }
 
-        database.set_version(self.original_version.get());
-        self.connection.set_version(self.original_version.get());
+        if self.is_upgrade_transaction() {
+            database.set_version(self.original_version.get());
+            self.connection.set_version(self.original_version.get());
+        }
     }
 
     pub(crate) fn discard_mutation_logs(&self, vm: &Vm) {
