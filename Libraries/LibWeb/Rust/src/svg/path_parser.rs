@@ -454,16 +454,11 @@ impl ParsedPath {
         path
     }
 
-    /// The same path with each relative command replaced by its absolute equivalent, or `None` when the path has
-    /// no relative commands.
-    pub(crate) fn to_absolute(&self) -> Option<ParsedPath> {
-        if !self.instructions.iter().any(PathInstruction::is_relative) {
-            return None;
-        }
+    /// Each command, its starting point, and its endpoint, resolved to absolute coordinates.
+    fn resolved_instructions(&self) -> impl ExactSizeIterator<Item = (PathInstruction, [f32; 2], [f32; 2])> + '_ {
         let mut current_point = [0.0f32, 0.0];
         let mut subpath_start = [0.0f32, 0.0];
-        let mut instructions = Vec::with_capacity(self.instructions.len());
-        for instruction in &self.instructions {
+        self.instructions.iter().map(move |instruction| {
             let resolve = |absolute: bool, point: [f32; 2]| {
                 if absolute {
                     point
@@ -572,9 +567,22 @@ impl ParsedPath {
                     )
                 }
             };
-            instructions.push(converted);
+            let start_point = current_point;
             current_point = end_point;
+            (converted, start_point, end_point)
+        })
+    }
+
+    /// The same path with each relative command replaced by its absolute equivalent, or `None` when the path has
+    /// no relative commands.
+    pub(crate) fn to_absolute(&self) -> Option<ParsedPath> {
+        if !self.instructions.iter().any(PathInstruction::is_relative) {
+            return None;
         }
+        let instructions = self
+            .resolved_instructions()
+            .map(|(instruction, ..)| instruction)
+            .collect();
         let mut path = ParsedPath { instructions };
         path.normalize_for_serialization();
         Some(path)
