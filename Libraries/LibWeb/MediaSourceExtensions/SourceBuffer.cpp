@@ -465,10 +465,10 @@ WebIDL::ExceptionOr<void> SourceBuffer::prepare_append(size_t new_data_size)
     // AD-HOC: Decide whether to run the eviction synchronously. The estimate here errs on the side of synchronous
     //         eviction, so that the [[buffer full flag]], which we opt to set proactively during an eviction that
     //         cannot free enough space, will be updated before we decide whether to throw the QuotaExceededError.
+    //         An eviction that is estimated to make room will clear the flag, so it can run asynchronously even
+    //         while the flag is set.
     auto const& state = published_state();
     auto must_wait_for_eviction = [&] {
-        if (state.buffer_full)
-            return true;
         // NB: Before the first initialization segment, there are no track buffers to fill or evict from.
         if (state.capacity_bytes == 0)
             return false;
@@ -479,7 +479,7 @@ WebIDL::ExceptionOr<void> SourceBuffer::prepare_append(size_t new_data_size)
             state.buffer_full, state.buffered_bytes, m_remote_source_buffer->evictable_bytes_lower_bound(), new_data_size, state.capacity_bytes);
         m_remote_source_buffer->run_coded_frame_eviction_synchronously(new_data_size);
     } else {
-        m_remote_source_buffer->run_coded_frame_eviction(new_data_size);
+        m_remote_source_buffer->run_coded_frame_eviction_known_to_make_room(new_data_size);
     }
 
     // 7. If the [[buffer full flag]] equals true, then throw a QuotaExceededError exception and abort these steps.

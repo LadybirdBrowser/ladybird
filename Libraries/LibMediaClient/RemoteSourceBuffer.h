@@ -49,7 +49,7 @@ public:
 
     void reset_parser_state();
     void remove_coded_frames(AK::Duration start, AK::Duration end);
-    void run_coded_frame_eviction(size_t new_data_size);
+    void run_coded_frame_eviction_known_to_make_room(size_t new_data_size);
     void run_coded_frame_eviction_synchronously(size_t new_data_size);
     void set_mode(Media::MediaSourceExtensions::AppendMode);
     void set_timestamp_offset(AK::Duration);
