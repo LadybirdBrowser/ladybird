@@ -127,8 +127,9 @@ void RemoteSourceBuffer::remove_coded_frames(AK::Duration start, AK::Duration en
         m_client->async_remove_source_buffer_coded_frames(m_session_id, m_id, start, end);
 }
 
-void RemoteSourceBuffer::run_coded_frame_eviction(size_t new_data_size)
+void RemoteSourceBuffer::run_coded_frame_eviction_known_to_make_room(size_t new_data_size)
 {
+    m_published_state.buffer_full = false;
     if (can_send())
         m_client->async_run_source_buffer_coded_frame_eviction(m_session_id, m_id, new_data_size);
 }
