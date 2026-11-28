@@ -38,9 +38,6 @@ public:
 
     [[nodiscard]] Vector<GC::Root<FetchController>> controllers() const;
 
-    // A fetch id above every one given before.
-    [[nodiscard]] static Engine::FetchId next_fetch_id();
-
     // Keeps the controller of a fetch that has started alive until the fetch is released.
     void root_fetch(Engine::FetchId, GC::Ref<FetchController>);
     // Does nothing for a fetch it does not root.

@@ -13,7 +13,6 @@ namespace Web::Fetch::Infrastructure {
 
 static Atomic<u64> s_next_registry_id { 1 };
 static Atomic<u64> s_next_serial { 1 };
-static Atomic<u64> s_next_fetch_id { 1 };
 
 FetchControllerRegistry::FetchControllerRegistry()
     : m_id(s_next_registry_id.fetch_add(1))
@@ -51,11 +50,6 @@ Vector<GC::Root<FetchController>> FetchControllerRegistry::controllers() const
             controllers.unchecked_append(GC::make_root(*controller));
     }
     return controllers;
-}
-
-Engine::FetchId FetchControllerRegistry::next_fetch_id()
-{
-    return Engine::FetchId { s_next_fetch_id.fetch_add(1) };
 }
 
 void FetchControllerRegistry::root_fetch(Engine::FetchId fetch_id, GC::Ref<FetchController> controller)

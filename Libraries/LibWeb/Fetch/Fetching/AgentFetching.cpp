@@ -490,7 +490,7 @@ static void continue_main_fetch_in_parallel(Infrastructure::FetchParams const& f
     }
 
     auto& agent = HTML::surrounding_agent();
-    auto fetch_id = Infrastructure::FetchControllerRegistry::next_fetch_id();
+    auto fetch_id = Engine::FetchEngineRecords::next_fetch_id();
     agent.fetch_controller_registry.root_fetch(fetch_id, controller);
     auto& fetch_executor = *agent.fetch_executor;
     controller->set_started_fetch(fetch_id, fetch_executor);

@@ -11,6 +11,7 @@
 
 namespace Web::Fetch::Engine {
 
+static Atomic<u64> s_next_fetch_id { 1 };
 static Atomic<u64> s_next_delivery_id { 1 };
 static Atomic<u64> s_next_continuation_id { 1 };
 static Atomic<u64> s_next_cors_preflight_id { 1 };
@@ -374,6 +375,11 @@ FetchEngineRecords::~FetchEngineRecords()
         if (auto* waiting_for_preload = record->m_main_fetch.get_pointer<FetchEngineRecord::MainFetchWaitsForPreload>())
             waiting_for_preload->resume = nullptr;
     }
+}
+
+FetchId FetchEngineRecords::next_fetch_id()
+{
+    return FetchId { s_next_fetch_id.fetch_add(1) };
 }
 
 void FetchEngineRecords::attach_to_executor(FetchExecutor& executor)
