@@ -349,6 +349,8 @@ pub(crate) enum SvgMarkerUnits {
 pub(crate) struct SvgMarkerAttributes {
     pub width: FfiSvgLengthValue,
     pub height: FfiSvgLengthValue,
+    pub ref_x: FfiSvgLengthValue,
+    pub ref_y: FfiSvgLengthValue,
     pub units: SvgMarkerUnits,
 }
 
@@ -534,6 +536,8 @@ pub(crate) const DEFAULT_SVG_ATTRIBUTE_FACTS: SvgAttributeFacts = SvgAttributeFa
         SvgMarkerAttributes {
             width: NO_LENGTH,
             height: NO_LENGTH,
+            ref_x: NO_LENGTH,
+            ref_y: NO_LENGTH,
             units: SvgMarkerUnits::StrokeWidth,
         }
     },
@@ -2050,16 +2054,28 @@ impl<'pass> SvgFormattingContext<'pass> {
 
     // https://svgwg.org/svg2-draft/painting.html#MarkerElement
     fn marker_reference_point(&self, marker: Node, attributes: &SvgAttributeFacts) -> FloatPoint {
-        let reference = FloatPoint { x: 0.0, y: 0.0 };
+        // The ‘refX’ and ‘refY’ attributes define the reference point of the marker, which is to be placed exactly
+        // at the marker's position on the shape.
+        let resolve_reference = |width, height| FloatPoint {
+            x: self.resolve_marker_length(marker, attributes.marker.ref_x, width),
+            y: self.resolve_marker_length(marker, attributes.marker.ref_y, height),
+        };
+
         let view_box = attributes.active_view_box;
         if attributes.has_active_view_box && view_box.width > 0.0 && view_box.height > 0.0 {
+            // Percentage values must be interpreted as being a percentage of the viewBox width for ‘refX’ or a
+            // percentage of the viewBox height for ‘refY’.
+            let reference = resolve_reference(view_box.width, view_box.height);
             // The reference point is interpreted as being in the coordinate system of the marker contents, after
             // application of the ‘viewBox’ and ‘preserveAspectRatio’ attributes.
             let viewport = SvgViewportSize::Marker(self.marker_viewport_size(marker, attributes));
             let viewport_transform = view_box_transform(attributes, viewport);
             return libgfx_rust::AffineTransform::from(viewport_transform).map_point(reference);
         }
-        reference
+
+        // AD-HOC: SVG 2 specifies the percentage basis only for an explicit viewBox. Use the referencing
+        // SVG viewport when the marker has none.
+        resolve_reference(self.viewport_width.to_double(), self.viewport_height.to_double())
     }
 
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers

@@ -98,6 +98,8 @@ pub(crate) fn write_resource_facts(element: Element<'_>, facts: &mut SvgAttribut
             // https://svgwg.org/svg2-draft/painting.html#MarkerElement
             facts.marker.width = marker_length(element, "markerWidth", 3.0);
             facts.marker.height = marker_length(element, "markerHeight", 3.0);
+            facts.marker.ref_x = marker_length(element, "refX", 0.0);
+            facts.marker.ref_y = marker_length(element, "refY", 0.0);
             facts.marker.units = if attribute_in_no_namespace(element, "markerUnits")
                 .is_some_and(|value| units_equal_ascii(value.units(), "userSpaceOnUse"))
             {
