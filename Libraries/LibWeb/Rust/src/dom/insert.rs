@@ -160,9 +160,9 @@ fn insert_nodes<I: Inserter>(
             assign_slots_after_linking(main_thread, parent, node);
         }
 
-        // NB: The callback puts node in the C++ state that follows parent's children, records the arrival of the
-        //     subtree for the style engine, and then calls rust_dom_run_insertion_steps() for the walk below, inside a
-        //     C++ scope that serves the insertion steps of the subtree.
+        // NB: The callback records the arrival of the subtree for the style engine, and then calls
+        //     rust_dom_run_insertion_steps() for the walk below, inside a C++ scope that serves the insertion steps of
+        //     the subtree.
         hooks::inserted_into_children::<I>(main_thread, parent, node, &mut any_node_has_post_connection_steps);
     }
 

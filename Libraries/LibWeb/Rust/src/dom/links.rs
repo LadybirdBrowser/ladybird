@@ -7,9 +7,11 @@
 //! The writes of the tree state of DOM nodes: a node's links to its parent, children and siblings, the root of its tree,
 //! which every node of a subtree names, and the generation of a child list that the child indices of its elements are
 //! counted in. Rust is their only writer. Each write also moves the versions of the node document's trees that the live
-//! collections follow.
+//! collections follow, and the state that follows the children of a node: the count of animations associated with the
+//! elements of its shadow-including inclusive subtree, and an element's subtree name filter.
 //! https://dom.spec.whatwg.org/#concept-tree
 
+use super::attributes::add_to_subtree_name_filter;
 use super::child_index;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
@@ -28,14 +30,51 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub(crate) fn insert_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
     link_child(parent, node, child);
     tree_version::child_list_changed(main_thread, parent, node.is_element());
+    account_for_linked_child(parent, node);
 }
 
 /// Removes `node` from `parent`'s children, and makes `node` the root of every node of its subtree. Begins a new
 /// generation of `parent`'s child list where an element leaves it from before another child.
 #[inline(always)]
 pub(crate) fn remove_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
+    let count = node.associated_animation_count_in_subtree().get();
+    if count != 0 {
+        change_associated_animation_count(parent, -(count as i32));
+    }
     unlink_child(parent, node);
     tree_version::child_list_changed(main_thread, parent, node.is_element());
+}
+
+/// Puts `node`, which has just joined `parent`'s children, in the state that follows the children of `parent`: adds the
+/// animations associated with its subtree to the counts of `parent` and its shadow-including ancestors, and the subtree
+/// name filter of an element to that of an element parent and its ancestors, as an element's filter holds those of its
+/// children.
+#[inline(always)]
+fn account_for_linked_child(parent: NodeRef, node: NodeRef) {
+    let count = node.associated_animation_count_in_subtree().get();
+    if count != 0 {
+        change_associated_animation_count(parent, count as i32);
+    }
+    if let Some(node_core) = node.element_core()
+        && parent.is_element()
+    {
+        add_to_subtree_name_filter(parent, node_core.subtree_name_filter());
+    }
+}
+
+/// Adds `delta` to the count of animations associated with the elements of the shadow-including inclusive subtree of
+/// `node` and of each of its shadow-including ancestors, as an animation comes to be associated with an element of the
+/// subtree, or stops being, or a subtree with some joins or leaves it. A shadow root's subtree counts toward its host.
+pub(crate) fn change_associated_animation_count(node: NodeRef, delta: i32) {
+    let mut current = Some(node);
+    while let Some(node) = current {
+        let count = node.associated_animation_count_in_subtree();
+        count.set(count.get().wrapping_add_signed(delta));
+        current = match node.is_shadow_root() {
+            true => node.host(),
+            false => node.parent(),
+        };
+    }
 }
 
 #[inline]
@@ -131,6 +170,21 @@ pub unsafe extern "C" fn rust_dom_insert_child(parent: &NodeCell, node: &NodeCel
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (parent, node, child) = (reference(parent), reference(node), child.map(reference));
     insert_child(&mut main_thread, parent, node, child);
+}
+
+/// Adds `delta` to the count of animations associated with the shadow-including inclusive subtree of `node` and of each
+/// of its shadow-including ancestors, for the animations of an element and for a shadow root that is attached.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_change_associated_animation_count(node: &NodeCell, delta: i32) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    change_associated_animation_count(node, delta);
 }
 
 /// Appends `node`, the root of a tree of its own, to `parent`'s children, for a test tree, whose read handles stay

@@ -609,7 +609,7 @@ unsafe fn name_filter_bit(name: usize) -> u64 {
 
 /// Adds `bits` to the subtree name filter of the element and of its inclusive ancestor elements, as DOM::Element's
 /// add_to_subtree_name_filter() does.
-fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
+pub(super) fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
     // NB: An element's filter holds those of its children, so the walk up ends at the first that has the bits.
     let mut current = Some(element);
     while let Some(node) = current {
