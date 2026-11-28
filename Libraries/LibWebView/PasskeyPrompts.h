@@ -24,6 +24,9 @@ enum class PasskeyChoiceKind : u8 {
     // How to go on after the platform did not verify the user: again, or with a security key.
     OtherWaysToSignIn,
     OtherWaysToCreate,
+    // How to go on after the platform did not give the passkeys that it has, such as those of a keyring that stayed
+    // locked: again, or with a security key when there is that option.
+    PasskeysNotRead,
 };
 
 // What the user touches a security key for.

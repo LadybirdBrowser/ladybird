@@ -245,11 +245,18 @@ void PasskeyPopover::show_choice(WebView::PasskeyChoiceKind kind, QString const&
         return;
     }
 
-    bool is_other_ways = kind == WebView::PasskeyChoiceKind::OtherWaysToSignIn || kind == WebView::PasskeyChoiceKind::OtherWaysToCreate;
+    bool is_other_ways = kind == WebView::PasskeyChoiceKind::OtherWaysToSignIn || kind == WebView::PasskeyChoiceKind::OtherWaysToCreate || kind == WebView::PasskeyChoiceKind::PasskeysNotRead;
     bool is_for_new_passkey = kind == WebView::PasskeyChoiceKind::Authenticator || kind == WebView::PasskeyChoiceKind::OtherWaysToCreate;
     auto body = is_for_new_passkey ? QStringLiteral("Choose where to keep the passkey.") : QStringLiteral("Choose a passkey to sign in with.");
     if (is_other_ways)
         body = QStringLiteral("Ladybird could not confirm that it is you.");
+    if (kind == WebView::PasskeyChoiceKind::PasskeysNotRead) {
+#if defined(AK_OS_MACOS)
+        body = QStringLiteral("Ladybird could not read your passkeys from the keychain.");
+#else
+        body = QStringLiteral("Ladybird could not read your passkeys. The keyring that keeps them can be locked.");
+#endif
+    }
     auto& layout = begin_step(Step::Choice, ChromeIcon::Passkey,
         is_for_new_passkey ? QStringLiteral("Create a passkey for %1").arg(site) : QStringLiteral("Sign in to %1").arg(site), body);
     m_on_choice = AK::move(on_choice);

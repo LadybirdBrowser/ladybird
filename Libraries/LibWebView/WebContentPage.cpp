@@ -2395,8 +2395,9 @@ static AuthenticatorManager::UserInterface web_authentication_user_interface(Web
         }
         // NB: Without a user interface to ask with, the first option is used: the newest credential, or the
         //     built-in authenticator. With conditional mediation the user did not ask to sign in, so none is used.
+        //     When the passkeys were not read, the first option is to try again, which no user asked for here.
         if (!view->on_request_passkey_choice) {
-            on_choice(options.is_empty() || is_conditional_mediation == IsConditionalMediation::Yes ? Optional<u32> {} : Optional<u32> { 0 });
+            on_choice(options.is_empty() || is_conditional_mediation == IsConditionalMediation::Yes || kind == PasskeyChoiceKind::PasskeysNotRead ? Optional<u32> {} : Optional<u32> { 0 });
             return;
         }
         view->on_request_passkey_choice(kind, rp_id, options, move(on_choice));
