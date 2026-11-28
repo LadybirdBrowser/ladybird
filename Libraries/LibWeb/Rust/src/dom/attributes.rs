@@ -1143,3 +1143,132 @@ pub unsafe extern "C" fn rust_dom_bump_dom_tree_version_for_attribute_change(ele
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     bump_dom_tree_version_for_attribute_change(&mut main_thread, element);
 }
+
+// NB: The functions below are entry points for libweb_bindings_rust, which links libweb_rust and calls them as Rust
+//     functions rather than through C++.
+
+/// The local name of the element.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_local_name(element: &NodeCell) -> ak::Utf16FlyString {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    element
+        .element_core()
+        .expect("the node is an element")
+        .qualified_name()
+        .local_name()
+        .to_fly_string()
+}
+
+/// The value of the element's attribute whose namespace and local name are `namespace_uri` and `local_name`, or none
+/// where it has no such attribute.
+/// https://dom.spec.whatwg.org/#dom-element-getattributens
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_get_attribute_ns(
+    element: &NodeCell,
+    namespace_uri: Option<&ak::Utf16FlyString>,
+    local_name: &ak::Utf16FlyString,
+) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // SAFETY: The caller lends the strings for the call.
+    let (namespace_uri, local_name) = unsafe {
+        (
+            namespace_uri.map(|namespace_uri| BorrowedString::from_raw(namespace_uri.raw_identity())),
+            BorrowedString::from_raw(local_name.raw_identity()),
+        )
+    };
+    // 1. Let attr be the result of getting an attribute given namespace, localName, and this.
+    // 2. If attr is null, return null.
+    let index = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name)?;
+    // 3. Return attr's value.
+    Some(attribute_value_at(element, index))
+}
+
+/// The value of the element's attribute whose qualified name is `qualified_name`, or none where it has no such
+/// attribute.
+/// https://dom.spec.whatwg.org/#dom-element-getattribute
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_get_attribute(element: &NodeCell, qualified_name: &ak::Utf16String) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // SAFETY: The caller lends the string for the call.
+    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name.raw_identity()) };
+    // 1. Let attr be the result of getting an attribute given qualifiedName and this.
+    // 2. If attr is null, return null.
+    let index = get_an_attribute_by_name(&mut main_thread, element, qualified_name)?;
+    // 3. Return attr's value.
+    Some(attribute_value_at(element, index))
+}
+
+/// The value of the attribute at `index` in the element's attribute list.
+fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()[index]
+        .value()
+        .to_utf16_string()
+}
+
+/// "Set an attribute value" with the element, `local_name` and `value`, and a null prefix and namespace.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_set_attribute_value(element: &NodeCell, local_name: &ak::Utf16FlyString, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller, who lends the local name for the call and passes the value.
+    unsafe { rust_dom_set_an_attribute_value(element, local_name.raw_identity(), value.into_raw(), 0, 0) }
+}
+
+/// "Remove an attribute by name" with `qualified_name` and the element.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_remove_attribute(element: &NodeCell, qualified_name: &ak::Utf16FlyString) {
+    // SAFETY: Guaranteed by the caller, who lends the name for the call.
+    unsafe { rust_dom_remove_an_attribute_by_name(element, qualified_name.raw_identity()) };
+}
+
+/// The qualified name and the value of each attribute in the element's attribute list, in order.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_attributes(element: &NodeCell) -> Vec<(ak::Utf16FlyString, ak::Utf16String)> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    synchronize_attribute(&mut main_thread, element, || true);
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()
+        .iter()
+        .map(|attribute| {
+            (
+                attribute.name().as_string().to_fly_string(),
+                attribute.value().to_utf16_string(),
+            )
+        })
+        .collect()
+}

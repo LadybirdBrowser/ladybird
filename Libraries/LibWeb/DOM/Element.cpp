@@ -174,17 +174,6 @@
 
 namespace Web::DOM {
 
-extern "C" {
-
-// Called by Bindings/Rust/src/dom/element.rs.
-FlatPtr web_dom_element_local_name(Element const*);
-FlatPtr web_dom_element_get_attribute_ns(Element const*, FlatPtr namespace_, FlatPtr name);
-void web_dom_element_set_attribute_value(Element*, FlatPtr name, FlatPtr value);
-void web_dom_element_remove_attribute(Element*, FlatPtr name);
-void web_dom_element_for_each_attribute(Element const*, void* callback, void (*on_attribute)(void*, FlatPtr name, FlatPtr value));
-void web_dom_element_attribute(Element*, ReadonlyBytes name, void* value, void (*on_value)(void*, FlatPtr));
-}
-
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
 static_assert(sizeof(Element) == 296);
 #endif
@@ -6870,45 +6859,6 @@ bool Element::is_potentially_render_blocking()
         start = i + 1;
     }
     return false;
-}
-
-FlatPtr web_dom_element_local_name(Element const* element)
-{
-    return element->local_name().raw_identity();
-}
-
-FlatPtr web_dom_element_get_attribute_ns(Element const* element, FlatPtr namespace_, FlatPtr name)
-{
-    Optional<Utf16FlyString> namespace_name;
-    if (namespace_ != 0)
-        namespace_name = Utf16FlyString::from_raw(namespace_);
-    auto attribute = element->get_attribute_ns(namespace_name, Utf16FlyString::from_raw(name));
-    return attribute.has_value() ? attribute.release_value().into_raw() : 0;
-}
-
-void web_dom_element_set_attribute_value(Element* element, FlatPtr name, FlatPtr value)
-{
-    element->set_attribute_value(Utf16FlyString::from_raw(name), Utf16String::adopt_raw(value));
-}
-
-void web_dom_element_remove_attribute(Element* element, FlatPtr name)
-{
-    element->remove_attribute(Utf16FlyString::from_raw(name));
-}
-
-void web_dom_element_for_each_attribute(Element const* element, void* callback, void (*on_attribute)(void*, FlatPtr name, FlatPtr value))
-{
-    element->for_each_attribute([&](Utf16FlyString const& name, Utf16String const& value) {
-        on_attribute(callback, name.raw_identity(), value.raw_identity());
-    });
-}
-
-void web_dom_element_attribute(Element* element, ReadonlyBytes name, void* value, void (*on_value)(void*, FlatPtr))
-{
-    auto attribute = element->attribute(Utf16FlyString::from_utf8(StringView { name }));
-    if (!attribute.has_value())
-        return;
-    on_value(value, attribute.release_value().into_raw());
 }
 
 }
