@@ -73,6 +73,15 @@ impl AttrCore {
         &self.qualified_name
     }
 
+    /// https://dom.spec.whatwg.org/#concept-attribute-element
+    #[inline(always)]
+    pub(super) fn owner_element(&self) -> Option<NodeRef> {
+        // SAFETY: An Attr node keeps its element alive.
+        self.owner_element
+            .get()
+            .map(|element| unsafe { NodeRef::from_pointer(element) })
+    }
+
     /// Drops the name and the value of the core, as the node is destroyed.
     ///
     /// # Safety

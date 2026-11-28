@@ -363,7 +363,9 @@ public:
     Node& root() { return *m_core.root; }
     Node const& root() const { return *m_core.root; }
 
-    bool is_closed_shadow_hidden_from(Node const&) const;
+    // https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
+    bool is_closed_shadow_hidden_from(Node const& other) const { return RustFFI::rust_dom_is_closed_shadow_hidden_from(this, &other); }
 
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
     void set_is_connected(bool is_connected) { set_core_flag(RustFFI::NODE_IS_CONNECTED, is_connected); }
@@ -505,7 +507,9 @@ public:
     using ChildrenToExclude = RustFFI::ChildrenToExclude;
     WebIDL::ExceptionOr<void> ensure_pre_insertion_validity(GC::Ref<Node> node, GC::Ptr<Node> child, ChildrenToExclude = ChildrenToExclude::Nothing) const;
 
-    bool is_host_including_inclusive_ancestor_of(Node const&) const;
+    // https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/tree.rs.
+    bool is_host_including_inclusive_ancestor_of(Node const& other) const { return RustFFI::rust_dom_is_host_including_inclusive_ancestor_of(this, &other); }
 
     bool is_scripting_enabled() const;
     bool is_scripting_disabled() const;

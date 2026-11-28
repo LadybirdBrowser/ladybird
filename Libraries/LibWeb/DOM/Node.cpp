@@ -533,29 +533,6 @@ Node& Node::shadow_including_root()
     return const_cast<Node&>(*RustFFI::rust_dom_shadow_including_root(this));
 }
 
-// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
-bool Node::is_closed_shadow_hidden_from(Node const& b) const
-{
-    // A node A is closed-shadow-hidden from a node B if all of the following conditions are true:
-    auto const& a_root = root();
-
-    // - A’s root is a shadow root.
-    if (!a_root.is_shadow_root())
-        return false;
-
-    // - A’s root is not a shadow-including inclusive ancestor of B.
-    if (a_root.is_shadow_including_inclusive_ancestor_of(b))
-        return false;
-
-    // - A’s root is a shadow root whose mode is "closed" or A’s root’s host is closed-shadow-hidden from B.
-    if (a_root.is_shadow_root() && static_cast<ShadowRoot const&>(a_root).mode() == ShadowRootMode::Closed)
-        return true;
-    if (a_root.is_document_fragment() && static_cast<DocumentFragment const&>(a_root).host()->is_closed_shadow_hidden_from(b))
-        return true;
-
-    return false;
-}
-
 bool Node::is_tracked_by_style_engine() const
 {
     return is_connected() && document().style_engine_tracks_tree();
@@ -1761,80 +1738,16 @@ void Node::remove_all_children(bool suppress_observers)
 // https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
 u16 Node::compare_document_position(GC::Ptr<Node> other)
 {
-    // 1. If this is other, then return zero.
-    if (this == other.ptr())
-        return DOCUMENT_POSITION_EQUAL;
-
-    // 2. Let node1 be other and node2 be this.
-    Node* node1 = other.ptr();
-    Node* node2 = this;
-
-    // 3. Let attr1 and attr2 be null.
-    Attr* attr1 = nullptr;
-    Attr* attr2 = nullptr;
-
-    // 4. If node1 is an attribute, then set attr1 to node1 and node1 to attr1’s element.
-    if (is<Attr>(node1)) {
-        attr1 = as<Attr>(node1);
-        node1 = attr1->owner_element();
-    }
-
-    // 5. If node2 is an attribute, then:
-    if (is<Attr>(node2)) {
-        // 1. Set attr2 to node2 and node2 to attr2’s element.
-        attr2 = as<Attr>(node2);
-        node2 = attr2->owner_element();
-
-        // 2. If attr1 and node1 are non-null, and node2 is node1, then:
-        if (attr1 && node1 && node2 == node1) {
-            // 1. For each attr of node2’s attribute list:
-            auto const& element = as<Element>(*node2);
-            for (size_t i = 0; i < element.attribute_list_size(); ++i) {
-                auto const* attr = element.attributes()->item(i).ptr();
-
-                // 1. If attr equals attr1, then return the result of adding DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC
-                //    and DOCUMENT_POSITION_PRECEDING.
-                if (attr == attr1)
-                    return DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DOCUMENT_POSITION_PRECEDING;
-
-                // 2. If attr equals attr2, then return the result of adding DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC
-                //    and DOCUMENT_POSITION_FOLLOWING.
-                if (attr == attr2)
-                    return DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DOCUMENT_POSITION_FOLLOWING;
-            }
-        }
-    }
-
-    // 6. If node1 or node2 is null, or node1’s root is not node2’s root, then return the result of adding
-    // DOCUMENT_POSITION_DISCONNECTED, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC, and either DOCUMENT_POSITION_PRECEDING or DOCUMENT_POSITION_FOLLOWING, with the constraint that this is to be consistent, together.
-    if (node1 == nullptr || node2 == nullptr)
-        return DOCUMENT_POSITION_DISCONNECTED | DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | (node1 > node2 ? DOCUMENT_POSITION_PRECEDING : DOCUMENT_POSITION_FOLLOWING);
-
-    // NB: libweb_rust runs the rest of step 6 and steps 7 to 10, see Rust/src/dom/queries.rs.
-    return RustFFI::rust_dom_compare_tree_positions(node1, node2, attr1 != nullptr, attr2 != nullptr);
-}
-
-// https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
-bool Node::is_host_including_inclusive_ancestor_of(Node const& other) const
-{
-    // An object A is a host-including inclusive ancestor of an object B,
-    // if either A is an inclusive ancestor of B,
-    if (is_inclusive_ancestor_of(other))
-        return true;
-
-    // or if B’s root has a non-null host and A is a host-including inclusive ancestor of B’s root’s host
-    if (auto const* fragment = as_if<DocumentFragment>(other.root()); fragment && fragment->host())
-        return is_host_including_inclusive_ancestor_of(*fragment->host());
-    return false;
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/queries.rs.
+    VERIFY(other);
+    return RustFFI::rust_dom_compare_document_position(this, other.ptr());
 }
 
 // https://dom.spec.whatwg.org/#dom-node-ownerdocument
 GC::Ptr<Document> Node::owner_document() const
 {
-    // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
-    if (is_document())
-        return nullptr;
-    return m_core.document;
+    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
+    return static_cast<Document*>(const_cast<Node*>(RustFFI::rust_dom_owner_document(this)));
 }
 
 // This function tells us whether a node is interesting enough to show up
@@ -2208,23 +2121,11 @@ static Optional<Utf16String> located_namespace(RustFFI::LocatedNamespace located
 // https://dom.spec.whatwg.org/#locate-a-namespace
 Optional<Utf16String> Node::locate_a_namespace(Optional<Utf16View> prefix) const
 {
-    // To locate a namespace for a node using prefix, switch on the interface node implements:
-    Node const* node = this;
-
-    // Attr
-    if (auto const* attribute = as_if<Attr>(*this)) {
-        // 1. If its element is null, then return null.
-        // 2. Return the result of running locate a namespace on its element using prefix.
-        node = attribute->owner_element();
-        if (!node)
-            return {};
-    }
-
-    // NB: libweb_rust runs the algorithm for the other interfaces, see Rust/src/dom/queries.rs.
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
     Optional<Utf16String> prefix_string;
     if (prefix.has_value())
         prefix_string = Utf16String::from_utf16(*prefix);
-    return located_namespace(RustFFI::rust_dom_locate_a_namespace(node, prefix_string.has_value() ? prefix_string->raw_identity() : 0, !prefix_string.has_value()));
+    return located_namespace(RustFFI::rust_dom_locate_a_namespace(this, prefix_string.has_value() ? prefix_string->raw_identity() : 0, !prefix_string.has_value()));
 }
 
 // https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
@@ -2259,20 +2160,9 @@ Optional<Utf16String> Node::lookup_prefix(Optional<Utf16View> namespace_) const
     if (!namespace_.has_value() || namespace_->is_empty())
         return {};
 
-    // 2. Switch on the interface this implements:
-    Node const* node = this;
-
-    // Attr
-    if (auto const* attribute = as_if<Attr>(*this)) {
-        // Return the result of locating a namespace prefix for its element, if its element is non-null; otherwise null.
-        node = attribute->owner_element();
-        if (!node)
-            return {};
-    }
-
-    // NB: libweb_rust runs the algorithm for the other interfaces, see Rust/src/dom/queries.rs.
+    // NB: libweb_rust runs step 2, see Rust/src/dom/queries.rs.
     auto namespace_string = Utf16String::from_utf16(*namespace_);
-    return located_namespace(RustFFI::rust_dom_lookup_prefix(node, namespace_string.raw_identity()));
+    return located_namespace(RustFFI::rust_dom_lookup_prefix(this, namespace_string.raw_identity()));
 }
 
 // https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
@@ -2317,12 +2207,8 @@ bool Node::in_a_document_tree() const
 // https://dom.spec.whatwg.org/#dom-node-getrootnode
 GC::Ref<Node> Node::get_root_node(RootNodeComposed composed)
 {
-    // The getRootNode(options) method steps are to return this’s shadow-including root if options["composed"] is true;
-    if (composed == RootNodeComposed::Yes)
-        return shadow_including_root();
-
-    // otherwise this’s root.
-    return root();
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/node_interface.rs.
+    return const_cast<Node&>(*RustFFI::rust_dom_get_root_node(this, composed == RootNodeComposed::Yes));
 }
 
 GC::Ref<Node> Node::get_root_node(Bindings::GetRootNodeOptions const& options)
@@ -2347,16 +2233,8 @@ Utf16String Node::debug_description() const
 // https://dom.spec.whatwg.org/#concept-node-length
 size_t Node::length() const
 {
-    // 1. If node is a DocumentType or Attr node, then return 0.
-    if (is_document_type() || is_attribute())
-        return 0;
-
-    // 2. If node is a CharacterData node, then return node’s data’s length.
-    if (is_character_data())
-        return as<CharacterData>(*this).length_in_utf16_code_units();
-
-    // 3. Return the number of node’s children.
-    return child_count();
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/node.rs.
+    return RustFFI::rust_dom_node_length(this);
 }
 
 Layout::Node const* Node::layout_node(Layout::BegunRead const& read) const
@@ -3124,12 +3002,8 @@ bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
 
 GC::Ptr<ShadowRoot> Node::containing_shadow_root()
 {
-    if (auto* shadow_root = as_if<ShadowRoot>(*this))
-        return shadow_root->host()->containing_shadow_root();
-
-    if (auto* shadow_root = as_if<ShadowRoot>(root()))
-        return shadow_root;
-    return nullptr;
+    // NB: libweb_rust finds it, see Rust/src/dom/queries.rs.
+    return static_cast<ShadowRoot*>(const_cast<Node*>(RustFFI::rust_dom_containing_shadow_root(this)));
 }
 
 // NB: The callbacks take nodes as GC::Ref<Node> and GC::Ptr<Node>, which libweb_rust passes as pointers.
