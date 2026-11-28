@@ -67,7 +67,7 @@ static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch
         }),
         0, Utf16FlyString {}, &realm);
     auto callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*listener_function, realm);
-    document.add_event_listener_without_options("ladybirdviewerready"_utf16_fly_string, *DOM::IDLEventListener::create(*callback));
+    document.add_event_listener("ladybirdviewerready"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
 }
 
 // Replaces a document's content with a simple error message.

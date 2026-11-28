@@ -104,18 +104,18 @@ void MediaDevices::initialize_pending_request_state_change_listener()
     auto pending_request_state_change_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*pending_request_state_change_callback_function, realm);
     m_pending_request_state_change_listener = DOM::IDLEventListener::create(pending_request_state_change_callback);
 
-    m_window->associated_document().add_event_listener_without_options(HTML::EventNames::visibilitychange, *m_pending_request_state_change_listener);
-    m_window->add_event_listener_without_options(HTML::EventNames::focus, *m_pending_request_state_change_listener);
-    m_window->add_event_listener_without_options(HTML::EventNames::blur, *m_pending_request_state_change_listener);
+    m_window->associated_document().add_event_listener(HTML::EventNames::visibilitychange, m_pending_request_state_change_listener, {});
+    m_window->add_event_listener(HTML::EventNames::focus, m_pending_request_state_change_listener, {});
+    m_window->add_event_listener(HTML::EventNames::blur, m_pending_request_state_change_listener, {});
 }
 
 void MediaDevices::finalize()
 {
     if (m_pending_request_state_change_listener) {
         auto& window = *m_window;
-        window.associated_document().remove_event_listener_without_options(HTML::EventNames::visibilitychange, *m_pending_request_state_change_listener);
-        window.remove_event_listener_without_options(HTML::EventNames::focus, *m_pending_request_state_change_listener);
-        window.remove_event_listener_without_options(HTML::EventNames::blur, *m_pending_request_state_change_listener);
+        window.associated_document().remove_event_listener(HTML::EventNames::visibilitychange, m_pending_request_state_change_listener, {});
+        window.remove_event_listener(HTML::EventNames::focus, m_pending_request_state_change_listener, {});
+        window.remove_event_listener(HTML::EventNames::blur, m_pending_request_state_change_listener, {});
     }
 
     Base::finalize();

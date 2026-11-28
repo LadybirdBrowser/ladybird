@@ -450,8 +450,8 @@ void HTMLDialogElement::set_close_watcher()
     });
 
     m_close_watcher = CloseWatcher::establish(*document().window(), move(get_enabled_state));
-    m_close_watcher->add_event_listener_without_options(HTML::EventNames::cancel, DOM::IDLEventListener::create(cancel_callback));
-    m_close_watcher->add_event_listener_without_options(HTML::EventNames::close, DOM::IDLEventListener::create(close_callback));
+    m_close_watcher->add_event_listener(HTML::EventNames::cancel, DOM::IDLEventListener::create(cancel_callback), {});
+    m_close_watcher->add_event_listener(HTML::EventNames::close, DOM::IDLEventListener::create(close_callback), {});
 }
 
 // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-setup-steps

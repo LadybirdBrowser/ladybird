@@ -1987,7 +1987,7 @@ WebIDL::ExceptionOr<void> HTMLElement::show_popover(ThrowExceptions throw_except
         auto get_enabled_state = GC::create_function(GC::Heap::the(), [] { return true; });
 
         rare_data.popover_close_watcher = CloseWatcher::establish(*document.window(), move(get_enabled_state));
-        rare_data.popover_close_watcher->add_event_listener_without_options(HTML::EventNames::close, DOM::IDLEventListener::create(close_callback));
+        rare_data.popover_close_watcher->add_event_listener(HTML::EventNames::close, DOM::IDLEventListener::create(close_callback), {});
     }
     // 19. Set element's previously focused element to null.
     rare_data.previously_focused_element = nullptr;

@@ -1390,8 +1390,8 @@ void HTMLInputElement::create_text_input_shadow_tree()
             }),
             0, Utf16FlyString {}, &HTML::relevant_realm(*this));
         auto step_up_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*up_callback_function, HTML::relevant_realm(*this));
-        m_up_button_element->add_event_listener_without_options(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback));
-        m_up_button_element->add_event_listener_without_options(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback));
+        m_up_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback), {});
+        m_up_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
 
         // Down button
         m_down_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
@@ -1417,8 +1417,8 @@ void HTMLInputElement::create_text_input_shadow_tree()
             }),
             0, Utf16FlyString {}, &HTML::relevant_realm(*this));
         auto step_down_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*down_callback_function, HTML::relevant_realm(*this));
-        m_down_button_element->add_event_listener_without_options(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback));
-        m_down_button_element->add_event_listener_without_options(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback));
+        m_down_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback), {});
+        m_down_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
     }
 
     if (has_date_picker()) {
@@ -1448,7 +1448,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
             }),
             0, Utf16FlyString {}, &HTML::relevant_realm(*this));
         auto open_picker_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*open_picker_function, HTML::relevant_realm(*this));
-        picker_indicator->add_event_listener_without_options(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback));
+        picker_indicator->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback), {});
     }
 
     update_text_input_shadow_tree();
@@ -1503,7 +1503,7 @@ void HTMLInputElement::create_file_input_shadow_tree()
     auto& realm = HTML::relevant_realm(*this);
     auto on_button_click_function = JS::NativeFunction::create(realm, on_button_click, 0, Utf16FlyString {}, &realm);
     auto on_button_click_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(on_button_click_function, realm);
-    m_file_button->add_event_listener_without_options(UIEvents::EventNames::click, DOM::IDLEventListener::create(on_button_click_callback));
+    m_file_button->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(on_button_click_callback), {});
 
     update_file_input_shadow_tree();
 
@@ -1663,8 +1663,8 @@ void HTMLInputElement::start_slider_drag(CSSPixelPoint viewport_position)
     m_slider_drag_mouseup_listener = DOM::IDLEventListener::create(GC::Heap::the().allocate<WebIDL::CallbackType>(*mouseup_callback_function, realm));
 
     auto& window = relevant_window(*this);
-    window.add_event_listener_without_options(UIEvents::EventNames::mousemove, *m_slider_drag_mousemove_listener);
-    window.add_event_listener_without_options(UIEvents::EventNames::mouseup, *m_slider_drag_mouseup_listener);
+    window.add_event_listener(UIEvents::EventNames::mousemove, m_slider_drag_mousemove_listener, {});
+    window.add_event_listener(UIEvents::EventNames::mouseup, m_slider_drag_mouseup_listener, {});
 }
 
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
@@ -1689,9 +1689,9 @@ void HTMLInputElement::end_slider_drag()
 {
     auto& window = relevant_window(*this);
     if (m_slider_drag_mousemove_listener)
-        window.remove_event_listener_without_options(UIEvents::EventNames::mousemove, *m_slider_drag_mousemove_listener);
+        window.remove_event_listener(UIEvents::EventNames::mousemove, m_slider_drag_mousemove_listener, {});
     if (m_slider_drag_mouseup_listener)
-        window.remove_event_listener_without_options(UIEvents::EventNames::mouseup, *m_slider_drag_mouseup_listener);
+        window.remove_event_listener(UIEvents::EventNames::mouseup, m_slider_drag_mouseup_listener, {});
     m_slider_drag_mousemove_listener = nullptr;
     m_slider_drag_mouseup_listener = nullptr;
 }

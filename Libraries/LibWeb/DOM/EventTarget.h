@@ -53,14 +53,8 @@ public:
         GC::Ptr<AbortSignal> signal;
     };
 
-    void add_event_listener(FlyString const& type, GC::Ptr<IDLEventListener> callback, AddEventListenerOptions const& options);
     void add_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, AddEventListenerOptions const& options);
-    void remove_event_listener(FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options);
     void remove_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options);
-
-    // NOTE: These are for internal use only. They operate as though addEventListener(type, callback) was called instead of addEventListener(type, callback, options).
-    void add_event_listener_without_options(Utf16FlyString const& type, IDLEventListener& callback);
-    void remove_event_listener_without_options(Utf16FlyString const& type, IDLEventListener& callback);
 
     virtual bool dispatch_event(Event&);
     WebIDL::ExceptionOr<bool> dispatch_event_for_bindings(Event&);
