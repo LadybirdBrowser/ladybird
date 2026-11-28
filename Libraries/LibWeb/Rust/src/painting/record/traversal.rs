@@ -153,7 +153,8 @@ fn record_display_list_impl<O: Observer>(
     let has_inspector_overlays = inputs.inspector_highlight.is_some()
         || inputs.grid_overlays.is_some()
         || !inputs.flex_overlays.is_empty()
-        || inputs.caret_debug_rect.is_some();
+        || inputs.caret_debug_rect.is_some()
+        || inputs.drag_image.is_some();
     let find_in_page_current_match_bounces =
         inputs.dims_page_for_find_in_page && inputs.find_in_page_current_match_scale != 1.0;
     let root_scope = PaintScope::stacking_context(viewport);
@@ -179,6 +180,7 @@ fn record_display_list_impl<O: Observer>(
                 accumulated_scales_changed,
                 coverage,
             ) && !has_inspector_overlays
+                && !frame.has_inspector_overlays
                 && frame.prologue_id == prologue_id
                 && !find_in_page_current_match_bounces
                 && !frame.find_in_page_current_match_bounces
@@ -256,6 +258,7 @@ fn record_display_list_impl<O: Observer>(
         prologue_id,
         find_in_page_current_match_bounces,
         find_in_page_dim_opacity: inputs.find_in_page_dim_opacity,
+        has_inspector_overlays,
         root_group_color,
         hit_test_items_stamp: source.hit_test_items_stamp(),
         chunks,
