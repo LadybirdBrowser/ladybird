@@ -6,6 +6,7 @@
 
 #include <AK/Array.h>
 #include <AK/ByteString.h>
+#include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Vector.h>
@@ -162,29 +163,40 @@ static OwnedPattern match_font_for_family(StringView family, u16 weight, u16 wid
     return font;
 }
 
-static void prepare_code_point_pattern(FcConfig* config, FcPattern* pattern, u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+// The language that a fallback search for a code point asks for, which ranks the fonts made for its script first.
+static ByteString fallback_language(u32 code_point, bool prefer_color_emoji)
 {
-    add_style(pattern, weight, width, slope);
-    OwnedCharSet char_set { FcCharSetCreate() };
-    FcCharSetAddChar(char_set.get(), code_point);
-    FcPatternAddCharSet(pattern, FC_CHARSET, char_set.get());
-
     // https://www.unicode.org/reports/tr51/#Emoji_Script
     // The script subtag Zsye asks for emoji presentation, which fontconfig gives to the color emoji fonts.
-    if (prefer_color_emoji) {
+    if (prefer_color_emoji)
+        return "und-zsye"sv;
+    // NB: Without a language, fontconfig ranks every font that has the code point alike, and can pick one that covers
+    //     every script only crudely (GNU Unifont, e.g.) over one made for the code point's script.
+    if (auto language = Unicode::likely_language_for_script_of(code_point); language.has_value())
+        return language->to_byte_string();
+    return {};
+}
+
+// NB: The caller holds the fontconfig mutex.
+static FcPattern* fallback_pattern(FcConfig* config, u16 weight, u16 width, u8 slope, ByteString const& language)
+{
+    // The configuration never changes once loaded, so a pattern stays valid for the life of the process.
+    static NeverDestroyed<HashMap<ByteString, FcPattern*>> patterns;
+    auto key = ByteString::formatted("{}:{}:{}:{}", weight, width, slope, language);
+    if (auto pattern = patterns->get(key); pattern.has_value())
+        return *pattern;
+
+    auto* pattern = FcPatternCreate();
+    add_style(pattern, weight, width, slope);
+    if (!language.is_empty()) {
         OwnedLangSet lang_set { FcLangSetCreate() };
-        FcLangSetAdd(lang_set.get(), fontconfig_string("und-zsye"));
-        FcPatternAddLangSet(pattern, FC_LANG, lang_set.get());
-    } else if (auto language = Unicode::likely_language_for_script_of(code_point); language.has_value()) {
-        // NB: Without a language, fontconfig ranks every font that has the code point alike, and can pick one that
-        //     covers every script only crudely (GNU Unifont, e.g.) over one made for the code point's script.
-        OwnedLangSet lang_set { FcLangSetCreate() };
-        FcLangSetAdd(lang_set.get(), fontconfig_string(language->to_byte_string().characters()));
+        FcLangSetAdd(lang_set.get(), fontconfig_string(language.characters()));
         FcPatternAddLangSet(pattern, FC_LANG, lang_set.get());
     }
-
     FcConfigSubstitute(config, pattern, FcMatchPattern);
     FcDefaultSubstitute(pattern);
+    patterns->set(move(key), pattern);
+    return pattern;
 }
 
 static Optional<SystemFontMatch> loadable_match(Optional<MatchedFile> const& file)
@@ -215,26 +227,44 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
         return FcPatternGetCharSet(font, FC_CHARSET, 0, &char_set) == FcResultMatch && FcCharSetHasChar(char_set, code_point);
     };
 
+    // OPTIMIZATION: A page can need fallback for hundreds of code points, and a match with the code point in the
+    //               pattern scores every font of the system each time. Only the fonts that cover the code point can
+    //               win, and among those coverage ranks them all alike, so matching just them without the code point
+    //               picks the same font. Finding them is a bitmap test per font, and the pattern is substituted once
+    //               per style and language.
     auto* config = GlobalFontConfig::the().get();
-    OwnedPattern pattern { FcPatternCreate() };
+    auto language = fallback_language(code_point, prefer_color_emoji);
+    OwnedFontSet candidates { FcFontSetCreate() };
+    FcFontSet* sets[] = { candidates.get() };
+    FcPattern* pattern = nullptr;
     Optional<MatchedFile> first_file;
     FcResult result;
 
-    // Trying the preferred face first avoids sorting the full font set when that face is usable.
+    // Trying the preferred face first avoids sorting the candidates when that face is usable.
     {
         MutexLocker locker(fontconfig_mutex());
-        prepare_code_point_pattern(config, pattern.get(), code_point, weight, width, slope, prefer_color_emoji);
-        OwnedPattern first { FcFontMatch(config, pattern.get(), &result) };
+        pattern = fallback_pattern(config, weight, width, slope, language);
+        for (auto set_name : { FcSetSystem, FcSetApplication }) {
+            auto* fonts = FcConfigGetFonts(config, set_name);
+            for (int i = 0; fonts && i < fonts->nfont; ++i) {
+                if (!covers_code_point(fonts->fonts[i]))
+                    continue;
+                FcPatternReference(fonts->fonts[i]);
+                FcFontSetAdd(candidates.get(), fonts->fonts[i]);
+            }
+        }
+        if (candidates.get()->nfont == 0)
+            return {};
+        OwnedPattern first { FcFontSetMatch(config, sets, 1, pattern, &result) };
         if (first.get() && covers_code_point(first.get()))
             first_file = matched_file(first.get());
     }
     if (auto match = loadable_match(first_file); match.has_value())
         return match;
 
-    // Ask Fontconfig for the untrimmed list so we can try later faces with the same coverage.
     auto fonts = [&] {
         MutexLocker locker(fontconfig_mutex());
-        return OwnedFontSet { FcFontSort(config, pattern.get(), FcFalse, nullptr, &result) };
+        return OwnedFontSet { FcFontSetSort(config, sets, 1, pattern, FcFalse, nullptr, &result) };
     }();
     if (!fonts.get())
         return {};
@@ -242,10 +272,7 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
         Optional<MatchedFile> file;
         {
             MutexLocker locker(fontconfig_mutex());
-            auto* candidate = fonts.get()->fonts[i];
-            if (!covers_code_point(candidate))
-                continue;
-            OwnedPattern prepared { FcFontRenderPrepare(config, pattern.get(), candidate) };
+            OwnedPattern prepared { FcFontRenderPrepare(config, pattern, fonts.get()->fonts[i]) };
             if (!prepared.get() || !covers_code_point(prepared.get()))
                 continue;
             file = matched_file(prepared.get());
