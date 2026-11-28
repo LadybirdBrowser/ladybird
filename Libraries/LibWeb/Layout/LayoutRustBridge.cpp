@@ -406,6 +406,8 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         };
         marker.width = marker_length(SVG::AttributeNames::markerWidth, 3);
         marker.height = marker_length(SVG::AttributeNames::markerHeight, 3);
+        marker.ref_x = marker_length(SVG::AttributeNames::refX, 0);
+        marker.ref_y = marker_length(SVG::AttributeNames::refY, 0);
         marker.units = dom_node.get_attribute_value(SVG::AttributeNames::markerUnits) == "userSpaceOnUse"sv
             ? RustFFI::FfiSvgMarkerUnits::UserSpaceOnUse
             : RustFFI::FfiSvgMarkerUnits::StrokeWidth;
