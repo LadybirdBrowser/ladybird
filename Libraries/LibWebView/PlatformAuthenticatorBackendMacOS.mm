@@ -47,7 +47,7 @@ public:
         return [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil];
     }
 
-    virtual u64 verify_user(String const& action, Function<void(bool)> on_complete) override
+    virtual u64 verify_user(String const& action, RequestPin, Function<void(bool)> on_complete) override
     {
         // NB: The user answers one prompt at a time. A page in another tab does not get to take away the prompt that
         //     the user is looking at, so a new user verification fails while one is open.

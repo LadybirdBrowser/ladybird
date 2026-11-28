@@ -782,8 +782,9 @@ public:
     // Takes away what the user is being shown or asked for a WebAuthn ceremony, when it went on or ended without the
     // user. A question that is open then has no answer. A message stays.
     Function<void()> on_dismiss_passkey_prompt;
-    // Asks the user for the PIN of their security key. The answer is nothing when the user gives none.
-    Function<void(SecurityKeyPinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> on_request_security_key_pin;
+    // Asks the user for the PIN that the reason names, of their security key or of the passkeys that the browser
+    // keeps. The answer is nothing when the user gives none.
+    Function<void(PinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> on_request_pin;
     Function<void(PasskeyMessage, String const& rp_id)> on_show_passkey_message;
     Function<void(TabIndicator, bool visible)> on_tab_indicator_change;
     Function<void(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles)> on_request_file_picker;

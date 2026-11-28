@@ -856,7 +856,7 @@ Messages::WebContentClient::DidRequestIsUserVerifyingPlatformAuthenticatorAvaila
     auto* view = page ? page->view_if_exists() : nullptr;
     if (!view)
         return false;
-    return AuthenticatorManager::the().is_user_verifying_platform_authenticator_available(view->view_id());
+    return AuthenticatorManager::the().is_user_verifying_platform_authenticator_available(view->view_id(), !!view->on_request_pin);
 }
 
 // Runs a command of the WebAuthn WebDriver extension for a test, on the virtual authenticators of the test's view, and

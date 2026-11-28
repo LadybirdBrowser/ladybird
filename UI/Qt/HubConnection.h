@@ -165,7 +165,7 @@ private:
     virtual void view_request_passkey_choice(u64 view_id, u64 answer_id, WebView::PasskeyChoiceKind kind, String rp_id, Vector<Utf16String> options) override;
     virtual void view_request_security_key_prompt(u64 view_id, u64 answer_id, WebView::SecurityKeyPromptKind kind, String rp_id) override;
     virtual void view_dismiss_passkey_prompt(u64 view_id) override;
-    virtual void view_request_security_key_pin(u64 view_id, u64 answer_id, WebView::SecurityKeyPinPromptReason reason, String rp_id) override;
+    virtual void view_request_pin(u64 view_id, u64 answer_id, WebView::PinPromptReason reason, String rp_id) override;
     virtual void view_show_passkey_message(u64 view_id, WebView::PasskeyMessage message, String rp_id) override;
     virtual void view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position) override;

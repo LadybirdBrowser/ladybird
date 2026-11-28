@@ -127,8 +127,18 @@ static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question que
 
 static void verify_user_with_platform(NonnullRefPtr<CeremonyWithUser> ceremony)
 {
-    auto user_verification_id = ceremony->backend->verify_user(ceremony->action, [ceremony](bool is_verified) {
+    // NB: A backend that verifies the user with a PIN asks for it where the ceremony asks the user.
+    PlatformAuthenticatorBackend::RequestPin request_pin;
+    if (ceremony->user_interface.request_pin) {
+        request_pin = [ceremony](PinPromptReason reason, Function<void(Optional<String>)> on_pin) {
+            ceremony->user_interface.request_pin(reason, ceremony->rp_id, move(on_pin));
+        };
+    }
+    auto user_verification_id = ceremony->backend->verify_user(ceremony->action, move(request_pin), [ceremony](bool is_verified) {
         ceremony->cancellation->on_cancel = nullptr;
+        // NB: The prompt for the PIN waits for what came of the PIN.
+        if (ceremony->backend->verifies_user_with_pin() && ceremony->user_interface.dismiss_passkey_prompt)
+            ceremony->user_interface.dismiss_passkey_prompt();
         // NB: A page that took its request back while the user was asked gets nothing.
         auto step = ceremony->cancellation->is_cancelled()
             ? FFI::webview_flow_was_cancelled(&ceremony->flow)
@@ -162,8 +172,9 @@ static void do_step(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::FfiFlowStep s
             ceremony->on_security_key(move(ceremony->user_interface));
             return;
         }
-        // NB: The platform asks for the user verification with a prompt of its own.
-        if (after_answer == AfterAnswer::Yes && ceremony->user_interface.dismiss_passkey_prompt)
+        // NB: The platform asks for the user verification with a prompt of its own. A PIN is asked for in the prompt
+        //     of the ceremony.
+        if (after_answer == AfterAnswer::Yes && !ceremony->backend->verifies_user_with_pin() && ceremony->user_interface.dismiss_passkey_prompt)
             ceremony->user_interface.dismiss_passkey_prompt();
         verify_user_with_platform(ceremony);
     };
@@ -180,6 +191,14 @@ static void do_step(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::FfiFlowStep s
         }
         go_on();
     });
+}
+
+// Whether the backend has a way to ask the user of this ceremony to verify.
+// NB: A backend that verifies the user with a PIN asks for it in the user interface of the ceremony, so it verifies
+//     nobody where that user interface has no prompt for a PIN.
+static bool can_ask_user_to_verify(PlatformAuthenticatorBackend const& backend, AuthenticatorManager::UserInterface const& user_interface)
+{
+    return !backend.verifies_user_with_pin() || user_interface.request_pin;
 }
 
 static FFI::Means means_for(PlatformAuthenticatorBackend* backend, bool can_use_security_keys, AuthenticatorManager::UserInterface const& user_interface)
@@ -410,11 +429,11 @@ void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state,
     case SecurityKeyError::Failed:
         break;
     }
-    auto what_follows = FFI::webview_after_security_key_error(ffi_error, !!state->user_interface.request_security_key_pin);
+    auto what_follows = FFI::webview_after_security_key_error(ffi_error, !!state->user_interface.request_pin);
 
     if (what_follows.asks_for_pin) {
-        auto reason = what_follows.pin_prompt_reason == FFI::SecurityKeyPinPromptReason::Wrong ? SecurityKeyPinPromptReason::Wrong : SecurityKeyPinPromptReason::Required;
-        state->user_interface.request_security_key_pin(reason, state->rp_id, [this, state, run_again](Optional<String> pin) {
+        auto reason = what_follows.pin_prompt_reason == FFI::SecurityKeyPinPromptReason::Wrong ? PinPromptReason::SecurityKeyWrong : PinPromptReason::SecurityKeyRequired;
+        state->user_interface.request_pin(reason, state->rp_id, [this, state, run_again](Optional<String> pin) {
             // If the user does not consent, return an error code equivalent to "NotAllowedError" and terminate the
             // operation.
             if (!pin.has_value() || pin->is_empty()) {
@@ -623,6 +642,9 @@ Web::WebAuthentication::MakeCredentialResult AuthenticatorManager::make_credenti
     if (!response.is_error()) {
         // NB: A credential that the platform did not take does not exist, and then the credentials before it stay.
         auto credential = authenticator.look_up_credential(response.value().credential_id);
+        // NB: The authenticator keeps the private key as the backend does.
+        if (credential.has_value())
+            m_platform_backend->protect_private_key(*credential);
         if (!credential.has_value() || !m_platform_backend->store_credential(*credential)) {
             authenticator.remove_credential(response.value().credential_id);
             for (auto& displaced : credentials_of_account) {
@@ -828,7 +850,46 @@ void AuthenticatorManager::get_assertion(Caller caller, Web::WebAuthentication::
         auto& authenticator = platform_authenticator();
         Vector<Authenticator&> authenticators;
         authenticators.append(authenticator);
+        // NB: The user is verified, so the backend lets the authenticator sign with the credentials of the request
+        //     for as long as the operation takes.
+        // NB: Each credential gets back the private key as the backend keeps it, which nothing has to make again. A
+        //     private key in plain form thus never outlives the operation.
+        struct ProtectedPrivateKey {
+            ByteBuffer credential_id;
+            ByteBuffer private_key;
+        };
+        // NB: The user can remove a passkey from the platform while the browser runs, and nothing signs with it then.
+        //     A platform that cannot say if it has a passkey did not say that it is gone: the passkey stays, and
+        //     nothing signs this time.
+        Vector<ByteBuffer> removed_credential_ids;
+        bool has_credential_of_unknown_presence = false;
+        for (auto const& option : authenticator.credential_options_for(request)) {
+            auto has_credential = m_platform_backend->has_credential(option.id);
+            if (!has_credential.has_value())
+                has_credential_of_unknown_presence = true;
+            else if (!*has_credential)
+                removed_credential_ids.append(option.id);
+        }
+        for (auto const& credential_id : removed_credential_ids)
+            authenticator.remove_credential(credential_id);
+        if (has_credential_of_unknown_presence) {
+            pending->on_complete(AuthenticatorError::NotAllowed);
+            return;
+        }
+        Vector<ProtectedPrivateKey> protected_private_keys;
+        for (auto const& option : authenticator.credential_options_for(request))
+            protected_private_keys.append({ option.id, option.private_key });
+        for (auto const& protected_private_key : protected_private_keys) {
+            if (auto credential = authenticator.look_up_credential(protected_private_key.credential_id); credential.has_value() && !m_platform_backend->unprotect_private_key(*credential))
+                warnln("Passkeys: The platform did not give the private key of a passkey for {}, so the passkey cannot sign", credential->rp_id);
+        }
         auto response = get_assertion_using(authenticators, pending->caller, request);
+        for (auto& protected_private_key : protected_private_keys) {
+            if (auto credential = authenticator.look_up_credential(protected_private_key.credential_id); credential.has_value()) {
+                secure_zero(credential->private_key.data(), credential->private_key.size());
+                credential->private_key = move(protected_private_key.private_key);
+            }
+        }
         // NB: The platform keeps when the credential was last used. The assertion does not depend on that.
         if (!response.is_error()) {
             if (auto credential = authenticator.look_up_credential(response.value().credential_id); credential.has_value())
@@ -992,12 +1053,13 @@ bool AuthenticatorManager::remove_platform_passkey(StringView id)
 }
 
 // https://w3c.github.io/webauthn/#dom-publickeycredential-isuserverifyingplatformauthenticatoravailable
-bool AuthenticatorManager::is_user_verifying_platform_authenticator_available(u64 view_id)
+bool AuthenticatorManager::is_user_verifying_platform_authenticator_available(u64 view_id, bool can_ask_for_pin)
 {
     auto virtual_authenticators = authenticators_available_to(view_id);
     if (virtual_authenticators.is_empty()) {
+        // NB: A backend that verifies the user with a PIN verifies nobody in a view that cannot ask for one.
         auto* backend = platform_backend();
-        return backend && backend->can_verify_user();
+        return backend && (!backend->verifies_user_with_pin() || can_ask_for_pin) && backend->can_verify_user();
     }
     for (auto& authenticator : virtual_authenticators) {
         if (authenticator.attachment() == Web::WebAuthentication::AuthenticatorAttachment::Platform && authenticator.configuration().has_user_verification)

@@ -154,6 +154,7 @@ QVBoxLayout& PasskeyPopover::begin_step(Step step, ChromeIcon icon, QString cons
     m_icon = icon;
     m_icon_updaters.clear();
     m_pin_field = nullptr;
+    m_pin_confirmation_field = nullptr;
     m_pin_submit_button = nullptr;
 
     if (m_content) {
@@ -334,21 +335,56 @@ void PasskeyPopover::show_security_key_prompt(WebView::SecurityKeyPromptKind kin
     present(nullptr);
 }
 
-void PasskeyPopover::show_pin_prompt(WebView::SecurityKeyPinPromptReason reason, QString const& site, Function<void(Optional<String>)> on_pin)
+void PasskeyPopover::show_pin_prompt(WebView::PinPromptReason reason, QString const& site, Function<void(Optional<String>)> on_pin)
 {
-    auto& layout = begin_step(Step::Pin, ChromeIcon::Passkey, QStringLiteral("Enter the PIN of your security key"),
-        QStringLiteral("Your security key needs its PIN for %1.").arg(site));
+    QString title;
+    QString body;
+    QString accessible_name;
+    m_shortest_pin = WebView::shortest_browser_pin;
+    switch (reason) {
+    case WebView::PinPromptReason::SecurityKeyRequired:
+    case WebView::PinPromptReason::SecurityKeyWrong:
+        title = QStringLiteral("Enter the PIN of your security key");
+        body = QStringLiteral("Your security key needs its PIN for %1.").arg(site);
+        accessible_name = QStringLiteral("PIN of the security key");
+        m_shortest_pin = SHORTEST_SECURITY_KEY_PIN;
+        break;
+    case WebView::PinPromptReason::NewBrowserPin:
+        title = QStringLiteral("Choose a PIN for your passkeys");
+        body = QStringLiteral("Ladybird asks for this PIN each time you use a passkey that it keeps. Use at least %1 characters. If you forget the PIN, those passkeys are lost.").arg(WebView::shortest_browser_pin);
+        accessible_name = QStringLiteral("New PIN for your passkeys");
+        break;
+    case WebView::PinPromptReason::BrowserPinRequired:
+    case WebView::PinPromptReason::BrowserPinWrong:
+        title = QStringLiteral("Enter the PIN of your passkeys");
+        body = QStringLiteral("Ladybird needs the PIN of your passkeys for %1.").arg(site);
+        accessible_name = QStringLiteral("PIN of your passkeys");
+        break;
+    }
+    auto& layout = begin_step(Step::Pin, ChromeIcon::Passkey, title, body);
     m_on_pin = AK::move(on_pin);
 
-    m_pin_field = new QLineEdit(m_content);
-    m_pin_field->setEchoMode(QLineEdit::Password);
-    m_pin_field->setPlaceholderText(QStringLiteral("PIN"));
-    m_pin_field->setAccessibleName(QStringLiteral("PIN of the security key"));
-    m_pin_field->setAttribute(Qt::WA_MacShowFocusRect, false);
-    layout.addWidget(m_pin_field);
+    auto add_pin_field = [&](QString const& placeholder, QString const& name) {
+        auto* field = new QLineEdit(m_content);
+        field->setEchoMode(QLineEdit::Password);
+        field->setPlaceholderText(placeholder);
+        field->setAccessibleName(name);
+        field->setAttribute(Qt::WA_MacShowFocusRect, false);
+        layout.addWidget(field);
+        return field;
+    };
+    m_pin_field = add_pin_field(QStringLiteral("PIN"), accessible_name);
+    // NB: A new PIN that the user mistyped would cost them the passkeys that it then keeps.
+    if (reason == WebView::PinPromptReason::NewBrowserPin)
+        m_pin_confirmation_field = add_pin_field(QStringLiteral("PIN again"), QStringLiteral("New PIN for your passkeys, again"));
 
-    if (reason == WebView::SecurityKeyPinPromptReason::Wrong) {
-        auto* error = new QLabel(QStringLiteral("That PIN was not correct. Try again."), m_content);
+    if (reason == WebView::PinPromptReason::SecurityKeyWrong || reason == WebView::PinPromptReason::BrowserPinWrong) {
+        // NB: Nothing gives back a PIN of the browser that the user forgot. The only way on is a new PIN, and the user
+        //     gets to choose one when the browser keeps no passkeys.
+        auto text = reason == WebView::PinPromptReason::BrowserPinWrong
+            ? QStringLiteral("That PIN was not correct. Try again. If you forgot the PIN, remove your passkeys in Settings to choose a new one.")
+            : QStringLiteral("That PIN was not correct. Try again.");
+        auto* error = new QLabel(text, m_content);
         error->setObjectName("LadybirdPasskeyPromptError");
         error->setWordWrap(true);
         layout.addWidget(error);
@@ -372,22 +408,44 @@ void PasskeyPopover::show_pin_prompt(WebView::SecurityKeyPinPromptReason reason,
     buttons->addWidget(m_pin_submit_button, 1);
     QObject::connect(m_pin_submit_button, &QPushButton::clicked, this, [this] { submit_pin(); });
 
-    QObject::connect(m_pin_field, &QLineEdit::textChanged, this, [this](QString const& text) {
-        m_pin_submit_button->setEnabled(text.size() >= SHORTEST_SECURITY_KEY_PIN);
-    });
-    QObject::connect(m_pin_field, &QLineEdit::returnPressed, this, [this] { submit_pin(); });
+    for (auto* field : { m_pin_field, m_pin_confirmation_field }) {
+        if (!field)
+            continue;
+        QObject::connect(field, &QLineEdit::textChanged, this, [this] { m_pin_submit_button->setEnabled(can_submit_pin()); });
+        QObject::connect(field, &QLineEdit::returnPressed, this, [this] { submit_pin(); });
+    }
     present(m_pin_field);
+}
+
+bool PasskeyPopover::can_submit_pin() const
+{
+    if (!m_pin_field)
+        return false;
+    // NB: The vault and a security key count the code points of the PIN in Unicode Normalization Form C. A PIN with
+    //     enough UTF-16 code units can have too few of those.
+    auto pin = m_pin_field->text();
+    if (pin.normalized(QString::NormalizationForm_C).toUcs4().size() < m_shortest_pin)
+        return false;
+    return !m_pin_confirmation_field || m_pin_confirmation_field->text() == pin;
+}
+
+void PasskeyPopover::clear_pin_fields()
+{
+    if (m_pin_field)
+        m_pin_field->clear();
+    if (m_pin_confirmation_field)
+        m_pin_confirmation_field->clear();
 }
 
 void PasskeyPopover::submit_pin()
 {
-    if (!m_on_pin || !m_pin_field || m_pin_field->text().size() < SHORTEST_SECURITY_KEY_PIN)
+    if (!m_on_pin || !can_submit_pin())
         return;
     auto on_pin = AK::move(m_on_pin);
     m_on_pin = nullptr;
     auto pin = ak_string_from_qstring(m_pin_field->text());
     // NB: The PIN stays in the field no longer than the user needs it there.
-    m_pin_field->clear();
+    clear_pin_fields();
     wait_for_next_step();
     on_pin(AK::move(pin));
 }
@@ -480,8 +538,7 @@ void PasskeyPopover::leave()
     ++m_step_serial;
     m_step = Step::None;
     // NB: A PIN that the user typed does not stay in the hidden popover.
-    if (m_pin_field)
-        m_pin_field->clear();
+    clear_pin_fields();
 
     m_is_hiding_itself = true;
     hide();
@@ -499,8 +556,7 @@ void PasskeyPopover::dismiss()
     m_on_cancel = nullptr;
     give_no_answer();
     wait_for_next_step();
-    if (m_pin_field)
-        m_pin_field->clear();
+    clear_pin_fields();
 
     // The next step of the ceremony can be on its way, and then takes the place of this one in the open popover.
     QTimer::singleShot(0, this, [this, step_serial = m_step_serial] {

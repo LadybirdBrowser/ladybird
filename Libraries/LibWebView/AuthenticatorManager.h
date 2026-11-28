@@ -75,8 +75,9 @@ public:
         Function<void(SecurityKeyPromptKind, String const& rp_id, Function<void()> on_cancel)> show_security_key_prompt;
         // Takes away what the user is being shown or asked for the ceremony. A message stays.
         Function<void()> dismiss_passkey_prompt;
-        // Asks the user for the PIN of the security key, and gives it, or nothing when the user gives none.
-        Function<void(SecurityKeyPinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> request_security_key_pin;
+        // Asks the user for the PIN that the reason names, of a security key or of the passkeys that the browser
+        // keeps, and gives it, or nothing when the user gives none.
+        Function<void(PinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> request_pin;
         Function<void(PasskeyMessage, String const& rp_id)> show_message;
     };
 
@@ -108,7 +109,8 @@ public:
     bool is_ceremony_with_user(u64 view_id, CeremonyCancellation const&) const;
 
     // https://w3c.github.io/webauthn/#dom-publickeycredential-isuserverifyingplatformauthenticatoravailable
-    bool is_user_verifying_platform_authenticator_available(u64 view_id);
+    // NB: The view says whether it can ask the user for a PIN, which a platform that verifies with one needs.
+    bool is_user_verifying_platform_authenticator_available(u64 view_id, bool can_ask_for_pin);
 
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, on the
     // virtual authenticators of the owner: a view whose tests made them, or nothing for those of a WebDriver session.
