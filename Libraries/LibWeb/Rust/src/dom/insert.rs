@@ -65,7 +65,7 @@ pub(crate) fn insert(
     }
     // NB: The callback tells the editing history of the mutation and consumes the deferred style change events of the
     //     documents.
-    hooks::begin_insertion::<DomInserter>(main_thread, parent, Some(node), nodes);
+    hooks::begin_insertion(main_thread, parent, Some(node));
 
     //    2. Queue a tree mutation record for node with « », nodes, null, and null.
     //       NOTE: This step intentionally does not pay attention to suppressObservers.
@@ -97,7 +97,6 @@ fn parser_insert(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRe
     // 2. Let count be nodes’s size.
     // 3. If count is 0, then return.
     // 4. If node is a DocumentFragment node: ...
-    hooks::begin_insertion::<ParserInserter>(main_thread, parent, Some(node), &nodes);
 
     // 5. If child is non-null: ...
     if let Some(child) = child {
@@ -118,7 +117,7 @@ pub(crate) fn insert_as_children_of_unobservable_fragment(
     if nodes.is_empty() {
         return;
     }
-    hooks::begin_insertion::<DomInserter>(main_thread, parent, None, nodes);
+    hooks::begin_insertion(main_thread, parent, None);
     // NB: The children changed steps are told that parent itself was inserted, for want of the fragment.
     insert_nodes::<DomInserter>(main_thread, parent, parent, nodes, None, true);
 }
@@ -196,11 +195,37 @@ fn insert_nodes<I: Inserter>(
     let run_post_connection_steps = (any_node_has_post_connection_steps || tree_changed_since_insertion_steps)
         && nodes.iter().any(|node| node.is_connected());
 
-    // NB: The callback also schedules the list item renumbering the insertion causes, which only an inserted li element
-    //     can. The parser's insertions leave the list numbering alone, see InsertionKind::Parser.
-    let may_renumber_list = I::KIND == InsertionKind::Dom && nodes.iter().any(|&node| is_html_li_element(node));
-    if run_post_connection_steps || may_renumber_list {
-        hooks::finish_insertion::<I>(main_thread, nodes, run_post_connection_steps);
+    if run_post_connection_steps {
+        // 10. Let staticNodeList be a list of nodes, initially « ».
+        // NOTE: We collect all nodes before calling the post-connection steps on any one of them, instead of calling
+        //       the post-connection steps while we’re traversing the node tree. This is because the post-connection
+        //       steps can modify the tree’s structure, making live traversal unsafe, possibly leading to the
+        //       post-connection steps being called multiple times on the same node.
+        let mut static_node_list = Vec::new();
+
+        // 11. For each node of nodes, in tree order:
+        for &node in nodes {
+            // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
+            //    order: append inclusiveDescendant to staticNodeList.
+            // OPTIMIZATION: The post-connection steps of a node whose class has none do nothing, so only nodes with
+            //               some are collected.
+            for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+                if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 {
+                    static_node_list.push(inclusive_descendant);
+                }
+            });
+        }
+
+        // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
+        if !static_node_list.is_empty() {
+            hooks::run_post_connection_steps(main_thread, &static_node_list);
+        }
+    }
+
+    // NB: Only an inserted li element can make the insertion renumber a list. The parser's insertions leave the list
+    //     numbering alone, see InsertionKind::Parser.
+    if I::KIND == InsertionKind::Dom && nodes.iter().any(|&node| is_html_li_element(node)) {
+        hooks::schedule_list_item_renumbering(main_thread, nodes);
     }
 
     bump_dom_tree_version(main_thread, parent);

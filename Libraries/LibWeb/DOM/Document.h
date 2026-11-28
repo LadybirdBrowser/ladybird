@@ -1146,6 +1146,13 @@ public:
     void mark_style_attribute_dirty(Element&);
     void synchronize_dirty_style_attributes();
     void flush_deferred_style_change_event();
+    // Whether the style engine may have a deferred style change event to consume, which libweb_rust reads before it
+    // asks for the flush as it mutates the tree.
+    void set_may_have_deferred_style_change_event(bool value)
+    {
+        auto flag = RustFFI::DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT;
+        m_document_core.style_flags = static_cast<u8>(value ? (m_document_core.style_flags | flag) : (m_document_core.style_flags & ~flag));
+    }
     // Once the registrations changed, name again to the style engine what every environment an
     // element holds hands down, before the transaction that derives records under them.
     void republish_custom_property_environments_for_style_update(Layout::BegunRead const&);

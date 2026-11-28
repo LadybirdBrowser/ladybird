@@ -891,14 +891,22 @@ bool StyleEngine::has_deferred_geometry_transaction(Layout::BegunRead const& rea
     // question.
     if (!m_geometry_read_deferred_transaction)
         return false;
-    m_geometry_read_deferred_transaction = StyleEngineFFI::style_engine_has_deferred_geometry_transaction(m_render_document->host(), &read);
+    set_geometry_read_deferred_transaction(StyleEngineFFI::style_engine_has_deferred_geometry_transaction(m_render_document->host(), &read));
     return m_geometry_read_deferred_transaction;
+}
+
+void StyleEngine::set_geometry_read_deferred_transaction(bool value) const
+{
+    m_geometry_read_deferred_transaction = value;
+    // NB: libweb_rust reads from the document whether a mutation has a deferred style change event to consume.
+    if (m_style_computer)
+        m_style_computer->document().set_may_have_deferred_style_change_event(value);
 }
 
 void StyleEngine::defer_pending_transaction_for_geometry_read(Layout::BegunRead const& read)
 {
     submit_recorded_input();
-    m_geometry_read_deferred_transaction = true;
+    set_geometry_read_deferred_transaction(true);
     StyleEngineFFI::style_engine_defer_pending_transaction_for_geometry_read(m_render_document->host(), &read);
 }
 

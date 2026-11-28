@@ -659,35 +659,6 @@ void Node::insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_
 }
 
 // https://dom.spec.whatwg.org/#concept-node-insert
-static void run_post_connection_steps(ReadonlySpan<GC::Ref<Node>> nodes)
-{
-    // 10. Let staticNodeList be a list of nodes, initially « ».
-    // NOTE: We collect all nodes before calling the post-connection steps on any one of them, instead of calling the
-    //       post-connection steps while we’re traversing the node tree. This is because the post-connection steps can
-    //       modify the tree’s structure, making live traversal unsafe, possibly leading to the post-connection steps
-    //       being called multiple times on the same node.
-    GC::RootVector<GC::Ref<Node>, 1> static_node_list;
-
-    // 11. For each node of nodes, in tree order:
-    for (auto& node : nodes) {
-        // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
-        //    order: append inclusiveDescendant to staticNodeList.
-        // OPTIMIZATION: The post-connection steps of a node whose class has none do nothing, so only nodes with some
-        //               are collected.
-        node->for_each_shadow_including_inclusive_descendant([&static_node_list](Node& inclusive_descendant) {
-            if (inclusive_descendant.has_post_connection_steps())
-                static_node_list.append(inclusive_descendant);
-            return TraversalDecision::Continue;
-        });
-    }
-
-    // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
-    for (auto& node : static_node_list) {
-        if (node->is_connected())
-            node->post_connection();
-    }
-}
-
 // https://dom.spec.whatwg.org/#concept-node-insert
 void Node::parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child)
 {
@@ -3262,24 +3233,21 @@ static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == siz
 class RustDOMHooks {
 public:
     // https://dom.spec.whatwg.org/#concept-node-insert
-    template<RustFFI::InsertionKind kind>
-    static void begin_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>>)
+    // NB: The parser's insertions leave this out, see RustFFI::InsertionKind::Parser.
+    static void begin_insertion(Node* parent, Node* node)
     {
         auto& document = parent->document();
 
-        // NB: The parser's insertions leave these out, see RustFFI::InsertionKind::Parser.
-        if constexpr (kind == RustFFI::InsertionKind::Dom) {
-            // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
-            if (auto history = document.editing_history_if_exists())
-                history->notify_dom_mutation();
+        // NB: Mutations during a recorded editing command must go through the Editing proxy functions.
+        if (auto history = document.editing_history_if_exists())
+            history->notify_dom_mutation();
 
-            // OPTIMIZATION: Geometry reads defer replayable selector facts, but a tree mutation changes
-            //               authoritative relationships. Consume that style-change boundary while the old
-            //               tree is still intact.
-            document.flush_deferred_style_change_event();
-            if (node && &node->document() != &document)
-                node->document().flush_deferred_style_change_event();
-        }
+        // OPTIMIZATION: Geometry reads defer replayable selector facts, but a tree mutation changes
+        //               authoritative relationships. Consume that style-change boundary while the old
+        //               tree is still intact.
+        document.flush_deferred_style_change_event();
+        if (node && &node->document() != &document)
+            node->document().flush_deferred_style_change_event();
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -3384,16 +3352,25 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
-    template<RustFFI::InsertionKind kind>
-    static void finish_insertion(ReadonlySpan<GC::Ref<Node>> nodes, bool should_run_post_connection_steps)
+    static void run_post_connection_steps(ReadonlySpan<GC::Ref<Node>> nodes)
     {
-        if (should_run_post_connection_steps)
-            run_post_connection_steps(nodes);
+        // NB: libweb_rust collected staticNodeList, of the nodes whose class has post-connection steps, in memory the
+        //     heap does not scan, see Rust/src/dom/insert.rs.
+        GC::RootVector<GC::Ref<Node>, 1> static_node_list;
+        static_node_list.ensure_capacity(nodes.size());
+        for (auto node : nodes)
+            static_node_list.unchecked_append(node);
 
-        // NB: The parser's insertions leave the list numbering alone, see RustFFI::InsertionKind::Parser.
-        if constexpr (kind == RustFFI::InsertionKind::Parser)
-            return;
+        // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
+        for (auto& node : static_node_list) {
+            if (node->is_connected())
+                node->post_connection();
+        }
+    }
 
+    // NB: The parser's insertions leave the list numbering alone, see RustFFI::InsertionKind::Parser.
+    static void schedule_list_item_renumbering(ReadonlySpan<GC::Ref<Node>> nodes)
+    {
         // AD-HOC: An inserted list item can renumber the list-item counter for its list owner's whole list.
         //         Appending to a forward counter does not change any existing counter value.
         for (auto& inserted_node : nodes) {
@@ -3806,16 +3783,17 @@ public:
 
 template<RustFFI::InsertionKind kind>
 static constexpr RustFFI::InsertionHooks s_rust_insertion_hooks {
-    .begin_insertion = RustDOMHooks::begin_insertion<kind>,
     .inserted_into_children = RustDOMHooks::inserted_into_children<kind>,
     .run_insertion_steps = RustDOMHooks::run_insertion_steps<kind>,
     .end_insertion = RustDOMHooks::end_insertion<kind>,
-    .finish_insertion = RustDOMHooks::finish_insertion<kind>,
 };
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
+    .begin_insertion = RustDOMHooks::begin_insertion,
+    .run_post_connection_steps = RustDOMHooks::run_post_connection_steps,
+    .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
     .end_removing_all_children = RustDOMHooks::end_removing_all_children,
     .prepare_removal = RustDOMHooks::prepare_removal,
