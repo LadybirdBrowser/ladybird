@@ -415,57 +415,26 @@ Utf16String Node::descendant_text_content() const
 // https://dom.spec.whatwg.org/#dom-node-textcontent
 Optional<Utf16String> Node::text_content() const
 {
-    // The textContent getter steps are to return the following, switching on the interface this implements:
-
-    // If DocumentFragment or Element, return the descendant text content of this.
-    if (is<DocumentFragment>(this) || is<Element>(this))
-        return descendant_text_content();
-
-    // If CharacterData, return this’s data.
-    if (auto const* character_data = as_if<CharacterData>(*this))
-        return character_data->data();
-
-    // If Attr node, return this's value.
-    if (auto const* attribute = as_if<Attr>(*this))
-        return attribute->value();
-
-    // Otherwise, return null
+    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
+    if (auto raw = RustFFI::rust_dom_text_content(this))
+        return Utf16String::adopt_raw(raw);
     return {};
 }
 
 // https://dom.spec.whatwg.org/#ref-for-dom-node-textcontent%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& maybe_content)
 {
-    // The textContent setter steps are to, if the given value is null, act as if it was the empty string instead,
-    // and then do as described below, switching on the interface this implements:
-    auto content = maybe_content.has_value() ? maybe_content->utf16_view() : u""sv;
-
-    // If DocumentFragment or Element, string replace all with the given value within this.
-    if (is<DocumentFragment>(this) || is<Element>(this)) {
-        // OPTIMIZATION: Replacing nothing with nothing is a no-op. Avoid all invalidation in this case.
-        if (!first_child() && content.is_empty()) {
-            return {};
-        }
-        string_replace_all(content);
-    }
-
-    // If CharacterData, replace data with node this, offset 0, count this’s length, and data the given value.
-    else if (auto* character_data = as_if<CharacterData>(*this)) {
-        TRY(character_data->replace_data(0, character_data->length_in_utf16_code_units(), content));
-    }
-
     // If Attr, set an existing attribute value with this and the given value.
-    else if (auto* attribute = as_if<Attr>(*this)) {
-        TRY(attribute->set_value(content));
+    if (auto* attribute = as_if<Attr>(*this)) {
+        TRY(attribute->set_value(maybe_content.value_or({})));
+        bump_dom_tree_version();
+        return {};
     }
 
-    // Otherwise, do nothing.
-
-    // NB: Each child that left or arrived with a box marked the layout tree build for it, and new data marked its text
-    //     box. A mark on the node itself would have the build replace its box, which a box that lays out alone does not
-    //     survive: the whole document would lay out again.
-
-    bump_dom_tree_version();
+    // NB: libweb_rust runs the setter steps for the other interfaces, see Rust/src/dom/node_interface.rs, with the
+    //     nodes that replacing all collects rooted by the list.
+    RootedNodeList nodes;
+    RustFFI::rust_dom_set_text_content(this, maybe_content.has_value() ? maybe_content->raw_identity() : 0, &nodes.core());
     return {};
 }
 
@@ -513,38 +482,21 @@ WebIDL::ExceptionOr<void> Node::normalize()
 // https://dom.spec.whatwg.org/#dom-node-nodevalue
 Optional<Utf16String> Node::node_value() const
 {
-    // The nodeValue getter steps are to return the following, switching on the interface this implements:
-
-    // If Attr, return this’s value.
-    if (auto* attr = as_if<Attr>(this)) {
-        return attr->value();
-    }
-
-    // If CharacterData, return this’s data.
-    if (auto* character_data = as_if<CharacterData>(this)) {
-        return character_data->data();
-    }
-
-    // Otherwise, return null.
+    // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
+    if (auto raw = RustFFI::rust_dom_node_value(this))
+        return Utf16String::adopt_raw(raw);
     return {};
 }
 
 // https://dom.spec.whatwg.org/#ref-for-dom-node-nodevalue%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_node_value(Optional<Utf16String> const& maybe_value)
 {
-    // The nodeValue setter steps are to, if the given value is null, act as if it was the empty string instead,
-    // and then do as described below, switching on the interface this implements:
-    auto value = maybe_value.has_value() ? maybe_value->utf16_view() : u""sv;
-
     // If Attr, set an existing attribute value with this and the given value.
-    if (auto* attr = as_if<Attr>(this)) {
-        TRY(attr->set_value(value));
-    } else if (auto* character_data = as_if<CharacterData>(this)) {
-        // If CharacterData, replace data with node this, offset 0, count this’s length, and data the given value.
-        character_data->set_data(value);
-    }
+    if (auto* attr = as_if<Attr>(this))
+        return attr->set_value(maybe_value.value_or({}));
 
-    // Otherwise, do nothing.
+    // NB: libweb_rust runs the setter steps for the other interfaces, see Rust/src/dom/node_interface.rs.
+    RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0);
     return {};
 }
 
@@ -2074,26 +2026,16 @@ void Node::replace_all(GC::RootVector<GC::Ref<Node>> added_nodes)
 
 void Node::string_replace_all(Utf16View string)
 {
-    GC::Ptr<Node> node;
-
-    if (!string.is_empty())
-        node = Text::create(document(), Utf16String::from_utf16(string));
-
-    replace_all(node);
+    string_replace_all(Utf16String::from_utf16(string));
 }
 
 // https://dom.spec.whatwg.org/#string-replace-all
 void Node::string_replace_all(Utf16String string)
 {
-    // 1. Let node be null.
-    GC::Ptr<Node> node;
-
-    // 2. If string is not the empty string, then set node to a new Text node whose data is string and node document is parent’s node document.
-    if (!string.is_empty())
-        node = Text::create(document(), move(string));
-
-    // 3. Replace all with node within parent.
-    replace_all(node);
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/node_interface.rs, with the nodes that replacing all collects
+    //     rooted by the list.
+    RootedNodeList nodes;
+    RustFFI::rust_dom_string_replace_all(this, string.raw_identity(), &nodes.core());
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps

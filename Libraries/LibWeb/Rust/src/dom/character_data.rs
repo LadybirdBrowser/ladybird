@@ -83,7 +83,7 @@ fn units_length(units: &Utf16StringUnits<'_>) -> usize {
 /// https://dom.spec.whatwg.org/#concept-cd-replace
 /// Answers false where it throws an "IndexSizeError" DOMException. `data_string` is a string with the code units of
 /// `data`, where the caller has one, which a replacement of the whole data shares.
-fn replace_data(
+pub(super) fn replace_data(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     offset: usize,
