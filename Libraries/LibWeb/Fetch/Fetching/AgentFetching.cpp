@@ -464,9 +464,7 @@ void populate_request_from_client(Infrastructure::Request& request, Optional<HTM
 
 GC::Ref<Infrastructure::FetchController> fetch_controller_of(Infrastructure::FetchParams const& fetch_params)
 {
-    auto const& registry = fetch_params.controller_registry();
-    VERIFY(registry);
-    auto controller = registry->find(fetch_params.controller_token());
+    auto controller = HTML::surrounding_agent().fetch_controller_registry.find(fetch_params.controller_token());
     VERIFY(controller);
     return *controller;
 }
@@ -491,11 +489,10 @@ static void continue_main_fetch_in_parallel(Infrastructure::FetchParams const& f
         return;
     }
 
-    VERIFY(fetch_params.controller_registry());
-    auto& controller_registry = *fetch_params.controller_registry();
+    auto& agent = HTML::surrounding_agent();
     auto fetch_id = Infrastructure::FetchControllerRegistry::next_fetch_id();
-    controller_registry.root_fetch(fetch_id, controller);
-    auto& fetch_executor = *HTML::surrounding_agent().fetch_executor;
+    agent.fetch_controller_registry.root_fetch(fetch_id, controller);
+    auto& fetch_executor = *agent.fetch_executor;
     controller->set_started_fetch(fetch_id, fetch_executor);
     controller->set_observed_request(observed_request(request, fetch_params.timing_info()));
     auto start_fetch_input = fetch_params.start_fetch_input(fetch_id, response, make<FetchEventSink>(*controller), PageNetworkLoader::create(controller->page()));
