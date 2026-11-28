@@ -199,6 +199,33 @@ static FcPattern* fallback_pattern(FcConfig* config, u16 weight, u16 width, u8 s
     return pattern;
 }
 
+// A font of the configuration and the code points it has.
+struct SystemFont {
+    FcPattern* pattern { nullptr };
+    FcCharSet* char_set { nullptr };
+};
+
+// NB: The caller holds the fontconfig mutex.
+static Vector<SystemFont> const& system_fonts(FcConfig* config)
+{
+    // The configuration never changes once loaded, so neither do its fonts. Looking a font's charset up walks all of
+    // its properties, which costs more than testing the charset, so it is looked up once here.
+    static NeverDestroyed<Vector<SystemFont>> fonts;
+    static bool loaded = false;
+    if (loaded)
+        return *fonts;
+    loaded = true;
+    for (auto set_name : { FcSetSystem, FcSetApplication }) {
+        auto* set = FcConfigGetFonts(config, set_name);
+        for (int i = 0; set && i < set->nfont; ++i) {
+            FcCharSet* char_set = nullptr;
+            if (FcPatternGetCharSet(set->fonts[i], FC_CHARSET, 0, &char_set) == FcResultMatch)
+                fonts->append({ set->fonts[i], char_set });
+        }
+    }
+    return *fonts;
+}
+
 static Optional<SystemFontMatch> loadable_match(Optional<MatchedFile> const& file)
 {
     if (!file.has_value())
@@ -244,14 +271,11 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
     {
         MutexLocker locker(fontconfig_mutex());
         pattern = fallback_pattern(config, weight, width, slope, language);
-        for (auto set_name : { FcSetSystem, FcSetApplication }) {
-            auto* fonts = FcConfigGetFonts(config, set_name);
-            for (int i = 0; fonts && i < fonts->nfont; ++i) {
-                if (!covers_code_point(fonts->fonts[i]))
-                    continue;
-                FcPatternReference(fonts->fonts[i]);
-                FcFontSetAdd(candidates.get(), fonts->fonts[i]);
-            }
+        for (auto const& font : system_fonts(config)) {
+            if (!FcCharSetHasChar(font.char_set, code_point))
+                continue;
+            FcPatternReference(font.pattern);
+            FcFontSetAdd(candidates.get(), font.pattern);
         }
         if (candidates.get()->nfont == 0)
             return {};
