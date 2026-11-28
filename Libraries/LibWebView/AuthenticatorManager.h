@@ -99,6 +99,9 @@ public:
     };
     // Whether this platform has a built-in authenticator that keeps passkeys.
     bool has_platform_passkeys();
+    // Lets the platform open what keeps the passkeys, which can ask the user, before the passkeys are read. The
+    // answer can come before the call returns.
+    void open_platform_passkeys(Function<void()> on_done);
     Optional<Vector<StoredPasskey>> platform_passkeys();
     // Whether the passkey is gone, from the platform too.
     bool remove_platform_passkey(StringView id);
@@ -146,10 +149,15 @@ private:
     ErrorOr<JsonValue, String> remove_credential(Authenticator&, JsonObject const& parameters);
     ErrorOr<JsonValue, String> set_user_verified(Authenticator&, JsonObject const& parameters);
 
+    // The parts of the ceremonies that come after the platform opened what keeps the credentials.
+    void make_credential_with_user(Caller, Web::WebAuthentication::MakeCredentialRequest, UserInterface, Function<void(Web::WebAuthentication::MakeCredentialResult)> on_complete);
+    void get_assertion_with_user(Caller, Web::WebAuthentication::GetAssertionRequest, UserInterface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete);
     // NB: With a user interface, the user can turn to a security key when the platform does not verify them.
     Web::WebAuthentication::MakeCredentialResult make_credential_with_platform_authenticator(Caller const&, Web::WebAuthentication::MakeCredentialRequest const&);
     void make_credential_with_security_key(Caller, Web::WebAuthentication::MakeCredentialRequest, UserInterface, Function<void(Web::WebAuthentication::MakeCredentialResult)> on_complete);
     void get_assertion_with_security_key(Caller, Web::WebAuthentication::GetAssertionRequest, UserInterface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete);
+    // Asks the user how to go on when the platform has passkeys and did not give them.
+    void ask_about_passkeys_not_read(Caller, Web::WebAuthentication::GetAssertionRequest, UserInterface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete);
 
     // A ceremony that waits for the user to touch a security key. A view has one at most.
     struct SecurityKeyCeremony {

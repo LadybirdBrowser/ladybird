@@ -125,6 +125,31 @@ static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question que
     });
 }
 
+// Lets the backend open what keeps its credentials, and goes on after that. A page that takes its request back does
+// not wait for the user.
+static void open_storage_then(PlatformAuthenticatorBackend& backend, PlatformAuthenticatorBackend::StorageOpener opener, NonnullRefPtr<AuthenticatorManager::CeremonyCancellation> cancellation, Function<void()> then)
+{
+    struct Wait : public RefCounted<Wait> {
+        bool is_over { false };
+    };
+    auto wait = make_ref_counted<Wait>();
+    auto request_id = backend.open_storage(opener, [wait, cancellation, then = move(then)] mutable {
+        // NB: Nothing else of the ceremony waits while the storage opens.
+        cancellation->on_cancel = nullptr;
+        wait->is_over = true;
+        then();
+    });
+    // NB: The answer can be there already, and then the ceremony went on and has its own way to be stopped.
+    if (wait->is_over)
+        return;
+    // NB: A request that was taken back before the wait started has nobody left to stop the wait.
+    if (cancellation->is_cancelled()) {
+        backend.cancel_open_storage(request_id);
+        return;
+    }
+    cancellation->on_cancel = [&backend, request_id] { backend.cancel_open_storage(request_id); };
+}
+
 static void verify_user_with_platform(NonnullRefPtr<CeremonyWithUser> ceremony)
 {
     // NB: A backend that verifies the user with a PIN asks for it where the ceremony asks the user.
@@ -176,7 +201,19 @@ static void do_step(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::FfiFlowStep s
         //     of the ceremony.
         if (after_answer == AfterAnswer::Yes && !ceremony->backend->verifies_user_with_pin() && ceremony->user_interface.dismiss_passkey_prompt)
             ceremony->user_interface.dismiss_passkey_prompt();
-        verify_user_with_platform(ceremony);
+        if (after_answer == AfterAnswer::No) {
+            verify_user_with_platform(ceremony);
+            return;
+        }
+        // NB: The user chose this, so the platform can ask them again to open what keeps the credentials, which
+        //     they did not do when the ceremony started.
+        open_storage_then(*ceremony->backend, PlatformAuthenticatorBackend::StorageOpener::User, *ceremony->cancellation, [ceremony] {
+            if (ceremony->cancellation->is_cancelled()) {
+                do_step(ceremony, FFI::webview_flow_was_cancelled(&ceremony->flow));
+                return;
+            }
+            verify_user_with_platform(ceremony);
+        });
     };
     if (after_answer == AfterAnswer::No) {
         go_on();
@@ -205,7 +242,7 @@ static FFI::Means means_for(PlatformAuthenticatorBackend* backend, bool can_use_
 {
     bool can_ask_user = !!user_interface.choose;
     return {
-        .can_verify_user_with_platform = backend && backend->can_verify_user(),
+        .can_verify_user_with_platform = backend && can_ask_user_to_verify(*backend, user_interface) && backend->can_verify_user(),
         .can_use_security_keys = can_use_security_keys,
         .can_ask_user = can_ask_user,
         .is_security_key_connected = can_use_security_keys && can_ask_user && SecurityKeySession::is_any_key_connected(),
@@ -592,6 +629,33 @@ void AuthenticatorManager::make_credential(Caller caller, Web::WebAuthentication
     };
 
     auto* backend = platform_backend();
+    // NB: The platform can ask the user to open what keeps the credentials, and the ceremony goes on after that.
+    //     Nothing is opened for a request that the built-in authenticator cannot answer, so the user is not asked
+    //     about a keyring that the ceremony does not use. That authenticator makes ES256 keys only.
+    bool is_for_security_key_only = request.authenticator_attachment.value_or(AuthenticatorAttachment::Platform) == AuthenticatorAttachment::CrossPlatform
+        || !request.public_key_algorithms.contains_slow(FFI::COSE_ALGORITHM_ES256);
+    bool opens_storage = backend && !is_for_security_key_only && can_ask_user_to_verify(*backend, user_interface) && backend->can_verify_user();
+    auto cancellation = caller.cancellation;
+    auto go_on = [this, caller = move(caller), request = move(request), user_interface = move(user_interface), on_complete = move(on_complete)] mutable {
+        if (caller.cancellation->is_cancelled()) {
+            on_complete(AuthenticatorError::NotAllowed);
+            return;
+        }
+        make_credential_with_user(move(caller), move(request), move(user_interface), move(on_complete));
+    };
+    if (opens_storage)
+        open_storage_then(*backend, PlatformAuthenticatorBackend::StorageOpener::Page, cancellation, move(go_on));
+    else
+        go_on();
+}
+
+void AuthenticatorManager::make_credential_with_user(Caller caller, Web::WebAuthentication::MakeCredentialRequest request, UserInterface user_interface, Function<void(Web::WebAuthentication::MakeCredentialResult)> on_complete)
+{
+    using Web::WebAuthentication::AuthenticatorAttachment;
+    using Web::WebAuthentication::MakeCredentialRequest;
+    using Web::WebAuthentication::MakeCredentialResult;
+
+    auto* backend = platform_backend();
     auto means = means_for(backend, can_use_security_keys(user_interface), user_interface);
 
     auto pending = make_ref_counted<PendingRequest<MakeCredentialRequest, MakeCredentialResult>>(move(caller), move(request), move(on_complete));
@@ -809,7 +873,45 @@ void AuthenticatorManager::get_assertion(Caller caller, Web::WebAuthentication::
     };
 
     auto* backend = platform_backend();
+    // NB: The platform can ask the user to open what keeps the credentials, and the ceremony goes on after that.
+    //     The user did not ask for a conditional request, so nothing is opened for it. Nothing is opened either
+    //     where the built-in authenticator cannot verify the user of the ceremony, or where the platform has no
+    //     passkey to find.
+    // NB: Passkeys that the platform gave already and that are not for the request need nothing opened, such as for a
+    //     request that allows the credential of a security key only.
+    bool has_no_loaded_credential_for_request = m_has_loaded_platform_credentials && m_platform_authenticator->credential_options_for(request).is_empty();
+    bool opens_storage = backend && !request.is_conditional && can_ask_user_to_verify(*backend, user_interface) && backend->can_verify_user() && !has_no_loaded_credential_for_request && backend->can_have_credentials();
+    auto cancellation = caller.cancellation;
+    auto go_on = [this, caller = move(caller), request = move(request), user_interface = move(user_interface), on_complete = move(on_complete)] mutable {
+        if (caller.cancellation->is_cancelled()) {
+            on_complete(AuthenticatorError::NotAllowed);
+            return;
+        }
+        get_assertion_with_user(move(caller), move(request), move(user_interface), move(on_complete));
+    };
+    if (opens_storage)
+        open_storage_then(*backend, PlatformAuthenticatorBackend::StorageOpener::Page, cancellation, move(go_on));
+    else
+        go_on();
+}
+
+void AuthenticatorManager::get_assertion_with_user(Caller caller, Web::WebAuthentication::GetAssertionRequest request, UserInterface user_interface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete)
+{
+    using Web::WebAuthentication::GetAssertionRequest;
+    using Web::WebAuthentication::GetAssertionResult;
+
+    auto* backend = platform_backend();
     auto means = means_for(backend, can_use_security_keys(user_interface), user_interface);
+
+    // NB: A platform that has passkeys and did not give them, such as a keyring that stayed locked, is not a platform
+    //     without a passkey for the request. The user chooses to have it opened again, or to use a security key.
+    if (means.can_verify_user_with_platform && means.can_ask_user && !request.is_conditional) {
+        platform_authenticator();
+        if (!m_has_loaded_platform_credentials && backend->can_have_credentials()) {
+            ask_about_passkeys_not_read(move(caller), move(request), move(user_interface), move(on_complete));
+            return;
+        }
+    }
 
     auto pending = make_ref_counted<PendingRequest<GetAssertionRequest, GetAssertionResult>>(move(caller), move(request), move(on_complete));
     auto ceremony = make_ref_counted<CeremonyWithUser>();
@@ -900,6 +1002,57 @@ void AuthenticatorManager::get_assertion(Caller caller, Web::WebAuthentication::
 
     auto step = FFI::webview_flow_for_assertion(&means, pending->request.is_conditional, static_cast<u32>(ceremony->accounts.size()), &ceremony->flow);
     do_step(move(ceremony), step);
+}
+
+void AuthenticatorManager::ask_about_passkeys_not_read(Caller caller, Web::WebAuthentication::GetAssertionRequest request, UserInterface user_interface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete)
+{
+    using Web::WebAuthentication::GetAssertionRequest;
+    using Web::WebAuthentication::GetAssertionResult;
+
+    struct Pending : public RefCounted<Pending> {
+        Pending(Caller caller, GetAssertionRequest request, UserInterface user_interface, Function<void(GetAssertionResult)> on_complete)
+            : caller(move(caller))
+            , request(move(request))
+            , user_interface(move(user_interface))
+            , on_complete(move(on_complete))
+        {
+        }
+
+        Caller caller;
+        GetAssertionRequest request;
+        UserInterface user_interface;
+        Function<void(GetAssertionResult)> on_complete;
+    };
+    auto pending = make_ref_counted<Pending>(move(caller), move(request), move(user_interface), move(on_complete));
+
+    Vector<Utf16String> options;
+    options.append("Try again"_utf16);
+    bool offers_security_key = can_use_security_keys(pending->user_interface);
+    if (offers_security_key)
+        options.append("Use a security key"_utf16);
+
+    pending->user_interface.choose(PasskeyChoiceKind::PasskeysNotRead, pending->request.rp_id, options, [this, pending, offers_security_key](Optional<u32> answer) {
+        // NB: The answer is a call from the user interface that the next step takes, so that step starts after the call.
+        Core::EventLoop::current().deferred_invoke([this, pending, offers_security_key, answer] {
+            // NB: The page can take the request back while the user chooses.
+            if (!answer.has_value() || pending->caller.cancellation->is_cancelled()) {
+                pending->on_complete(AuthenticatorError::NotAllowed);
+                return;
+            }
+            if (*answer == 1 && offers_security_key) {
+                get_assertion_with_security_key(move(pending->caller), move(pending->request), move(pending->user_interface), move(pending->on_complete));
+                return;
+            }
+            auto cancellation = pending->caller.cancellation;
+            open_storage_then(*platform_backend(), PlatformAuthenticatorBackend::StorageOpener::User, cancellation, [this, pending] {
+                if (pending->caller.cancellation->is_cancelled()) {
+                    pending->on_complete(AuthenticatorError::NotAllowed);
+                    return;
+                }
+                get_assertion_with_user(move(pending->caller), move(pending->request), move(pending->user_interface), move(pending->on_complete));
+            });
+        });
+    });
 }
 
 void AuthenticatorManager::get_assertion_with_security_key(Caller caller, Web::WebAuthentication::GetAssertionRequest request, UserInterface user_interface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete)
@@ -1008,7 +1161,16 @@ void AuthenticatorManager::run_security_key_get_assertion(NonnullRefPtr<Security
 
 bool AuthenticatorManager::has_platform_passkeys()
 {
-    return platform_backend() != nullptr;
+    auto* backend = platform_backend();
+    return backend && backend->can_keep_credentials();
+}
+
+void AuthenticatorManager::open_platform_passkeys(Function<void()> on_done)
+{
+    if (auto* backend = platform_backend())
+        backend->open_storage(PlatformAuthenticatorBackend::StorageOpener::User, move(on_done));
+    else
+        on_done();
 }
 
 Optional<Vector<AuthenticatorManager::StoredPasskey>> AuthenticatorManager::platform_passkeys()

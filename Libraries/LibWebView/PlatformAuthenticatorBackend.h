@@ -50,6 +50,30 @@ public:
     // verified.
     virtual void cancel_user_verification(u64 user_verification_id) = 0;
 
+    // Who wants what keeps the credentials to be open.
+    // NB: A page can ask again and again, so a backend can keep an answer of the user for the next page for a time.
+    enum class StorageOpener : u8 {
+        Page,
+        User,
+    };
+    // Opens what keeps the credentials for the calls below, which can ask the user, such as for the password of a
+    // keyring that is locked. The calls below do not ask the user, and fail where they would have to.
+    // NB: The answer can come before the call returns, and it comes also when nothing was opened.
+    //     The result is the ID of the request, to take it back with.
+    virtual u64 open_storage(StorageOpener, Function<void()> on_done)
+    {
+        on_done();
+        return 0;
+    }
+    // Stops the wait of the request if it still waits, which then gets its answer. What the user was asked for the
+    // request can stay with the user.
+    virtual void cancel_open_storage(u64) { }
+    // Whether the platform has a place to keep credentials in.
+    virtual bool can_keep_credentials() { return true; }
+    // Whether the platform can have a credential at the moment, which it can say also while what keeps the
+    // credentials is not open. Nobody is asked to open a storage that has none for a request that only reads.
+    virtual bool can_have_credentials() { return true; }
+
     // The credentials that the platform keeps, or nothing when it could not read them.
     virtual Optional<Vector<PublicKeyCredentialSource>> load_credentials() = 0;
     virtual bool store_credential(PublicKeyCredentialSource const&) = 0;
