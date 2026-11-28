@@ -452,6 +452,15 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
 }
 
+bool CompositorConnection::rasterize_element(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
+{
+    if (!can_send_message_to_compositor())
+        return false;
+
+    auto token = m_next_rasterization_token++;
+    return did_rasterize(Layout::RustFFI::render_state_rasterize_element(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document_host, &read, viewport, inputs, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, target, &size, &point_in_raster));
+}
+
 bool CompositorConnection::did_rasterize(Layout::RustFFI::RasterizationOutcome outcome)
 {
     switch (outcome) {

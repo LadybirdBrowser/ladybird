@@ -765,6 +765,8 @@ pub struct ReplaySelection<'a> {
     /// The node whose subtree the replay draws in its own coordinates, for rasters of a space whose anchor the
     /// compositor animates.
     pub raster_root: Option<RasterRoot>,
+    /// Whether nothing applies the effects and clips the replay leaves to the compositor, so that they cull nothing.
+    pub composites_nothing_left_out: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -808,19 +810,19 @@ fn effects_and_clips_left_to_composite_around(
     let Some(composited_effect) = composited_effect else {
         return (Vec::new(), Vec::new());
     };
-    let mut effects_left_to_composite = vec![false; tree.effect_nodes.len()];
-    let mut effect = composited_effect;
-    while !effect.is_none() {
-        effects_left_to_composite[effect.0 as usize] = true;
-        effect = tree.effect_nodes[effect.0 as usize].parent;
-    }
-    let mut clips_left_to_composite = vec![false; tree.clip_nodes.len()];
-    let mut clip = effect_clips.output_clip(composited_effect);
-    while !clip.is_none() {
-        clips_left_to_composite[clip.0 as usize] = true;
-        clip = tree.clip_nodes[clip.0 as usize].parent;
-    }
-    (effects_left_to_composite, clips_left_to_composite)
+    (
+        tree.effects_at_and_above(composited_effect),
+        tree.clips_at_and_above(effect_clips.output_clip(composited_effect)),
+    )
+}
+
+fn clip_is_left_to_composite(
+    clips_left_to_composite: Option<&[bool]>,
+    clips_left_to_composite_around_composited_effect: &[bool],
+    clip: ClipNodeIndex,
+) -> bool {
+    let is_marked = |clips: &[bool]| clips.get(clip.0 as usize).copied().unwrap_or(false);
+    clips_left_to_composite.is_some_and(is_marked) || is_marked(clips_left_to_composite_around_composited_effect)
 }
 
 fn replay_clip_of(clip: &crate::visual_context::ClipData) -> ReplayClip {
@@ -945,14 +947,11 @@ fn enclosing_int_rect_if_representable(rect: FloatRect) -> Option<IntRect> {
 
 impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     fn clip_is_left_to_composite(&self, clip: ClipNodeIndex) -> bool {
-        self.selection
-            .clips_left_to_composite
-            .is_some_and(|clips| clips.get(clip.0 as usize).copied().unwrap_or(false))
-            || self
-                .clips_left_to_composite_around_composited_effect
-                .get(clip.0 as usize)
-                .copied()
-                .unwrap_or(false)
+        clip_is_left_to_composite(
+            self.selection.clips_left_to_composite,
+            &self.clips_left_to_composite_around_composited_effect,
+            clip,
+        )
     }
 
     // Under dynamic MSAA, Skia rasters some content, such as antialiased rounded rects, differently into a layer than
@@ -1619,9 +1618,22 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
         let replay_base_matrix = painter.canvas_matrix();
         let effect_clips = display_list.effect_clip_plan(tree);
         let mut scratch = take_replay_scratch_storage();
-        tree.fill_culling_scratch(&mut scratch.culling);
         let (effects_left_to_composite, clips_left_to_composite) =
             effects_and_clips_left_to_composite_around(tree, effect_clips, selection.composited_effect);
+        if selection.composites_nothing_left_out {
+            tree.fill_culling_scratch_leaving_out(
+                &mut scratch.culling,
+                |clip| clip_is_left_to_composite(selection.clips_left_to_composite, &clips_left_to_composite, clip),
+                |effect| {
+                    effects_left_to_composite
+                        .get(effect.0 as usize)
+                        .copied()
+                        .unwrap_or(false)
+                },
+            );
+        } else {
+            tree.fill_culling_scratch(&mut scratch.culling);
+        }
         let mut driver = ReplayDriver {
             tree,
             display_list,
@@ -3184,6 +3196,36 @@ mod tests {
             &mut painter,
         );
         assert_eq!(painter.backdrop_base_colors, vec![white, Color::TRANSPARENT]);
+    }
+
+    #[test]
+    fn a_replay_that_composites_nothing_left_out_is_not_culled_by_an_empty_clip_it_leaves_out() {
+        let mut tree = identity_tree();
+        let empty_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 0.0, 0.0));
+        let context = ContextRef {
+            clip: empty_clip,
+            ..ContextRef::default()
+        };
+        let list = list_of_runs(&[run(VISUAL_VIEWPORT_NODE_INDEX, context, visible_bounds())]);
+        let clips_left_out = [true];
+        let replays_the_run = |composites_nothing_left_out| {
+            let mut painter = RecordingPainter::new();
+            replay_display_list(
+                &tree,
+                &list,
+                Color::TRANSPARENT,
+                &ReplayFrame::unscrolled(0),
+                ReplaySelection {
+                    clips_left_to_composite: Some(&clips_left_out),
+                    composites_nothing_left_out,
+                    ..ReplaySelection::default()
+                },
+                &mut painter,
+            );
+            painter.events.iter().any(|event| matches!(event, PainterEvent::Run(_)))
+        };
+        assert!(!replays_the_run(false));
+        assert!(replays_the_run(true));
     }
 
     #[test]

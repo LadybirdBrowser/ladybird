@@ -17,7 +17,7 @@ use crate::raster_host::SharedMemory;
 use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::display_list::replay::{ReplayFrame, ReplaySelection, replay_display_list};
+use libcompositing_rust::display_list::replay::{ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list};
 use libcompositing_rust::display_list::storage::DisplayListStorage;
 use libcompositing_rust::display_list::window::RecordedWindow;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
@@ -262,11 +262,40 @@ impl MessagesFromWebContent<'_> {
             }
         };
         let tree = message.visual_context_tree;
+        let scroll_offsets = message.scroll_offsets;
+        if !scroll_offsets
+            .iter()
+            .all(|offset| offset.x.is_finite() && offset.y.is_finite())
+        {
+            raster.discard_staged_rasterization(client, token);
+            return Err(Misbehavior(
+                "WebContent asked to rasterize a display list with scroll offsets that are not finite",
+            ));
+        }
         if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch
             || !tree.display_list_references_only_live_nodes(storage.runs())
         {
             return not_rasterized("Display list does not match its visual context tree");
         }
+        if let Some(inside_context) = message.inside_context {
+            if !inside_context.is_valid_under(&tree) {
+                raster.discard_staged_rasterization(client, token);
+                return Err(Misbehavior(
+                    "WebContent asked to rasterize what a display list draws inside a context its tree does not hold",
+                ));
+            }
+            if inside_context.composited_effect().is_some_and(|effect| {
+                storage
+                    .effect_clip_plan(&tree)
+                    .output_clip_if_participating(effect)
+                    .is_none()
+            }) {
+                return not_rasterized("Display list draws nothing inside the context to rasterize");
+            }
+        }
+        let inside_context = message
+            .inside_context
+            .map(|inside_context| (inside_context, inside_context.clips_left_to_composite(&tree)));
         let summary = storage.summary();
         let mut image_frame_ids = summary.image_frame_ids.clone();
         tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
@@ -275,15 +304,18 @@ impl MessagesFromWebContent<'_> {
         }
         let time_ns = self.now.nanoseconds();
         let success = raster.rasterize_staged(client, token, |painter| {
-            let frame = ReplayFrame::unscrolled(time_ns);
-            replay_display_list(
-                &tree,
-                &storage,
-                properties.root_group_color,
-                &frame,
-                ReplaySelection::default(),
-                painter,
-            );
+            let frame = ReplayFrame {
+                scroll_offsets: &scroll_offsets,
+                ..ReplayFrame::unscrolled(time_ns)
+            };
+            let selection = match &inside_context {
+                Some((inside_context, clips_left_to_composite)) => {
+                    painter.set_matrix(&inside_context.canvas_matrix());
+                    inside_context.replay_selection(clips_left_to_composite)
+                }
+                None => ReplaySelection::default(),
+            };
+            replay_display_list(&tree, &storage, properties.root_group_color, &frame, selection, painter);
         });
         Ok(success)
     }

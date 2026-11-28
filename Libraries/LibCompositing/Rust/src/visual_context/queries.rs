@@ -92,6 +92,17 @@ impl TreeCullingScratch {
 
 impl VisualContextTree {
     pub fn fill_culling_scratch(&self, scratch: &mut TreeCullingScratch) {
+        self.fill_culling_scratch_leaving_out(scratch, |_| false, |_| false);
+    }
+
+    /// As `fill_culling_scratch`, for a replay that leaves out the clips and effects `clip_is_left_out` and
+    /// `effect_is_left_out` hold for, which cull nothing.
+    pub fn fill_culling_scratch_leaving_out(
+        &self,
+        scratch: &mut TreeCullingScratch,
+        clip_is_left_out: impl Fn(ClipNodeIndex) -> bool,
+        effect_is_left_out: impl Fn(EffectNodeIndex) -> bool,
+    ) {
         scratch.clear();
         scratch.clip_depths.resize(self.clip_nodes.len(), 0);
         scratch
@@ -108,14 +119,38 @@ impl VisualContextTree {
                 )
             };
             scratch.clip_depths[index] = parent_depth + 1;
-            scratch.clip_has_empty_effective_clip[index] = node.clips_everything || parent_is_empty;
+            scratch.clip_has_empty_effective_clip[index] =
+                (node.clips_everything && !clip_is_left_out(ClipNodeIndex(index as u32))) || parent_is_empty;
         });
         scratch.effect_culls_everything.resize(self.effect_nodes.len(), false);
         self.visit_effect_nodes_parents_first(|index| {
             let node = &self.effect_nodes[index];
             let parent_culls = !node.parent.is_none() && scratch.effect_culls_everything[node.parent.0 as usize];
-            scratch.effect_culls_everything[index] = node.data.culls_everything() || parent_culls;
+            scratch.effect_culls_everything[index] =
+                (node.data.culls_everything() && !effect_is_left_out(EffectNodeIndex(index as u32))) || parent_culls;
         });
+    }
+
+    /// Per clip node, whether it is `clip` or above it.
+    pub fn clips_at_and_above(&self, clip: ClipNodeIndex) -> Vec<bool> {
+        let mut clips = vec![false; self.clip_nodes.len()];
+        let mut clip = clip;
+        while !clip.is_none() {
+            clips[clip.0 as usize] = true;
+            clip = self.clip_nodes[clip.0 as usize].parent;
+        }
+        clips
+    }
+
+    /// Per effect node, whether it is `effect` or above it.
+    pub fn effects_at_and_above(&self, effect: EffectNodeIndex) -> Vec<bool> {
+        let mut effects = vec![false; self.effect_nodes.len()];
+        let mut effect = effect;
+        while !effect.is_none() {
+            effects[effect.0 as usize] = true;
+            effect = self.effect_nodes[effect.0 as usize].parent;
+        }
+        effects
     }
 
     fn begin_hit_test_walk(

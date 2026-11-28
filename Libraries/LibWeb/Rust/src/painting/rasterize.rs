@@ -7,22 +7,28 @@
 //! Rasterizing an image into a bitmap of the host's, such as a cursor, an image bitmap or a notification icon: a display
 //! list that draws the image, which the compositor rasterizes into the bitmap.
 
+use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::paint_stage::CompositorPoster;
 use crate::painting::display_list::builder::RecordedDisplayList;
 use crate::painting::display_list::chunks::{Chunk, chunks_of};
-use crate::painting::display_list::commands::{DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId};
+use crate::painting::display_list::commands::{
+    ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
+    VISUAL_VIEWPORT_NODE_INDEX,
+};
 use crate::painting::display_list::ids::allocate_display_list_id;
 use crate::painting::display_list_resources::DisplayListResources;
 use crate::painting::force_dark::ForceDarkRole;
+use crate::painting::paint_read::{GeometryRead, PaintSource};
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
-use crate::painting::visual_context::VisualContextTree;
+use crate::painting::visual_context::{SpatialData, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
+use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::RasterizeDisplayList;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{CompositingAndBlendingOperator, FloatRect, IntSize, ScalingMode};
+use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect, IntSize, ScalingMode};
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -135,14 +141,16 @@ pub enum RasterizationOutcome {
 }
 
 /// Stages what the display list draws under `token` and has the compositor rasterize it into `target_bitmap`, against
-/// `tree`, the visual context tree it was recorded against.
+/// `tree`, the visual context tree it was recorded against, or only what it draws `inside_context`.
 #[allow(clippy::too_many_arguments)]
-fn rasterize(
+pub(crate) fn rasterize(
     connection: &CppConnection,
     poster: &CompositorPoster,
     token: u64,
     display_list: &RecordedDisplayList,
     tree: Arc<VisualContextTree>,
+    scroll_offsets: Vec<FloatPoint>,
+    inside_context: Option<RasterInsideContext>,
     root_group_color: libgfx_rust::Color,
     resources: &DisplayListResources,
     target_bitmap: *const c_void,
@@ -189,6 +197,8 @@ fn rasterize(
         token,
         display_list,
         visual_context_tree: tree,
+        scroll_offsets,
+        inside_context,
     }) {
         Some(response) if response.success => RasterizationOutcome::Rasterized,
         Some(_) => RasterizationOutcome::NotRasterized,
@@ -222,6 +232,8 @@ pub unsafe extern "C" fn render_state_rasterize_image(
         token,
         &display_list,
         Arc::new(VisualContextTree::create_identity()),
+        Vec::new(),
+        None,
         libgfx_rust::Color::TRANSPARENT,
         &resources,
         target_bitmap,
@@ -261,8 +273,79 @@ pub unsafe extern "C" fn render_state_rasterize_last_recording(
         token,
         &recording.display_list,
         tree,
+        Vec::new(),
+        None,
         recording.root_group_color,
         &recording.resources,
         target_bitmap,
     )
+}
+
+/// The outermost SVG root that contains `subtree`, or else `subtree`.
+fn isolation_root(source: &PaintSource<'_>, subtree: NodeSlotId) -> NodeSlotId {
+    std::iter::successors(source.node_parent_if_live(subtree), |&node| {
+        source.node_parent_if_live(node)
+    })
+    .filter(|&node| source.node_kind_if_live(node) == Some(NodeKind::SVGSVGBox))
+    .last()
+    .unwrap_or(subtree)
+}
+
+/// The context that `subtree` is drawn inside, around the nodes it adds for itself, in the space that the outermost SVG
+/// root containing it is drawn inside, so that the SVG transforms around it stay.
+pub(crate) fn context_around_subtree(
+    source: &PaintSource<'_>,
+    tree: &VisualContextTree,
+    subtree: NodeSlotId,
+) -> ContextRef {
+    let root = isolation_root(source, subtree);
+    let nodes_of_root = source.frame().rows.visual_context_node_handles(root);
+    let draws_in_space_of_parent = |spatial: SpatialNodeIndex| {
+        matches!(
+            tree.spatial_nodes[spatial.0 as usize].data,
+            SpatialData::BackfaceVisibility(_)
+        )
+    };
+    let mut spatial = source.paintable_data(root).accumulated_visual_context.spatial;
+    while spatial != VISUAL_VIEWPORT_NODE_INDEX
+        && (nodes_of_root.spatial.contains(&spatial) || draws_in_space_of_parent(spatial))
+    {
+        spatial = tree.spatial_nodes[spatial.0 as usize].parent;
+    }
+    let context = source.paintable_data(subtree).accumulated_visual_context;
+    let own_nodes = source.frame().rows.visual_context_node_handles(subtree);
+    let mut clip = context.clip;
+    while !clip.is_none() && own_nodes.clip_handles().any(|own| own == clip) {
+        clip = tree.clip_nodes[clip.0 as usize].parent;
+    }
+    let mut effect = context.effect;
+    while !effect.is_none() && own_nodes.effects.contains(&effect) {
+        effect = tree.effect_nodes[effect.0 as usize].parent;
+    }
+    ContextRef { spatial, clip, effect }
+}
+
+pub(crate) fn point_in_space_of_viewport_point(
+    tree: &VisualContextTree,
+    scroll_offsets: &[FloatPoint],
+    space: SpatialNodeIndex,
+    point: FloatPoint,
+) -> Option<FloatPoint> {
+    WorldTransforms::new(tree, scroll_offsets, None)
+        .bounds_in_space_of_root_rect(space, FloatRect::new(point.x, point.y, 0.0, 0.0))
+        .map(FloatRect::top_left)
+}
+
+/// Allocates the shareable `Gfx::Bitmap` of the size given that an element is rasterized into, and answers it, or null
+/// where it could not.
+#[repr(C)]
+pub struct FfiElementRasterTarget {
+    context: *mut c_void,
+    allocate: extern "C" fn(*mut c_void, IntSize) -> *const c_void,
+}
+
+impl FfiElementRasterTarget {
+    pub(crate) fn allocate(&self, size: IntSize) -> *const c_void {
+        (self.allocate)(self.context, size)
+    }
 }
