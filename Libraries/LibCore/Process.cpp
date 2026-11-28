@@ -300,7 +300,9 @@ NO_SANITIZE_ADDRESS static int spawned_child_main(void* argument)
         KernelSignalAction action {};
         if (syscall(SYS_rt_sigaction, signal_number, nullptr, &action, kernel_signal_set_size) < 0)
             continue;
-        if (action.handler == reinterpret_cast<void*>(SIG_IGN) || action.handler == reinterpret_cast<void*>(SIG_DFL))
+        // NB: Spawned programs get SIGPIPE's default action, even if we ignore it.
+        if (action.handler == reinterpret_cast<void*>(SIG_DFL)
+            || (action.handler == reinterpret_cast<void*>(SIG_IGN) && signal_number != SIGPIPE))
             continue;
         KernelSignalAction default_action {};
         default_action.handler = reinterpret_cast<void*>(SIG_DFL);
@@ -458,6 +460,13 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
             CHECK(posix_spawn_file_actions_addinherit_np(&spawn_actions, fd));
     }
 #endif
+
+    // Spawned programs get SIGPIPE's default action, even if we ignore it.
+    sigset_t default_signals;
+    sigemptyset(&default_signals);
+    sigaddset(&default_signals, SIGPIPE);
+    CHECK(posix_spawnattr_setsigdefault(&spawn_attributes, &default_signals));
+    spawn_flags |= POSIX_SPAWN_SETSIGDEF;
 
     CHECK(posix_spawnattr_setflags(&spawn_attributes, spawn_flags));
 
