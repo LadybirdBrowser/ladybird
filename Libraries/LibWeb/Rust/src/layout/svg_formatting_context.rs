@@ -2029,9 +2029,27 @@ impl<'pass> SvgFormattingContext<'pass> {
             .path(self.svg_attributes(node), self.style(node), points.as_deref())
     }
 
+    // https://svgwg.org/svg2-draft/painting.html#MarkerElement
+    fn marker_reference_point(&self, marker: Node, attributes: &FfiSvgAttributeFacts) -> FloatPoint {
+        // TODO: Resolve refX and refY. Both default to zero.
+        let reference = FloatPoint { x: 0.0, y: 0.0 };
+        let view_box = attributes.active_view_box;
+        if attributes.has_active_view_box && view_box.width > 0.0 && view_box.height > 0.0 {
+            // The reference point is interpreted as being in the coordinate system of the marker contents, after
+            // application of the ‘viewBox’ and ‘preserveAspectRatio’ attributes.
+            let viewport_transform = view_box_transform(
+                attributes.preserve_aspect_ratio_align,
+                attributes.preserve_aspect_ratio_meet_or_slice,
+                view_box,
+                self.marker_viewport_size(marker, attributes),
+            );
+            return libgfx_rust::AffineTransform::from(viewport_transform).map_point(reference);
+        }
+        reference
+    }
+
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
     fn marker_transform(&self, host: Node, marker: Node) -> libgfx_rust::AffineTransform {
-        // TODO: Place the marker's reference point (refX, refY) at the vertex.
         // TODO: Rotate the marker by its fixed orient angle.
         let attributes = self.svg_attributes(marker);
         // If 'markerUnits' equals 'strokeWidth', then the temporary new user coordinate system is the result of
@@ -2044,7 +2062,10 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
             FfiSvgMarkerUnits::UserSpaceOnUse => 1.0,
         };
-        libgfx_rust::AffineTransform::identity().scaled(scale, scale)
+        let reference = self.marker_reference_point(marker, attributes);
+        libgfx_rust::AffineTransform::identity()
+            .scaled(scale, scale)
+            .translated(-reference.x, -reference.y)
     }
 
     /// The markers placed at a shape's vertices, in its user coordinate system.
@@ -3794,10 +3815,9 @@ impl<'pass> SvgFormattingContext<'pass> {
         // published even without a viewBox so viewBox changes stay value-only for the tree. A
         // pattern's used size is its tile size, so the same computation maps its viewBox onto the
         // tile.
-        // TODO: Fit marker contents into the viewport using viewBox and preserveAspectRatio.
         let box_establishes_viewport = kind == NodeKind::SVGSVGBox
             || (kind_is_svg_graphics_box(kind) && attributes.is_fit_to_view_box)
-            || (kind == NodeKind::SVGPatternBox && attributes.is_fit_to_view_box);
+            || (matches!(kind, NodeKind::SVGPatternBox | NodeKind::SVGMarkerBox) && attributes.is_fit_to_view_box);
 
         let mut active_view_box = attributes.has_active_view_box.then_some(attributes.active_view_box);
         // https://svgwg.org/svg2-draft/coords.html#ViewBoxAttribute
