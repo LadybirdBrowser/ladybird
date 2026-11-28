@@ -42,6 +42,13 @@ fn affine_of_matrix(matrix: libgfx_rust::FloatMatrix4x4) -> AffineTransform {
     matrix.extract_2d_affine()
 }
 
+// Both spaces record in user units scaled by the device pixel ratio. That scale cancels out of the linear part.
+fn scale_affine_for_device_pixels(mut transform: AffineTransform, device_scale: f32) -> AffineTransform {
+    transform.values[4] *= device_scale;
+    transform.values[5] *= device_scale;
+    transform
+}
+
 fn transformed_rect_clip(transform: AffineTransform, rect: FloatRect, clip: &ClipData) -> PendingInlineClip {
     if transform.b() == 0.0 && transform.c() == 0.0 {
         let mapped = transform.map_rect(rect);
@@ -201,8 +208,8 @@ impl<O: Observer> PaintRecorder<'_, O> {
             AffineTransform::identity()
         };
         let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
-        content_units_transform_in_recorded_space.values[4] *= device_scale;
-        content_units_transform_in_recorded_space.values[5] *= device_scale;
+        content_units_transform_in_recorded_space =
+            scale_affine_for_device_pixels(content_units_transform_in_recorded_space, device_scale);
         let mut target_to_enclosing_space = target_to_enclosing_space;
         if self
             .source
