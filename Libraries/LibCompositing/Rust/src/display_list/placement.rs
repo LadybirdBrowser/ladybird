@@ -842,7 +842,7 @@ pub(crate) fn chain_bounds_of_clip(clip: ClipNodeIndex, bounds_by_clip: &[Option
     }
 }
 
-pub(crate) fn antialiased_reach_in_device_pixels(bounds: Option<FloatRect>) -> Reach<IntRect> {
+fn reach_within_extent_limit(bounds: Option<FloatRect>) -> Reach<FloatRect> {
     let Some(bounds) = bounds.filter(|bounds| is_finite_rect(*bounds)) else {
         return Reach::Anywhere;
     };
@@ -850,8 +850,22 @@ pub(crate) fn antialiased_reach_in_device_pixels(bounds: Option<FloatRect>) -> R
     if bounds.is_empty() {
         return Reach::Nothing;
     }
+    Reach::Within(bounds)
+}
+
+fn antialiased_reach_of(reach: Reach<FloatRect>) -> Reach<IntRect> {
     let margin = ANTIALIASING_MARGIN_IN_DEVICE_PIXELS;
-    Reach::Within(enclosing_int_rect(bounds).inflated_edges(margin, margin, margin, margin))
+    match reach {
+        Reach::Nothing => Reach::Nothing,
+        Reach::Within(bounds) => {
+            Reach::Within(enclosing_int_rect(bounds).inflated_edges(margin, margin, margin, margin))
+        }
+        Reach::Anywhere => Reach::Anywhere,
+    }
+}
+
+pub(crate) fn antialiased_reach_in_device_pixels(bounds: Option<FloatRect>) -> Reach<IntRect> {
+    antialiased_reach_of(reach_within_extent_limit(bounds))
 }
 
 /// What the geometries of every space of a tree share: the order its spatial nodes are filled in, and what it culls.
@@ -862,12 +876,30 @@ pub struct WhatEverySpaceOfTreeShares {
 
 impl WhatEverySpaceOfTreeShares {
     pub fn of(tree: &VisualContextTree) -> Rc<Self> {
+        Self::of_tree_leaving_out(tree, &[], &[])
+    }
+
+    /// As `of`, for rasters that leave out the clips and effects `clips_left_out` and `effects_left_out` mark.
+    pub(crate) fn of_tree_leaving_out(
+        tree: &VisualContextTree,
+        clips_left_out: &[bool],
+        effects_left_out: &[bool],
+    ) -> Rc<Self> {
+        let is_marked = |marks: &[bool], index: u32| marks.get(index as usize).copied().unwrap_or(false);
         let mut culling = TreeCullingScratch::default();
-        tree.fill_culling_scratch(&mut culling);
+        tree.fill_culling_scratch_leaving_out(
+            &mut culling,
+            |clip| is_marked(clips_left_out, clip.0),
+            |effect| is_marked(effects_left_out, effect.0),
+        );
         Rc::new(Self {
             spatial_dependency_order: tree.spatial_dependency_order(),
             culling,
         })
+    }
+
+    pub(crate) fn spatial_dependency_order(&self) -> &[u32] {
+        &self.spatial_dependency_order
     }
 }
 
@@ -929,6 +961,24 @@ impl RasterSpaceGeometry {
         } else {
             spaces.clips_left_to_composite(space, tree)
         };
+        Self::with_world_leaving_clips_to_composite(
+            tree,
+            raster_scroll_offsets,
+            world,
+            what_every_space_of_tree_shares,
+            clips_left_to_composite,
+        )
+    }
+
+    /// As `with_world`, for a raster that leaves the clips `clips_left_to_composite` marks to be applied as it is
+    /// composited.
+    pub(crate) fn with_world_leaving_clips_to_composite(
+        tree: &VisualContextTree,
+        raster_scroll_offsets: Vec<FloatPoint>,
+        world: Rc<WorldTransforms>,
+        what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
+        clips_left_to_composite: Rc<[bool]>,
+    ) -> Self {
         let mut rastered_affine_clip_chain_bounds_by_clip: Vec<Option<FloatRect>> = vec![None; tree.clip_nodes.len()];
         let mut rastered_affine_own_clip_bounds_by_clip: Vec<Option<FloatRect>> = vec![None; tree.clip_nodes.len()];
         tree.visit_clip_nodes_parents_first(|index| {
@@ -1025,6 +1075,29 @@ impl RasterSpaceGeometry {
         read_reach_of_filters_left_out: Option<i32>,
         bounds_of_rastered_clips: impl FnOnce(ClipNodeIndex, ClipNodeIndex) -> Option<FloatRect>,
     ) -> Reach<IntRect> {
+        antialiased_reach_of(self.bounds_of_content_inside_composited_effect(
+            list,
+            filters_inside_composited_effects,
+            drawn_within,
+            context,
+            composited_effect,
+            read_reach_of_filters_left_out,
+            bounds_of_rastered_clips,
+        ))
+    }
+
+    /// As `reach_of_content_inside_composited_effect`, without the margin antialiasing can show content past.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bounds_of_content_inside_composited_effect(
+        &self,
+        list: &FiltersAndClipsOfList<'_>,
+        filters_inside_composited_effects: &FiltersOfEffects,
+        drawn_within: FloatRect,
+        context: ContextRef,
+        composited_effect: EffectNodeIndex,
+        read_reach_of_filters_left_out: Option<i32>,
+        bounds_of_rastered_clips: impl FnOnce(ClipNodeIndex, ClipNodeIndex) -> Option<FloatRect>,
+    ) -> Reach<FloatRect> {
         if self.shows_nothing_of(drawn_within, context) {
             return Reach::Nothing;
         }
@@ -1057,7 +1130,7 @@ impl RasterSpaceGeometry {
                 let twice_read_reach = 2.0 * read_reach as f32;
                 Some(bounds.inflated(twice_read_reach, twice_read_reach))
             });
-        antialiased_reach_in_device_pixels(intersect_bounds(
+        reach_within_extent_limit(intersect_bounds(
             intersect_bounds(bounds, bounds_of_clips_inside_composited_effect),
             clips_entered_within_widened_by_what_filters_left_out_read,
         ))

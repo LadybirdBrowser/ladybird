@@ -149,7 +149,7 @@ macro_rules! optional_node_index {
 optional_node_index!(ClipNodeIndex);
 optional_node_index!(EffectNodeIndex);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(C)]
 pub struct ContextRef {
     pub spatial: SpatialNodeIndex,
