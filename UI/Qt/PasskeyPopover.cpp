@@ -236,8 +236,12 @@ void PasskeyPopover::present(QWidget* widget_to_focus, TakeFocus take_focus)
 void PasskeyPopover::show_choice(WebView::PasskeyChoiceKind kind, QString const& site, Vector<Utf16String> const& options, WebView::PasskeyChoiceCallback on_choice)
 {
     if (options.is_empty()) {
-        auto& layout = begin_step(Step::Choice, ChromeIcon::Passkey, QStringLiteral("No passkey for %1").arg(site),
-            QStringLiteral("Passkeys from other browsers and from iCloud Keychain are not available in Ladybird. Sign in another way, then create a passkey here."));
+#if defined(AK_OS_MACOS)
+        auto explanation = QStringLiteral("Passkeys from other browsers and from iCloud Keychain are not available in Ladybird. Sign in another way, then create a passkey here.");
+#else
+        auto explanation = QStringLiteral("Passkeys from other browsers are not available in Ladybird. Sign in another way, then create a passkey here.");
+#endif
+        auto& layout = begin_step(Step::Choice, ChromeIcon::Passkey, QStringLiteral("No passkey for %1").arg(site), explanation);
         m_on_choice = AK::move(on_choice);
         auto& close = add_button(layout, "LadybirdPasskeyPromptClose", QStringLiteral("OK"));
         QObject::connect(&close, &QPushButton::clicked, this, [this] { leave(); });
