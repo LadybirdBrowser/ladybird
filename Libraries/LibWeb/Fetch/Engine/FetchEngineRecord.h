@@ -271,6 +271,8 @@ public:
     explicit FetchEngineRecords(NonnullOwnPtr<Agent>);
     ~FetchEngineRecords();
 
+    [[nodiscard]] static FetchId next_fetch_id();
+
     // Reports to the agent a command no honest agent could have posted.
     void agent_misbehaved(StringView reason) { m_agent->misbehaved(reason); }
 
