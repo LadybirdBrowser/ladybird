@@ -126,7 +126,7 @@ if (APPLE)
     )
     set_source_files_properties(MediaSessionPlatformBackendMacOS.mm NotificationBackendMacOS.mm PlatformAuthenticatorBackendMacOS.mm QuarantineMacOS.mm StringConversionsMacOS.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 elseif (LINUX)
-    list(APPEND SOURCES AudioDaemonSocket.cpp CameraDaemonSocket.cpp CrashReportPOSIX.cpp FidoHIDDeviceLinux.cpp)
+    list(APPEND SOURCES AudioDaemonSocket.cpp CameraDaemonSocket.cpp CrashReportPOSIX.cpp FidoHIDDeviceLinux.cpp PlatformAuthenticatorBackendLinux.cpp)
 endif()
 
 if (NOT WIN32)
@@ -134,7 +134,8 @@ if (NOT WIN32)
 endif()
 
 if (LINUX OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
-    # Web notifications reach the desktop's notification daemon over the session bus.
+    # Web notifications reach the desktop's notification daemon over the session bus. On Linux, the passkeys of the
+    # browser reach the keyring of the user over it too.
     pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
     list(APPEND SOURCES NotificationBackendFreedesktop.cpp)
 endif()
@@ -212,6 +213,9 @@ get_target_property(_libwebview_rust_lib libwebview_rust IMPORTED_LOCATION)
 set_property(SOURCE Authenticator.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE AuthenticatorManager.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE SecurityKey.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
+if (LINUX)
+    set_property(SOURCE PlatformAuthenticatorBackendLinux.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
+endif()
 
 if (LINUX)
     # The connect broker asks the audio library where the daemon is before connecting a helper to it.
