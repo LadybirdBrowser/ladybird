@@ -55,6 +55,7 @@ pub(crate) fn write_view_box_facts(element: Element<'_>, facts: &mut SvgAttribut
             | NodeClassId::SVGSymbolElement
             | NodeClassId::SVGViewElement
             | NodeClassId::SVGPatternElement
+            | NodeClassId::SVGMarkerElement
     );
     (
         facts.preserve_aspect_ratio_align,

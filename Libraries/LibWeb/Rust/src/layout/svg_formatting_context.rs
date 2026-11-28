@@ -739,17 +739,26 @@ fn float_rect_to_css_pixels(rect: FloatRect) -> SvgCssPixelRect {
     }
 }
 
+enum SvgViewportSize {
+    Layout(CssPixels, CssPixels),
+    Marker(FloatSize),
+}
+
 // https://svgwg.org/svg2-draft/coords.html#PreserveAspectRatioAttribute
-fn view_box_transform(attributes: &SvgAttributeFacts, viewport_size: (CssPixels, CssPixels)) -> FfiAffineTransform {
+fn view_box_transform(attributes: &SvgAttributeFacts, viewport: SvgViewportSize) -> FfiAffineTransform {
     let view_box = attributes.active_view_box;
     let align = attributes.preserve_aspect_ratio_align;
+    let (width, height) = match viewport {
+        SvgViewportSize::Layout(width, height) => (width.to_double(), height.to_double()),
+        SvgViewportSize::Marker(size) => (f64::from(size.width), f64::from(size.height)),
+    };
     // NB: The scales pass through f32, as the transform stores them.
-    let scale_x = f64::from((viewport_size.0.to_double() / view_box.width) as f32);
-    let scale_y = f64::from((viewport_size.1.to_double() / view_box.height) as f32);
+    let scale_x = f64::from((width / view_box.width) as f32);
+    let scale_y = f64::from((height / view_box.height) as f32);
     let (scale_x, scale_y, offset) = if align == PRESERVE_ASPECT_RATIO_NONE {
         // Do not force uniform scaling. Scale the graphic content of the given element non-uniformly
         // if necessary such that the element's bounding box exactly matches the SVG viewport rectangle.
-        (scale_x, scale_y, (CssPixels::default(), CssPixels::default()))
+        (scale_x, scale_y, (0.0, 0.0))
     } else {
         let scale = match attributes.preserve_aspect_ratio_meet_or_slice {
             // meet (the default) - Scale the graphic such that:
@@ -772,25 +781,38 @@ fn view_box_transform(attributes: &SvgAttributeFacts, viewport_size: (CssPixels,
         //     along y. Each aligns the min, the midpoint or the max of the ‘viewBox’ with that of the SVG viewport, so
         //     it offsets the content by none, half or all of the space the scaled ‘viewBox’ leaves.
         let alignment = align - PRESERVE_ASPECT_RATIO_X_MIN_Y_MIN;
-        let offset = |alignment_in_axis: u8, viewport_size: CssPixels, view_box_size: f64| {
-            let free_space = viewport_size - CssPixels::nearest_value_for(view_box_size * scale);
-            match alignment_in_axis {
-                0 => CssPixels::default(),
-                1 => free_space / 2,
-                _ => free_space,
+        let (align_x, align_y) = (alignment % 3, alignment / 3);
+        let offsets = match viewport {
+            SvgViewportSize::Layout(width, height) => {
+                let offset = |alignment_in_axis: u8, viewport_size: CssPixels, view_box_size: f64| {
+                    let free_space = viewport_size - CssPixels::nearest_value_for(view_box_size * scale);
+                    match alignment_in_axis {
+                        0 => CssPixels::default(),
+                        1 => free_space / 2,
+                        _ => free_space,
+                    }
+                    .to_float()
+                };
+                (
+                    offset(align_x, width, view_box.width),
+                    offset(align_y, height, view_box.height),
+                )
+            }
+            SvgViewportSize::Marker(size) => {
+                let offset = |alignment_in_axis: u8, viewport_size: f32, view_box_size: f64| {
+                    let free_space = f64::from(viewport_size) - view_box_size * scale;
+                    (free_space * f64::from(alignment_in_axis) / 2.0) as f32
+                };
+                (
+                    offset(align_x, size.width, view_box.width),
+                    offset(align_y, size.height, view_box.height),
+                )
             }
         };
-        (
-            scale,
-            scale,
-            (
-                offset(alignment % 3, viewport_size.0, view_box.width),
-                offset(alignment / 3, viewport_size.1, view_box.height),
-            ),
-        )
+        (scale, scale, offsets)
     };
     FfiAffineTransform::default()
-        .translated(offset.0.to_float(), offset.1.to_float())
+        .translated(offset.0, offset.1)
         .scaled(scale_x as f32, scale_y as f32)
         .translated(-view_box.min_x as f32, -view_box.min_y as f32)
 }
@@ -1298,7 +1320,7 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for SvgFormatt
         input: formatting_context::AlgorithmInput<'_>,
     ) -> formatting_context::AlgorithmOutput {
         let root = Cell::new(input.root_cells);
-        self.lay_out_contents(run, input.body_input, &root, None);
+        self.lay_out_contents(run, input.body_input, &root, None, None);
         formatting_context::AlgorithmOutput::of_root(formatting_context::ChildLayoutResult::default(), root.get())
             .with_root_payload(self.root_payload.take())
     }
@@ -2026,9 +2048,27 @@ impl<'pass> SvgFormattingContext<'pass> {
             .path(attributes, self.style(node), || self.run.pass.arena().svg_points(node))
     }
 
+    // https://svgwg.org/svg2-draft/painting.html#MarkerElement
+    fn marker_reference_point(&self, marker: Node, attributes: &SvgAttributeFacts) -> FloatPoint {
+        let reference = FloatPoint { x: 0.0, y: 0.0 };
+        let view_box = attributes.active_view_box;
+        if attributes.has_active_view_box && view_box.width > 0.0 && view_box.height > 0.0 {
+            // The reference point is interpreted as being in the coordinate system of the marker contents, after
+            // application of the ‘viewBox’ and ‘preserveAspectRatio’ attributes.
+            let viewport = SvgViewportSize::Marker(self.marker_viewport_size(marker, attributes));
+            let viewport_transform = view_box_transform(attributes, viewport);
+            return libgfx_rust::AffineTransform::from(viewport_transform).map_point(reference);
+        }
+        reference
+    }
+
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
-    fn marker_transform(&self, host: Node, marker: Node) -> libgfx_rust::AffineTransform {
-        let attributes = self.svg_attributes(marker);
+    fn marker_transform(
+        &self,
+        host: Node,
+        marker: Node,
+        attributes: &SvgAttributeFacts,
+    ) -> libgfx_rust::AffineTransform {
         // If 'markerUnits' equals 'strokeWidth', then the temporary new user coordinate system is the result of
         // scaling the current user coordinate system by the current value of property stroke-width.
         // If 'markerUnits' equals 'userSpaceOnUse', then no extra scale transformation is applied.
@@ -2039,7 +2079,10 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
             SvgMarkerUnits::UserSpaceOnUse => 1.0,
         };
-        libgfx_rust::AffineTransform::identity().scaled(scale, scale)
+        let reference = self.marker_reference_point(marker, attributes);
+        libgfx_rust::AffineTransform::identity()
+            .scaled(scale, scale)
+            .translated(-reference.x, -reference.y)
     }
 
     /// The markers placed at a shape's vertices, in its user coordinate system.
@@ -2069,7 +2112,17 @@ impl<'pass> SvgFormattingContext<'pass> {
             let marker = self.run.pass.children(shape).find(|&child| {
                 self.node_kind(child) == NodeKind::SVGMarkerBox && arena.node_style_node(child) == Some(marker_element)
             })?;
-            Some((marker, self.marker_transform(shape, marker)))
+            let marker_attributes = self.svg_attributes(marker);
+            let view_box = marker_attributes.active_view_box;
+            // https://svgwg.org/svg2-draft/coords.html#ViewBoxAttribute
+            // A value of zero for <width> or <height> disables rendering of the element, consistent with the
+            // treatment of other zero-sized viewports.
+            // NB: A negative dimension invalidates the entire viewBox even if the other dimension is zero.
+            if marker_attributes.has_active_view_box && view_box.width.min(view_box.height) == 0.0 {
+                return None;
+            }
+            let transform = self.marker_transform(shape, marker, marker_attributes);
+            Some((marker, transform))
         });
 
         if markers.iter().all(|marker| marker.is_none()) {
@@ -3720,6 +3773,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         input: LayoutInput,
         cells: &Cell<used_values::RootInputCells>,
         explicit_content_percentage_basis: Option<FfiCssPixelSize>,
+        marker_viewport: Option<FloatSize>,
     ) {
         // NOTE: SVG doesn't have a "formatting context" in the spec, but this is the most
         //       obvious way to drive SVG layout in our engine at the moment.
@@ -3752,9 +3806,8 @@ impl<'pass> SvgFormattingContext<'pass> {
         // published even without a viewBox so viewBox changes stay value-only for the tree. A
         // pattern's used size is its tile size, so the same computation maps its viewBox onto the
         // tile.
-        let box_establishes_viewport = kind == NodeKind::SVGSVGBox
-            || (kind_is_svg_graphics_box(kind) && attributes.is_fit_to_view_box)
-            || (kind == NodeKind::SVGPatternBox && attributes.is_fit_to_view_box);
+        let box_establishes_viewport =
+            kind == NodeKind::SVGSVGBox || (node_facts::kind_is_svg_box(kind) && attributes.is_fit_to_view_box);
 
         let mut active_view_box = attributes.has_active_view_box.then_some(attributes.active_view_box);
         // https://svgwg.org/svg2-draft/coords.html#ViewBoxAttribute
@@ -3776,7 +3829,11 @@ impl<'pass> SvgFormattingContext<'pass> {
             // E.g. We should be able to layout <svg width="100%"> where height is unspecified/auto.
             // The initial value for preserveAspectRatio is xMidYMid meet.
             let viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |_| {
-                view_box_transform(attributes, (cells.content_inline_size(), cells.content_block_size()))
+                let viewport = match marker_viewport {
+                    Some(size) => SvgViewportSize::Marker(size),
+                    None => SvgViewportSize::Layout(cells.content_inline_size(), cells.content_block_size()),
+                };
+                view_box_transform(attributes, viewport)
             });
             self.set_svg_viewport_transform(self.run.box_, viewport_transform);
         }
@@ -3941,7 +3998,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             viewport,
             self.percentage_block_insets_of_run_root_children_have_definite_basis,
         );
-        nested_context.lay_out_contents(run, self.nested_layout_input(), &viewport_cells, None);
+        nested_context.lay_out_contents(run, self.nested_layout_input(), &viewport_cells, None, None);
         let viewport_rect = SvgCssPixelRect {
             x: nested_viewport_x,
             y: nested_viewport_y,
@@ -4352,7 +4409,8 @@ impl<'pass> SvgFormattingContext<'pass> {
             width: self.viewport_width,
             height: self.viewport_height,
         };
-        nested_context.lay_out_contents(run, self.nested_layout_input(), &resource_cells, Some(percentage_basis));
+        let input = self.nested_layout_input();
+        nested_context.lay_out_contents(run, input, &resource_cells, Some(percentage_basis), marker_viewport);
         let resource_rect = match marker_viewport {
             Some(size) => FloatRect::new(0.0, 0.0, size.width, size.height),
             None => FloatRect::new(0.0, 0.0, width.to_float(), height.to_float()),
