@@ -608,7 +608,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         passkey_popover().show_security_key_prompt(kind, qstring_from_ak_string(rp_id), AK::move(on_cancel));
     };
 
-    view().on_request_security_key_pin = [this](WebView::SecurityKeyPinPromptReason reason, String const& rp_id, Function<void(Optional<String>)> on_pin) {
+    view().on_request_pin = [this](WebView::PinPromptReason reason, String const& rp_id, Function<void(Optional<String>)> on_pin) {
         passkey_popover().show_pin_prompt(reason, qstring_from_ak_string(rp_id), AK::move(on_pin));
     };
 

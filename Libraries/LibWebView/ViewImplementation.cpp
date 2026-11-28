@@ -162,7 +162,7 @@ ViewImplementation::~ViewImplementation()
     on_request_passkey_choice = nullptr;
     on_request_security_key_prompt = nullptr;
     on_dismiss_passkey_prompt = nullptr;
-    on_request_security_key_pin = nullptr;
+    on_request_pin = nullptr;
     on_show_passkey_message = nullptr;
     answer_pending_console_input_completions();
     TabPerformanceMonitor::forget_view(view_id());
