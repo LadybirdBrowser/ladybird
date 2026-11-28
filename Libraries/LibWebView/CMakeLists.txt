@@ -60,6 +60,7 @@ set(SOURCES
     PictureInPictureManager.cpp
     PictureInPictureWindow.cpp
     PermissionManager.cpp
+    PlatformAuthenticatorBackend.cpp
     PlatformFeatureDecisions.cpp
     Process.cpp
     ProcessManager.cpp

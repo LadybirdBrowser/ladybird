@@ -46,6 +46,11 @@ public:
     virtual void update_credential(PublicKeyCredentialSource const&) = 0;
     // Whether the platform no longer has the credential. That is so too when it did not have it.
     virtual bool remove_credential(ReadonlyBytes credential_id) = 0;
+
+protected:
+    // What a backend keeps of a credential besides its ID, as the bytes of a JSON object.
+    static ByteBuffer serialize_credential(PublicKeyCredentialSource const&);
+    static Optional<PublicKeyCredentialSource> deserialize_credential(ByteBuffer credential_id, ReadonlyBytes data);
 };
 
 }

@@ -5,8 +5,6 @@
  */
 
 #include <AK/Base64.h>
-#include <AK/JsonObject.h>
-#include <AK/JsonValue.h>
 #include <LibCore/EventLoop.h>
 #include <LibWebView/PlatformAuthenticatorBackend.h>
 
@@ -37,75 +35,6 @@ static NSMutableDictionary* keychain_query(NSString* account)
     if (account)
         query[(__bridge id)kSecAttrAccount] = account;
     return query;
-}
-
-static ByteBuffer serialize(PublicKeyCredentialSource const& credential)
-{
-    JsonObject object;
-    object.set("rpId"sv, credential.rp_id);
-    object.set("privateKey"sv, MUST(encode_base64url(credential.private_key, AK::OmitPadding::Yes)));
-    if (credential.user_handle.has_value())
-        object.set("userHandle"sv, MUST(encode_base64url(*credential.user_handle, AK::OmitPadding::Yes)));
-    object.set("isResidentCredential"sv, credential.is_resident_credential);
-    object.set("signCount"sv, credential.sign_count.value_or(0));
-    if (credential.user_name.has_value())
-        object.set("userName"sv, credential.user_name->to_utf8());
-    if (credential.user_display_name.has_value())
-        object.set("userDisplayName"sv, credential.user_display_name->to_utf8());
-    if (credential.creation_time.has_value())
-        object.set("creationTime"sv, credential.creation_time->milliseconds_since_epoch());
-    if (credential.last_used_time.has_value())
-        object.set("lastUsedTime"sv, credential.last_used_time->milliseconds_since_epoch());
-    auto serialized = object.serialized();
-    return MUST(ByteBuffer::copy(serialized.bytes()));
-}
-
-static Optional<PublicKeyCredentialSource> deserialize(ByteBuffer credential_id, ReadonlyBytes data)
-{
-    auto value = JsonValue::from_string(StringView { data });
-    if (value.is_error() || !value.value().is_object())
-        return {};
-    auto const& object = value.value().as_object();
-
-    auto decode_member = [&](StringView key) -> Optional<ByteBuffer> {
-        auto encoded = object.get_string(key);
-        if (!encoded.has_value())
-            return {};
-        auto decoded = decode_base64url(*encoded);
-        if (decoded.is_error())
-            return {};
-        return decoded.release_value();
-    };
-    auto utf16_member = [&](StringView key) -> Optional<Utf16String> {
-        if (auto string = object.get_string(key); string.has_value())
-            return Utf16String::from_utf8(*string);
-        return {};
-    };
-
-    auto time_member = [&](StringView key) -> Optional<UnixDateTime> {
-        if (auto milliseconds = object.get_i64(key); milliseconds.has_value())
-            return UnixDateTime::from_milliseconds_since_epoch(*milliseconds);
-        return {};
-    };
-
-    auto rp_id = object.get_string("rpId"sv);
-    auto private_key = decode_member("privateKey"sv);
-    if (!rp_id.has_value() || !private_key.has_value())
-        return {};
-    return PublicKeyCredentialSource {
-        .id = move(credential_id),
-        .private_key = private_key.release_value(),
-        .rp_id = *rp_id,
-        .user_handle = decode_member("userHandle"sv),
-        .is_resident_credential = object.get_bool("isResidentCredential"sv).value_or(false),
-        .sign_count = object.get_u32("signCount"sv).value_or(0),
-        .backup_eligibility = false,
-        .backup_state = false,
-        .user_name = utf16_member("userName"sv),
-        .user_display_name = utf16_member("userDisplayName"sv),
-        .creation_time = time_member("creationTime"sv),
-        .last_used_time = time_member("lastUsedTime"sv),
-    };
 }
 
 class PlatformAuthenticatorBackendMacOS final : public PlatformAuthenticatorBackend {
@@ -194,7 +123,7 @@ public:
             if (data_status != errSecSuccess)
                 return {};
             NSData* data = (__bridge_transfer NSData*)data_result;
-            if (auto credential = deserialize(credential_id.release_value(), { [data bytes], [data length] }); credential.has_value())
+            if (auto credential = deserialize_credential(credential_id.release_value(), { [data bytes], [data length] }); credential.has_value())
                 credentials.append(credential.release_value());
         }
         return credentials;
@@ -203,7 +132,7 @@ public:
     virtual bool store_credential(PublicKeyCredentialSource const& credential) override
     {
         auto account = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
-        auto data = serialize(credential);
+        auto data = serialize_credential(credential);
         auto label = credential.user_name.has_value() && !credential.user_name->is_empty()
             ? MUST(String::formatted("Ladybird passkey for {} ({})", credential.rp_id, credential.user_name->to_utf8()))
             : MUST(String::formatted("Ladybird passkey for {}", credential.rp_id));
@@ -217,7 +146,7 @@ public:
     virtual void update_credential(PublicKeyCredentialSource const& credential) override
     {
         auto account = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
-        auto data = serialize(credential);
+        auto data = serialize_credential(credential);
         NSDictionary* changes = @ { (__bridge id)kSecValueData : [NSData dataWithBytes:data.data() length:data.size()] };
         if (auto status = SecItemUpdate((__bridge CFDictionaryRef)keychain_query(ns_string(account)), (__bridge CFDictionaryRef)changes); status != errSecSuccess)
             warnln("Could not update a passkey in the keychain: {}", status);
