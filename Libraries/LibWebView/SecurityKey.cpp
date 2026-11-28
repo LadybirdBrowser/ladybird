@@ -18,8 +18,8 @@ namespace WebView {
 using Web::WebAuthentication::ResidentKeyRequirement;
 using Web::WebAuthentication::UserVerificationRequirement;
 
-#if !defined(AK_OS_MACOS)
-// FIXME: Reach the security keys through hidraw on Linux, and through the platform of the other systems.
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX)
+// FIXME: Reach the security keys through the platform of the other systems.
 Vector<NonnullOwnPtr<FidoHIDDevice>> FidoHIDDevice::open_new_devices(HashTable<u64> const&)
 {
     return {};
@@ -299,7 +299,7 @@ void SecurityKeySession::cancel()
 
 bool SecurityKeySession::is_supported()
 {
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
     return true;
 #else
     return false;
