@@ -15,6 +15,7 @@ use super::hooks::InsertionKind;
 use super::hooks::ParserInserter;
 use super::id_map;
 use super::links;
+use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NodeClassId;
@@ -62,11 +63,15 @@ pub(crate) fn insert(
     if node.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE {
         remove_all_children(main_thread, node, true);
     }
+    // NB: The callback tells the editing history of the mutation and consumes the deferred style change events of the
+    //     documents.
+    hooks::begin_insertion::<DomInserter>(main_thread, parent, Some(node), nodes);
+
     //    2. Queue a tree mutation record for node with « », nodes, null, and null.
     //       NOTE: This step intentionally does not pay attention to suppressObservers.
-    // NB: The callback also tells the editing history of the mutation and consumes the deferred style change events of
-    //     the documents.
-    hooks::begin_insertion::<DomInserter>(main_thread, parent, Some(node), nodes);
+    if node.node_type() == NodeType::DOCUMENT_FRAGMENT_NODE {
+        queue_a_tree_mutation_record(main_thread, node, &[], nodes, None, None);
+    }
 
     // 5. If child is non-null:
     //    1. For each live range whose start node is parent and start offset is greater than child’s index: increase its
@@ -168,18 +173,14 @@ fn insert_nodes<I: Inserter>(
 
     // 8. If suppressObservers is false, then queue a tree mutation record for parent with nodes, « », previousSibling,
     //    and child.
+    if !suppress_observers {
+        queue_a_tree_mutation_record(main_thread, parent, nodes, &[], previous_sibling, child);
+    }
+
     // 9. Run the children changed steps for parent.
     // NB: The callback also marks the layout tree for the inserted nodes before the post-connection steps, which can run
     //     script that reads layout geometry.
-    hooks::end_insertion::<I>(
-        main_thread,
-        parent,
-        node,
-        nodes,
-        previous_sibling,
-        child,
-        suppress_observers,
-    );
+    hooks::end_insertion::<I>(main_thread, parent, node, nodes);
 
     // 10. Let staticNodeList be a list of nodes, initially « ».
     // 11. For each node of nodes, in tree order:

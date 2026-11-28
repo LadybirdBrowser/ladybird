@@ -39,6 +39,7 @@ use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
 use super::attr::NamedNodeMapCore;
 use super::element_core::ElementCore;
 use super::event_target::EventTargetRef;
+use super::mutation_observers::RareDataField;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node::compress;
@@ -197,6 +198,14 @@ impl NodeRef {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
         //         reference is held.
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.associated_animation_count_in_subtree
+    }
+
+    /// The node's rare data field, which C++ writes as it allocates the rare data.
+    #[inline(always)]
+    pub(super) fn rare_data(&self) -> &RareDataField {
+        // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
+        //         reference is held.
+        &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.rare_data
     }
 
     /// The node's core, read for as long as the reference is borrowed, during which nothing may call into C++.

@@ -9,9 +9,9 @@
 //! https://dom.spec.whatwg.org/#concept-node-replace-all
 
 use super::adopt::adopt;
-use super::hooks;
 use super::insert::insert;
 use super::insert::insert_as_children_of_unobservable_fragment;
+use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -85,7 +85,7 @@ fn replace(
     }
 
     // 10. Queue a tree mutation record for parent with nodes, removedNodes, previousSibling, and referenceChild.
-    hooks::queue_tree_mutation_record(
+    queue_a_tree_mutation_record(
         main_thread,
         parent,
         nodes,
@@ -133,7 +133,7 @@ fn replace_all(
     // 7. If either addedNodes or removedNodes is not empty, then queue a tree mutation record for parent with
     //    addedNodes, removedNodes, null, and null.
     if !added_nodes.is_empty() || !removed_nodes.is_empty() {
-        hooks::queue_tree_mutation_record(main_thread, parent, added_nodes, removed_nodes, None, None);
+        queue_a_tree_mutation_record(main_thread, parent, added_nodes, removed_nodes, None, None);
     }
 }
 

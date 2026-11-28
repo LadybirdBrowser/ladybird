@@ -407,9 +407,7 @@ void RustAttributeHooks::attribute_changed(Node* node, QualifiedName::Impl* name
     if (steps & RustFFI::ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY)
         element.document().editing_history_if_exists()->notify_dom_mutation();
 
-    // 1. Queue a mutation record of "attributes" for element with attribute’s local name, attribute’s namespace, oldValue, « », « », null, and null.
-    if (steps & RustFFI::ATTRIBUTE_CHANGE_QUEUE_MUTATION_RECORD)
-        element.queue_mutation_record(MutationType::attributes, name.local_name(), name.namespace_(), old_value, {}, {}, nullptr, nullptr);
+    // NB: libweb_rust queues the mutation record of step 1 before this, see Rust/src/dom/attributes.rs.
 
     // 2. If element is custom, then enqueue a custom element callback reaction with element, callback name "attributeChangedCallback",
     //    and « attribute’s local name, oldValue, newValue, attribute’s namespace ».
@@ -2362,22 +2360,8 @@ void Element::prepare_for_inline_style_change()
         return;
     }
 
-    for (Node* node = this; node; node = node->parent()) {
-        auto* registered_observers = node->registered_observer_list();
-        if (!registered_observers)
-            continue;
-        for (auto const& registered_observer : *registered_observers) {
-            auto const& options = registered_observer->options();
-            if (node != this && !options.subtree)
-                continue;
-            if (!options.attributes.value_or(false))
-                continue;
-            if (options.has_attribute_filter && !options.attribute_filter.contains_slow(HTML::AttributeNames::style))
-                continue;
-            synchronize_style_attribute();
-            return;
-        }
-    }
+    if (RustFFI::rust_dom_attribute_mutation_reaches_an_observer(this, HTML::AttributeNames::style.raw_identity()))
+        synchronize_style_attribute();
 }
 
 bool Element::can_defer_inline_style_attribute_update() const
@@ -2408,7 +2392,14 @@ void Element::did_update_inline_style()
     m_element_core.style_attribute_is_dirty = true;
     // The style attribute is appended when it is next synchronized, but a selector query may skip this subtree before.
     add_to_subtree_name_filter(name_filter_bit(HTML::AttributeNames::style));
-    queue_mutation_record(MutationType::attributes, HTML::AttributeNames::style, {}, old_value, {}, {}, nullptr, nullptr);
+    RustFFI::MutationRecordFacts facts {
+        .name = HTML::AttributeNames::style.raw_identity(),
+        .namespace_uri = 0,
+        .old_value = old_value.has_value() ? old_value->raw_identity() : 0,
+        .record_type = RustFFI::MutationRecordType::Attributes,
+        .old_value_is_null = !old_value.has_value(),
+    };
+    RustFFI::rust_dom_queue_an_attribute_mutation_record(this, &facts);
 
     if (!document().suppresses_attribute_style_invalidation())
         CSS::record_element_declarations_changed(*this, CSS::ElementDeclarationKind::InlineStyle, had_style_attribute, true);

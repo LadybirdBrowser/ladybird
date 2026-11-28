@@ -286,25 +286,27 @@ CSS::UserSelect used_user_select_for_element(Element const& element, UsedUserSel
     return CSS::UserSelect::Text;
 }
 
-Node::RareData::~RareData() = default;
+Node::RareData::~RareData()
+{
+    RustFFI::rust_dom_registered_observer_list_destroy(&registered_observer_list);
+}
 
+// NB: libweb_rust traces the registered observer list, see Rust/src/dom/mutation_observers.rs.
 void Node::RareData::visit_edges(Cell::Visitor& visitor)
 {
     visitor.visit(child_nodes);
     visitor.visit(children);
-    if (registered_observer_list)
-        visitor.visit(*registered_observer_list);
 }
 
 size_t Node::RareData::external_memory_size() const
 {
-    if (!registered_observer_list)
-        return 0;
-    return JS::vector_external_memory_size(*registered_observer_list);
+    return static_cast<size_t>(registered_observer_list.capacity) * sizeof(RustFFI::RegisteredObserver);
 }
 
 OwnPtr<Node::RareData> Node::create_rare_data() const
 {
+    // NB: libweb_rust reads the registered observer list where the rare data keeps it.
+    static_assert(offsetof(RareData, registered_observer_list) == RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET);
     return make<RareData>();
 }
 
@@ -876,64 +878,6 @@ static GC::Ptr<Node> old_flat_tree_parent_for_focus_within(Node& node, Node& par
     return parent;
 }
 
-// https://dom.spec.whatwg.org/#add-transient-registered-observers
-void Node::add_transient_registered_observers(Node& parent)
-{
-    // 1. For each inclusive ancestor inclusiveAncestor of parent, and then for each registered of inclusiveAncestor’s
-    //    registered observer list:
-    for (auto* inclusive_ancestor = &parent; inclusive_ancestor; inclusive_ancestor = inclusive_ancestor->parent()) {
-        auto* registered_observer_list = inclusive_ancestor->registered_observer_list();
-        if (!registered_observer_list)
-            continue;
-        for (auto& registered : *registered_observer_list) {
-            // 1. If registered’s options["subtree"] is false, then continue.
-            if (!registered->options().subtree)
-                continue;
-
-            // 2. Let observer be registered’s observer.
-            auto observer = registered->observer();
-
-            // 3. Let source be registered’s source if registered is a transient registered observer; otherwise
-            //    registered.
-            GC::Ref<RegisteredObserver> source = registered;
-            if (auto* transient = as_if<TransientRegisteredObserver>(*registered))
-                source = transient->source();
-
-            // 4. If node’s registered observer list contains a transient registered observer whose source is source,
-            //    then continue.
-            if (auto const* node_registered_observer_list = this->registered_observer_list()) {
-                auto contains_transient_with_source = any_of(*node_registered_observer_list, [&source](auto const& node_registered) {
-                    auto const* transient = as_if<TransientRegisteredObserver>(*node_registered);
-                    return transient && transient->source() == source;
-                });
-                if (contains_transient_with_source)
-                    continue;
-            }
-
-            // 5. Append a new transient registered observer whose observer is observer, options is source’s options,
-            //    and source is source to node’s registered observer list.
-            add_registered_observer(TransientRegisteredObserver::create(observer, source->options(), source));
-
-            // 6. Append a weak reference to node to observer’s transient node set.
-            observer->append_to_transient_node_set({}, *this);
-
-            // 7. Append observer to the surrounding agent’s pending mutation observers.
-            auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*this);
-            if (!surrounding_agent.pending_mutation_observers.contains_slow(observer))
-                surrounding_agent.pending_mutation_observers.append(observer);
-
-            // 8. Queue a mutation observer microtask.
-            queue_mutation_observer_microtask(surrounding_agent);
-        }
-    }
-}
-
-void Node::queue_tree_mutation_record_for_removal(Node& parent, GC::Ptr<Node> old_previous_sibling, GC::Ptr<Node> old_next_sibling)
-{
-    GC::Ref<Node> removed_node = *this;
-    parent.queue_tree_mutation_record({}, { &removed_node, 1 }, old_previous_sibling.ptr(), old_next_sibling.ptr());
-}
-
 // https://dom.spec.whatwg.org/#concept-node-remove
 void Node::remove(bool suppress_observers)
 {
@@ -1082,15 +1026,6 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
 }
 
 // https://dom.spec.whatwg.org/#move
-void Node::after_move_unlink(Node& old_parent)
-{
-    // NB: libweb_rust runs steps 14 to 16 before this, see Rust/src/dom/move_node.rs.
-
-    // 17. Add transient registered observers given node and oldParent.
-    add_transient_registered_observers(old_parent);
-}
-
-// https://dom.spec.whatwg.org/#move
 void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
 {
     CSS::record_node_moved_in_dom_order(*this, old_parent);
@@ -1125,19 +1060,12 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
 }
 
 // https://dom.spec.whatwg.org/#move
-void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling, GC::Ptr<Node> old_next_sibling, GC::Ptr<Node> new_previous_sibling, GC::Ptr<Node> child)
+void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling)
 {
     for (auto const& state : scope.previous_read_write_states)
         CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
     if (!scope.previous_read_write_states.is_empty())
         CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
-
-    // 26. Queue a tree mutation record for oldParent with « », « node », oldPreviousSibling, and oldNextSibling.
-    GC::Ref<Node> moved_node = *this;
-    old_parent.queue_tree_mutation_record({}, { &moved_node, 1 }, old_previous_sibling.ptr(), old_next_sibling.ptr());
-
-    // 27. Queue a tree mutation record for newParent with « node », « », newPreviousSibling, and child.
-    new_parent.queue_tree_mutation_record({ &moved_node, 1 }, {}, new_previous_sibling.ptr(), child.ptr());
 
     // NB: A move runs no children changed steps, which is where an <html> element publishes which child is the body,
     //     and where a media element keeps its resource selection pointer in place and resumes a selection that waits
@@ -2637,116 +2565,6 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
-// https://dom.spec.whatwg.org/#queue-a-mutation-record
-void Node::queue_mutation_record(Utf16FlyString const& type, Optional<Utf16FlyString> const& attribute_name, Optional<Utf16FlyString> const& attribute_namespace, Optional<Utf16String> const& old_value, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling)
-{
-    auto& document = this->document();
-    auto& page = document.page();
-
-    // AD-HOC: A DOM mutation can change the accessibility tree, so ask the client to schedule a rebuild whenever an
-    // assistive technology is consuming it. This is independent of DevTools' mutation listener and of whether any
-    // MutationObserver is registered, so it runs before the observer-only bails below.
-    if (page.accessibility_interested()) {
-        document.invalidate_cached_accessibility_data(*this, attribute_name, added_nodes, removed_nodes);
-        page.client().page_did_change_accessibility_tree();
-    }
-
-    // A translated document translates the text the page adds or changes, which it learns of here, whether or not any
-    // MutationObserver is registered.
-    if (auto* translator = document.document_translator_if_exists())
-        translator->did_mutate(*this, type, attribute_name, old_value);
-
-    // OPTIMIZATION: Without an observer of this type in the document, or without registered observers on an inclusive
-    //               ancestor of the target, interestedObservers stays empty.
-    if (!document.has_mutation_observers_of_type(type) || !has_observed_inclusive_ancestor()) {
-        if (!page.listen_for_dom_mutations())
-            return;
-    }
-
-    // NOTE: We defer garbage collection until the end of the scope, since we can't safely use MutationObserver* as a hashmap key otherwise.
-    // FIXME: This is a total hack.
-    GC::DeferGC defer_gc(heap());
-
-    // 1. Let interestedObservers be an empty map.
-    // mutationObserver -> mappedOldValue
-    GC::OrderedRootHashMap<MutationObserver*, Optional<Utf16String>> interested_observers;
-
-    // 2. Let nodes be the inclusive ancestors of target.
-    // 3. For each node of nodes, and then for each registered of node’s registered observer list:
-    for (auto* node = this; node; node = node->parent()) {
-        auto* registered_observer_list = node->registered_observer_list();
-        if (!registered_observer_list)
-            continue;
-        for (auto& registered_observer : *registered_observer_list) {
-            // 1. Let options be registered’s options.
-            auto& options = registered_observer->options();
-
-            // 2. If none of the following are true
-            //      - node is not target and options["subtree"] is false
-            //      - type is "attributes" and options["attributes"] either does not exist or is false
-            //      - type is "attributes", options["attributeFilter"] exists, and options["attributeFilter"] does not contain name or namespace is non-null
-            //      - type is "characterData" and options["characterData"] either does not exist or is false
-            //      - type is "childList" and options["childList"] is false
-            //    then:
-            if (!(node != this && !options.subtree)
-                && !(type == MutationType::attributes && (!options.attributes.has_value() || !options.attributes.value()))
-                && !(type == MutationType::attributes && options.has_attribute_filter && (attribute_namespace.has_value() || !attribute_name.has_value() || !options.attribute_filter.contains_slow(attribute_name.value())))
-                && !(type == MutationType::characterData && (!options.character_data.has_value() || !options.character_data.value()))
-                && !(type == MutationType::childList && !options.child_list)) {
-                // 1. Let mo be registered’s observer.
-                auto mutation_observer = registered_observer->observer();
-
-                // 2. If interestedObservers[mo] does not exist, then set interestedObservers[mo] to null.
-                if (!interested_observers.contains(mutation_observer.ptr()))
-                    interested_observers.set(mutation_observer.ptr(), {});
-
-                // 3. If either type is "attributes" and options["attributeOldValue"] is true, or type is "characterData" and options["characterDataOldValue"] is true, then set interestedObservers[mo] to oldValue.
-                if ((type == MutationType::attributes && options.attribute_old_value.has_value() && options.attribute_old_value.value()) || (type == MutationType::characterData && options.character_data_old_value.has_value() && options.character_data_old_value.value()))
-                    interested_observers.set(mutation_observer.ptr(), old_value);
-            }
-        }
-    }
-
-    // 4. If interestedObservers is empty, then return.
-    if (interested_observers.is_empty() && !page.listen_for_dom_mutations())
-        return;
-
-    auto added_nodes_list = StaticNodeList::create(added_nodes);
-    auto removed_nodes_list = StaticNodeList::create(removed_nodes);
-
-    // 5. For each observer → mappedOldValue of interestedObservers:
-    for (auto& [observer, mapped_old_value] : interested_observers) {
-        // 1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue,
-        //    addedNodes set to addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling set to nextSibling.
-        auto record = MutationRecord::create(type, *this, added_nodes_list, removed_nodes_list, previous_sibling, next_sibling, attribute_name, attribute_namespace, mapped_old_value);
-
-        // 2. Enqueue record to observer’s record queue.
-        observer->enqueue_record({}, move(record));
-
-        // 3. Append observer to the surrounding agent’s pending mutation observers.
-        auto& pending_mutation_observers = HTML::relevant_similar_origin_window_agent(*this).pending_mutation_observers;
-        if (!pending_mutation_observers.contains_slow(GC::Ref { *observer }))
-            pending_mutation_observers.append(*observer);
-    }
-
-    // 6. Queue a mutation observer microtask.
-    queue_mutation_observer_microtask(HTML::relevant_similar_origin_window_agent(*this));
-
-    // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
-    if (page.listen_for_dom_mutations())
-        page.client().page_did_mutate_dom(type, *this, added_nodes_list, removed_nodes_list, previous_sibling, next_sibling, attribute_name);
-}
-
-// https://dom.spec.whatwg.org/#queue-a-tree-mutation-record
-void Node::queue_tree_mutation_record(ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling)
-{
-    // 1. Assert: either addedNodes or removedNodes is not empty.
-    VERIFY(added_nodes.size() > 0 || removed_nodes.size() > 0);
-
-    // 2. Queue a mutation record of "childList" for target with null, null, null, addedNodes, removedNodes, previousSibling, and nextSibling.
-    queue_mutation_record(MutationType::childList, {}, {}, {}, added_nodes, removed_nodes, previous_sibling, next_sibling);
-}
-
 void Node::append_child_impl(GC::Ref<Node> node)
 {
     VERIFY(!node->parent());
@@ -3403,35 +3221,6 @@ Optional<Utf16View> Node::first_valid_id(Utf16View value, Document const& docume
     return {};
 }
 
-void Node::add_registered_observer(RegisteredObserver& registered_observer)
-{
-    auto& registered_observer_list = ensure_rare_data().registered_observer_list;
-    if (!registered_observer_list)
-        registered_observer_list = make<Vector<GC::Ref<RegisteredObserver>>>();
-    registered_observer_list->append(registered_observer);
-    set_core_flag(RustFFI::NODE_HAS_REGISTERED_OBSERVERS, true);
-    document().add_mutation_observer_types(registered_observer.options());
-}
-
-bool Node::has_observed_inclusive_ancestor() const
-{
-    for (auto const* node = this; node; node = node->parent()) {
-        if (node->m_core.flags & RustFFI::NODE_HAS_REGISTERED_OBSERVERS)
-            return true;
-    }
-    return false;
-}
-
-Vector<GC::Ref<RegisteredObserver>>* Node::registered_observer_list()
-{
-    return m_rare_data ? m_rare_data->registered_observer_list.ptr() : nullptr;
-}
-
-Vector<GC::Ref<RegisteredObserver>> const* Node::registered_observer_list() const
-{
-    return m_rare_data ? m_rare_data->registered_observer_list.ptr() : nullptr;
-}
-
 bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const
 {
     // NB: Only each ancestor's display matters here, so read it out of the record's box group
@@ -3474,7 +3263,7 @@ class RustDOMHooks {
 public:
     // https://dom.spec.whatwg.org/#concept-node-insert
     template<RustFFI::InsertionKind kind>
-    static void begin_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>> nodes)
+    static void begin_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>>)
     {
         auto& document = parent->document();
 
@@ -3491,12 +3280,6 @@ public:
             if (node && &node->document() != &document)
                 node->document().flush_deferred_style_change_event();
         }
-
-        // 4. If node is a DocumentFragment node:
-        //    2. Queue a tree mutation record for node with « », nodes, null, and null.
-        //    NOTE: This step intentionally does not pay attention to suppressObservers.
-        if (node && is<DocumentFragment>(*node))
-            node->queue_tree_mutation_record({}, nodes, nullptr, nullptr);
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -3570,13 +3353,9 @@ public:
 
     // https://dom.spec.whatwg.org/#concept-node-insert
     template<RustFFI::InsertionKind kind>
-    static void end_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>> nodes, Node* previous_sibling, Node* child, bool suppress_observers)
+    static void end_insertion(Node* parent, Node* node, ReadonlySpan<GC::Ref<Node>> nodes)
     {
-        // 8. If suppressObservers is false, then queue a tree mutation record for parent with nodes, « »,
-        //    previousSibling, and child.
-        // OPTIMIZATION: libweb_rust suppresses the record when no one would hear of it, see Rust/src/dom/mutation_observers.rs.
-        if (!suppress_observers)
-            parent->queue_tree_mutation_record(nodes, {}, previous_sibling, child);
+        // NB: libweb_rust queues the tree mutation record of step 8 before this, see Rust/src/dom/insert.rs.
 
         // 9. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Inserted, *node };
@@ -3706,21 +3485,9 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-remove
-    static void finish_removal(Node* node, Node* parent, Node* old_previous_sibling, Node* old_next_sibling, bool parent_is_observed, bool suppress_observers, bool is_one_of_all_children)
+    static void finish_removal(Node* node, Node* parent, Node* old_previous_sibling)
     {
-        // 15. Add transient registered observers given node and parent.
-        // OPTIMIZATION: Only the registered observers of parent's inclusive ancestors add any, which libweb_rust tells.
-        if (parent_is_observed)
-            node->add_transient_registered_observers(*parent);
-
-        // 16. If suppressObservers is false, then queue a tree mutation record for parent with « », « node »,
-        //     oldPreviousSibling, and oldNextSibling.
-        if (!suppress_observers)
-            node->queue_tree_mutation_record_for_removal(*parent, old_previous_sibling, old_next_sibling);
-
-        // NB: The removal of all children runs step 17 once, see end_removing_all_children().
-        if (is_one_of_all_children)
-            return;
+        // NB: libweb_rust runs steps 15 and 16 before this, see Rust/src/dom/remove.rs.
 
         // 17. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Removal, *node, old_previous_sibling };
@@ -3753,11 +3520,6 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#move
-    static void after_move_unlink(Node* node, Node* old_parent)
-    {
-        node->after_move_unlink(*old_parent);
-    }
-
     // https://dom.spec.whatwg.org/#move
     static void after_move_link(MoveScope* scope, Node* node, Node* old_parent, Node* old_parent_root, Node* new_parent)
     {
@@ -3777,9 +3539,9 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#move
-    static void end_move(MoveScope* scope, Node* node, Node* old_parent, Node* new_parent, Node* old_previous_sibling, Node* old_next_sibling, Node* new_previous_sibling, Node* child)
+    static void end_move(MoveScope* scope, Node* node, Node* old_parent, Node* new_parent, Node* old_previous_sibling)
     {
-        node->end_move(*scope, *old_parent, *new_parent, old_previous_sibling, old_next_sibling, new_previous_sibling, child);
+        node->end_move(*scope, *old_parent, *new_parent, old_previous_sibling);
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
@@ -3930,10 +3692,115 @@ public:
         return static_cast<HTMLCollection const*>(collection)->element_matches_filter(static_cast<Element const&>(*node));
     }
 
-    // https://dom.spec.whatwg.org/#queue-a-tree-mutation-record
-    static void queue_tree_mutation_record(Node* target, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling)
+    static void ensure_rare_data(Node* node)
     {
-        target->queue_tree_mutation_record(added_nodes, removed_nodes, previous_sibling, next_sibling);
+        (void)node->ensure_rare_data();
+    }
+
+    static Utf16FlyString const& mutation_record_type(RustFFI::MutationRecordType type)
+    {
+        switch (type) {
+        case RustFFI::MutationRecordType::ChildList:
+            return MutationType::childList;
+        case RustFFI::MutationRecordType::Attributes:
+            return MutationType::attributes;
+        case RustFFI::MutationRecordType::CharacterData:
+            return MutationType::characterData;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static Optional<Utf16FlyString> optional_fly_string(FlatPtr raw)
+    {
+        if (!raw)
+            return {};
+        return Utf16FlyString::from_raw(raw);
+    }
+
+    // https://dom.spec.whatwg.org/#queue-a-mutation-record
+    static void mutation_side_effects(Node* target, RustFFI::MutationRecordFacts const* facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling)
+    {
+        auto& document = target->document();
+        auto& page = document.page();
+        auto const& type = mutation_record_type(facts->record_type);
+        auto attribute_name = optional_fly_string(facts->name);
+
+        // AD-HOC: A DOM mutation can change the accessibility tree, so ask the client to schedule a rebuild whenever an
+        //         assistive technology is consuming it. This is independent of DevTools' mutation listener and of
+        //         whether any MutationObserver is registered.
+        if (page.accessibility_interested()) {
+            document.invalidate_cached_accessibility_data(*target, attribute_name, added_nodes, removed_nodes);
+            page.client().page_did_change_accessibility_tree();
+        }
+
+        // AD-HOC: A translated document translates the text the page adds or changes, which it learns of here, whether
+        //         or not any MutationObserver is registered.
+        if (auto* translator = document.document_translator_if_exists()) {
+            Optional<Utf16String> old_value;
+            if (!facts->old_value_is_null)
+                old_value = Utf16String::from_raw(facts->old_value);
+            translator->did_mutate(*target, type, attribute_name, old_value);
+        }
+
+        // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
+        if (page.listen_for_dom_mutations())
+            page.client().page_did_mutate_dom(type, *target, StaticNodeList::create(added_nodes), StaticNodeList::create(removed_nodes), previous_sibling, next_sibling, attribute_name);
+    }
+
+    // https://dom.spec.whatwg.org/#queue-a-mutation-record
+    static void enqueue_mutation_records(Node* target, RustFFI::MutationRecordFacts const* facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers)
+    {
+        auto const& type = mutation_record_type(facts->record_type);
+        auto attribute_name = optional_fly_string(facts->name);
+        auto attribute_namespace = optional_fly_string(facts->namespace_uri);
+        Optional<Utf16String> old_value;
+        if (!facts->old_value_is_null)
+            old_value = Utf16String::from_raw(facts->old_value);
+
+        // NB: The observers come as pointers from libweb_rust's memory, which a collection would not keep in place.
+        GC::DeferGC defer_gc(target->heap());
+
+        auto added_nodes_list = StaticNodeList::create(added_nodes);
+        auto removed_nodes_list = StaticNodeList::create(removed_nodes);
+        auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*target);
+
+        // 5. For each observer → mappedOldValue of interestedObservers:
+        for (auto const& interested_observer : interested_observers) {
+            auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(interested_observer.observer));
+
+            // 1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName
+            //    set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue, addedNodes set to
+            //    addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling
+            //    set to nextSibling.
+            auto record = MutationRecord::create(type, *target, added_nodes_list, removed_nodes_list, previous_sibling, next_sibling, attribute_name, attribute_namespace, interested_observer.mapped_old_value ? old_value : Optional<Utf16String> {});
+
+            // 2. Enqueue record to observer’s record queue.
+            observer.enqueue_record({}, move(record));
+
+            // 3. Append observer to the surrounding agent’s pending mutation observers.
+            if (!surrounding_agent.pending_mutation_observers.contains_slow(GC::Ref { observer }))
+                surrounding_agent.pending_mutation_observers.append(observer);
+        }
+
+        // 6. Queue a mutation observer microtask.
+        queue_mutation_observer_microtask(surrounding_agent);
+    }
+
+    // https://dom.spec.whatwg.org/#add-transient-registered-observers
+    static void transient_registered_observer_added(void const* observer_pointer, Node* node)
+    {
+        auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(observer_pointer));
+
+        // 6. Append a weak reference to node to observer’s transient node set.
+        observer.append_to_transient_node_set({}, *node);
+
+        // 7. Append observer to the surrounding agent’s pending mutation observers.
+        auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*node);
+        if (!surrounding_agent.pending_mutation_observers.contains_slow(GC::Ref { observer }))
+            surrounding_agent.pending_mutation_observers.append(observer);
+
+        // 8. Queue a mutation observer microtask.
+        queue_mutation_observer_microtask(surrounding_agent);
     }
 };
 
@@ -3958,7 +3825,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .adopt_from_other_document = RustDOMHooks::adopt_from_other_document,
     .moving = {
         .begin_move = RustDOMHooks::begin_move,
-        .after_unlink = RustDOMHooks::after_move_unlink,
         .after_link = RustDOMHooks::after_move_link,
         .run_moving_steps = RustDOMHooks::run_moving_steps,
         .end_move = RustDOMHooks::end_move,
@@ -3976,7 +3842,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
     .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
-    .queue_tree_mutation_record = RustDOMHooks::queue_tree_mutation_record,
+    .ensure_rare_data = RustDOMHooks::ensure_rare_data,
+    .mutation_side_effects = RustDOMHooks::mutation_side_effects,
+    .enqueue_mutation_records = RustDOMHooks::enqueue_mutation_records,
+    .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,
     .attribute_changed = RustAttributeHooks::attribute_changed,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .character_data_replaced = RustCharacterDataHooks::character_data_replaced,

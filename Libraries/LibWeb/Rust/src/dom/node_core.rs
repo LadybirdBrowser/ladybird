@@ -352,8 +352,9 @@ impl DocumentFragmentCore {
 /// Whether the document may have a node with a blocking wheel event listener, which C++ sets as it adds the first such
 /// listener, and as it adopts a node from a document that may have one. It is never cleared.
 pub const DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER: u8 = 1 << 0;
-/// Whether an observer registered in the document has ever asked for "childList" records, which C++ sets as one does,
-/// and as it adopts a node one is registered on. It is never cleared. The same holds for the two flags below.
+/// Whether an observer registered in the document has ever asked for "childList" records, which mutation_observers.rs
+/// sets as one does, and as the document adopts a node one is registered on. It is never cleared. The same holds for
+/// the two flags below.
 pub const DOCUMENT_OBSERVES_CHILD_LIST: u8 = 1 << 1;
 /// Whether an observer registered in the document has ever asked for "attributes" records.
 pub const DOCUMENT_OBSERVES_ATTRIBUTES: u8 = 1 << 2;
@@ -449,6 +450,12 @@ impl DocumentCore {
     #[inline(always)]
     pub fn flags(&self) -> u8 {
         self.flags.get()
+    }
+
+    /// Sets the DOCUMENT_* flags `flags`.
+    #[inline(always)]
+    pub(super) fn add_flags(&self, flags: u8) {
+        self.flags.set(self.flags.get() | flags);
     }
 
     /// Whether the document's custom element registry is a global custom element registry.
@@ -554,7 +561,8 @@ pub struct CppNodeFlags(Cell<u8>);
 pub const NODE_IS_CONNECTED: u8 = 1 << 0;
 /// Whether the node is in an editable subtree, as Node::recompute_editable_subtree_flag() works it out.
 pub const NODE_IN_EDITABLE_SUBTREE: u8 = 1 << 1;
-/// Whether the node's registered observer list, which C++ keeps, holds any registered observer, transient or not.
+/// Whether the node's registered observer list, see mutation_observers.rs, holds any registered observer,
+/// transient or not.
 /// https://dom.spec.whatwg.org/#registered-observer-list
 pub const NODE_HAS_REGISTERED_OBSERVERS: u8 = 1 << 2;
 /// Whether the node is a shadow root whose mode is "closed", which is set as the shadow root is made, and never
@@ -660,6 +668,18 @@ impl NodeCore {
     #[inline(always)]
     pub fn is_in_editable_subtree(&self) -> bool {
         self.has_flag(NODE_IN_EDITABLE_SUBTREE)
+    }
+
+    /// Sets or clears NODE_HAS_REGISTERED_OBSERVERS, as the node's registered observer list gains its first registered
+    /// observer or loses its last, see mutation_observers.rs.
+    #[inline(always)]
+    pub(super) fn set_has_registered_observers(&self, value: bool) {
+        let flags = self.flags.get() & !NODE_HAS_REGISTERED_OBSERVERS;
+        self.flags.set(if value {
+            flags | NODE_HAS_REGISTERED_OBSERVERS
+        } else {
+            flags
+        });
     }
 
     #[inline(always)]

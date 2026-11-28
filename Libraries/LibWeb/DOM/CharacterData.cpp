@@ -144,9 +144,7 @@ void RustCharacterDataHooks::character_data_replaced(Node* node, size_t old_raw_
     if (steps & RustFFI::CHARACTER_DATA_NOTIFY_EDITING_HISTORY)
         character_data.document().editing_history_if_exists()->notify_dom_mutation();
 
-    // 4. Queue a mutation record of "characterData" for node with null, null, node’s data, « », « », null, and null.
-    if (steps & RustFFI::CHARACTER_DATA_QUEUE_MUTATION_RECORD)
-        character_data.queue_mutation_record(MutationType::characterData, {}, {}, old_data, {}, {}, nullptr, nullptr);
+    // NB: libweb_rust queues the mutation record of step 4 before this, see Rust/src/dom/character_data.rs.
 
     // 12. If node’s parent is non-null, then run the children changed steps for node’s parent.
     if (steps & RustFFI::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS) {

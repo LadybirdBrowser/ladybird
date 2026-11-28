@@ -26,8 +26,6 @@
 namespace Web::DOM {
 
 GC_DEFINE_ALLOCATOR(MutationObserver);
-GC_DEFINE_ALLOCATOR(RegisteredObserver);
-GC_DEFINE_ALLOCATOR(TransientRegisteredObserver);
 
 GC::Ref<MutationObserver> MutationObserver::create_for_constructor(JS::Object& relevant_global_object, GC::Ptr<WebIDL::CallbackType> callback)
 {
@@ -117,17 +115,31 @@ WebIDL::ExceptionOr<void> MutationObserver::observe(Node& target, MutationObserv
     if (options.character_data_old_value.has_value() && options.character_data_old_value.value() && !options.character_data.value())
         return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "characterData must be true if characterDataOldValue is true."_utf16 };
 
+    // NB: libweb_rust keeps the registered observer lists, with the options as RustFFI::OBSERVE_* flags, see
+    //     Rust/src/dom/mutation_observers.rs.
+    u8 flags = 0;
+    if (options.child_list)
+        flags |= RustFFI::OBSERVE_CHILD_LIST;
+    if (options.attributes.value_or(false))
+        flags |= RustFFI::OBSERVE_ATTRIBUTES;
+    if (options.character_data.value_or(false))
+        flags |= RustFFI::OBSERVE_CHARACTER_DATA;
+    if (options.subtree)
+        flags |= RustFFI::OBSERVE_SUBTREE;
+    if (options.attribute_old_value.value_or(false))
+        flags |= RustFFI::OBSERVE_ATTRIBUTE_OLD_VALUE;
+    if (options.character_data_old_value.value_or(false))
+        flags |= RustFFI::OBSERVE_CHARACTER_DATA_OLD_VALUE;
+    if (options.has_attribute_filter)
+        flags |= RustFFI::OBSERVE_HAS_ATTRIBUTE_FILTER;
+    Vector<size_t> attribute_filter;
+    attribute_filter.ensure_capacity(options.attribute_filter.size());
+    for (auto const& name : options.attribute_filter)
+        attribute_filter.unchecked_append(name.raw_identity());
+
     // 7. Let registered be the registered observer in target’s registered observer list that is not a transient
     //    registered observer and whose observer is this, if any; otherwise null.
-    GC::Ptr<RegisteredObserver> registered;
-    if (auto* registered_observer_list = target.registered_observer_list()) {
-        for (auto& registered_observer : *registered_observer_list) {
-            if (!is<TransientRegisteredObserver>(*registered_observer) && registered_observer->observer().ptr() == this) {
-                registered = registered_observer;
-                break;
-            }
-        }
-    }
+    bool registered = RustFFI::rust_dom_has_registered_observer(&target, this);
 
     // 8. If registered is non-null:
     if (registered) {
@@ -136,22 +148,16 @@ WebIDL::ExceptionOr<void> MutationObserver::observe(Node& target, MutationObserv
         for (auto& node : m_transient_node_set) {
             if (!node)
                 continue;
-
-            node->remove_registered_observers_if([&registered](RegisteredObserver& registered_observer) {
-                auto* transient = as_if<TransientRegisteredObserver>(registered_observer);
-                return transient && transient->source().ptr() == registered.ptr();
-            });
+            RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::TransientWithSource, &target);
         }
 
         // 2. Set registered’s options to options.
-        registered->set_options(move(options));
-        target.document().add_mutation_observer_types(registered->options());
+        RustFFI::rust_dom_set_registered_observer(&target, this, flags, attribute_filter.span());
     }
     // 9. Otherwise:
     else {
         // 1. Append a new registered observer whose observer is this and options is options to target’s registered observer list.
-        auto new_registered_observer = RegisteredObserver::create(*this, options);
-        target.add_registered_observer(new_registered_observer);
+        RustFFI::rust_dom_set_registered_observer(&target, this, flags, attribute_filter.span());
 
         // 2. Append a weak reference to target to this’s node list.
         m_node_list.append(target);
@@ -174,9 +180,7 @@ void MutationObserver::disconnect()
         if (!node)
             continue;
 
-        node->remove_registered_observers_if([this](RegisteredObserver& registered_observer) {
-            return registered_observer.observer().ptr() == this;
-        });
+        RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::All, nullptr);
     }
 
     // 2. Remove transient registered observers for this.
@@ -204,7 +208,7 @@ Vector<GC::Root<MutationRecord>> MutationObserver::take_records()
     return records;
 }
 
-void MutationObserver::append_to_transient_node_set(Badge<Node>, Node& node)
+void MutationObserver::append_to_transient_node_set(Badge<RustDOMHooks>, Node& node)
 {
     for (auto& transient_node : m_transient_node_set) {
         if (transient_node.ptr().ptr() == &node)
@@ -222,9 +226,7 @@ void MutationObserver::remove_transient_registered_observers()
         if (!node)
             continue;
 
-        node->remove_registered_observers_if([this](RegisteredObserver& registered_observer) {
-            return is<TransientRegisteredObserver>(registered_observer) && registered_observer.observer().ptr() == this;
-        });
+        RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::Transient, nullptr);
     }
 
     // 2. Empty observer’s transient node set.
@@ -287,44 +289,6 @@ void queue_mutation_observer_microtask(HTML::SimilarOriginWindowAgent& surroundi
             slot->dispatch_event(Event::create(HTML::EventNames::slotchange, event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*slot))));
         }
     }));
-}
-
-GC::Ref<RegisteredObserver> RegisteredObserver::create(MutationObserver& observer, MutationObserverOptions const& options)
-{
-    return GC::Heap::the().allocate<RegisteredObserver>(observer, options);
-}
-
-RegisteredObserver::RegisteredObserver(MutationObserver& observer, MutationObserverOptions const& options)
-    : m_observer(observer)
-    , m_options(options)
-{
-}
-
-RegisteredObserver::~RegisteredObserver() = default;
-
-void RegisteredObserver::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_observer);
-}
-
-GC::Ref<TransientRegisteredObserver> TransientRegisteredObserver::create(MutationObserver& observer, MutationObserverOptions const& options, RegisteredObserver& source)
-{
-    return GC::Heap::the().allocate<TransientRegisteredObserver>(observer, options, source);
-}
-
-TransientRegisteredObserver::TransientRegisteredObserver(MutationObserver& observer, MutationObserverOptions const& options, RegisteredObserver& source)
-    : RegisteredObserver(observer, options)
-    , m_source(source)
-{
-}
-
-TransientRegisteredObserver::~TransientRegisteredObserver() = default;
-
-void TransientRegisteredObserver::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_source);
 }
 
 }
