@@ -26,7 +26,6 @@
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
-//! | NodePrefix | associated_animation_count_in_subtree | DOM::Node::m_associated_animation_count_in_subtree, a u32 | the animation bookkeeping in Rust |
 //! | NodePrefix | node_directory_slot | DOM::Node::m_node_directory_slot, a u32 | the node directory in Rust |
 //! | NodePrefix | rare_data | DOM::Node::m_rare_data, an OwnPtr<Node::RareData> | the rare data in Rust, or moved after the prefixes |
 //! | TextPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Text's SlottableMixin base | SlottableMixin without virtual functions |
@@ -174,7 +173,9 @@ pub struct EventTargetPrefix {
 pub struct NodePrefix {
     pub(super) event_target: EventTargetPrefix,
     pub(super) core: NodeCore,
-    associated_animation_count_in_subtree: OpaqueCxx<u32, 1>,
+    /// The number of animations associated with the elements of the node's shadow-including inclusive subtree, which
+    /// C++ reads as DOM::Node::m_associated_animation_count_in_subtree, and which only Rust writes, see links.rs.
+    pub(super) associated_animation_count_in_subtree: Cell<u32>,
     node_directory_slot: OpaqueCxx<u32, 1>,
     rare_data: OpaqueCxx<u64, 1>,
 }
@@ -324,7 +325,7 @@ impl NodePrefix {
                 data: EventTargetDataField::null(),
             },
             core: NodeCore::new(node_type, node, document),
-            associated_animation_count_in_subtree: OpaqueCxx::new([0]),
+            associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: OpaqueCxx::new([0]),
             // NB: A null OwnPtr.
             rare_data: OpaqueCxx::new([0]),
@@ -637,7 +638,7 @@ impl NodePrefix {
         Self {
             event_target: EventTargetPrefix::for_test(class_id),
             core,
-            associated_animation_count_in_subtree: OpaqueCxx::zeroed_for_test(),
+            associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: OpaqueCxx::zeroed_for_test(),
             rare_data: OpaqueCxx::zeroed_for_test(),
         }

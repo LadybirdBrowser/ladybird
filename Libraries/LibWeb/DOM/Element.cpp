@@ -2260,7 +2260,7 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
         return;
     if (m_element_core.shadow_root) {
         if (auto count = m_element_core.shadow_root->associated_animation_count_in_subtree())
-            change_associated_animation_count_in_subtree(-static_cast<i32>(count));
+            RustFFI::rust_dom_change_associated_animation_count(this, -static_cast<i32>(count));
         if (is_connected()) {
             m_element_core.shadow_root->detach_remaining_layout_nodes_for_removal();
             CSS::record_subtree_disconnecting(*m_element_core.shadow_root);
@@ -2288,7 +2288,7 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
         // first needs it, so that a root that stays empty is named too.
         CSS::record_shadow_root_connected(*m_element_core.shadow_root);
         if (auto count = m_element_core.shadow_root->associated_animation_count_in_subtree())
-            change_associated_animation_count_in_subtree(count);
+            RustFFI::rust_dom_change_associated_animation_count(this, static_cast<i32>(count));
     }
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ElementSetShadowRoot);
 }

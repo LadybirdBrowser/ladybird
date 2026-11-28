@@ -1079,8 +1079,6 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
             return TraversalDecision::Continue;
         });
     }
-
-    old_parent.prepare_to_unlink_child(*this);
 }
 
 // https://dom.spec.whatwg.org/#move
@@ -1095,8 +1093,6 @@ void Node::after_move_unlink(Node& old_parent)
 // https://dom.spec.whatwg.org/#move
 void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
 {
-    new_parent.account_for_linked_child(*this);
-
     CSS::record_node_moved_in_dom_order(*this, old_parent);
     if (auto* moved_element = as_if<Element>(*this)) {
         CSS::record_element_moved(*moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
@@ -2751,15 +2747,6 @@ void Node::queue_tree_mutation_record(ReadonlySpan<GC::Ref<Node>> added_nodes, R
     queue_mutation_record(MutationType::childList, {}, {}, {}, added_nodes, removed_nodes, previous_sibling, next_sibling);
 }
 
-// An element's attribute name filter holds those of its children.
-static void add_to_attribute_name_filter_of_parent(Node& parent, Node const& child)
-{
-    auto* parent_element = as_if<Element>(parent);
-    auto const* child_element = as_if<Element>(child);
-    if (parent_element && child_element)
-        parent_element->add_to_subtree_name_filter(child_element->subtree_name_filter());
-}
-
 void Node::append_child_impl(GC::Ref<Node> node)
 {
     VERIFY(!node->parent());
@@ -2768,28 +2755,6 @@ void Node::append_child_impl(GC::Ref<Node> node)
         return;
 
     RustFFI::rust_dom_insert_child(this, node.ptr(), nullptr);
-    account_for_linked_child(node);
-}
-
-// Puts node, which has just joined this node's children, in the C++ state that follows the children: the animation
-// counts and the attribute name filters.
-void Node::account_for_linked_child(Node& node)
-{
-    if (auto count = node.m_associated_animation_count_in_subtree)
-        change_associated_animation_count_in_subtree(count);
-    add_to_attribute_name_filter_of_parent(*this, node);
-}
-
-void Node::prepare_to_unlink_child(Node& node)
-{
-    if (auto count = node.m_associated_animation_count_in_subtree)
-        change_associated_animation_count_in_subtree(-static_cast<i32>(count));
-}
-
-void Node::change_associated_animation_count_in_subtree(i32 delta)
-{
-    for (auto* node = this; node; node = node->parent_or_shadow_host())
-        node->m_associated_animation_count_in_subtree += delta;
 }
 
 void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
@@ -3538,11 +3503,6 @@ public:
     template<RustFFI::InsertionKind kind>
     static void inserted_into_children(Node* parent, Node* node, bool* any_node_has_post_connection_steps)
     {
-        // NB: libweb_rust has run steps 7.2 to 7.6 before this, see Rust/src/dom/insert.rs, which leave node out of
-        //     the children of a document that does not allow it.
-        if (node->parent() == parent)
-            parent->account_for_linked_child(*node);
-
         // NB: The parser's insertions leave out the style engine's records, see RustFFI::InsertionKind::Parser.
         if constexpr (kind == RustFFI::InsertionKind::Parser) {
             // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
@@ -3727,7 +3687,6 @@ public:
             node->report_removal_to_style_engine(*parent);
         }
 
-        parent->prepare_to_unlink_child(*node);
         return facts;
     }
 

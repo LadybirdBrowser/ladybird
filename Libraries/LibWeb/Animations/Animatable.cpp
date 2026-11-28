@@ -132,7 +132,7 @@ void Animatable::associate_with_animation(AnimationRef const& animation)
     // The style engine computes no record for an element whose animations compose its style.
     CSS::record_element_animations_changed(element);
 
-    element.change_associated_animation_count_in_subtree(1);
+    DOM::RustFFI::rust_dom_change_associated_animation_count(&element, 1);
     CSS::record_element_associated_with_animation(element);
 }
 
@@ -143,7 +143,7 @@ void Animatable::disassociate_with_animation(AnimationRef const& animation, Opti
     CSS::record_element_animations_changed(element);
 
     if (was_associated)
-        element.change_associated_animation_count_in_subtree(-1);
+        DOM::RustFFI::rust_dom_change_associated_animation_count(&element, -1);
 }
 
 void Animatable::on_document_changed(DOM::Document& old_document, DOM::Document& new_document)

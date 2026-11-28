@@ -205,8 +205,7 @@ pub(crate) fn move_node(
         });
     }
 
-    // NB: The callback does what the move does for the C++ state that follows the children of newParent, the style
-    //     engine and layout, see hooks::after_move_link().
+    // NB: The callback does what the move does for the style engine and layout, see hooks::after_move_link().
     hooks::after_move_link(main_thread, scope, node, old_parent, old_parent_root, new_parent);
 
     // 22. If newParent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable, then

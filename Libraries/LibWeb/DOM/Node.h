@@ -478,7 +478,6 @@ public:
     // could change what it sees, and this count answers "there is none in here" for a whole subtree
     // at once, so a read far away from the page's animations never looks at an animation.
     [[nodiscard]] u32 associated_animation_count_in_subtree() const { return m_associated_animation_count_in_subtree; }
-    void change_associated_animation_count_in_subtree(i32 delta);
 
     CSS::StyleScope& style_scope();
     CSS::StyleScope const& style_scope() const { return const_cast<Node*>(this)->style_scope(); }
@@ -696,6 +695,7 @@ protected:
     };
     [[nodiscard]] u8 layout_tree_update_reuse_reasons() const;
 
+    // NB: libweb_rust keeps the count, see Rust/src/dom/links.rs.
     u32 m_associated_animation_count_in_subtree { 0 };
     // The slot of the node directory that names the node by its unique id, or 0 before anything asked for the id.
     mutable u32 m_node_directory_slot { 0 };
@@ -728,8 +728,6 @@ private:
     void queue_tree_mutation_record(ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling);
 
     void append_child_impl(GC::Ref<Node>);
-    void prepare_to_unlink_child(Node&);
-    void account_for_linked_child(Node&);
 
     void begin_move(MoveScope&, Node& old_parent, Node& old_parent_root, Node& new_parent);
     void after_move_unlink(Node& old_parent);

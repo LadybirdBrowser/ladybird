@@ -411,9 +411,8 @@ pub(crate) fn begin_insertion<I: Inserter>(
 }
 
 /// What inserting nodes does for `node` after steps 7.2 to 7.6, which have inserted it into `parent`'s children, or not
-/// where `parent` does not allow it: puts it in the C++ state that follows the children of `parent`,
-/// records the arrival of the subtree for the style engine, and runs step 7.7 through rust_dom_run_insertion_steps(),
-/// inside a C++ scope that serves the insertion steps of the subtree.
+/// where `parent` does not allow it: records the arrival of the subtree for the style engine, and runs step 7.7 through
+/// rust_dom_run_insertion_steps(), inside a C++ scope that serves the insertion steps of the subtree.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
@@ -509,8 +508,7 @@ pub(crate) fn end_removing_all_children(main_thread: &mut MainThread<'_>, parent
 
 /// The steps of removing `node` from `parent` that come before the node leaves its parent's children, but for the live
 /// range and NodeIterator pre-remove steps: tells the editing history, the document and the page of the removal,
-/// schedules the list item renumbering the removal causes, records the removal for layout and the style engine, and
-/// takes the node out of the animation counts of `parent`.
+/// schedules the list item renumbering the removal causes, and records the removal for layout and the style engine.
 ///
 /// For one of all the children of `parent`, which `children_removal` tracks, the steps that
 /// begin_removing_all_children() ran for every child are left out, and the facts every child shares are read from and
@@ -634,9 +632,9 @@ pub(crate) fn adopt_from_other_document(
 /// What moving `node` from `old_parent`, whose root is `old_parent_root`, into `new_parent` does before it runs the
 /// live range pre-remove steps and the NodeIterator pre-remove steps given `node`, steps 9 and 10: tells the page of
 /// the move, consumes the deferred style change events of the document, and keeps in `scope` the `:read-write` state
-/// of the elements of a subtree that changes editability. Then has the style engine take in its pending arrivals, keeps in `scope` where an element was and
-/// whether the subtree holds the focused or hovered node, marks the layout tree of `old_parent`, unregisters the anchor
-/// names a subtree that leaves its tree scope registered, and takes `node` out of the animation counts of `old_parent`.
+/// of the elements of a subtree that changes editability. Then has the style engine take in its pending arrivals, keeps
+/// in `scope` where an element was and whether the subtree holds the focused or hovered node, marks the layout tree of
+/// `old_parent`, and unregisters the anchor names a subtree that leaves its tree scope registered.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -665,9 +663,9 @@ pub(crate) fn after_move_unlink(main_thread: &mut MainThread<'_>, node: NodeRef,
 }
 
 /// What moving `node`, which has joined the children of `new_parent`, from `old_parent`, whose root was
-/// `old_parent_root`, does before steps 22 to 24: puts `node` in the C++ state that follows the children of
-/// `new_parent`, records the move for the style engine, marks the layout tree, refreshes the lookup caches of the
-/// document, and takes the state of the focused or hovered node out of the old ancestors of a subtree that holds it.
+/// `old_parent_root`, does before steps 22 to 24: records the move for the style engine, marks the layout tree,
+/// refreshes the lookup caches of the document, and takes the state of the focused or hovered node out of the old
+/// ancestors of a subtree that holds it.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.

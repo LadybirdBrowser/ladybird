@@ -31,6 +31,7 @@
 //! A `NodeRef` is laid out as a GC::Ref<DOM::Node>, so a span of those reads as a slice of them. It is neither Send
 //! nor Sync, so it stays on the main thread, which owns the DOM.
 
+use core::cell::Cell;
 use core::ptr::NonNull;
 
 use super::attr::AttrCore;
@@ -188,6 +189,14 @@ impl NodeRef {
             );
         }
         core::ptr::with_exposed_provenance(address)
+    }
+
+    /// The number of animations associated with the elements of the node's shadow-including inclusive subtree.
+    #[inline(always)]
+    pub(super) fn associated_animation_count_in_subtree(&self) -> &Cell<u32> {
+        // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
+        //         reference is held.
+        &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.associated_animation_count_in_subtree
     }
 
     /// The node's core, read for as long as the reference is borrowed, during which nothing may call into C++.
