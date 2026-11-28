@@ -21,6 +21,7 @@ use core::ptr::NonNull;
 use super::collection::CollectionCell;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
+use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
 use super::node_ref::RawNodeRef;
@@ -197,9 +198,6 @@ pub const SLOT_CHANGE_INVALIDATE: u8 = 1 << 2;
 /// The callbacks of one kind of insertion, see InsertionKind.
 #[repr(C)]
 pub struct InsertionHooks {
-    /// See [`begin_insertion`].
-    pub begin_insertion:
-        unsafe extern "C" fn(parent: RawNodeRef, node: RawNullableNodeRef, nodes: ak::Span<'_, NodeRef>),
     /// See [`inserted_into_children`].
     pub inserted_into_children:
         unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, any_node_has_post_connection_steps: &mut bool),
@@ -207,8 +205,6 @@ pub struct InsertionHooks {
     pub run_insertion_steps: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`end_insertion`].
     pub end_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, nodes: ak::Span<'_, NodeRef>),
-    /// See [`finish_insertion`].
-    pub finish_insertion: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>, run_post_connection_steps: bool),
 }
 
 /// The callbacks, as DOM/Node.cpp registers them. Each takes the nodes it acts on as DOM::Node pointers, null only
@@ -219,6 +215,12 @@ pub struct DomHooks {
     pub insertion: InsertionHooks,
     /// The callbacks of InsertionKind::Parser.
     pub parser_insertion: InsertionHooks,
+    /// See [`begin_insertion`].
+    pub begin_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNullableNodeRef),
+    /// See [`run_post_connection_steps`].
+    pub run_post_connection_steps: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
+    /// See [`schedule_list_item_renumbering`].
+    pub schedule_list_item_renumbering: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`begin_removing_all_children`].
     pub begin_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
     /// See [`end_removing_all_children`].
@@ -381,23 +383,57 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
     unsafe { *HOOKS.0.get() = Some(hooks) };
 }
 
-/// What inserting `node`, whose nodes are `nodes`, into `parent` does before step 4.2, after step 4.1 has emptied a
-/// DocumentFragment: tells the editing history of the mutation and consumes the deferred style change events of the
-/// documents.
+/// What the DOM's algorithms do as they insert `node` into `parent`, before step 4.2, after step 4.1 has emptied a
+/// DocumentFragment: tell the editing history of the document of `parent` of the mutation, and consume the deferred
+/// style change events of the documents of `parent` and `node`. The parser's insertions leave this out, see
+/// InsertionKind::Parser.
 ///
 /// `node` is null for nodes that are inserted as the children of a DocumentFragment no one can observe, which is not
-/// made. `I` picks the callbacks, which leave out what its InsertionKind says, as do the ones below.
+/// made.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn begin_insertion<I: Inserter>(
-    main_thread: &mut MainThread<'_>,
-    parent: NodeRef,
-    node: Option<NodeRef>,
-    nodes: &[NodeRef],
-) {
+pub(crate) fn begin_insertion(main_thread: &mut MainThread<'_>, parent: NodeRef, node: Option<NodeRef>) {
+    // OPTIMIZATION: The document flags tell when there is neither an editing history to tell nor a deferred style
+    //               change event to consume.
+    let has_work = |document: NodeRef| {
+        document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
+            || document.document_core().may_have_deferred_style_change_event()
+    };
+    let parent_document = parent.document();
+    let node_document = node
+        .map(|node| node.document())
+        .filter(|&document| document != parent_document);
+    if !has_work(parent_document)
+        && !node_document.is_some_and(|document| document.document_core().may_have_deferred_style_change_event())
+    {
+        return;
+    }
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
-    unsafe { (insertion_hooks::<I>(main_thread).begin_insertion)(parent, node.into(), ak::Span::new(nodes)) }
+    unsafe { (hooks(main_thread).begin_insertion)(parent, node.into()) }
+}
+
+/// Step 12 of inserting nodes, for `nodes`, the nodes of staticNodeList whose class has post-connection steps: runs
+/// the post-connection steps with each node that is connected as its turn comes. The callback roots the nodes before it
+/// runs any step.
+/// https://dom.spec.whatwg.org/#concept-node-insert
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn run_post_connection_steps(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
+    // SAFETY: The callback is called on the main thread with live nodes, which it roots before anything can collect
+    //         them.
+    unsafe { (hooks(main_thread).run_post_connection_steps)(ak::Span::new(nodes)) }
+}
+
+/// Schedules the list item renumbering that inserting `nodes`, one of which is an li element, causes, for the DOM's
+/// algorithms. The parser's insertions leave the list numbering alone, see InsertionKind::Parser.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
+    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
+    unsafe { (hooks(main_thread).schedule_list_item_renumbering)(ak::Span::new(nodes)) }
 }
 
 /// What inserting nodes does for `node` after steps 7.2 to 7.6, which have inserted it into `parent`'s children, or not
@@ -440,23 +476,6 @@ pub(crate) fn end_insertion<I: Inserter>(
 ) {
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
     unsafe { (insertion_hooks::<I>(main_thread).end_insertion)(parent, node, ak::Span::new(nodes)) }
-}
-
-/// The last steps of inserting `nodes`: if `run_post_connection_steps`, steps 10 to 12, which run the post-connection
-/// steps of the connected shadow-including inclusive descendants of `nodes` that have some. Then schedules the list
-/// item renumbering the insertion causes.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn finish_insertion<I: Inserter>(
-    main_thread: &mut MainThread<'_>,
-    nodes: &[NodeRef],
-    run_post_connection_steps: bool,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
-    unsafe {
-        (insertion_hooks::<I>(main_thread).finish_insertion)(ak::Span::new(nodes), run_post_connection_steps);
-    }
 }
 
 /// The steps of removing all children of `parent` that concern only `parent`, and so run once before the first child

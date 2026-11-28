@@ -501,6 +501,7 @@ private:
     bool m_local_link_state_is_withheld { false };
     bool m_validity_state_is_withheld { false };
     bool m_css_transitions_may_observe_style_changes { false };
+    void set_geometry_read_deferred_transaction(bool) const;
     mutable bool m_geometry_read_deferred_transaction { false };
     StyleAtomID m_html_element_namespace;
 };

@@ -373,6 +373,13 @@ pub const DOCUMENT_HAS_EDITING_HISTORY: u8 = 1 << 6;
 /// selection, which C++ sets while it dispatches the input event of an editing command.
 pub const DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT: u8 = 1 << 7;
 
+// The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps.
+
+/// Whether the document's style engine may have deferred a style change transaction for a geometry read, which the
+/// DOM's mutations consume first, see DOM::Document::flush_deferred_style_change_event(). C++ keeps it as the style
+/// engine's state of it changes.
+pub const DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT: u8 = 1 << 0;
+
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
 /// https://dom.spec.whatwg.org/#interface-document
@@ -385,6 +392,8 @@ pub struct DocumentCore {
     /// the registry. Whether a registry is scoped never changes, so this changes only with the registry.
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-a-global-custom-element-registry
     custom_element_registry_is_global: Cell<bool>,
+    /// The DOCUMENT_STYLE_* flags, in what was padding before the Window.
+    style_flags: Cell<u8>,
     /// The document's Window, which is its relevant global object while it has a browsing context.
     window: WindowMember,
     /// The live ranges whose start node's node document is the document, as its DOM::WeakCellRegistry of them mirrors
@@ -417,6 +426,9 @@ pub struct DocumentCore {
 /// The number of attribute types whose changes DocumentCore counts for the collections.
 pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 5;
 
+// NB: The style flags take what was padding, so the core keeps its size.
+const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
+
 impl DocumentCore {
     /// The core of a new document, which has no flags, Window, live ranges, NodeIterators or elements with IDs, and
     /// whose tree versions rust_dom_start_tree_versions_of_document() starts, as the constructor of DOM::Document makes
@@ -426,6 +438,7 @@ impl DocumentCore {
         Self {
             flags: Cell::new(0),
             custom_element_registry_is_global: Cell::new(false),
+            style_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
             live_ranges: WeakCellRegistryField::empty(),
             node_iterators: WeakCellRegistryField::empty(),
@@ -456,6 +469,13 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn add_flags(&self, flags: u8) {
         self.flags.set(self.flags.get() | flags);
+    }
+
+    /// Whether the document's style engine may have a deferred style change event to consume, see
+    /// DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT.
+    #[inline(always)]
+    pub(super) fn may_have_deferred_style_change_event(&self) -> bool {
+        self.style_flags.get() & DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT != 0
     }
 
     /// Whether the document's custom element registry is a global custom element registry.
