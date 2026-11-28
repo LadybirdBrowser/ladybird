@@ -23,20 +23,20 @@ FetchControllerRegistry::FetchControllerRegistry()
 FetchControllerToken FetchControllerRegistry::add(Badge<FetchController>, FetchController& controller)
 {
     FetchControllerToken token { m_id, s_next_serial.fetch_add(1) };
-    m_controllers.set(token.m_serial, controller);
+    m_controllers.set(token.serial(), controller);
     return token;
 }
 
 void FetchControllerRegistry::remove(Badge<FetchController>, FetchControllerToken token)
 {
-    VERIFY(token.m_registry_id == m_id);
-    m_controllers.remove(token.m_serial);
+    VERIFY(token.registry_id() == m_id);
+    m_controllers.remove(token.serial());
 }
 
 GC::Ptr<FetchController> FetchControllerRegistry::find(FetchControllerToken token) const
 {
-    VERIFY(token.m_registry_id == m_id);
-    auto controller = m_controllers.get(token.m_serial);
+    VERIFY(token.registry_id() == m_id);
+    auto controller = m_controllers.get(token.serial());
     if (!controller.has_value())
         return nullptr;
     return controller->ptr();
@@ -71,7 +71,7 @@ void FetchControllerRegistry::release_fetch(Engine::FetchId fetch_id)
 
 bool FetchControllerRegistry::roots(FetchControllerToken token) const
 {
-    VERIFY(token.m_registry_id == m_id);
+    VERIFY(token.registry_id() == m_id);
     for (auto const& [fetch_id, controller] : m_rooted_fetches) {
         if (controller->token() == token)
             return true;

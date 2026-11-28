@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/AtomicRefCounted.h>
-#include <AK/Badge.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
@@ -17,8 +16,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchTimingInfo.h>
 
 namespace Web::Fetch::Infrastructure {
-
-class FetchController;
 
 // The state of a fetch that its controller and its fetch params share.
 class FetchControlBlock : public AtomicRefCounted<FetchControlBlock> {
@@ -35,7 +32,7 @@ public:
     [[nodiscard]] static NonnullRefPtr<FetchControlBlock> create() { return adopt_ref(*new FetchControlBlock); }
 
     [[nodiscard]] State state() const { return m_state; }
-    void set_state(Badge<FetchController>, State state) { m_state = state; }
+    void set_state(State state) { m_state = state; }
 
     // https://fetch.spec.whatwg.org/#fetch-params-aborted
     [[nodiscard]] bool is_aborted() const
@@ -94,7 +91,7 @@ public:
     }
 
     [[nodiscard]] Engine::BodyIntent body_intent() const { return m_body_intent; }
-    void set_body_intent(Badge<FetchController>, Engine::BodyIntent body_intent)
+    void set_body_intent(Engine::BodyIntent body_intent)
     {
         VERIFY(!m_response_arrived);
         m_body_intent = body_intent;
