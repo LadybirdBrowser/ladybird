@@ -740,12 +740,9 @@ fn float_rect_to_css_pixels(rect: FloatRect) -> SvgCssPixelRect {
 }
 
 // https://svgwg.org/svg2-draft/coords.html#PreserveAspectRatioAttribute
-fn view_box_transform(
-    align: u8,
-    meet_or_slice: u8,
-    view_box: FfiSvgViewBox,
-    viewport_size: (CssPixels, CssPixels),
-) -> FfiAffineTransform {
+fn view_box_transform(attributes: &SvgAttributeFacts, viewport_size: (CssPixels, CssPixels)) -> FfiAffineTransform {
+    let view_box = attributes.active_view_box;
+    let align = attributes.preserve_aspect_ratio_align;
     // NB: The scales pass through f32, as the transform stores them.
     let scale_x = f64::from((viewport_size.0.to_double() / view_box.width) as f32);
     let scale_y = f64::from((viewport_size.1.to_double() / view_box.height) as f32);
@@ -754,7 +751,7 @@ fn view_box_transform(
         // if necessary such that the element's bounding box exactly matches the SVG viewport rectangle.
         (scale_x, scale_y, (CssPixels::default(), CssPixels::default()))
     } else {
-        let scale = match meet_or_slice {
+        let scale = match attributes.preserve_aspect_ratio_meet_or_slice {
             // meet (the default) - Scale the graphic such that:
             // - aspect ratio is preserved
             // - the entire ‘viewBox’ is visible within the SVG viewport
@@ -3778,13 +3775,8 @@ impl<'pass> SvgFormattingContext<'pass> {
             // FIXME: This should allow just one of width or height to be specified.
             // E.g. We should be able to layout <svg width="100%"> where height is unspecified/auto.
             // The initial value for preserveAspectRatio is xMidYMid meet.
-            let viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |view_box| {
-                view_box_transform(
-                    attributes.preserve_aspect_ratio_align,
-                    attributes.preserve_aspect_ratio_meet_or_slice,
-                    view_box,
-                    (cells.content_inline_size(), cells.content_block_size()),
-                )
+            let viewport_transform = active_view_box.map_or_else(FfiAffineTransform::default, |_| {
+                view_box_transform(attributes, (cells.content_inline_size(), cells.content_block_size()))
             });
             self.set_svg_viewport_transform(self.run.box_, viewport_transform);
         }
