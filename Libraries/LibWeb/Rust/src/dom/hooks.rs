@@ -313,9 +313,6 @@ pub struct DomHooks {
         data_length: usize,
         steps: u8,
     ),
-    /// Whether the Attr nodes `a` and `b` have equal state of the kind the "equals" algorithm compares for Attr. Runs no
-    /// script.
-    pub attr_state_equals: unsafe extern "C" fn(a: RawNodeRef, b: RawNodeRef) -> bool,
     /// The range of the document's selection, or null. Runs no script.
     pub selection_range: unsafe extern "C" fn(document: RawNodeRef) -> Option<NonNull<RangeCell>>,
 }
@@ -955,11 +952,4 @@ pub(crate) fn character_data_replaced(
 pub(crate) fn selection_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).selection_range)(document) }
-}
-
-/// Whether the Attr nodes `a` and `b` have equal state, see DomHooks::attr_state_equals.
-#[inline]
-pub(crate) fn attr_state_equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).attr_state_equals)(a, b) }
 }

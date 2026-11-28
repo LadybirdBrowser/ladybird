@@ -10,7 +10,8 @@
 //! Attr nodes have no core: C++ steps from an Attr node to its element before it asks, as the algorithms say, and
 //! answers what only Attr nodes decide itself.
 
-use super::hooks;
+use super::attr::attr_value;
+use super::attr::same_namespace_and_local_name;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -599,7 +600,7 @@ pub unsafe extern "C" fn rust_dom_lookup_prefix(node: &NodeCell, namespace_uri: 
     }
 }
 
-/// Whether `a` equals `b`, but for the state of Attr nodes, which C++ compares.
+/// Whether `a` equals `b`.
 /// https://dom.spec.whatwg.org/#concept-node-equals
 fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
     if a == b {
@@ -677,8 +678,20 @@ fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
             }
         }
         // Attr: Its namespace, local name, and value.
-        NodeType::ATTRIBUTE_NODE if !hooks::attr_state_equals(main_thread, a, b) => {
-            return false;
+        NodeType::ATTRIBUTE_NODE => {
+            const ATTR: &str = "the node is an Attr node";
+            if !same_namespace_and_local_name(
+                a.attr_core().expect(ATTR).qualified_name().parts(),
+                b.attr_core().expect(ATTR).qualified_name().parts(),
+            ) {
+                return false;
+            }
+            // NB: Reading the value of an Attr node can synchronize its element's style attribute, so each core is
+            //     read again for its value.
+            let a_value = attr_value(main_thread, a.attr_core().expect(ATTR));
+            if a_value != attr_value(main_thread, b.attr_core().expect(ATTR)) {
+                return false;
+            }
         }
         _ => {}
     }

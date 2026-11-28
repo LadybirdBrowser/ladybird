@@ -105,7 +105,7 @@ const _: () = assert!(offset_of!(NamedNodeMapCore, attribute_nodes) == 0);
 
 /// Whether the names `a` and `b` have the same namespace and local name, which their interned strings tell.
 #[inline(always)]
-fn same_namespace_and_local_name(a: &QualifiedNameImpl, b: &QualifiedNameImpl) -> bool {
+pub(super) fn same_namespace_and_local_name(a: &QualifiedNameImpl, b: &QualifiedNameImpl) -> bool {
     a.local_name().raw_identity() == b.local_name().raw_identity()
         && a.namespace().map(FlyStringField::raw_identity) == b.namespace().map(FlyStringField::raw_identity)
 }
