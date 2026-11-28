@@ -305,7 +305,7 @@ pub(super) fn is_text(node: NodeRef) -> bool {
 }
 
 /// The Text node descendants of `node`, in tree order.
-fn text_descendants(node: NodeRef) -> impl Iterator<Item = NodeRef> {
+pub(super) fn text_descendants(node: NodeRef) -> impl Iterator<Item = NodeRef> {
     let mut current = node.first_child();
     core::iter::from_fn(move || {
         loop {
