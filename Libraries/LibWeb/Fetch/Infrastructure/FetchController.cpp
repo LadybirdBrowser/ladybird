@@ -80,7 +80,7 @@ NonnullRefPtr<FetchParams> FetchController::create_fetch_params(NonnullRefPtr<Re
 
     auto fetch_params = FetchParams::create(m_token, m_control_block, request, move(timing_info), move(loader_config));
     m_algorithms = algorithms;
-    m_control_block->set_body_intent({}, algorithms->body_intent());
+    m_control_block->set_body_intent(algorithms->body_intent());
     m_network_observation = request->ensure_network_observation();
     m_request = move(request);
     return fetch_params;
@@ -89,7 +89,7 @@ NonnullRefPtr<FetchParams> FetchController::create_fetch_params(NonnullRefPtr<Re
 void FetchController::retarget(TaskDestination task_destination, Engine::BodyIntent body_intent)
 {
     m_task_destination = move(task_destination);
-    m_control_block->set_body_intent({}, body_intent);
+    m_control_block->set_body_intent(body_intent);
 }
 
 NonnullRefPtr<NetworkObservation> FetchController::cors_preflight_network_observation(Engine::CorsPreflightId cors_preflight_id)
@@ -212,7 +212,7 @@ NonnullRefPtr<FetchTimingInfo> FetchController::extract_full_timing_info() const
 void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
 {
     // 1. Set controller’s state to "aborted".
-    m_control_block->set_state({}, State::Aborted);
+    m_control_block->set_state(State::Aborted);
     WebDriver::BiDi::network_fetch_stopped(*this, "Fetch was aborted"sv);
 
     // 2. Let fallbackError be an "AbortError" DOMException.
@@ -240,7 +240,7 @@ void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
 void FetchController::terminate()
 {
     // To terminate a fetch controller controller, set controller’s state to "terminated".
-    m_control_block->set_state({}, State::Terminated);
+    m_control_block->set_state(State::Terminated);
     WebDriver::BiDi::network_fetch_stopped(*this, "Fetch was terminated"sv);
 
     stop_request();
@@ -270,7 +270,7 @@ void FetchController::stop_fetch()
     if (m_control_block->is_canceled())
         return;
 
-    m_control_block->set_state({}, State::Stopped);
+    m_control_block->set_state(State::Stopped);
     WebDriver::BiDi::network_fetch_stopped(*this, "Fetch was stopped"sv);
 
     // AD-HOC: Some HTML elements need to stop an ongoing fetching process without causing any network error to be raised
