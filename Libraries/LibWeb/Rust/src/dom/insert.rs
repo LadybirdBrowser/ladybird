@@ -24,6 +24,8 @@ use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::range::adjust_live_ranges_for_insertion;
 use super::remove::remove_all_children;
+use super::rooted_nodes::RootedNodeListCore;
+use super::rooted_nodes::RootedNodes;
 use super::slots::assign_slots_after_linking;
 use super::steps::insertion_steps_do_nothing;
 use super::tree::for_each_shadow_including_inclusive_descendant;
@@ -35,7 +37,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
 ///
-/// `nodes` are the nodes of step 1, which the caller collects into a span it roots in a frame below this one.
+/// `nodes` are the nodes of step 1, which the caller collects with with_nodes_to_insert().
 pub(crate) fn insert(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
@@ -83,6 +85,36 @@ pub(crate) fn insert(
     }
 
     insert_nodes::<DomInserter>(main_thread, parent, node, nodes, child, suppress_observers);
+}
+
+/// Calls `steps` with the nodes of step 1 of inserting `node`: its children, which `list` holds above the nodes it holds
+/// as the call starts, if it is a DocumentFragment node; otherwise « node », which the stack holds.
+/// https://dom.spec.whatwg.org/#concept-node-insert
+#[inline(always)]
+pub(crate) fn with_nodes_to_insert<R>(
+    node: NodeRef,
+    list: &mut RootedNodes<'_>,
+    steps: impl FnOnce(&[NodeRef]) -> R,
+) -> R {
+    // 1. Let nodes be node’s children, if node is a DocumentFragment node; otherwise « node ».
+    if node.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
+        // OPTIMIZATION: A single node needs no list.
+        return steps(&[node]);
+    }
+    let start = list.len();
+    push_children(node, list);
+    let result = steps(&list.as_slice()[start..]);
+    list.truncate(start);
+    result
+}
+
+/// Appends the children of `node` to `list`, in tree order.
+pub(crate) fn push_children(node: NodeRef, list: &mut RootedNodes<'_>) {
+    let mut child = node.first_child();
+    while let Some(current) = child {
+        list.push(current);
+        child = current.next_sibling();
+    }
 }
 
 /// Inserts `node`, which the HTML or XML parser has just created, into `parent` before `child`, where the style engine
@@ -303,17 +335,17 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     });
 }
 
-/// Inserts `node`, whose nodes are `nodes`, into `parent` before `child`, for DOM::Node.
+/// Inserts `node` into `parent` before `child`, for DOM::Node. `list` holds the nodes of step 1.
 ///
 /// # Safety
 ///
-/// The nodes must be live and rooted for the call, `nodes` must be `node`'s children if it is a DocumentFragment and
-/// « node » otherwise, `child` must be a child of `parent`, and the call must be made on the main thread.
+/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
+/// call, `child` a child of `parent`, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_insert(
     parent: &NodeCell,
     node: &NodeCell,
-    nodes: ak::Span<'_, NodeRef>,
+    list: &RootedNodeListCore,
     child: RawNullableNodeRef,
     suppress_observers: bool,
 ) {
@@ -322,14 +354,11 @@ pub unsafe extern "C" fn rust_dom_insert(
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (parent, node) = (reference(parent), reference(node));
-    insert(
-        &mut main_thread,
-        node,
-        nodes.as_slice(),
-        parent,
-        child.into(),
-        suppress_observers,
-    );
+    // SAFETY: The list lives for the call, and only this code uses it.
+    let mut list = unsafe { RootedNodes::from_core(list) };
+    with_nodes_to_insert(node, &mut list, |nodes| {
+        insert(&mut main_thread, node, nodes, parent, child.into(), suppress_observers);
+    });
 }
 
 /// Inserts `node`, which the HTML or XML parser has just created, into `parent` before `child`, for DOM::Node, where

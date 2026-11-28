@@ -9,11 +9,14 @@
 //! https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
 
 use super::insert::insert;
+use super::insert::with_nodes_to_insert;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
+use super::rooted_nodes::RootedNodeListCore;
+use super::rooted_nodes::RootedNodes;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -198,8 +201,8 @@ pub(crate) fn ensure_pre_insert_validity_of(
 
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 ///
-/// `nodes` are the nodes of step 1 of inserting, which the caller collects into a span it roots in a frame below this
-/// one. Answers which DOMException to throw where step 1 throws one.
+/// `nodes` are the nodes of step 1 of inserting, which the caller collects with with_nodes_to_insert(). Answers which
+/// DOMException to throw where step 1 throws one.
 // NB: appendChild() and insertBefore() call this through rust_dom_pre_insert(), which it is inlined into.
 #[inline(always)]
 pub(super) fn pre_insert(
@@ -278,18 +281,18 @@ pub unsafe extern "C" fn rust_dom_ensure_pre_insert_validity(
     )
 }
 
-/// Pre-inserts `node`, whose nodes are `nodes`, into `parent` before `child`, for DOM::Node, and answers which
-/// DOMException to throw if it throws one.
+/// Pre-inserts `node` into `parent` before `child`, for DOM::Node, and answers which DOMException to throw if it throws
+/// one. `list` holds the nodes of step 1 of inserting.
 ///
 /// # Safety
 ///
-/// The nodes must be live and rooted for the call, `nodes` must be `node`'s children if it is a DocumentFragment and
-/// « node » otherwise, and the call must be made on the main thread.
+/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
+/// call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_pre_insert(
     parent: &NodeCell,
     node: &NodeCell,
-    nodes: ak::Span<'_, NodeRef>,
+    list: &RootedNodeListCore,
     child: RawNullableNodeRef,
 ) -> PreInsertValidity {
     // SAFETY: Guaranteed by the caller.
@@ -297,7 +300,12 @@ pub unsafe extern "C" fn rust_dom_pre_insert(
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (parent, node) = (reference(parent), reference(node));
-    pre_insert(&mut main_thread, node, parent, child.into(), nodes.as_slice())
+    // SAFETY: The list lives for the call, and only this code uses it.
+    let mut list = unsafe { RootedNodes::from_core(list) };
+    // NB: The validity checks run no script, so the nodes are the same before and after them.
+    with_nodes_to_insert(node, &mut list, |nodes| {
+        pre_insert(&mut main_thread, node, parent, child.into(), nodes)
+    })
 }
 
 #[cfg(test)]
