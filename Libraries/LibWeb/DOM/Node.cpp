@@ -2315,21 +2315,8 @@ bool Node::is_equal_node(GC::Ptr<Node const> other_node) const
     if (!other_node)
         return false;
 
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs, and asks attr_state_equals() below of Attr
-    //     nodes, whose state it does not read.
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
     return RustFFI::rust_dom_is_equal_node(this, other_node.ptr());
-}
-
-// The part of "equals" for the state of the Attr nodes `a` and `b`.
-// https://dom.spec.whatwg.org/#concept-node-equals
-static bool attr_state_equals(Node* a, Node* b)
-{
-    // Its namespace, local name, and value.
-    auto& this_attr = as<Attr>(*a);
-    auto& other_attr = as<Attr>(*b);
-    return this_attr.namespace_uri() == other_attr.namespace_uri()
-        && this_attr.local_name() == other_attr.local_name()
-        && this_attr.value() == other_attr.value();
 }
 
 Vector<Utf16FlyString> Node::get_in_scope_prefixes() const
@@ -4034,7 +4021,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .attribute_changed = RustAttributeHooks::attribute_changed,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
-    .attr_state_equals = attr_state_equals,
     .selection_range = RustCharacterDataHooks::selection_range,
 };
 
