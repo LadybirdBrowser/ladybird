@@ -362,7 +362,7 @@ fn root_is_shadow_including_inclusive_ancestor_of(root: NodeRef, node: NodeRef) 
 }
 
 /// https://dom.spec.whatwg.org/#retarget
-fn retarget(a: Option<EventTargetRef>, b: EventTargetRef) -> Option<EventTargetRef> {
+fn retarget(a: Option<EventTargetRef>, b: Option<EventTargetRef>) -> Option<EventTargetRef> {
     let mut a = a?;
     // To retarget an object A against an object B, repeat these steps until they return an object:
     loop {
@@ -378,7 +378,7 @@ fn retarget(a: Option<EventTargetRef>, b: EventTargetRef) -> Option<EventTargetR
         if !a_root.is_shadow_root() {
             return Some(a);
         }
-        if b.as_node()
+        if b.and_then(EventTargetRef::as_node)
             .is_some_and(|b_node| root_is_shadow_including_inclusive_ancestor_of(a_root, b_node))
         {
             return Some(a);
@@ -473,7 +473,7 @@ pub(crate) fn dispatch(
     // 4. Let relatedTarget be the result of retargeting event's relatedTarget against target.
     // SAFETY: The caller keeps the event alive, and so its targets.
     let event_related_target = unsafe { event.core().related_target() };
-    let mut related_target = retarget(event_related_target, target);
+    let mut related_target = retarget(event_related_target, Some(target));
 
     // 5. Let clearTargets be false.
     let mut clear_targets = false;
@@ -534,7 +534,7 @@ pub(crate) fn dispatch(
         let touch_targets_against = |against: EventTargetRef| {
             touch_target_list
                 .iter()
-                .map(move |&touch_target| retarget(touch_target, against))
+                .map(move |&touch_target| retarget(touch_target, Some(against)))
         };
 
         // 3. Append to an event path with event, target, targetOverride, relatedTarget, touchTargets, and false.
@@ -599,7 +599,7 @@ pub(crate) fn dispatch(
             }
 
             // 3. Let relatedTarget be the result of retargeting event's relatedTarget against parent.
-            related_target = retarget(event_related_target, current_parent);
+            related_target = retarget(event_related_target, Some(current_parent));
 
             // 4. Let touchTargets be a new list.
             // 5. For each touchTarget of event's touch target list, append the result of retargeting touchTarget
@@ -1152,6 +1152,24 @@ pub unsafe extern "C" fn rust_dom_get_the_parent(
     get_the_parent(&mut main_thread, event, facts, target, origin).map_or(core::ptr::null(), EventTargetRef::as_ptr)
 }
 
+/// The result of retargeting `a` against `b`, either of which may be null, for C++.
+/// https://dom.spec.whatwg.org/#retarget
+///
+/// # Safety
+///
+/// The targets must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_retarget(
+    a: Option<&EventTargetCell>,
+    b: Option<&EventTargetCell>,
+) -> *const EventTargetCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The targets are live.
+    let [a, b] = [a, b].map(|cell| cell.map(|cell| unsafe { EventTargetRef::from_cell(cell, &main_thread) }));
+    retarget(a, b).map_or(core::ptr::null(), EventTargetRef::as_ptr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1200,10 +1218,10 @@ mod tests {
         test_tree::append_child(shadow_root, inside);
         test_tree::append_child(shadow_root, inside_sibling);
 
-        assert!(retarget(Some(target(inside)), target(outside)) == Some(target(host)));
-        assert!(retarget(Some(target(inside)), target(inside_sibling)) == Some(target(inside)));
-        assert!(retarget(Some(target(outside)), target(inside)) == Some(target(outside)));
-        assert!(retarget(None, target(inside)).is_none());
+        assert!(retarget(Some(target(inside)), Some(target(outside))) == Some(target(host)));
+        assert!(retarget(Some(target(inside)), Some(target(inside_sibling))) == Some(target(inside)));
+        assert!(retarget(Some(target(outside)), Some(target(inside))) == Some(target(outside)));
+        assert!(retarget(None, Some(target(inside))).is_none());
     }
 
     #[test]
