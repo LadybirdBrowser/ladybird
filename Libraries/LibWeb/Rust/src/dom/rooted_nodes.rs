@@ -98,6 +98,14 @@ impl<'a> RootedNodes<'a> {
         unsafe { *self.core.nodes.get().add(index) }
     }
 
+    /// The nodes, for as long as the list is borrowed, during which nothing pushes to it.
+    #[inline(always)]
+    pub fn as_slice(&self) -> &[NodeRef] {
+        // SAFETY: The buffer holds as many nodes as the length, which only this list writes, and the borrow of the list
+        //         keeps it from writing them.
+        unsafe { ak::slice_from_raw_parts(self.core.nodes.get(), self.len()) }
+    }
+
     /// The last node, which the list must have.
     #[inline(always)]
     pub fn last(&self) -> NodeRef {

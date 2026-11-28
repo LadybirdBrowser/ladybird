@@ -646,19 +646,12 @@ WebIDL::ExceptionOr<void> Node::ensure_pre_insertion_validity(GC::Ref<Node> node
 // https://dom.spec.whatwg.org/#concept-node-insert
 void Node::insert_before(GC::Ref<Node> node, GC::Ptr<Node> child, bool suppress_observers)
 {
-    // 1. Let nodes be node’s children, if node is a DocumentFragment node; otherwise « node ».
-    // NB: The nodes are rooted in this frame for libweb_rust, which runs the algorithm, see Rust/src/dom/insert.rs, and
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/insert.rs, with the nodes of step 1 rooted by the list, and
     //     calls RustDOMHooks for the steps whose state C++ keeps.
-    if (is<DocumentFragment>(*node)) {
-        auto fragment_children = node->children_as_vector();
-        RustFFI::rust_dom_insert(this, node.ptr(), fragment_children.span(), child.ptr(), suppress_observers);
-        return;
-    }
-    // OPTIMIZATION: A single node needs no vector.
-    RustFFI::rust_dom_insert(this, node.ptr(), { &node, 1 }, child.ptr(), suppress_observers);
+    RootedNodeList nodes;
+    RustFFI::rust_dom_insert(this, node.ptr(), &nodes.core(), child.ptr(), suppress_observers);
 }
 
-// https://dom.spec.whatwg.org/#concept-node-insert
 // https://dom.spec.whatwg.org/#concept-node-insert
 void Node::parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child)
 {
@@ -671,15 +664,10 @@ void Node::parser_insert_before(GC::Ref<Node> node, GC::Ptr<Node> child)
 // https://dom.spec.whatwg.org/#concept-node-pre-insert
 WebIDL::ExceptionOr<GC::Ref<Node>> Node::pre_insert(GC::Ref<Node> node, GC::Ptr<Node> child)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/pre_insert.rs, with the nodes that step 1 of inserting
-    //     collects rooted in this frame.
-    if (is<DocumentFragment>(*node)) {
-        auto fragment_children = node->children_as_vector();
-        TRY(throw_if_not_valid(RustFFI::rust_dom_pre_insert(this, node.ptr(), fragment_children.span(), child.ptr())));
-        return node;
-    }
-    // OPTIMIZATION: A single node needs no vector.
-    TRY(throw_if_not_valid(RustFFI::rust_dom_pre_insert(this, node.ptr(), { &node, 1 }, child.ptr())));
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/pre_insert.rs, with the nodes of step 1 of inserting rooted by
+    //     the list.
+    RootedNodeList nodes;
+    TRY(throw_if_not_valid(RustFFI::rust_dom_pre_insert(this, node.ptr(), &nodes.core(), child.ptr())));
     return node;
 }
 
@@ -860,14 +848,9 @@ void Node::remove(bool suppress_observers)
 // https://dom.spec.whatwg.org/#concept-node-replace
 WebIDL::ExceptionOr<GC::Ref<Node>> Node::replace_child(GC::Ref<Node> node, GC::Ref<Node> child)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/replace.rs, with the nodes of step 8 rooted in this frame.
-    if (is<DocumentFragment>(*node)) {
-        auto fragment_children = node->children_as_vector();
-        TRY(throw_if_not_valid(RustFFI::rust_dom_replace(this, node.ptr(), fragment_children.span(), child.ptr())));
-        return child;
-    }
-    // OPTIMIZATION: A single node needs no vector.
-    TRY(throw_if_not_valid(RustFFI::rust_dom_replace(this, node.ptr(), { &node, 1 }, child.ptr())));
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/replace.rs, with the nodes of step 8 rooted by the list.
+    RootedNodeList nodes;
+    TRY(throw_if_not_valid(RustFFI::rust_dom_replace(this, node.ptr(), &nodes.core(), child.ptr())));
     return child;
 }
 
@@ -2076,34 +2059,17 @@ bool Node::is_shadow_including_inclusive_ancestor_of(Node const& other) const
 // https://dom.spec.whatwg.org/#concept-node-replace-all
 void Node::replace_all(GC::Ptr<Node> node)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/replace.rs, with the lists of steps 1 to 4 rooted in this
-    //     frame.
-    // 1. Let removedNodes be parent’s children.
-    auto removed_nodes = children_as_vector();
-
-    // 2. Let addedNodes be the empty set.
-    // 3. If node is a DocumentFragment node, then set addedNodes to node’s children.
-    // 4. Otherwise, if node is non-null, set addedNodes to « node ».
-    if (node && is<DocumentFragment>(*node)) {
-        auto added_nodes = node->children_as_vector();
-        RustFFI::rust_dom_replace_all(this, node.ptr(), added_nodes.span(), removed_nodes.span());
-        return;
-    }
-    if (!node) {
-        RustFFI::rust_dom_replace_all(this, nullptr, {}, removed_nodes.span());
-        return;
-    }
-    // OPTIMIZATION: A single node needs no vector.
-    GC::Ref<Node> added_node = *node;
-    RustFFI::rust_dom_replace_all(this, node.ptr(), { &added_node, 1 }, removed_nodes.span());
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/replace.rs, with the lists of steps 1 to 4 rooted by the list.
+    RootedNodeList nodes;
+    RustFFI::rust_dom_replace_all(this, node.ptr(), &nodes.core());
 }
 
 // Replaces all of this node's children with `added_nodes`, which have no parent and are no DocumentFragment, as
 // replacing all with a DocumentFragment that holds them would, without making one no one can observe.
 void Node::replace_all(GC::RootVector<GC::Ref<Node>> added_nodes)
 {
-    auto removed_nodes = children_as_vector();
-    RustFFI::rust_dom_replace_all(this, nullptr, added_nodes.span(), removed_nodes.span());
+    RootedNodeList removed_nodes;
+    RustFFI::rust_dom_replace_all_with_nodes(this, added_nodes.span(), &removed_nodes.core());
 }
 
 void Node::string_replace_all(Utf16View string)
