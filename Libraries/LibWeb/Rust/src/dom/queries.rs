@@ -6,12 +6,10 @@
 
 //! The read-only algorithms of nodes, over the trees and the cores: tree order and its positions, inclusion, equality,
 //! text content and namespace lookups.
-//!
-//! Attr nodes have no core: C++ steps from an Attr node to its element before it asks, as the algorithms say, and
-//! answers what only Attr nodes decide itself.
 
 use super::attr::attr_value;
 use super::attr::same_namespace_and_local_name;
+use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -67,7 +65,7 @@ fn compare_tree_positions(node1: NodeRef, node2: NodeRef, attr1: bool, attr2: bo
     //    DOCUMENT_POSITION_DISCONNECTED, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC, and either
     //    DOCUMENT_POSITION_PRECEDING or DOCUMENT_POSITION_FOLLOWING, with the constraint that this is to be consistent,
     //    together.
-    // NB: The caller answers where node1 or node2 is null.
+    // NB: compare_document_position() answers where node1 or node2 is null.
     let (depth1, root1) = depth_and_root(node1);
     let (depth2, root2) = depth_and_root(node2);
     if root1 != root2 {
@@ -132,29 +130,96 @@ fn compare_tree_positions(node1: NodeRef, node2: NodeRef, attr1: bool, attr2: bo
     DOCUMENT_POSITION_FOLLOWING
 }
 
-/// Steps 6 to 10 of compareDocumentPosition(), for `node1` and `node2`, the nodes, or the elements of the Attr nodes
-/// steps 2 to 5 look at, where `attr1` and `attr2` say whether there were Attr nodes.
+/// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
+fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
+    // The compareDocumentPosition(other) method steps are:
+
+    // 1. If this is other, then return zero.
+    if this == other {
+        return 0;
+    }
+
+    // 2. Let node1 be other and node2 be this.
+    // 3. Let attr1 and attr2 be null.
+    let (mut node1, mut node2) = (Some(other), Some(this));
+    let (mut attr1, mut attr2) = (None, None);
+
+    // 4. If node1 is an attribute, then set attr1 to node1 and node1 to attr1’s element.
+    if let Some(core) = other.attr_core() {
+        attr1 = Some(core);
+        node1 = core.owner_element();
+    }
+
+    // 5. If node2 is an attribute, then:
+    if let Some(core) = this.attr_core() {
+        // 1. Set attr2 to node2 and node2 to attr2’s element.
+        attr2 = Some(core);
+        node2 = core.owner_element();
+
+        // 2. If attr1 and node1 are non-null, and node2 is node1, then:
+        if let (Some(attr1), Some(element)) = (attr1, node1)
+            && node2 == node1
+        {
+            // 1. For each attr of node2’s attribute list:
+            // NB: An Attr node with an element is the attribute of that element that has its namespace and local name.
+            let attr1_name = attr1.qualified_name().parts();
+            let attr2_name = core.qualified_name().parts();
+            for attr in element
+                .element_core()
+                .expect("an Attr node's element is an element")
+                .attributes()
+            {
+                // 1. If attr equals attr1, then return the result of adding DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC
+                //    and DOCUMENT_POSITION_PRECEDING.
+                if same_namespace_and_local_name(attr.name().parts(), attr1_name) {
+                    return DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DOCUMENT_POSITION_PRECEDING;
+                }
+
+                // 2. If attr equals attr2, then return the result of adding DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC
+                //    and DOCUMENT_POSITION_FOLLOWING.
+                if same_namespace_and_local_name(attr.name().parts(), attr2_name) {
+                    return DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | DOCUMENT_POSITION_FOLLOWING;
+                }
+            }
+        }
+    }
+
+    // 6. If node1 or node2 is null, or node1’s root is not node2’s root, then return the result of adding
+    //    DOCUMENT_POSITION_DISCONNECTED, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC, and either
+    //    DOCUMENT_POSITION_PRECEDING or DOCUMENT_POSITION_FOLLOWING, with the constraint that this is to be consistent,
+    //    together.
+    let (Some(node1), Some(node2)) = (node1, node2) else {
+        // NB: An Attr node that has no element is ordered against the other node by address, as below.
+        let address = |node: Option<NodeRef>, attr: NodeRef| match node {
+            Some(node) => node.cell() as *const NodeCell,
+            None => attr.cell() as *const NodeCell,
+        };
+        let order = match address(node1, other) > address(node2, this) {
+            true => DOCUMENT_POSITION_PRECEDING,
+            false => DOCUMENT_POSITION_FOLLOWING,
+        };
+        return DOCUMENT_POSITION_DISCONNECTED | DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC | order;
+    };
+    compare_tree_positions(node1, node2, attr1.is_some(), attr2.is_some())
+}
+
+/// The result of compareDocumentPosition(other) on `this`.
 /// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
 ///
 /// # Safety
 ///
 /// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_compare_tree_positions(
-    node1: &NodeCell,
-    node2: &NodeCell,
-    attr1: bool,
-    attr2: bool,
-) -> u16 {
+pub unsafe extern "C" fn rust_dom_compare_document_position(this: &NodeCell, other: &NodeCell) -> u16 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live.
-    let [node1, node2] = [node1, node2].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
-    compare_tree_positions(node1, node2, attr1, attr2)
+    let [this, other] = [this, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    compare_document_position(this, other)
 }
 
 /// https://dom.spec.whatwg.org/#concept-shadow-including-root
-fn shadow_including_root(node: NodeRef) -> NodeRef {
+pub(super) fn shadow_including_root(node: NodeRef) -> NodeRef {
     // The shadow-including root of an object is its root's host's shadow-including root, if the object's root is a
     // shadow root; otherwise its root.
     let mut root = node.root();
@@ -230,6 +295,89 @@ pub unsafe extern "C" fn rust_dom_is_shadow_including_descendant_of(
         return inclusive;
     }
     is_shadow_including_inclusive_descendant_of(node, other)
+}
+
+/// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
+fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
+    // A node A is closed-shadow-hidden from a node B if all of the following conditions are true:
+    let mut a = a;
+    loop {
+        let a_root = a.root();
+
+        // - A’s root is a shadow root.
+        if !a_root.is_shadow_root() {
+            return false;
+        }
+
+        // - A’s root is not a shadow-including inclusive ancestor of B.
+        if is_shadow_including_inclusive_descendant_of(b, a_root) {
+            return false;
+        }
+
+        // - A’s root is a shadow root whose mode is "closed" or A’s root’s host is closed-shadow-hidden from B.
+        if a_root.is_closed_shadow_root() {
+            return true;
+        }
+        let Some(host) = a_root.host() else {
+            return false;
+        };
+        a = host;
+    }
+}
+
+/// Whether `a` is closed-shadow-hidden from `b`, for DOM::Node.
+/// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let [a, b] = [a, b].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    is_closed_shadow_hidden_from(a, b)
+}
+
+/// Whether `a` is a host-including inclusive ancestor of `b`, for DOM::Node.
+/// https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_host_including_inclusive_ancestor_of(a: &NodeCell, b: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live, and nothing changes the DOM while the walk reads it.
+    let [a, b] = [a, b].map(|cell| unsafe { Node::from_cell(cell, &main_thread) });
+    a.is_host_including_inclusive_ancestor_of(b)
+}
+
+/// The shadow root whose tree holds the node, where it is no shadow root, or the one whose tree holds the host of the
+/// shadow root the node is, or none.
+fn containing_shadow_root(node: NodeRef) -> Option<NodeRef> {
+    let mut node = node;
+    while node.is_shadow_root() {
+        node = node.host()?;
+    }
+    Some(node.root()).filter(|root| root.is_shadow_root())
+}
+
+/// The shadow root that holds the node, see containing_shadow_root(), for DOM::Node.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    // SAFETY: The shadow root is live as long as the node is.
+    containing_shadow_root(node).map(|root| unsafe { &*core::ptr::from_ref(root.cell()) })
 }
 
 /// A string built from appended code units, one byte per code unit until a code unit above U+00FF comes along.
@@ -418,11 +566,13 @@ impl LocatedNamespace {
 const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The element whose namespaces a lookup on `node` looks at, as the algorithms switch on the interface `node`
-/// implements: the element itself, a document's document element, none for a doctype or a document fragment, and
-/// otherwise its parent element.
+/// implements: the element itself, a document's document element, an Attr node's element, none for a doctype or a
+/// document fragment, and otherwise its parent element.
 fn element_to_look_up_on(node: NodeRef) -> Option<NodeRef> {
     match node.node_type() {
         NodeType::ELEMENT_NODE => Some(node),
+        // Attr: its element, if it is non-null; otherwise null.
+        NodeType::ATTRIBUTE_NODE => node.attr_core().expect("an Attr node has an Attr core").owner_element(),
         NodeType::DOCUMENT_NODE => {
             let mut child = node.first_child();
             while let Some(candidate) = child {
@@ -441,7 +591,9 @@ fn element_to_look_up_on(node: NodeRef) -> Option<NodeRef> {
 /// https://dom.spec.whatwg.org/#locate-a-namespace
 fn locate_a_namespace(node: NodeRef, prefix: Option<BorrowedString>) -> LocatedNamespace {
     // To locate a namespace for a node using prefix, switch on the interface node implements:
-    // NB: The interfaces but Element lead to an element, or to null, see element_to_look_up_on().
+    // NB: The interfaces but Element lead to an element, or to null, see element_to_look_up_on(). For an Attr node:
+    //     1. If its element is null, then return null.
+    //     2. Return the result of running locate a namespace on its element using prefix.
     let Some(mut element) = element_to_look_up_on(node) else {
         return LocatedNamespace::NULL;
     };
@@ -559,7 +711,7 @@ fn locate_a_namespace_prefix(mut element: NodeRef, namespace: BorrowedString) ->
 ///
 /// # Safety
 ///
-/// The node must be live and not an Attr node, `prefix` the raw word of a live string unless `prefix_is_null`, and the
+/// The node must be live, `prefix` the raw word of a live string unless `prefix_is_null`, and the
 /// call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_locate_a_namespace(
@@ -581,7 +733,7 @@ pub unsafe extern "C" fn rust_dom_locate_a_namespace(
 ///
 /// # Safety
 ///
-/// The node must be live and not an Attr node, `namespace_uri` the raw word of a live string, and the call must be made
+/// The node must be live, `namespace_uri` the raw word of a live string, and the call must be made
 /// on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_lookup_prefix(node: &NodeCell, namespace_uri: usize) -> LocatedNamespace {
@@ -592,8 +744,9 @@ pub unsafe extern "C" fn rust_dom_lookup_prefix(node: &NodeCell, namespace_uri: 
     // SAFETY: The namespace is live for the call.
     let namespace = unsafe { BorrowedString::from_raw(namespace_uri) };
     // 2. Switch on the interface this implements:
-    // NB: Each interface but Attr locates a namespace prefix for an element, or answers null, see
-    //     element_to_look_up_on().
+    // NB: Each interface locates a namespace prefix for an element, or answers null, see element_to_look_up_on(). For
+    //     an Attr node: Return the result of locating a namespace prefix for its element, if its element is non-null;
+    //     otherwise null.
     match element_to_look_up_on(node) {
         Some(element) => locate_a_namespace_prefix(element, namespace),
         None => LocatedNamespace::NULL,
