@@ -69,6 +69,8 @@ pub(crate) fn shape_text(
     if text.is_empty() {
         return runs;
     }
+    let frozen = cascade.frozen();
+    let fonts = frozen.list().expect("a resolved cascade has a frozen list");
 
     let mut last_position = baseline_start;
     let mut add_run = |text: &[u16], font: &FontHandle| {
@@ -90,11 +92,9 @@ pub(crate) fn shape_text(
     };
 
     let (first_code_point, first_length) = code_point_at(text, 0);
-    let mut last_font = cascade.font_for_code_point(
-        first_code_point,
-        presentation_at(0, first_code_point, first_length),
-        None,
-    );
+    let mut last_font = fonts
+        .live_font_for_code_point(first_code_point, presentation_at(0, first_code_point, first_length))
+        .into_owned();
     let mut run_start = 0;
     let mut previous_code_point = first_code_point;
     let mut joiner_joins_emoji = false;
@@ -120,10 +120,10 @@ pub(crate) fn shape_text(
         let stays_in_run = matches!(code_point, 0xfe0e | 0xfe0f | ZERO_WIDTH_JOINER)
             || ((code_point_extends_emoji_sequence(code_point) || is_joined) && last_font.contains_glyph(code_point));
         if !stays_in_run {
-            let font = cascade.font_for_code_point(code_point, presentation, Some(&last_font));
-            if font.as_raw() != last_font.as_raw() {
+            let font = fonts.live_font_for_code_point(code_point, presentation);
+            if *font != last_font {
                 add_run(&text[run_start..index], &last_font);
-                last_font = font;
+                last_font = font.into_owned();
                 run_start = index;
             }
         }

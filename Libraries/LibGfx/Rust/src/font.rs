@@ -14,12 +14,6 @@ use std::sync::Arc;
 unsafe extern "C" {
     fn ladybird_gfx_font_snapshot(font: *const c_void, out_snapshot: *mut FfiFontSnapshot);
     fn ladybird_gfx_font_is_emoji_font(font: *const c_void) -> bool;
-    fn ladybird_gfx_font_cascade_list_font_for_code_point(
-        list: *const c_void,
-        code_point: u32,
-        emoji_presentation: bool,
-        forced_presentation: bool,
-    ) -> *const c_void;
     fn ladybird_gfx_font_cascade_list_first(list: *const c_void) -> *const c_void;
     fn ladybird_gfx_font_ref(font: *const c_void);
     fn ladybird_gfx_font_unref(font: *const c_void);
@@ -442,30 +436,11 @@ impl FontCascadeListHandle {
         unsafe { FontHandle::intern(ladybird_gfx_font_cascade_list_first(self.pointer)) }
     }
 
-    pub fn font_for_code_point(
-        &self,
-        code_point: u32,
-        presentation: EmojiPresentation,
-        font_hint: Option<&FontHandle>,
-    ) -> FontHandle {
+    /// The list of the cascade, or a null reference for a cascade that nobody published.
+    pub fn frozen(&self) -> FrozenFontListRef {
         assert!(!self.pointer.is_null(), "Gfx::FontCascadeList pointer must not be null");
-        // SAFETY: This handle keeps the list live, and the list owns every
-        // font it resolves.
-        let raw = unsafe {
-            ladybird_gfx_font_cascade_list_font_for_code_point(
-                self.pointer,
-                code_point,
-                presentation.is_emoji,
-                presentation.forced,
-            )
-        };
-        if let Some(font_hint) = font_hint
-            && font_hint.as_raw() == raw
-        {
-            return font_hint.clone();
-        }
-        // SAFETY: The list keeps the resolved font live for the call.
-        unsafe { FontHandle::intern(raw) }
+        // SAFETY: This handle keeps the list live.
+        unsafe { frozen_font_list_of(self.pointer) }
     }
 }
 
@@ -509,7 +484,10 @@ impl std::fmt::Debug for FontCascadeListHandle {
 
 unsafe extern "C" {
     fn ladybird_gfx_font_cascade_list_frozen(list: *const c_void) -> *const c_void;
-    fn ladybird_gfx_resolve_pending_face(face_id: u64) -> bool;
+    /// Asks the document for the load of a face, and gives its `Gfx::PendingFontState`, or `PENDING_FACE_IS_GONE`.
+    fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8;
+    /// The font that a face has by now, or null.
+    fn ladybird_gfx_pending_face_resolved_font(face_id: u64) -> *const c_void;
     fn ladybird_gfx_cascade_snapshot(
         list: *const c_void,
         context: *mut c_void,
@@ -594,13 +572,18 @@ pub struct FfiCascadeSnapshotRange {
 pub enum PendingFontState {
     Invisible,
     Visible,
+    /// The display period of the face is over. Only a live lookup still asks for such a face.
+    Failed,
 }
+
+const PENDING_FACE_IS_GONE: u8 = 3;
 
 impl PendingFontState {
     fn from_raw(raw: u8) -> Option<Self> {
         match raw {
             0 => Some(Self::Invisible),
             1 => Some(Self::Visible),
+            2 => Some(Self::Failed),
             _ => None,
         }
     }
@@ -624,6 +607,8 @@ struct FrozenEntry {
     /// Set for a face that is still loading: which `font-display` period it is in, and the
     /// number the document knows it by.
     pending: Option<(u64, PendingFontState)>,
+    /// The font that the face had when a live lookup asked the document for it.
+    live_font: std::sync::OnceLock<FontHandle>,
     /// The source face shared by independently resolved cascades; zero for an anonymous pending entry.
     source_face_id: u64,
     /// Set once a render pass has wanted this face, so the document requests its load only once
@@ -907,9 +892,22 @@ impl FrozenEntry {
         self.font.as_ref().or_else(|| self.loaded.get())
     }
 
-    /// The face's load state while it still waits on its load.
+    /// The face's load state while it still waits on its load. A face whose display period is over contributes
+    /// nothing and does not block the faces after it, so it does not wait.
     fn pending(&self) -> Option<(u64, PendingFontState)> {
-        self.pending.filter(|_| self.loaded.get().is_none())
+        self.pending
+            .filter(|(_, state)| *state != PendingFontState::Failed && self.loaded.get().is_none())
+    }
+
+    /// The font that the face has now, which a live lookup asks the document for.
+    fn live_font(&self, face_id: u64) -> Option<&FontHandle> {
+        if let Some(font) = self.live_font.get() {
+            return Some(font);
+        }
+        // SAFETY: The number names a face that the document registered, and the face keeps its font live.
+        let font = unsafe { ladybird_gfx_pending_face_resolved_font(face_id) };
+        // SAFETY: A font that the face answers with is live.
+        (!font.is_null()).then(|| self.live_font.get_or_init(|| unsafe { FontHandle::intern(font) }))
     }
 
     /// Whether the entry waits on a load with no font to select yet, which a fill can change.
@@ -1139,6 +1137,7 @@ impl FrozenFontList {
                             })
                             .flatten(),
                         source_face_id: entry.source_face_id,
+                        live_font: std::sync::OnceLock::new(),
                         wanted: std::sync::atomic::AtomicBool::new(false),
                         loaded: std::sync::OnceLock::new(),
                     }
@@ -1264,8 +1263,18 @@ impl FrozenFontList {
         };
         match remembered {
             Some(font) => Cow::Borrowed(font),
-            None => self.resolve_font_for_code_point(code_point, presentation),
+            None => self.resolve_font_for_code_point(code_point, presentation, false),
         }
+    }
+
+    /// The font of a code point as the document sees the cascade now. A face that waits on its load is asked for its
+    /// load and for the font that it has by now, where a lookup of a render pass only records that it wants the
+    /// face. Call this on the thread of the document.
+    pub fn live_font_for_code_point(&self, code_point: u32, presentation: EmojiPresentation) -> Cow<'_, FontHandle> {
+        if self.entries.iter().all(|entry| entry.pending.is_none()) {
+            return self.font_for_code_point_borrowed(code_point, presentation);
+        }
+        self.resolve_font_for_code_point(code_point, presentation, true)
     }
 
     #[inline]
@@ -1332,9 +1341,12 @@ impl FrozenFontList {
         let is_resolved_by_first_font = |code_point: u32| {
             entry.covers(code_point, &self.ranges)
                 && font.contains_glyph(code_point)
-                && !self.entries[..index]
-                    .iter()
-                    .any(|earlier| earlier.pending.is_some() && earlier.covers(code_point, &self.ranges))
+                && !self.entries[..index].iter().any(|earlier| {
+                    earlier
+                        .pending
+                        .is_some_and(|(_, state)| state != PendingFontState::Failed)
+                        && earlier.covers(code_point, &self.ranges)
+                })
         };
         let code_points = (0..128)
             .filter(|&code_point| is_resolved_by_first_font(code_point))
@@ -1343,7 +1355,12 @@ impl FrozenFontList {
     }
 
     #[inline(never)]
-    fn resolve_font_for_code_point(&self, code_point: u32, presentation: EmojiPresentation) -> Cow<'_, FontHandle> {
+    fn resolve_font_for_code_point(
+        &self,
+        code_point: u32,
+        presentation: EmojiPresentation,
+        live: bool,
+    ) -> Cow<'_, FontHandle> {
         let generation = self.fill_generation();
         let presentation_matches = |font: &FontHandle| font.is_emoji_font() == presentation.is_emoji;
         let contains_glyph = |entry: &FrozenEntry, ranges: &[UnicodeRange]| -> bool {
@@ -1360,13 +1377,22 @@ impl FrozenFontList {
         let mut selected: Option<&FontHandle> = None;
 
         for entry in &self.entries {
-            if let Some((face_id, state)) = entry.pending() {
+            if let Some((face_id, state)) = if live { entry.pending } else { entry.pending() } {
                 if rendering_with_fallback || !entry.covers(code_point, &self.ranges) {
                     continue;
                 }
+                let (state, font) = if live {
+                    // SAFETY: The number names a face that the document registered.
+                    match PendingFontState::from_raw(unsafe { ladybird_gfx_pending_face_resolve(face_id) }) {
+                        Some(PendingFontState::Failed) | None => continue,
+                        Some(state) => (state, entry.live_font(face_id)),
+                    }
+                } else {
+                    (state, entry.font.as_ref())
+                };
                 // NB: A local face that loading resolved gives its glyphs straight away.
-                if let Some(font) = &entry.font {
-                    if !contains_glyph(entry, &self.ranges) {
+                if let Some(font) = font {
+                    if !font.contains_glyph(code_point) {
                         continue;
                     }
                     if !presentation.forced || presentation_matches(font) {
@@ -1376,7 +1402,9 @@ impl FrozenFontList {
                     author_glyph_match = author_glyph_match.or(Some(font));
                     continue;
                 }
-                self.note_wanted_pending_face(entry, face_id);
+                if !live {
+                    self.note_wanted_pending_face(entry, face_id);
+                }
                 invisible = state == PendingFontState::Invisible;
                 // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
                 // Doing this must not trigger loads of any of the fallback fonts.
@@ -1409,21 +1437,23 @@ impl FrozenFontList {
             }
         }
 
+        // NB: What a live lookup answers can change with the next answer of the document, so it is not remembered.
+        let finish = |font| self.finish(code_point, presentation, generation, invisible, font, !live);
         if let Some(font) = selected {
-            return self.finish(code_point, presentation, generation, invisible, Cow::Borrowed(font));
+            return finish(Cow::Borrowed(font));
         }
 
         if let Some(fallback) = self.system_fallback_font(code_point, presentation)
             && (presentation_matches(&fallback) || (author_glyph_match.is_none() && fallback_glyph_match.is_none()))
         {
-            return self.finish(code_point, presentation, generation, invisible, Cow::Owned(fallback));
+            return finish(Cow::Owned(fallback));
         }
 
         let font = author_glyph_match
             .or(fallback_glyph_match)
             .or(self.last_resort.as_ref());
         match font {
-            Some(font) => self.finish(code_point, presentation, generation, invisible, Cow::Borrowed(font)),
+            Some(font) => finish(Cow::Borrowed(font)),
             // A cascade with no fonts at all cannot answer; only a list nobody published can be
             // in that state, and the layout stage never receives one.
             None => panic!("frozen font cascade has no font for U+{code_point:04X}"),
@@ -1522,6 +1552,7 @@ impl FrozenFontList {
         generation: u32,
         invisible: bool,
         font: Cow<'list, FontHandle>,
+        remember: bool,
     ) -> Cow<'list, FontHandle> {
         if invisible {
             // An invisible answer is never cached: it is the rare path, and caching it would make
@@ -1541,6 +1572,9 @@ impl FrozenFontList {
                 }
             }
         };
+        if !remember {
+            return Cow::Borrowed(font);
+        }
         if Self::ascii_cache_takes(code_point, presentation) {
             self.remember(&self.ascii_cache[code_point as usize], generation, font);
         } else {
@@ -1744,7 +1778,7 @@ pub unsafe extern "C" fn ladybird_gfx_font_cascade_list_fills_toward(
 #[unsafe(no_mangle)]
 pub extern "C" fn ladybird_gfx_request_wanted_pending_face(face_id: u64, has_been_retried: bool) -> bool {
     // SAFETY: The id names a face the document registered.
-    if unsafe { ladybird_gfx_resolve_pending_face(face_id) } {
+    if unsafe { ladybird_gfx_pending_face_resolve(face_id) } != PENDING_FACE_IS_GONE {
         return true;
     }
     if !has_been_retried {
@@ -1768,8 +1802,8 @@ pub extern "C" fn ladybird_gfx_request_wanted_pending_faces() -> usize {
         .count()
 }
 
-/// Looks a code point up in a frozen cascade. `Gfx::FontCascadeList` keeps this for its unit
-/// tests; the pipeline calls [`FrozenFontList::font_for_code_point`] directly.
+/// Looks a code point up in a cascade, as a render pass does or, for a `live` lookup, as the document does.
+/// `Gfx::FontCascadeList` keeps this for its unit tests; Rust code calls the list directly.
 ///
 /// # Safety
 ///
@@ -1780,11 +1814,17 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_font_for_code_point(
     code_point: u32,
     is_emoji: bool,
     forced: bool,
+    live: bool,
 ) -> *const c_void {
     assert!(!frozen.is_null(), "FrozenFontList pointer must not be null");
     // SAFETY: The caller guarantees this is a live pointer from `..._build`.
     let list = unsafe { &*frozen.cast::<FrozenFontList>() };
-    let font = list.font_for_code_point(code_point, EmojiPresentation { is_emoji, forced });
+    let presentation = EmojiPresentation { is_emoji, forced };
+    let font = if live {
+        list.live_font_for_code_point(code_point, presentation)
+    } else {
+        list.font_for_code_point_borrowed(code_point, presentation)
+    };
     // The frozen list owns every font it can answer with, so the borrowed pointer stays live.
     font.as_raw()
 }

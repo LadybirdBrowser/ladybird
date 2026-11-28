@@ -152,7 +152,8 @@ TEST_CASE(pending_font_can_resolve_synchronously_without_loading_fallbacks)
     EXPECT_EQ(local_loads, 0u);
     EXPECT_EQ(&cascade->font_for_code_point('a'), local_font.ptr());
     EXPECT_EQ(&cascade->font_for_code_point('a'), local_font.ptr());
-    EXPECT_EQ(local_loads, 1u);
+    // NB: A live lookup asks the document about the face each time.
+    EXPECT_EQ(local_loads, 2u);
     EXPECT_EQ(fallback_loads, 0u);
 }
 
@@ -495,12 +496,11 @@ TEST_CASE(frozen_cascade_asks_the_system_fallback_for_the_requested_features)
     auto cascade = Gfx::FontCascadeList::create();
     cascade->add(last_resort_font, { { 'a', 'a' } });
     cascade->set_last_resort_font(last_resort_font);
-    cascade->set_system_font_fallback_callback({ .point_size = 12, .weight = 400, .width = Gfx::FontWidth::Normal, .slope = 0, .shape_features = features },
-        [](u32, Gfx::EmojiPresentation, Gfx::FontCascadeList::SystemFallbackRequest const&) -> RefPtr<Gfx::Font const> { return nullptr; });
+    cascade->set_system_fallback_request({ .point_size = 12, .weight = 400, .width = Gfx::FontWidth::Normal, .slope = 0, .shape_features = features });
     cascade->freeze();
 
     // NB: Where no installed font covers the code point, the cascade answers with its last-resort font instead.
-    auto const& font = cascade->frozen_font_for_code_point('A');
+    auto const& font = cascade->font_for_code_point('A', {}, Gfx::FontCascadeList::Lookup::Frozen);
     if (&font == last_resort_font.ptr())
         return;
     EXPECT_EQ(font.features(), features);
@@ -519,21 +519,7 @@ TEST_CASE(frozen_cascade_matches_the_live_lookup)
     cascade->freeze();
     EXPECT(cascade->frozen_list());
     for (u32 code_point : { 'a', 'b', 'z' })
-        EXPECT_EQ(&cascade->frozen_font_for_code_point(code_point), &cascade->font_for_code_point(code_point));
-}
-
-TEST_CASE(system_fallback_does_not_depend_on_earlier_lookups)
-{
-    auto first_font = load_text_font(16);
-    auto second_font = load_text_font(24);
-    auto cascade = Gfx::FontCascadeList::create();
-    cascade->set_last_resort_font(first_font);
-    cascade->set_system_font_fallback_callback({}, [first_font, second_font](u32 code_point, Gfx::EmojiPresentation, Gfx::FontCascadeList::SystemFallbackRequest const&) -> RefPtr<Gfx::Font const> {
-        return code_point == 'a' ? first_font : second_font;
-    });
-
-    EXPECT_EQ(&cascade->font_for_code_point('a'), first_font.ptr());
-    EXPECT_EQ(&cascade->font_for_code_point('b'), second_font.ptr());
+        EXPECT_EQ(&cascade->font_for_code_point(code_point, {}, Gfx::FontCascadeList::Lookup::Frozen), &cascade->font_for_code_point(code_point));
 }
 
 // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
@@ -557,11 +543,11 @@ TEST_CASE(frozen_cascade_renders_a_pending_face_without_resolving_it)
     (void)Gfx::request_wanted_pending_faces();
 
     auto blocking = build(Gfx::PendingFontState::Invisible);
-    EXPECT(blocking->frozen_font_for_code_point('a').is_invisible());
-    EXPECT(!blocking->frozen_font_for_code_point('b').is_invisible());
+    EXPECT(blocking->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible());
+    EXPECT(!blocking->font_for_code_point('b', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible());
 
     auto swapping = build(Gfx::PendingFontState::Visible);
-    EXPECT_EQ(&swapping->frozen_font_for_code_point('a'), font.ptr());
+    EXPECT_EQ(&swapping->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen), font.ptr());
 
     // Not one of those lookups resolved a face: the periods came from the snapshot.
     EXPECT_EQ(resolves, 0u);
@@ -586,7 +572,7 @@ TEST_CASE(frozen_cascade_leaves_out_a_failed_pending_face)
     cascade->set_last_resort_font(fallback_font);
     cascade->freeze();
 
-    EXPECT_EQ(&cascade->frozen_font_for_code_point('a'), local_font.ptr());
+    EXPECT_EQ(&cascade->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen), local_font.ptr());
 }
 
 TEST_CASE(frozen_cascade_compares_pending_selection_snapshots)
@@ -644,10 +630,10 @@ TEST_CASE(frozen_cascade_comparison_distinguishes_resident_faces_during_fallback
         EXPECT(after->equals(*build(true)));
         EXPECT(!before->equals(*after));
         EXPECT(!after->equals(*before));
-        EXPECT_EQ(before->frozen_font_for_code_point('a').point_size(), fallback->point_size());
-        EXPECT_EQ(after->frozen_font_for_code_point('a').point_size(), resident->point_size());
-        EXPECT_EQ(before->frozen_font_for_code_point('a').is_invisible(), state == Gfx::PendingFontState::Invisible);
-        EXPECT_EQ(after->frozen_font_for_code_point('a').is_invisible(), state == Gfx::PendingFontState::Invisible);
+        EXPECT_EQ(before->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).point_size(), fallback->point_size());
+        EXPECT_EQ(after->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).point_size(), resident->point_size());
+        EXPECT_EQ(before->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible(), state == Gfx::PendingFontState::Invisible);
+        EXPECT_EQ(after->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible(), state == Gfx::PendingFontState::Invisible);
     }
 }
 
@@ -666,8 +652,8 @@ TEST_CASE(frozen_cascade_comparison_retains_font_display_state)
     after->set_last_resort_font(fallback);
     after->freeze();
     EXPECT(!before->equals(*after));
-    EXPECT(before->frozen_font_for_code_point('a').is_invisible());
-    EXPECT(!after->frozen_font_for_code_point('a').is_invisible());
+    EXPECT(before->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible());
+    EXPECT(!after->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen).is_invisible());
 }
 
 TEST_CASE(frozen_cascade_comparison_includes_fallback_fonts)

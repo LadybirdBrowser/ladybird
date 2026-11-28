@@ -136,7 +136,6 @@ void FontCascadeList::add(NonnullRefPtr<Font const> font, Vector<UnicodeRange> u
 
 void FontCascadeList::add_pending_face(Vector<UnicodeRange> unicode_ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font, Function<PendingFontState()> peek_state, u64 source_face_id)
 {
-    m_ascii_cache.fill(nullptr);
     if (unicode_ranges.is_empty())
         return;
 
@@ -152,7 +151,6 @@ void FontCascadeList::add_pending_face(Vector<UnicodeRange> unicode_ranges, Func
 
 void FontCascadeList::extend(FontCascadeList const& other)
 {
-    m_ascii_cache.fill(nullptr);
     m_first_available_font_cache = nullptr;
     for (auto const& pending : other.m_pending_faces)
         m_pending_faces.append({ m_fonts.size() + pending.font_index, pending.face });
@@ -220,118 +218,13 @@ Gfx::Font const& FontCascadeList::first_available_font() const
     return *m_first_available_font_cache;
 }
 
-Gfx::Font const& FontCascadeList::font_for_code_point(u32 code_point, EmojiPresentationResult emoji_presentation) const
+Gfx::Font const& FontCascadeList::font_for_code_point(u32 code_point, EmojiPresentationResult presentation, Lookup lookup) const
 {
-    auto use_ascii_cache = code_point < m_ascii_cache.size() && emoji_presentation.presentation == EmojiPresentation::Text && emoji_presentation.forced == ForcedPresentation::No;
-    if (use_ascii_cache) {
-        if (auto const* cached = m_ascii_cache[code_point])
-            return *cached;
-    }
-
-    bool invisible = false;
-    bool pending_face_may_change = false;
-    auto cache_and_return = [&](Font const& font) -> Font const& {
-        auto const* selected_font = &font;
-        if (invisible) {
-            // https://drafts.csswg.org/css-fonts-4/#invisible-fallback
-            // Create an anonymous font face with the same metrics as the selected font face
-            // but with all glyphs "invisible" (containing no "ink"), and use that for rendering text.
-            selected_font = m_invisible_fonts.ensure(&font, [&] { return font.invisible_variant(); }).ptr();
-        }
-        if (use_ascii_cache && !pending_face_may_change)
-            m_ascii_cache[code_point] = selected_font;
-        return *selected_font;
-    };
-
-    auto presentation_matches = [wants_emoji = emoji_presentation.presentation == EmojiPresentation::Emoji](Font const& font) {
-        return font.is_emoji_font() == wants_emoji;
-    };
-
-    auto entry_contains_glyph = [code_point](Entry const& entry) {
-        if (!entry.range_data.has_value())
-            return entry.font->contains_glyph(code_point);
-        if (!entry.range_data->enclosing_range.contains(code_point))
-            return false;
-        for (auto const& range : entry.range_data->unicode_ranges) {
-            if (range.contains(code_point) && entry.font->contains_glyph(code_point))
-                return true;
-        }
-        return false;
-    };
-
-    size_t pending_index = 0;
-    bool rendering_with_fallback = false;
-    Font const* author_glyph_match = nullptr;
-    auto resolve_pending_faces = [&](size_t font_index) -> Font const* {
-        while (!rendering_with_fallback && pending_index < m_pending_faces.size()
-            && m_pending_faces[pending_index].font_index <= font_index) {
-            auto const& pending = m_pending_faces[pending_index++].face;
-            if (!pending->covers(code_point))
-                continue;
-            auto state = pending->resolve();
-            if (state == PendingFontState::Failed)
-                continue;
-            // NB: A local face can become available during resolution. Use its glyphs on
-            //     this first measurement without starting any unused fallback font loads.
-            if (auto* font = pending->resolved_font()) {
-                if (!font->contains_glyph(code_point))
-                    continue;
-                if (emoji_presentation.forced == ForcedPresentation::No || presentation_matches(*font))
-                    return font;
-                if (!author_glyph_match)
-                    author_glyph_match = font;
-                continue;
-            }
-            pending_face_may_change = true;
-            invisible = state == PendingFontState::Invisible;
-            // https://drafts.csswg.org/css-fonts-4/#font-display-timeline
-            // Doing this must not trigger loads of any of the fallback fonts.
-            rendering_with_fallback = true;
-        }
-        return nullptr;
-    };
-
-    for (size_t font_index = 0; font_index < m_fonts.size(); ++font_index) {
-        if (auto* font = resolve_pending_faces(font_index))
-            return cache_and_return(*font);
-        auto const& entry = m_fonts[font_index];
-        if (!entry_contains_glyph(entry))
-            continue;
-        if (emoji_presentation.forced == ForcedPresentation::No || presentation_matches(*entry.font))
-            return cache_and_return(*entry.font);
-        if (!author_glyph_match)
-            author_glyph_match = entry.font.ptr();
-    }
-
-    if (auto* font = resolve_pending_faces(m_fonts.size()))
-        return cache_and_return(*font);
-
-    Font const* fallback_glyph_match = nullptr;
-    for (auto const& entry : m_fallback_fonts) {
-        if (!entry_contains_glyph(entry))
-            continue;
-        if (presentation_matches(*entry.font))
-            return cache_and_return(*entry.font);
-        if (!fallback_glyph_match)
-            fallback_glyph_match = entry.font.ptr();
-    }
-
-    if (m_system_font_fallback_callback) {
-        if (auto fallback = m_system_font_fallback_callback(code_point, emoji_presentation.presentation, m_system_fallback_request)) {
-            if (presentation_matches(*fallback) || (!author_glyph_match && !fallback_glyph_match)) {
-                auto const& fallback_font = *fallback;
-                m_retained_system_fallback_fonts.set(fallback.release_nonnull());
-                return cache_and_return(fallback_font);
-            }
-        }
-    }
-
-    if (author_glyph_match)
-        return cache_and_return(*author_glyph_match);
-    if (fallback_glyph_match)
-        return cache_and_return(*fallback_glyph_match);
-
-    return cache_and_return(*m_last_resort_font);
+    // NB: Only a unit test looks a code point up in a cascade that nobody froze.
+    if (!m_frozen_list)
+        freeze();
+    return *static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_font_for_code_point(m_frozen_list,
+        code_point, presentation.presentation == EmojiPresentation::Emoji, presentation.forced == ForcedPresentation::Yes, lookup == Lookup::Live));
 }
 
 Vector<FontCascadeList::SnapshotEntry> FontCascadeList::snapshot_entries(Vector<Entry> const& fonts, bool include_pending_faces) const
@@ -346,12 +239,10 @@ Vector<FontCascadeList::SnapshotEntry> FontCascadeList::snapshot_entries(Vector<
         while (pending_index < m_pending_faces.size() && m_pending_faces[pending_index].font_index <= font_index) {
             auto const& face = m_pending_faces[pending_index++].face;
             auto state = face->peek_state();
-            // A face whose display period has failed never contributes a glyph and never blocks the faces after it,
-            // so the frozen cascade simply does not carry it.
-            if (state == PendingFontState::Failed)
-                continue;
+            // A face whose display period has failed never contributes a glyph and never blocks the faces after it.
+            // Only a live lookup still asks the document for it.
             entries.append({
-                .font = face->resolved_font(),
+                .font = state == PendingFontState::Failed ? nullptr : face->resolved_font(),
                 .unicode_ranges = face->unicode_ranges(),
                 .pending_face_id = face->id(),
                 .pending_state = state,
@@ -425,11 +316,11 @@ static void with_flat_snapshot(FontCascadeList const& list, Callback callback)
         .system_fallback_weight = 0,
         .system_fallback_width = 0,
         .system_fallback_slope = 0,
-        .has_system_fallback = list.has_system_font_fallback_callback(),
+        .has_system_fallback = list.system_fallback_request().has_value(),
     };
     if (snapshot.has_system_fallback) {
-        // The system fallback matches against the request of the cascade, as the lookup does.
-        auto const& request = list.system_fallback_request();
+        // The system fallback matches against the request of the cascade.
+        auto const& request = *list.system_fallback_request();
         snapshot.system_fallback_features = reinterpret_cast<FFI::FfiShapeFeature const*>(request.shape_features.data());
         snapshot.system_fallback_feature_count = request.shape_features.size();
         snapshot.system_fallback_point_size = request.point_size;
@@ -440,19 +331,12 @@ static void with_flat_snapshot(FontCascadeList const& list, Callback callback)
     callback(snapshot);
 }
 
-void FontCascadeList::freeze()
+void FontCascadeList::freeze() const
 {
     VERIFY(!m_frozen_list);
     with_flat_snapshot(*this, [&](FFI::FfiCascadeSnapshot const& snapshot) {
         m_frozen_list = FFI::ladybird_gfx_frozen_font_list_build(&snapshot);
     });
-}
-
-Font const& FontCascadeList::frozen_font_for_code_point(u32 code_point, EmojiPresentationResult presentation) const
-{
-    VERIFY(m_frozen_list);
-    return *static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_font_for_code_point(m_frozen_list,
-        code_point, presentation.presentation == EmojiPresentation::Emoji, presentation.forced == ForcedPresentation::Yes));
 }
 
 bool FontCascadeList::equals(FontCascadeList const& other) const
@@ -480,24 +364,14 @@ bool FontCascadeList::fills_toward(FontCascadeList const& resolved) const
 }
 
 extern "C" {
-void const* ladybird_gfx_font_cascade_list_font_for_code_point(void const*, u32, bool, bool);
 void const* ladybird_gfx_font_cascade_list_first(void const*);
 void ladybird_gfx_font_cascade_list_ref(void const*);
 void ladybird_gfx_font_cascade_list_unref(void const*);
 u8 ladybird_gfx_emoji_presentation_for_code_point(u32, u32, bool, u32, bool);
 void const* ladybird_gfx_font_cascade_list_frozen(void const*);
 void ladybird_gfx_cascade_snapshot(void const*, void*, void (*)(void*, Gfx::FFI::FfiCascadeSnapshot const*));
-bool ladybird_gfx_resolve_pending_face(u64);
-}
-
-extern "C" void const* ladybird_gfx_font_cascade_list_font_for_code_point(void const* list, u32 code_point, bool emoji_presentation, bool forced_presentation)
-{
-    VERIFY(list);
-    auto const& cascade_list = *static_cast<Gfx::FontCascadeList const*>(list);
-    return &cascade_list.font_for_code_point(
-        code_point,
-        { emoji_presentation ? Gfx::EmojiPresentation::Emoji : Gfx::EmojiPresentation::Text,
-            forced_presentation ? Gfx::ForcedPresentation::Yes : Gfx::ForcedPresentation::No });
+u8 ladybird_gfx_pending_face_resolve(u64);
+void const* ladybird_gfx_pending_face_resolved_font(u64);
 }
 
 extern "C" void const* ladybird_gfx_font_cascade_list_first(void const* list)
@@ -552,11 +426,15 @@ extern "C" void ladybird_gfx_cascade_snapshot(void const* list, void* context, v
     });
 }
 
-extern "C" bool ladybird_gfx_resolve_pending_face(u64 id)
+// Asks the document for the load of the face, and gives the state of the face, or 3 for a face that is gone.
+extern "C" u8 ladybird_gfx_pending_face_resolve(u64 id)
 {
     auto face = Gfx::FontCascadeList::PendingFace::with_id(id);
-    if (!face)
-        return false;
-    (void)face->resolve();
-    return true;
+    return face ? to_underlying(face->resolve()) : 3;
+}
+
+extern "C" void const* ladybird_gfx_pending_face_resolved_font(u64 id)
+{
+    auto face = Gfx::FontCascadeList::PendingFace::with_id(id);
+    return face ? face->resolved_font() : nullptr;
 }
