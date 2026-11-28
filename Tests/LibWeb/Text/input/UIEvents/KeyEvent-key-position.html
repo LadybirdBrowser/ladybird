@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<input id="input" />
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let input = document.getElementById("input");
+        for (const type of ["keydown", "keyup"]) {
+            input.addEventListener(type, e => {
+                println(`${type} key=${e.key} code=${e.code} keyCode=${e.keyCode} ctrl=${e.ctrlKey}`);
+            });
+        }
+
+        // Keys at US positions, typing what German, Ukrainian and French layouts type there.
+        internals.sendKeyAtPosition(input, "Y", "z");
+        internals.sendKeyAtPosition(input, "Z", "y");
+        internals.sendKeyAtPosition(input, "F", "а");
+        internals.sendKeyAtPosition(input, "1", "&");
+        internals.sendKeyAtPosition(input, "M", ",");
+        internals.sendKeyAtPosition(input, ";", "ö");
+        internals.sendKeyAtPosition(input, "Y", "z", internals.MOD_CTRL);
+        internals.sendKeyAtPosition(input, "F", "а", internals.MOD_CTRL);
+    });
+</script>
