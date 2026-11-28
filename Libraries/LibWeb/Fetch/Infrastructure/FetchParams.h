@@ -8,7 +8,6 @@
 
 #include <AK/Forward.h>
 #include <AK/RefCounted.h>
-#include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibWeb/Export.h>
@@ -34,8 +33,6 @@ struct StartFetchInput;
 
 namespace Web::Fetch::Infrastructure {
 
-class FetchControllerRegistry;
-
 // https://fetch.spec.whatwg.org/#fetch-params
 class WEB_API FetchParams
     : public RefCounted<FetchParams>
@@ -46,14 +43,13 @@ public:
     struct PreloadedResponseCandidatePendingTag { };
     using PreloadedResponseCandidate = Variant<Empty, PreloadedResponseCandidatePendingTag, NonnullRefPtr<Response>>;
 
-    [[nodiscard]] static NonnullRefPtr<FetchParams> create(FetchControllerToken, WeakPtr<FetchControllerRegistry>, NonnullRefPtr<FetchControlBlock>, NonnullRefPtr<Request>, NonnullRefPtr<FetchTimingInfo>, NonnullRefPtr<LoaderConfigSnapshot const>);
+    [[nodiscard]] static NonnullRefPtr<FetchParams> create(FetchControllerToken, NonnullRefPtr<FetchControlBlock>, NonnullRefPtr<Request>, NonnullRefPtr<FetchTimingInfo>, NonnullRefPtr<LoaderConfigSnapshot const>);
     [[nodiscard]] static NonnullRefPtr<FetchParams> copy(FetchParams const&);
     ~FetchParams();
 
     [[nodiscard]] NonnullRefPtr<Request> request() const { return m_request; }
     void set_request(NonnullRefPtr<Request> request) { m_request = move(request); }
     [[nodiscard]] FetchControllerToken controller_token() const { return m_controller_token; }
-    [[nodiscard]] WeakPtr<FetchControllerRegistry> const& controller_registry() const { return m_controller_registry; }
     [[nodiscard]] FetchControlBlock& control_block() const { return *m_control_block; }
     [[nodiscard]] NonnullRefPtr<FetchTimingInfo> timing_info() const { return m_timing_info; }
     [[nodiscard]] LoaderConfig const& loader_config() const { return m_loader_config->config; }
@@ -101,7 +97,7 @@ public:
     void discard_response_body(Response const&) const;
 
 private:
-    FetchParams(FetchControllerToken, WeakPtr<FetchControllerRegistry>, NonnullRefPtr<FetchControlBlock>, NonnullRefPtr<Request>, NonnullRefPtr<FetchTimingInfo>, NonnullRefPtr<LoaderConfigSnapshot const>);
+    FetchParams(FetchControllerToken, NonnullRefPtr<FetchControlBlock>, NonnullRefPtr<Request>, NonnullRefPtr<FetchTimingInfo>, NonnullRefPtr<LoaderConfigSnapshot const>);
     FetchParams(FetchParams const&);
 
     // https://fetch.spec.whatwg.org/#fetch-params-request
@@ -118,7 +114,6 @@ private:
     // controller (default a new fetch controller)
     //     A fetch controller.
     FetchControllerToken m_controller_token;
-    WeakPtr<FetchControllerRegistry> m_controller_registry;
     NonnullRefPtr<FetchControlBlock> m_control_block;
 
     // https://fetch.spec.whatwg.org/#fetch-params-timing-info

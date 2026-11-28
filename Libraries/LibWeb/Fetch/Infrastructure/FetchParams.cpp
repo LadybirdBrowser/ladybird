@@ -11,10 +11,9 @@
 
 namespace Web::Fetch::Infrastructure {
 
-FetchParams::FetchParams(FetchControllerToken controller_token, WeakPtr<FetchControllerRegistry> controller_registry, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
+FetchParams::FetchParams(FetchControllerToken controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
     : m_request(move(request))
     , m_controller_token(controller_token)
-    , m_controller_registry(move(controller_registry))
     , m_control_block(move(control_block))
     , m_timing_info(move(timing_info))
     , m_loader_config(move(loader_config))
@@ -26,7 +25,6 @@ FetchParams::FetchParams(FetchParams const& params)
     , m_request(params.m_request)
     , m_cross_origin_isolated_capability(params.m_cross_origin_isolated_capability)
     , m_controller_token(params.m_controller_token)
-    , m_controller_registry(params.m_controller_registry)
     , m_control_block(params.m_control_block)
     , m_timing_info(params.m_timing_info)
     , m_preloaded_response_candidate(params.m_preloaded_response_candidate)
@@ -39,9 +37,9 @@ FetchParams::FetchParams(FetchParams const& params)
 {
 }
 
-NonnullRefPtr<FetchParams> FetchParams::create(FetchControllerToken controller_token, WeakPtr<FetchControllerRegistry> controller_registry, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
+NonnullRefPtr<FetchParams> FetchParams::create(FetchControllerToken controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
 {
-    return adopt_ref(*new FetchParams(controller_token, move(controller_registry), move(control_block), move(request), move(timing_info), move(loader_config)));
+    return adopt_ref(*new FetchParams(controller_token, move(control_block), move(request), move(timing_info), move(loader_config)));
 }
 
 NonnullRefPtr<FetchParams> FetchParams::copy(FetchParams const& params)

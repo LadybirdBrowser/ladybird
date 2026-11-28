@@ -78,7 +78,7 @@ NonnullRefPtr<FetchParams> FetchController::create_fetch_params(NonnullRefPtr<Re
     VERIFY(!m_request);
     VERIFY(!m_network_observation);
 
-    auto fetch_params = FetchParams::create(m_token, m_registry, m_control_block, request, move(timing_info), move(loader_config));
+    auto fetch_params = FetchParams::create(m_token, m_control_block, request, move(timing_info), move(loader_config));
     m_algorithms = algorithms;
     m_control_block->set_body_intent({}, algorithms->body_intent());
     m_network_observation = request->ensure_network_observation();

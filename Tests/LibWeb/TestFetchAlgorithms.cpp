@@ -2656,7 +2656,6 @@ TEST_CASE(a_network_interception_is_offered_and_answered_on_a_thread_that_forbid
     auto& registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     auto controller = GC::make_root(FetchController::create(registry));
     IGNORE_USE_IN_ESCAPING_LAMBDA auto token = controller->token();
-    IGNORE_USE_IN_ESCAPING_LAMBDA auto weak_registry = registry.make_weak_ptr();
     IGNORE_USE_IN_ESCAPING_LAMBDA Vector<ByteString> continued;
 
     auto thread = Threading::Thread::construct("FetchEngine"sv, [&]() -> intptr_t {
@@ -2669,7 +2668,7 @@ TEST_CASE(a_network_interception_is_offered_and_answered_on_a_thread_that_forbid
 
         auto request = Request::create();
         request->set_url(URL::Parser::basic_parse("https://example.com/"sv).release_value());
-        auto fetch_params = FetchParams::create(token, weak_registry, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, Web::Fetch::Infrastructure::FetchTimingInfo::create(), Web::current_loader_config());
+        auto fetch_params = FetchParams::create(token, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, Web::Fetch::Infrastructure::FetchTimingInfo::create(), Web::current_loader_config());
         fetch_params->set_engine_record(record);
 
         VERIFY(Web::Fetch::Fetching::can_wait_at_network_phase(fetch_params, Web::Fetch::Engine::NetworkPhase::BeforeRequestSent));

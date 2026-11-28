@@ -2576,7 +2576,7 @@ NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams 
     // AD-HOC: The preflight's network request is loaded for the page of the fetch it is for, and reported as one of
     //         that fetch's network requests. Its fetch params name that fetch's controller, with a control block of
     //         their own.
-    auto preflight_fetch_params = Infrastructure::FetchParams::create(fetch_params.controller_token(), fetch_params.controller_registry(), Infrastructure::FetchControlBlock::create(), preflight, timing_info, fetch_params.loader_config_snapshot());
+    auto preflight_fetch_params = Infrastructure::FetchParams::create(fetch_params.controller_token(), Infrastructure::FetchControlBlock::create(), preflight, timing_info, fetch_params.loader_config_snapshot());
     auto* engine_record = fetch_params.engine_record();
     VERIFY(engine_record);
     preflight_fetch_params->set_engine_record(*engine_record);
