@@ -57,6 +57,8 @@ pub struct RecordingOutput {
     pub(crate) prologue_id: Option<crate::painting::display_list::chunks::ChunkId>,
     pub(crate) find_in_page_current_match_bounces: bool,
     pub(crate) find_in_page_dim_opacity: f32,
+    /// Whether the recording drew the inspector's overlays.
+    pub(crate) has_inspector_overlays: bool,
     pub root_group_color: libgfx_rust::Color,
     /// The rows' hit-test items stamp of the frame the recording recorded: hit testing walks its rows, which place
     /// other items in a frame with another stamp or another visual context tree.
