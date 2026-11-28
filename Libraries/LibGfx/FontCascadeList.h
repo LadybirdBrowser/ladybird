@@ -6,11 +6,8 @@
 
 #pragma once
 
-#include <AK/Array.h>
 #include <AK/AtomicRefCounted.h>
 #include <AK/Function.h>
-#include <AK/HashMap.h>
-#include <AK/HashTable.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/UnicodeRange.h>
 
@@ -62,7 +59,6 @@ public:
         // The features the cascade's request asks of every font, which a system fallback font applies as well.
         ShapeFeatures shape_features;
     };
-    using SystemFontFallbackCallback = Function<RefPtr<Font const>(u32, EmojiPresentation, SystemFallbackRequest const&)>;
 
     static NonnullRefPtr<FontCascadeList> create()
     {
@@ -84,7 +80,7 @@ public:
 
     // Resolve a pending face only when it is selected for a rendered code point. `peek_state` answers the same question
     // as `resolve` without the side effects resolving has, so a frozen snapshot can record the face's display period
-    // without starting its load; when it is absent, `resolve` answers, which only unit tests rely on.
+    // without starting its load; when it is absent, the snapshot takes the face as one in its block period.
     // NB: A nonzero source_face_id names the same source face across independent resolutions.
     void add_pending_face(Vector<UnicodeRange> unicode_ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font = {}, Function<PendingFontState()> peek_state = {}, u64 source_face_id = 0);
 
@@ -93,7 +89,16 @@ public:
     void extend_fallback(FontCascadeList const& other);
 
     Gfx::Font const& first_available_font() const;
-    Gfx::Font const& font_for_code_point(u32 code_point, EmojiPresentationResult = {}) const;
+
+    // A frozen lookup, which a render pass makes, reads what the cascade recorded when it was frozen, and only records
+    // that it wants a face that still loads. A live lookup asks the document for that face and for the font that it
+    // has by now.
+    enum class Lookup : u8 {
+        Live,
+        Frozen,
+    };
+    // NB: The lookup is in libgfx_rust. This is for the unit tests.
+    Gfx::Font const& font_for_code_point(u32 code_point, EmojiPresentationResult = {}, Lookup = Lookup::Live) const;
 
     bool equals(FontCascadeList const& other) const;
 
@@ -114,20 +119,16 @@ public:
         u64 source_face_id { 0 };
     };
 
-    // The cascade as a frozen render input: no caches to fill, no faces to resolve. A pending face whose display
-    // period has already failed is left out, exactly as the lookup skips it.
+    // The cascade as flat entries, in the order that a lookup visits them.
     [[nodiscard]] Vector<SnapshotEntry> snapshot_entries() const;
     [[nodiscard]] Vector<SnapshotEntry> snapshot_fallback_entries() const;
     [[nodiscard]] Font const* last_resort_font() const { return m_last_resort_font.ptr(); }
-    [[nodiscard]] bool has_system_font_fallback_callback() const { return !!m_system_font_fallback_callback; }
 
     // Builds the frozen list this cascade publishes to the render pipeline. Called once, after the cascade is complete
     // and before anything can look a code point up through the frozen list.
-    void freeze();
-    // The frozen list, or null for a cascade that was never published (canvas, unit tests).
+    void freeze() const;
+    // The frozen list, or null for a cascade that was never published.
     [[nodiscard]] void const* frozen_list() const { return m_frozen_list; }
-    // The frozen list's answer for a code point. The cascade must have been frozen.
-    [[nodiscard]] Font const& frozen_font_for_code_point(u32 code_point, EmojiPresentationResult = {}) const;
 
     struct Entry {
         NonnullRefPtr<Font const> font;
@@ -168,7 +169,7 @@ public:
 
         PendingFontState resolve() const { return m_resolve(); }
         // What resolve() would answer, without starting a load or a display-period timer.
-        PendingFontState peek_state() const { return m_peek_state ? m_peek_state() : m_resolve(); }
+        PendingFontState peek_state() const { return m_peek_state ? m_peek_state() : PendingFontState::Invisible; }
         Font const* resolved_font() const
         {
             if (!m_font && m_resolved_font)
@@ -192,12 +193,9 @@ public:
         m_first_available_font_cache = nullptr;
         m_last_resort_font = move(font);
     }
-    void set_system_font_fallback_callback(SystemFallbackRequest request, SystemFontFallbackCallback callback)
-    {
-        m_system_fallback_request = request;
-        m_system_font_fallback_callback = move(callback);
-    }
-    [[nodiscard]] SystemFallbackRequest const& system_fallback_request() const { return m_system_fallback_request; }
+    // Has a lookup ask the system fallback, with this request, for a code point that no font of the cascade has.
+    void set_system_fallback_request(SystemFallbackRequest request) { m_system_fallback_request = move(request); }
+    [[nodiscard]] Optional<SystemFallbackRequest> const& system_fallback_request() const { return m_system_fallback_request; }
 
     ~FontCascadeList();
 
@@ -207,25 +205,17 @@ private:
     RefPtr<Font const> m_last_resort_font;
     mutable Vector<Entry> m_fonts;
     Vector<Entry> m_fallback_fonts;
-    mutable HashTable<NonnullRefPtr<Font const>> m_retained_system_fallback_fonts;
     struct PendingEntry {
         size_t font_index;
         NonnullRefPtr<PendingFace> face;
     };
     Vector<PendingEntry> m_pending_faces;
-    mutable HashMap<Font const*, NonnullRefPtr<Font>> m_invisible_fonts;
-    SystemFallbackRequest m_system_fallback_request;
-    SystemFontFallbackCallback m_system_font_fallback_callback;
+    Optional<SystemFallbackRequest> m_system_fallback_request;
 
-    // OPTIMIZATION: Cache of resolved fonts for ASCII code points. Since m_fonts only grows and the cascade returns
-    //               the first matching font, a cached hit can never become stale.
-    mutable Array<Font const*, 128> m_ascii_cache {};
-
-    // This cannot share m_ascii_cache because the first available font does not need to contain a space glyph.
     mutable Font const* m_first_available_font_cache { nullptr };
 
     // An owned `Arc<FrozenFontList>` from libgfx_rust, or null. Written once by freeze().
-    void const* m_frozen_list { nullptr };
+    mutable void const* m_frozen_list { nullptr };
 };
 
 }

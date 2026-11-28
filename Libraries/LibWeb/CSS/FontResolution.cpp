@@ -9,7 +9,6 @@
 #include <AK/Platform.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
-#include <LibGfx/Font/SystemFallbackFonts.h>
 #ifdef AK_OS_MACOS
 #    include <LibGfx/Font/TypefaceCoreText.h>
 #endif
@@ -584,16 +583,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             .slope = static_cast<u8>(slope),
             .shape_features = shape_features_for(key, nullptr),
         };
-        font_list->set_system_font_fallback_callback(request, [](u32 code_point, Gfx::EmojiPresentation presentation, Gfx::FontCascadeList::SystemFallbackRequest const& request) -> RefPtr<Gfx::Font const> {
-            Gfx::SystemFallbackFontKey key {
-                .code_point = code_point,
-                .weight = request.weight,
-                .width = request.width,
-                .slope = request.slope,
-                .prefer_color_emoji = presentation == Gfx::EmojiPresentation::Emoji,
-            };
-            return Gfx::system_fallback_font(key, request.point_size, request.shape_features);
-        });
+        font_list->set_system_fallback_request(move(request));
     }
 
     // The cascade is complete. Freeze it here, on the document thread, so that every layout pass that receives it
