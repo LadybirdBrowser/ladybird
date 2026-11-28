@@ -92,7 +92,7 @@ TEST_CASE(extension_world_event_listener_wraps_arguments_in_listener_realm)
     auto callback = GC::Heap::the().allocate<Web::WebIDL::CallbackType>(*callback_function, extension_realm);
     EXPECT(callback->callback_context.ptr() == &principal_settings);
     auto listener = Web::DOM::IDLEventListener::create(*callback);
-    event_target->add_event_listener_without_options("world-callback-test"_utf16_fly_string, *listener);
+    event_target->add_event_listener("world-callback-test"_utf16_fly_string, listener, {});
 
     auto event = Web::DOM::Event::create("world-callback-test"_fly_string, 0);
     EXPECT(event_target->dispatch_event(*event));

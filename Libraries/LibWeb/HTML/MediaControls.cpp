@@ -169,7 +169,7 @@ void MediaControls::remove_event_listeners()
             continue;
         if (!listener)
             continue;
-        target->remove_event_listener_without_options(event_name, *listener);
+        target->remove_event_listener(event_name, listener.ptr(), {});
     }
     m_registered_event_listeners.clear();
 
@@ -185,7 +185,7 @@ void MediaControls::remove_event_listeners()
 void MediaControls::remove_scrubbing_mousemove_listener()
 {
     if (auto mousemove_listener = m_scrubbing_mousemove_listener.ptr())
-        relevant_window(*m_host).remove_event_listener_without_options(UIEvents::EventNames::mousemove, *mousemove_listener);
+        relevant_window(*m_host).remove_event_listener(UIEvents::EventNames::mousemove, mousemove_listener, {});
     m_scrubbing_mousemove_listener = nullptr;
 }
 

@@ -238,17 +238,17 @@ void web_bindings_add_event_listener(void* realm, DOM::EventTarget* target, Read
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto callback_type = GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callback), js_realm);
-    target->add_event_listener_without_options(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(callback_type));
+    target->add_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(callback_type), {});
 }
 
 void web_bindings_add_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)
 {
-    target->add_event_listener_without_options(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback));
+    target->add_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback), {});
 }
 
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)
 {
-    target->remove_event_listener_without_options(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback));
+    target->remove_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback), {});
 }
 
 DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubbles, bool cancelable, bool composed)

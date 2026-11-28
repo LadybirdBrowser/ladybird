@@ -245,7 +245,7 @@ void HTMLInputElement::create_date_time_fields()
             }),
             0, Utf16FlyString {}, &realm);
         auto mousedown_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*mousedown_function, realm);
-        element->add_event_listener_without_options(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback));
+        element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
 
         m_date_time_fields.append({ .kind = kind, .value = {}, .element = element });
     }

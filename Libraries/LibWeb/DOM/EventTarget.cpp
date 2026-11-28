@@ -458,25 +458,13 @@ static void notify_page_that_window_listens_for_gamepad_events(EventTarget& even
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
-void EventTarget::add_event_listener(FlyString const& type, GC::Ptr<IDLEventListener> callback, AddEventListenerOptions const& options)
+void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, AddEventListenerOptions const& options)
 {
     // 1. Let capture, passive, once, and signal be the result of flattening more options.
 
     // 2. Add an event listener with this and an event listener whose type is type, callback is callback, capture is capture, passive is passive,
     //    once is once, and signal is signal.
 
-    auto event_listener = GC::Heap::the().allocate<DOMEventListener>();
-    event_listener->type = Utf16FlyString::from_fly_string(type);
-    event_listener->callback = callback;
-    event_listener->signal = options.signal;
-    event_listener->set_capture(options.capture);
-    event_listener->set_passive(options.passive);
-    event_listener->set_once(options.once);
-    add_an_event_listener(*event_listener);
-}
-
-void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, AddEventListenerOptions const& options)
-{
     auto event_listener = GC::Heap::the().allocate<DOMEventListener>();
     event_listener->type = type;
     event_listener->callback = callback;
@@ -485,12 +473,6 @@ void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEven
     event_listener->set_passive(options.passive);
     event_listener->set_once(options.once);
     add_an_event_listener(*event_listener);
-}
-
-void EventTarget::add_event_listener_without_options(Utf16FlyString const& type, IDLEventListener& callback)
-{
-    auto utf8_type = type.to_utf16_string().to_utf8();
-    add_event_listener(MUST(FlyString::from_utf8(utf8_type.bytes_as_string_view())), &callback, {});
 }
 
 // https://dom.spec.whatwg.org/#add-an-event-listener
@@ -540,7 +522,7 @@ void EventTarget::add_an_event_listener(DOMEventListener& listener)
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
-void EventTarget::remove_event_listener(FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options)
+void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options)
 {
     // 1. Let capture be the result of flattening options.
     bool capture = options.capture;
@@ -549,20 +531,8 @@ void EventTarget::remove_event_listener(FlyString const& type, GC::Ptr<IDLEventL
     //    then remove an event listener with this and that event listener.
     // NB: libweb_rust looks for the listener and runs step 2 of "remove an event listener" for it, see
     //     remove_an_event_listener().
-    auto utf16_type = Utf16FlyString::from_fly_string(type);
-    if (auto* listener = RustFFI::rust_dom_remove_matching_event_listener(this, utf16_type.raw_identity(), callback.ptr(), capture))
+    if (auto* listener = RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture))
         run_event_listener_removal_steps(*listener);
-}
-
-void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options)
-{
-    remove_event_listener(FlyString { type.to_utf16_string().to_utf8() }, callback, options);
-}
-
-void EventTarget::remove_event_listener_without_options(Utf16FlyString const& type, IDLEventListener& callback)
-{
-    auto utf8_type = type.to_utf16_string().to_utf8();
-    remove_event_listener(MUST(FlyString::from_utf8(utf8_type.bytes_as_string_view())), &callback, {});
 }
 
 // https://dom.spec.whatwg.org/#remove-an-event-listener

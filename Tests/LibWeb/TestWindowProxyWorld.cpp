@@ -192,7 +192,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
         1);
     auto& principal_settings = Web::Bindings::principal_host_defined_environment_settings_object(window->principal_realm());
     auto callback = GC::Heap::the().allocate<Web::WebIDL::CallbackType>(*callback_function, principal_settings);
-    window->add_event_listener_without_options("windowproxy-test"_utf16_fly_string, *Web::DOM::IDLEventListener::create(*callback));
+    window->add_event_listener("windowproxy-test"_utf16_fly_string, Web::DOM::IDLEventListener::create(*callback), {});
 
     auto event = Web::DOM::Event::create(extension_realm.global_object(), "windowproxy-test"_fly_string);
     EXPECT(window->dispatch_event(*event));
@@ -214,7 +214,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
         }),
         1);
     auto source_callback = GC::Heap::the().allocate<Web::WebIDL::CallbackType>(*source_callback_function, principal_settings);
-    window->add_event_listener_without_options("windowproxy-source-test"_utf16_fly_string, *Web::DOM::IDLEventListener::create(*source_callback));
+    window->add_event_listener("windowproxy-source-test"_utf16_fly_string, Web::DOM::IDLEventListener::create(*source_callback), {});
 
     auto message_event_value = run_script(window->principal_realm(), "new MessageEvent('windowproxy-source-test', { source: window });"_utf16);
     auto main_world_source = MUST(message_event_value.as_object().internal_get(JS::PropertyKey { "source"_utf16_fly_string }, message_event_value));
