@@ -3237,7 +3237,8 @@ IterationDecision Node::serialize_child_as_json(JsonArraySerializer<Utf16StringB
 {
     // In a document whose layout is known to be stale, no box says if whitespace renders, so it's left out, as the
     // whitespace of a text node without a box is.
-    auto is_uninteresting_whitespace = child.document().layout_is_known_stale()
+    Layout::ForcedReadScope read { child.document() };
+    auto is_uninteresting_whitespace = child.document().layout_is_known_stale(read)
         ? is<Text>(child) && static_cast<Text const&>(child).data().is_ascii_whitespace()
         : child.is_uninteresting_whitespace_node();
     if (is_uninteresting_whitespace)
@@ -3253,7 +3254,7 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
     Layout::ForcedReadScope read { document() };
     // A document whose layout is known to be stale, as that of a display: none iframe is (no rendering update lays it
     // out), is serialized without what its boxes say: They aren't the boxes its nodes would get.
-    auto const* box = document().layout_is_known_stale() ? nullptr : this->layout_node(read);
+    auto const* box = document().layout_is_known_stale(read) ? nullptr : this->layout_node(read);
     MUST(object.add("name"sv, node_name().view()));
     MUST(object.add("id"sv, unique_id().value()));
     bool serialized_content_document = false;

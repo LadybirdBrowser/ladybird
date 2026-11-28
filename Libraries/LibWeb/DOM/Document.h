@@ -694,6 +694,7 @@ public:
     // Whether anything the document's style depends on may have moved since its last style update.
     [[nodiscard]] bool has_style_work(Layout::BegunRead const&) const;
     [[nodiscard]] bool layout_is_known_stale() const;
+    [[nodiscard]] bool layout_is_known_stale(Layout::BegunRead const&) const;
     [[nodiscard]] KnownLayoutStaleness known_layout_staleness() const;
     void clear_devtools_layout_inspection_data();
     void sample_animation_effects_needing_style_update();

@@ -2857,6 +2857,13 @@ bool Document::layout_is_known_stale() const
     return known_layout_staleness() != KnownLayoutStaleness::NoneKnown;
 }
 
+// A read first applies the writes the host queued, and until it does, the host can't know what they did to the layout.
+bool Document::layout_is_known_stale(Layout::BegunRead const& read) const
+{
+    (void)layout_root_slot(read);
+    return layout_is_known_stale();
+}
+
 // What keeps the document's layout from being up to date, as far as the host knows without reading the render state.
 KnownLayoutStaleness Document::known_layout_staleness() const
 {
