@@ -26,14 +26,6 @@ using Web::WebAuthentication::MakeCredentialRequest;
 using Web::WebAuthentication::ResidentKeyRequirement;
 using Web::WebAuthentication::UserVerificationRequirement;
 
-#if !defined(AK_OS_MACOS)
-// FIXME: Keep the credentials with the Secret Service on Linux, and with the platform of the other systems.
-OwnPtr<PlatformAuthenticatorBackend> PlatformAuthenticatorBackend::create()
-{
-    return {};
-}
-#endif
-
 AuthenticatorManager& AuthenticatorManager::the()
 {
     static auto& manager = *new AuthenticatorManager;
