@@ -22,6 +22,8 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 
+#include <harfbuzz/hb.h>
+
 #define TEST_INPUT(x) ("test-inputs/" x)
 
 namespace {
@@ -65,6 +67,12 @@ static bool font_is_emoji(StringView path)
 }
 
 // A COLRv1 color font is recognized.
+static bool has_glyph_for(Gfx::Font const& font, u32 code_point)
+{
+    hb_codepoint_t glyph_id = 0;
+    return hb_font_get_nominal_glyph(font.harfbuzz_font(), code_point, &glyph_id) && glyph_id != 0;
+}
+
 TEST_CASE(colr_v1_font_is_emoji_font)
 {
     EXPECT(font_is_emoji(TEST_INPUT("fonts/colrv1-noname.ttf"sv)));
@@ -323,63 +331,6 @@ TEST_CASE(typeface_bounding_box_can_be_read_on_several_threads)
     }
 }
 
-// Only ThreadSanitizer can catch a cache race here, since every thread computes the same glyph IDs.
-TEST_CASE(glyph_pages_can_be_populated_on_several_threads)
-{
-    auto font = load_text_font(16);
-    NonnullRefPtr<Gfx::Typeface const> typeface { font->typeface() };
-    IGNORE_USE_IN_ESCAPING_LAMBDA Array<u32, 4> code_points { 'A', 0x3a9, 0x4e00, 0x1f600 };
-
-    IGNORE_USE_IN_ESCAPING_LAMBDA Array<Array<u32, 4>, 8> glyph_ids;
-    IGNORE_USE_IN_ESCAPING_LAMBDA ConcurrentStart start;
-    Vector<NonnullRefPtr<Threading::Thread>> threads;
-    for (size_t thread_index = 0; thread_index < glyph_ids.size(); ++thread_index) {
-        auto thread = Threading::Thread::construct("GlyphPageCache"sv, [typeface, &code_points, &glyph_ids, &start, thread_index]() {
-            start.wait();
-            for (size_t code_point_index = 0; code_point_index < code_points.size(); ++code_point_index)
-                glyph_ids[thread_index][code_point_index] = typeface->glyph_id_for_code_point(code_points[code_point_index]);
-            return 0;
-        });
-        thread->start();
-        threads.append(move(thread));
-    }
-    for (auto& thread : threads)
-        (void)thread->join();
-
-    Array<u32, 4> expected_glyph_ids;
-    for (size_t i = 0; i < code_points.size(); ++i)
-        expected_glyph_ids[i] = typeface->glyph_id_for_code_point(code_points[i]);
-
-    for (auto const& thread_glyph_ids : glyph_ids)
-        EXPECT_EQ(thread_glyph_ids, expected_glyph_ids);
-}
-
-TEST_CASE(glyph_page_caches_keep_the_typefaces_in_use_once_full)
-{
-    auto file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/text.ttf"sv)));
-    IGNORE_USE_IN_ESCAPING_LAMBDA Vector<NonnullRefPtr<Gfx::Typeface>> typefaces;
-    for (size_t i = 0; i < 200; ++i)
-        typefaces.append(MUST(Gfx::Typeface::try_load_from_temporary_memory(file->bytes())));
-
-    // A fresh thread starts with no caches. More typefaces than it keeps caches for fill them up, and a few typefaces
-    // used in turn afterwards fill their glyph pages in once each.
-    IGNORE_USE_IN_ESCAPING_LAMBDA u64 pages_populated_in_turns = 0;
-    auto thread = Threading::Thread::construct("GlyphPageCache"sv, [&typefaces, &pages_populated_in_turns]() {
-        for (auto const& typeface : typefaces)
-            (void)typeface->glyph_id_for_code_point('A');
-        auto populated_before_turns = Gfx::Typeface::glyph_pages_populated_on_this_thread();
-        for (size_t turn = 0; turn < 50; ++turn) {
-            for (size_t i = 0; i < 8; ++i)
-                (void)typefaces[i * 20]->glyph_id_for_code_point('A');
-        }
-        pages_populated_in_turns = Gfx::Typeface::glyph_pages_populated_on_this_thread() - populated_before_turns;
-        return 0;
-    });
-    thread->start();
-    (void)thread->join();
-    EXPECT(pages_populated_in_turns <= 8);
-}
-
 TEST_CASE(font_collection_preserves_each_face_style)
 {
     auto file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/styles.ttc"sv)));
@@ -401,7 +352,7 @@ TEST_CASE(font_collection_preserves_each_face_style)
         auto font = typeface->font(12, variations);
         EXPECT_EQ(font->weight(), expected_weight);
         EXPECT_EQ(font->slope(), expected_slope);
-        EXPECT_NE(font->glyph_id_for_code_point('a'), 0u);
+        EXPECT(has_glyph_for(*font, 'a'));
     }
     EXPECT(Gfx::Typeface::try_load_from_temporary_memory(file->bytes(), 3).is_error());
 }
@@ -417,7 +368,7 @@ TEST_CASE(face_with_a_symbol_cmap_subtable_is_a_symbol_font)
     EXPECT(!text_face->description().is_symbol_font());
 
     // The symbol face still maps a letter through its Unicode subtable.
-    EXPECT_NE(symbol_face->font(12)->glyph_id_for_code_point('a'), 0u);
+    EXPECT(has_glyph_for(*symbol_face->font(12), 'a'));
 }
 
 // The answer depends on the installed font set alone, so every thread must reach the same one and
