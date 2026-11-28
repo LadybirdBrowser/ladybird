@@ -16,10 +16,11 @@ use core::ptr::NonNull;
 use super::hooks;
 use super::hooks::CHARACTER_DATA_DATA_CHANGED;
 use super::hooks::CHARACTER_DATA_NOTIFY_EDITING_HISTORY;
-use super::hooks::CHARACTER_DATA_QUEUE_MUTATION_RECORD;
 use super::hooks::CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS;
 use super::insert::insert;
-use super::mutation_observers::character_data_mutation_record_is_heard;
+use super::mutation_observers::MutationRecordFacts;
+use super::mutation_observers::MutationRecordType;
+use super::mutation_observers::queue_a_mutation_record;
 use super::node::NodeCell;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;
@@ -106,12 +107,8 @@ fn replace_data(
     let count = count.min(length - offset);
 
     // 4. Queue a mutation record of "characterData" for node with null, null, node's data, « », « », null, and null.
-    // NB: The hook below queues the record, once the data is replaced, so that the mutation observer may notify UI
-    //     clients of the node's new value.
-    let mut steps = 0;
-    if character_data_mutation_record_is_heard(node) {
-        steps |= CHARACTER_DATA_QUEUE_MUTATION_RECORD;
-    }
+    // NB: Queued below, once the data is replaced and the live ranges have moved, so that DevTools and the document's
+    //     translator, which hear of the record, see the node as it ends up.
 
     // 5. Insert data into node's data after offset code units.
     // 6. Let deleteOffset be offset + data's length.
@@ -154,6 +151,18 @@ fn replace_data(
         // SAFETY: The selection keeps its range alive, and nothing changes it until the live ranges are moved.
         range_to_skip.map(|range| unsafe { range.as_ref() }.core()),
     );
+
+    // NB: Step 4.
+    let facts = MutationRecordFacts {
+        name: 0,
+        namespace_uri: 0,
+        old_value: old_data.raw_identity(),
+        record_type: MutationRecordType::CharacterData,
+        old_value_is_null: false,
+    };
+    queue_a_mutation_record(main_thread, node, &facts, &[], &[], None, None);
+
+    let mut steps = 0;
 
     // 12. If node's parent is non-null, then run the children changed steps for node's parent.
     if node.parent().is_some() {

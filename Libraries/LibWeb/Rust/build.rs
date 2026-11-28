@@ -2967,12 +2967,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("EventListenerRef", "GC::Ref<Web::DOM::DOMEventListener>"),
         ("EventListenerMember", "GC::Member<Web::DOM::DOMEventListener>"),
         ("IdlEventListenerCell", "Web::DOM::IDLEventListener"),
+        ("MutationObserverCell", "Web::DOM::MutationObserver"),
+        ("MutationObserverMember", "GC::Member<Web::DOM::MutationObserver>"),
         ("NullableEventTargetRef", "GC::Ptr<Web::DOM::EventTarget>"),
         ("NodeType", "Web::DOM::NodeType"),
         ("NodeClassId", "Web::DOM::NodeClassId"),
         ("OpaqueCxx", "Web::DOM::OpaqueCxx"),
         // NB: C++ keeps the field as an OwnPtr of its EventTarget::Data, which only it names.
         ("EventTargetDataField", "void*"),
+        // NB: C++ keeps the field as an OwnPtr of its Node::RareData, which only it names.
+        ("RareDataField", "void*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
@@ -3002,7 +3006,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class Node; class NodeIterator; class ShadowRoot; class TreeWalker; struct CloneScope; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class Window; }",
+        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class NodeIterator; class ShadowRoot; class TreeWalker; struct CloneScope; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class Window; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -3021,6 +3025,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/insert.rs"),
             manifest_dir.join("src/dom/links.rs"),
             manifest_dir.join("src/dom/move_node.rs"),
+            manifest_dir.join("src/dom/mutation_observers.rs"),
             manifest_dir.join("src/dom/node_class.rs"),
             manifest_dir.join("src/dom/node_core.rs"),
             manifest_dir.join("src/dom/node_objects.rs"),

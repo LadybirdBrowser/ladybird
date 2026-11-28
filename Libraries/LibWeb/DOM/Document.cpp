@@ -1959,27 +1959,6 @@ void Document::set_dir(Utf16View dir)
         html->set_dir(dir);
 }
 
-void Document::add_mutation_observer_types(MutationObserverOptions const& options)
-{
-    if (options.child_list)
-        m_document_core.flags |= RustFFI::DOCUMENT_OBSERVES_CHILD_LIST;
-    if (options.attributes.value_or(false))
-        m_document_core.flags |= RustFFI::DOCUMENT_OBSERVES_ATTRIBUTES;
-    if (options.character_data.value_or(false))
-        m_document_core.flags |= RustFFI::DOCUMENT_OBSERVES_CHARACTER_DATA;
-}
-
-bool Document::has_mutation_observers_of_type(Utf16FlyString const& type) const
-{
-    if (type == MutationType::childList)
-        return m_document_core.flags & RustFFI::DOCUMENT_OBSERVES_CHILD_LIST;
-    if (type == MutationType::attributes)
-        return m_document_core.flags & RustFFI::DOCUMENT_OBSERVES_ATTRIBUTES;
-    if (type == MutationType::characterData)
-        return m_document_core.flags & RustFFI::DOCUMENT_OBSERVES_CHARACTER_DATA;
-    return true;
-}
-
 void Document::update_has_mutation_listener()
 {
     auto& page = this->page();
@@ -4217,10 +4196,10 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
         // 1. Set inclusiveDescendant’s node document to document.
         inclusive_descendant.set_document(Badge<Document> {}, *this);
 
-        if (auto const* registered_observers = inclusive_descendant.registered_observer_list()) {
-            for (auto const& registered_observer : *registered_observers)
-                add_mutation_observer_types(registered_observer->options());
-        }
+        // NB: The document notes the record types the registered observers of the node ask for, see
+        //     Rust/src/dom/mutation_observers.rs.
+        if (inclusive_descendant.has_registered_observers())
+            RustFFI::rust_dom_note_observed_types(&inclusive_descendant);
 
         // 2. If inclusiveDescendant is a shadow root and if any of the following are true:
         //    - inclusiveDescendant’s custom element registry is null and inclusiveDescendant’s keep custom element

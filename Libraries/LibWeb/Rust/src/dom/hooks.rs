@@ -19,8 +19,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::collection::CollectionCell;
-use super::mutation_observers::has_observed_inclusive_ancestor;
-use super::mutation_observers::tree_mutation_record_is_heard;
+use super::mutation_observers::InterestedObserver;
+use super::mutation_observers::MutationRecordFacts;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
 use super::node_ref::RawNodeRef;
@@ -147,8 +147,6 @@ pub struct MoveHooks {
         old_parent_root: RawNodeRef,
         new_parent: RawNodeRef,
     ),
-    /// See [`after_move_unlink`].
-    pub after_unlink: unsafe extern "C" fn(node: RawNodeRef, old_parent: RawNodeRef),
     /// See [`after_move_link`].
     pub after_link: unsafe extern "C" fn(
         scope: &mut MoveScope,
@@ -171,9 +169,6 @@ pub struct MoveHooks {
         old_parent: RawNodeRef,
         new_parent: RawNodeRef,
         old_previous_sibling: RawNullableNodeRef,
-        old_next_sibling: RawNullableNodeRef,
-        new_previous_sibling: RawNullableNodeRef,
-        child: RawNullableNodeRef,
     ),
 }
 
@@ -211,14 +206,7 @@ pub struct InsertionHooks {
     /// See [`run_insertion_steps`].
     pub run_insertion_steps: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`end_insertion`].
-    pub end_insertion: unsafe extern "C" fn(
-        parent: RawNodeRef,
-        node: RawNodeRef,
-        nodes: ak::Span<'_, NodeRef>,
-        previous_sibling: RawNullableNodeRef,
-        child: RawNullableNodeRef,
-        suppress_observers: bool,
-    ),
+    pub end_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, nodes: ak::Span<'_, NodeRef>),
     /// See [`finish_insertion`].
     pub finish_insertion: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>, run_post_connection_steps: bool),
 }
@@ -249,15 +237,8 @@ pub struct DomHooks {
         facts: RemovalFacts,
     ),
     /// See [`finish_removal`].
-    pub finish_removal: unsafe extern "C" fn(
-        node: RawNodeRef,
-        parent: RawNodeRef,
-        old_previous_sibling: RawNullableNodeRef,
-        old_next_sibling: RawNullableNodeRef,
-        parent_is_observed: bool,
-        suppress_observers: bool,
-        is_one_of_all_children: bool,
-    ),
+    pub finish_removal:
+        unsafe extern "C" fn(node: RawNodeRef, parent: RawNodeRef, old_previous_sibling: RawNullableNodeRef),
     /// See [`run_removing_steps`].
     pub run_removing_steps: unsafe extern "C" fn(
         node: RawNodeRef,
@@ -282,14 +263,29 @@ pub struct DomHooks {
     pub call_node_filter: unsafe extern "C" fn(filter: *const c_void, node: RawNodeRef) -> NodeFilterCall,
     /// See [`collection_filter_matches`].
     pub collection_filter_matches: unsafe extern "C" fn(collection: &CollectionCell, node: RawNodeRef) -> bool,
-    /// See [`queue_tree_mutation_record`].
-    pub queue_tree_mutation_record: unsafe extern "C" fn(
+    /// See [`ensure_rare_data`].
+    pub ensure_rare_data: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`mutation_side_effects`].
+    pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
+        facts: &MutationRecordFacts,
         added_nodes: ak::Span<'_, NodeRef>,
         removed_nodes: ak::Span<'_, NodeRef>,
         previous_sibling: RawNullableNodeRef,
         next_sibling: RawNullableNodeRef,
     ),
+    /// See [`enqueue_mutation_records`].
+    pub enqueue_mutation_records: unsafe extern "C" fn(
+        target: RawNodeRef,
+        facts: &MutationRecordFacts,
+        added_nodes: ak::Span<'_, NodeRef>,
+        removed_nodes: ak::Span<'_, NodeRef>,
+        previous_sibling: RawNullableNodeRef,
+        next_sibling: RawNullableNodeRef,
+        interested_observers: ak::Span<'_, InterestedObserver>,
+    ),
+    /// See [`transient_registered_observer_added`].
+    pub transient_registered_observer_added: unsafe extern "C" fn(observer: *const c_void, node: RawNodeRef),
     /// Runs the steps of handling attribute changes that C++ owns, which `steps` names (see ATTRIBUTE_CHANGE_*),
     /// for the attribute named `name` of the element, whose old and new values are the strings whose raw words are
     /// `old_value` and `new_value`. Can run script.
@@ -321,12 +317,10 @@ pub struct DomHooks {
 
 /// Tell the document's editing history of the mutation.
 pub const CHARACTER_DATA_NOTIFY_EDITING_HISTORY: u8 = 1 << 0;
-/// Queue a mutation record of "characterData".
-pub const CHARACTER_DATA_QUEUE_MUTATION_RECORD: u8 = 1 << 1;
 /// Run the children changed steps for the node's parent.
-pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 2;
+pub const CHARACTER_DATA_RUN_CHILDREN_CHANGED_STEPS: u8 = 1 << 1;
 /// The data is not what it was, so its spelling markers, its style, its layout and its version move.
-pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 3;
+pub const CHARACTER_DATA_DATA_CHANGED: u8 = 1 << 2;
 
 // The steps of handling attribute changes that the attribute_changed hook runs, a bit each in its steps byte, and what
 // the values it is given are.
@@ -337,19 +331,16 @@ pub const ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL: u8 = 1 << 0;
 pub const ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL: u8 = 1 << 1;
 /// Tell the document's editing history of the mutation.
 pub const ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY: u8 = 1 << 2;
-/// Queue a mutation record of "attributes".
-pub const ATTRIBUTE_CHANGE_QUEUE_MUTATION_RECORD: u8 = 1 << 3;
 /// Enqueue a custom element callback reaction with callback name "attributeChangedCallback".
-pub const ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION: u8 = 1 << 4;
+pub const ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION: u8 = 1 << 3;
 /// Run the attribute change steps, but for what attributes.rs does after the hook returns.
-pub const ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 5;
+pub const ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 4;
 /// Tell the style engine of the change, as the attribute change steps do, where no attribute change steps act on it.
-pub const ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE: u8 = 1 << 6;
+pub const ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE: u8 = 1 << 5;
 /// The old and the new value are the same, or both null.
-pub const ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED: u8 = 1 << 7;
+pub const ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED: u8 = 1 << 6;
 /// The bits that name steps to run, rather than what the values are.
 pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 = ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY
-    | ATTRIBUTE_CHANGE_QUEUE_MUTATION_RECORD
     | ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION
     | ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS
     | ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
@@ -390,9 +381,8 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
     unsafe { *HOOKS.0.get() = Some(hooks) };
 }
 
-/// Step 4.2 of inserting `node`, whose nodes are `nodes`, into `parent`, after step 4.1 has emptied a
-/// DocumentFragment: if `node` is a DocumentFragment, queues a tree mutation record for it with « », `nodes`, null and
-/// null. Before it, tells the editing history of the mutation and consumes the deferred style change events of the
+/// What inserting `node`, whose nodes are `nodes`, into `parent` does before step 4.2, after step 4.1 has emptied a
+/// DocumentFragment: tells the editing history of the mutation and consumes the deferred style change events of the
 /// documents.
 ///
 /// `node` is null for nodes that are inserted as the children of a DocumentFragment no one can observe, which is not
@@ -437,35 +427,19 @@ pub(crate) fn run_insertion_steps<I: Inserter>(main_thread: &mut MainThread<'_>,
     unsafe { (insertion_hooks::<I>(main_thread).run_insertion_steps)(node) }
 }
 
-/// Steps 8 and 9 of inserting `node`, whose nodes are `nodes`, into `parent` before `child`: queues the tree mutation
-/// record unless `suppress_observers`, and runs the children changed steps for `parent`. Then marks the layout tree for
-/// the inserted nodes.
+/// Step 9 of inserting `node`, whose nodes are `nodes`, into `parent`: runs the children changed steps for `parent`.
+/// Then marks the layout tree for the inserted nodes.
 ///
 /// Can run script, allocate and change the tree.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn end_insertion<I: Inserter>(
     main_thread: &mut MainThread<'_>,
     parent: NodeRef,
     node: NodeRef,
     nodes: &[NodeRef],
-    previous_sibling: Option<NodeRef>,
-    child: Option<NodeRef>,
-    suppress_observers: bool,
 ) {
-    // OPTIMIZATION: A record no one hears is not queued, see mutation_observers.rs.
-    let suppress_observers = suppress_observers || !tree_mutation_record_is_heard(parent);
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
-    unsafe {
-        (insertion_hooks::<I>(main_thread).end_insertion)(
-            parent,
-            node,
-            ak::Span::new(nodes),
-            previous_sibling.into(),
-            child.into(),
-            suppress_observers,
-        );
-    }
+    unsafe { (insertion_hooks::<I>(main_thread).end_insertion)(parent, node, ak::Span::new(nodes)) }
 }
 
 /// The last steps of inserting `nodes`: if `run_post_connection_steps`, steps 10 to 12, which run the post-connection
@@ -544,11 +518,8 @@ pub(crate) fn after_removal_unlink(
     unsafe { (hooks(main_thread).after_removal_unlink)(node, parent, old_assigned_slot.into(), facts) }
 }
 
-/// The last steps of removing `node` from `parent`: adds the transient registered observers, queues the tree mutation
-/// record unless `suppress_observers`, and runs the children changed steps for `parent`.
-///
-/// For one of all the children of `parent`, `is_one_of_all_children` leaves out the steps for `parent`, which
-/// end_removing_all_children() runs once.
+/// Step 17 of removing `node` from `parent`, whose previous sibling was `old_previous_sibling`: runs the children changed
+/// steps for `parent`.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
@@ -557,26 +528,9 @@ pub(crate) fn finish_removal(
     node: NodeRef,
     parent: NodeRef,
     old_previous_sibling: Option<NodeRef>,
-    old_next_sibling: Option<NodeRef>,
-    suppress_observers: bool,
-    is_one_of_all_children: bool,
 ) {
-    // OPTIMIZATION: Only the registered observers of the inclusive ancestors of parent add transient ones, and a record
-    //               no one hears is not queued, see mutation_observers.rs.
-    let parent_is_observed = has_observed_inclusive_ancestor(parent);
-    let suppress_observers = suppress_observers || !tree_mutation_record_is_heard(parent);
     // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe {
-        (hooks(main_thread).finish_removal)(
-            node,
-            parent,
-            old_previous_sibling.into(),
-            old_next_sibling.into(),
-            parent_is_observed,
-            suppress_observers,
-            is_one_of_all_children,
-        );
-    }
+    unsafe { (hooks(main_thread).finish_removal)(node, parent, old_previous_sibling.into()) }
 }
 
 /// Runs the removing steps with `node`, `is_subtree_root` and `parent`, as Node::removed_from() does, after cancelling
@@ -651,17 +605,6 @@ pub(crate) fn begin_move(
     unsafe { (hooks(main_thread).moving.begin_move)(scope, node, old_parent, old_parent_root, new_parent) }
 }
 
-/// Step 17 of moving `node`, which has left the children of `old_parent`: adds the transient registered observers
-/// given `node` and `old_parent`.
-/// https://dom.spec.whatwg.org/#move
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn after_move_unlink(main_thread: &mut MainThread<'_>, node: NodeRef, old_parent: NodeRef) {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).moving.after_unlink)(node, old_parent) }
-}
-
 /// What moving `node`, which has joined the children of `new_parent`, from `old_parent`, whose root was
 /// `old_parent_root`, does before steps 22 to 24: records the move for the style engine, marks the layout tree,
 /// refreshes the lookup caches of the document, and takes the state of the focused or hovered node out of the old
@@ -703,14 +646,12 @@ pub(crate) fn run_moving_steps(
     }
 }
 
-/// Steps 26 and 27 of moving `node` from `old_parent` into `new_parent`: queues the tree mutation records for
-/// `old_parent` and `new_parent`. Before them, invalidates the styles of the elements whose `:read-write` state the
-/// move changed, and after them, does for an <html> or media element parent what the children changed steps, which a
-/// move does not run, would have done.
+/// What moving `node` from `old_parent`, where its previous sibling was `old_previous_sibling`, into `new_parent` does
+/// after steps 26 and 27: invalidates the styles of the elements whose `:read-write` state the move changed, and does
+/// for an <html> or media element parent what the children changed steps, which a move does not run, would have done.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn end_move(
     main_thread: &mut MainThread<'_>,
@@ -719,22 +660,10 @@ pub(crate) fn end_move(
     old_parent: NodeRef,
     new_parent: NodeRef,
     old_previous_sibling: Option<NodeRef>,
-    old_next_sibling: Option<NodeRef>,
-    new_previous_sibling: Option<NodeRef>,
-    child: Option<NodeRef>,
 ) {
     // SAFETY: The callback is called on the main thread with live nodes and the scope of the move.
     unsafe {
-        (hooks(main_thread).moving.end_move)(
-            scope,
-            node,
-            old_parent,
-            new_parent,
-            old_previous_sibling.into(),
-            old_next_sibling.into(),
-            new_previous_sibling.into(),
-            child.into(),
-        );
+        (hooks(main_thread).moving.end_move)(scope, node, old_parent, new_parent, old_previous_sibling.into());
     }
 }
 
@@ -776,34 +705,95 @@ pub(crate) fn collection_filter_matches(
     unsafe { (hooks(main_thread).collection_filter_matches)(collection, node) }
 }
 
-/// Queues a tree mutation record for `target` with `added_nodes`, `removed_nodes`, `previous_sibling` and
-/// `next_sibling`, one of whose lists is not empty.
-/// https://dom.spec.whatwg.org/#queue-a-tree-mutation-record
+/// Has C++ allocate the rare data of `node`, which holds its registered observer list.
+///
+/// Allocates outside the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn ensure_rare_data(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).ensure_rare_data)(node) }
+}
+
+/// Tells what hears of every mutation in the document of `target` but its mutation observers, an assistive
+/// technology, the document's translator and DevTools, of the mutation a mutation record made of `facts`,
+/// `added_nodes`, `removed_nodes`, `previous_sibling` and `next_sibling` is queued for.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn queue_tree_mutation_record(
+pub(crate) fn mutation_side_effects(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
+    facts: &MutationRecordFacts,
     added_nodes: &[NodeRef],
     removed_nodes: &[NodeRef],
     previous_sibling: Option<NodeRef>,
     next_sibling: Option<NodeRef>,
 ) {
-    // OPTIMIZATION: A record no one hears is not queued, see mutation_observers.rs.
-    if !tree_mutation_record_is_heard(target) {
-        return;
-    }
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
+    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots, and the strings of the
+    //         facts, which the caller holds.
     unsafe {
-        (hooks(main_thread).queue_tree_mutation_record)(
+        (hooks(main_thread).mutation_side_effects)(
             target,
+            facts,
             ak::Span::new(added_nodes),
             ak::Span::new(removed_nodes),
             previous_sibling.into(),
             next_sibling.into(),
         );
     }
+}
+
+/// Steps 5 and 6 of queuing a mutation record for `target`: for each of `interested_observers`, which is not empty,
+/// enqueues a new MutationRecord made of `facts`, with oldValue null where the observer does not map to it,
+/// `added_nodes`, `removed_nodes`, `previous_sibling` and `next_sibling` to its record queue and appends it to the
+/// surrounding agent's pending mutation observers. Then queues a mutation observer microtask.
+/// https://dom.spec.whatwg.org/#queue-a-mutation-record
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(crate) fn enqueue_mutation_records(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    facts: &MutationRecordFacts,
+    added_nodes: &[NodeRef],
+    removed_nodes: &[NodeRef],
+    previous_sibling: Option<NodeRef>,
+    next_sibling: Option<NodeRef>,
+    interested_observers: &[InterestedObserver],
+) {
+    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots, the strings of the
+    //         facts, which the caller holds, and live observers, which the registered observer lists of the inclusive
+    //         ancestors of the target keep alive.
+    unsafe {
+        (hooks(main_thread).enqueue_mutation_records)(
+            target,
+            facts,
+            ak::Span::new(added_nodes),
+            ak::Span::new(removed_nodes),
+            previous_sibling.into(),
+            next_sibling.into(),
+            ak::Span::new(interested_observers),
+        );
+    }
+}
+
+/// Steps 1.6 to 1.8 of adding transient registered observers, for `observer`, a DOM::MutationObserver, which a new
+/// transient registered observer on `node` has: appends a weak reference to `node` to the observer's transient node set,
+/// appends the observer to the surrounding agent's pending mutation observers, and queues a mutation observer
+/// microtask.
+/// https://dom.spec.whatwg.org/#add-transient-registered-observers
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn transient_registered_observer_added(
+    main_thread: &mut MainThread<'_>,
+    observer: *const c_void,
+    node: NodeRef,
+) {
+    // SAFETY: The callback is called on the main thread with a live observer, which node's registered observer list
+    //         keeps alive, and a live node.
+    unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
 }
 
 /// Steps 1 to 4 and 6 of cloning a single node `node` with the document and, where `uses_fallback_registry` says so,

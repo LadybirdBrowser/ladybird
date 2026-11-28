@@ -494,7 +494,6 @@ class ProcessingInstruction;
 class PseudoElement;
 class QuerySelectorResultCache;
 class Range;
-class RegisteredObserver;
 class SelectorQuery;
 class ShadowRoot;
 class SlottableMixin;

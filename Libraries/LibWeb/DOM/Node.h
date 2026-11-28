@@ -550,25 +550,9 @@ public:
 
     size_t length() const;
 
-    Vector<GC::Ref<RegisteredObserver>>* registered_observer_list();
-    Vector<GC::Ref<RegisteredObserver>> const* registered_observer_list() const;
-
-    void add_registered_observer(RegisteredObserver&);
-    // Removes the registered observers for which callback answers true from the node's registered observer list.
-    template<typename Callback>
-    void remove_registered_observers_if(Callback callback)
-    {
-        auto* registered_observer_list = this->registered_observer_list();
-        if (!registered_observer_list)
-            return;
-        registered_observer_list->remove_all_matching(callback);
-        if (registered_observer_list->is_empty())
-            set_core_flag(RustFFI::NODE_HAS_REGISTERED_OBSERVERS, false);
-    }
-    // Whether the node or one of its ancestors has registered observers, which libweb_rust reads as well.
-    bool has_observed_inclusive_ancestor() const;
-
-    void queue_mutation_record(Utf16FlyString const& type, Optional<Utf16FlyString> const& attribute_name, Optional<Utf16FlyString> const& attribute_namespace, Optional<Utf16String> const& old_value, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling);
+    // NB: libweb_rust keeps the registered observer list in the rare data and queues the mutation records, see
+    //     Rust/src/dom/mutation_observers.rs.
+    bool has_registered_observers() const { return m_core.flags & RustFFI::NODE_HAS_REGISTERED_OBSERVERS; }
 
     // https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
     template<typename Callback>
@@ -642,11 +626,12 @@ protected:
         virtual void visit_edges(Cell::Visitor&);
         virtual size_t external_memory_size() const;
 
-        Optional<String> webdriver_node_id;
-
         // https://dom.spec.whatwg.org/#registered-observer-list
-        // "Nodes have a strong reference to registered observers in their registered observer list." https://dom.spec.whatwg.org/#garbage-collection
-        OwnPtr<Vector<GC::Ref<RegisteredObserver>>> registered_observer_list;
+        // NB: libweb_rust owns and traces the list, at RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, see
+        //     Rust/src/dom/mutation_observers.rs.
+        RustFFI::RegisteredObserverList registered_observer_list {};
+
+        Optional<String> webdriver_node_id;
 
         GC::Member<NodeList> child_nodes;
         GC::Member<HTMLCollection> children;
@@ -722,17 +707,11 @@ private:
     bool schedule_list_item_renumber_for_removal();
     void report_removal_to_style_engine(Node& parent);
     void update_layout_tree_for_removal(Node& parent);
-    void add_transient_registered_observers(Node& parent);
-    void queue_tree_mutation_record_for_removal(Node& parent, GC::Ptr<Node> old_previous_sibling, GC::Ptr<Node> old_next_sibling);
-
-    void queue_tree_mutation_record(ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling);
-
     void append_child_impl(GC::Ref<Node>);
 
     void begin_move(MoveScope&, Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void after_move_unlink(Node& old_parent);
     void after_move_link(MoveScope&, Node& old_parent, Node& old_parent_root, Node& new_parent);
-    void end_move(MoveScope&, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling, GC::Ptr<Node> old_next_sibling, GC::Ptr<Node> new_previous_sibling, GC::Ptr<Node> child);
+    void end_move(MoveScope&, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling);
 
     mutable OwnPtr<RareData> m_rare_data;
 };

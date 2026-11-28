@@ -12,6 +12,8 @@ use super::hooks::IsSubtreeRoot;
 use super::hooks::MoveScope;
 use super::id_map;
 use super::links;
+use super::mutation_observers::add_transient_registered_observers;
+use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeType;
@@ -174,7 +176,7 @@ pub(crate) fn move_node(
     assign_slots_after_unlinking(main_thread, node, old_parent, old_parent_root);
 
     // 17. Add transient registered observers given node and oldParent.
-    hooks::after_move_unlink(main_thread, node, old_parent);
+    add_transient_registered_observers(main_thread, node, old_parent);
 
     // 18. If child is non-null:
     //     1. For each live range whose start node is newParent and start offset is greater than child’s index:
@@ -244,20 +246,21 @@ pub(crate) fn move_node(
     });
 
     // 26. Queue a tree mutation record for oldParent with « », « node », oldPreviousSibling, and oldNextSibling.
-    // 27. Queue a tree mutation record for newParent with « node », « », newPreviousSibling, and child.
-    // NB: The callback also does what the move does for the styles it changed, and for an <html> or media element
-    //     parent, see hooks::end_move().
-    hooks::end_move(
+    queue_a_tree_mutation_record(
         main_thread,
-        scope,
-        node,
         old_parent,
-        new_parent,
+        &[],
+        &[node],
         old_previous_sibling,
         old_next_sibling,
-        new_previous_sibling,
-        child,
     );
+
+    // 27. Queue a tree mutation record for newParent with « node », « », newPreviousSibling, and child.
+    queue_a_tree_mutation_record(main_thread, new_parent, &[node], &[], new_previous_sibling, child);
+
+    // NB: The callback does what the move does for the styles it changed, and for an <html> or media element parent,
+    //     see hooks::end_move().
+    hooks::end_move(main_thread, scope, node, old_parent, new_parent, old_previous_sibling);
 
     bump_dom_tree_version(main_thread, old_parent);
     bump_dom_tree_version(main_thread, new_parent);

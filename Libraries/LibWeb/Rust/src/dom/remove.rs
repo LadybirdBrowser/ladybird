@@ -12,6 +12,8 @@ use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
 use super::id_map;
 use super::links;
+use super::mutation_observers::add_transient_registered_observers;
+use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::range::live_range_pre_remove_steps;
@@ -75,18 +77,23 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     );
 
     // 15. Add transient registered observers given node and parent.
+    add_transient_registered_observers(main_thread, node, parent);
+
     // 16. If suppressObservers is false, then queue a tree mutation record for parent with « », « node »,
     //     oldPreviousSibling, and oldNextSibling.
+    if !suppress_observers {
+        queue_a_tree_mutation_record(
+            main_thread,
+            parent,
+            &[],
+            &[node],
+            old_previous_sibling,
+            old_next_sibling,
+        );
+    }
+
     // 17. Run the children changed steps for parent.
-    hooks::finish_removal(
-        main_thread,
-        node,
-        parent,
-        old_previous_sibling,
-        old_next_sibling,
-        suppress_observers,
-        false,
-    );
+    hooks::finish_removal(main_thread, node, parent, old_previous_sibling);
 
     bump_dom_tree_version(main_thread, parent);
 
@@ -160,20 +167,17 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
         );
 
         // 15. Add transient registered observers given node and parent.
+        add_transient_registered_observers(main_thread, node, parent);
+
         // 16. If suppressObservers is false, then queue a tree mutation record for parent with « », « node »,
         //     oldPreviousSibling, and oldNextSibling.
+        if !suppress_observers {
+            queue_a_tree_mutation_record(main_thread, parent, &[], &[node], None, old_next_sibling);
+        }
+
         // 17. Run the children changed steps for parent.
-        // NB: Step 17 runs once after the last child has left, by the callback below. The runs in between would only
-        //     redo work on children that are about to leave.
-        hooks::finish_removal(
-            main_thread,
-            node,
-            parent,
-            None,
-            old_next_sibling,
-            suppress_observers,
-            true,
-        );
+        // NB: Step 17 runs once after the last child has left, see below. The runs in between would only redo work on
+        //     children that are about to leave.
 
         // NB: The removed node heads a tree of its own again, see remove().
         bump_dom_tree_version(main_thread, node);

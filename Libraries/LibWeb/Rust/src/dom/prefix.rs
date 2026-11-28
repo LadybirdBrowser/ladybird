@@ -27,7 +27,6 @@
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
 //! | NodePrefix | node_directory_slot | DOM::Node::m_node_directory_slot, a u32 | the node directory in Rust |
-//! | NodePrefix | rare_data | DOM::Node::m_rare_data, an OwnPtr<Node::RareData> | the rare data in Rust, or moved after the prefixes |
 //! | TextPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Text's SlottableMixin base | SlottableMixin without virtual functions |
 //! | ElementPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Element's SlottableMixin base | SlottableMixin without virtual functions |
 //! | ElementPrefix | aria_mixin_vtable | the vtable pointer of DOM::Element's ARIA::ARIAMixin base | ARIAMixin without virtual functions |
@@ -70,6 +69,7 @@ use super::attr::AttrCore;
 use super::element_core::ElementCore;
 use super::event_target::EventTargetCore;
 use super::event_target::EventTargetDataField;
+use super::mutation_observers::RareDataField;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
 use super::node_core::DocumentCore;
@@ -177,7 +177,9 @@ pub struct NodePrefix {
     /// C++ reads as DOM::Node::m_associated_animation_count_in_subtree, and which only Rust writes, see links.rs.
     pub(super) associated_animation_count_in_subtree: Cell<u32>,
     node_directory_slot: OpaqueCxx<u32, 1>,
-    rare_data: OpaqueCxx<u64, 1>,
+    /// DOM::Node::m_rare_data, which C++ allocates and frees, and which keeps the node's registered observer list, see
+    /// mutation_observers.rs.
+    pub(super) rare_data: RareDataField,
 }
 
 /// The start of every DOM::ParentNode: an element, a document or a DocumentFragment.
@@ -328,7 +330,7 @@ impl NodePrefix {
             associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: OpaqueCxx::new([0]),
             // NB: A null OwnPtr.
-            rare_data: OpaqueCxx::new([0]),
+            rare_data: RareDataField::null(),
         }
     }
 }
@@ -429,7 +431,7 @@ impl ElementPrefix {
         unsafe {
             !event_target.wrappable.preservation_flags.holds([0])
                 || !event_target.data.is_null()
-                || !node.rare_data.holds([0])
+                || !node.rare_data.is_null()
                 || !self.animations.holds([0])
                 || !self.inline_style.holds([0])
         }
@@ -446,7 +448,7 @@ impl ElementPrefix {
         let node = &self.parent_node.node;
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            !node.event_target.data.is_null() || !node.rare_data.holds([0]) || !self.inline_declarations.holds([0])
+            !node.event_target.data.is_null() || !node.rare_data.is_null() || !self.inline_declarations.holds([0])
         }
     }
 
@@ -483,7 +485,7 @@ impl ElementPrefix {
         unsafe {
             !node.event_target.wrappable.main_world_wrapper.holds([null_weak_impl])
                 || !node.event_target.data.is_null()
-                || !node.rare_data.holds([0])
+                || !node.rare_data.is_null()
                 || !self.animations.holds([0])
                 || !self.installed_style.holds([0])
                 || !self.published_presentational_hint_properties.holds([0; 3])
@@ -498,8 +500,7 @@ impl ElementPrefix {
     /// As for has_cxx_edges().
     #[inline(always)]
     pub(super) unsafe fn has_rare_data(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { !self.parent_node.node.rare_data.holds([0]) }
+        !self.parent_node.node.rare_data.is_null()
     }
 
     /// Whether the element's style attribute has declarations, or a CSSOM object of them, which C++ keeps.
@@ -640,7 +641,7 @@ impl NodePrefix {
             core,
             associated_animation_count_in_subtree: Cell::new(0),
             node_directory_slot: OpaqueCxx::zeroed_for_test(),
-            rare_data: OpaqueCxx::zeroed_for_test(),
+            rare_data: RareDataField::null(),
         }
     }
 }

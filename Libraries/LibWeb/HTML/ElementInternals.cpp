@@ -301,7 +301,8 @@ void ElementInternals::remove_attribute(Utf16FlyString const& content_attribute)
 }
 
 // AD-HOC: A change to the internal content attribute map changes the default ARIA semantics of the target element, so
-//         ask the client to rebuild the accessibility tree, as a DOM mutation does in Node::queue_mutation_record().
+//         ask the client to rebuild the accessibility tree, as a DOM mutation does in the mutation_side_effects hook of
+//         DOM/Node.cpp.
 void ElementInternals::did_change_default_aria_semantics()
 {
     auto& page = m_target_element->document().page();

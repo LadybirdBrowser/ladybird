@@ -31,13 +31,14 @@ use super::hooks::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
 use super::hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
 use super::hooks::ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY;
 use super::hooks::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
-use super::hooks::ATTRIBUTE_CHANGE_QUEUE_MUTATION_RECORD;
 use super::hooks::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
 use super::hooks::ATTRIBUTE_CHANGE_STEPS;
 use super::hooks::ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
 use super::hooks::ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED;
 use super::id_map;
-use super::mutation_observers::attribute_mutation_record_is_heard;
+use super::mutation_observers::MutationRecordFacts;
+use super::mutation_observers::MutationRecordType;
+use super::mutation_observers::queue_a_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NodeClassId;
@@ -399,12 +400,19 @@ pub(super) fn handle_attribute_changes(
         steps |= ATTRIBUTE_CHANGE_NOTIFY_EDITING_HISTORY;
     }
 
+    // SAFETY: The caller holds a reference to the name's parts.
+    let parts = unsafe { name.as_ref() };
+
     // 1. Queue a mutation record of "attributes" for element with attribute's local name, attribute's namespace,
     //    oldValue, « », « », null, and null.
-    // OPTIMIZATION: A record no one hears is not queued, see mutation_observers.rs.
-    if attribute_mutation_record_is_heard(element) {
-        steps |= ATTRIBUTE_CHANGE_QUEUE_MUTATION_RECORD;
-    }
+    let facts = MutationRecordFacts {
+        name: parts.local_name().raw_identity(),
+        namespace_uri: parts.namespace().map_or(0, |namespace| namespace.raw_identity()),
+        old_value: old_value.unwrap_or(0),
+        record_type: MutationRecordType::Attributes,
+        old_value_is_null: old_value.is_none(),
+    };
+    queue_a_mutation_record(main_thread, element, &facts, &[], &[], None, None);
 
     // 2. If element is custom, then enqueue a custom element callback reaction with element, callback name
     //    "attributeChangedCallback", and « attribute's local name, oldValue, newValue, attribute's namespace ».
@@ -414,8 +422,6 @@ pub(super) fn handle_attribute_changes(
 
     // 3. Run the attribute change steps with element, attribute's local name, oldValue, newValue, and attribute's
     //    namespace.
-    // SAFETY: The caller holds a reference to the name's parts.
-    let parts = unsafe { name.as_ref() };
     // NB: The attribute change steps of every element keep the element's ID, see set_id(), which C++ reads. A
     //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
     //     id_map.rs. Both happen before C++ hears of the change, whose steps for the id only tell the systems keyed by

@@ -2134,8 +2134,8 @@ void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
 {
     // Only an assistive technology asks for the tree (the UIs ask on its behalf once one uses the platform
     // accessibility API), so from here on, focus changes and DOM changes reach it as well: see Document::
-    // set_active_element() and Node::queue_mutation_record(). Users without an assistive technology never reach this
-    // path, so they pay for neither.
+    // set_active_element() and the mutation_side_effects hook of LibWeb/DOM/Node.cpp. Users without an assistive
+    // technology never reach this path, so they pay for neither.
     if (auto page = this->page(page_id); page.has_value()) {
         page->page().set_accessibility_interested(true);
         page->publish_accessibility_tree(true);
