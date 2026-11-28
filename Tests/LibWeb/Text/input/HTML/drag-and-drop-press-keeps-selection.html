@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+        font: 16px/20px sans-serif;
+    }
+    p,
+    div {
+        margin: 0;
+        height: 40px;
+    }
+    textarea,
+    input {
+        display: block;
+        box-sizing: border-box;
+        width: 200px;
+        height: 40px;
+        margin: 0;
+        border: 0;
+        padding: 10px;
+        font: 16px/20px monospace;
+    }
+</style>
+<p id="draggable" draggable="true">Draggable text</p>
+<p><a id="link" href="https://example.com">A link</a></p>
+<div id="holder" draggable="true"><span id="editable" contenteditable="true">Editable text</span></div>
+<p id="other">Text selected before each press</p>
+<div draggable="true"><textarea id="area">Textarea text</textarea></div>
+<div draggable="true"><input id="field" value="Input text" /></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let dragStarts = 0;
+        document.addEventListener("dragstart", () => dragStarts++);
+        link.addEventListener("click", event => event.preventDefault());
+        const describe = () => {
+            const selection = getSelection();
+            const element = selection.anchorNode?.nodeType === Node.TEXT_NODE ? selection.anchorNode.parentElement : selection.anchorNode;
+            return `${selection.type} in #${element?.id}`;
+        };
+        const press = (name, x, y, { clickCount = 1, modifiers = 0, dragTo = null, moveBy = 0 } = {}) => {
+            getSelection().selectAllChildren(other);
+            internals.mouseDown(x, y, clickCount, 0, modifiers);
+            if (moveBy) {
+                internals.mouseMove(x + moveBy / 2, y);
+                internals.mouseMove(x + moveBy, y);
+                internals.mouseUp(x + moveBy, y);
+            } else if (dragTo) {
+                internals.mouseMove(x, y + 10);
+                internals.mouseMove(dragTo[0], dragTo[1]);
+                internals.mouseUp(dragTo[0], dragTo[1]);
+            } else {
+                internals.mouseUp(x, y);
+            }
+            println(`${name}: ${describe()}, ${dragStarts ? "dragged" : "not dragged"}`);
+            dragStarts = 0;
+        };
+
+        press("Click on draggable text", 30, 10);
+        press("Double click on draggable text", 30, 10, { clickCount: 2 });
+        press("Press on draggable text and a move within the drag threshold", 30, 10, { moveBy: 4 });
+        press("Drag of draggable text", 30, 10, { dragTo: [30, 300] });
+        press("Click on draggable text with Alt held", 30, 10, { modifiers: internals.MOD_ALT });
+        press("Click on a link", 20, 50);
+        press("Drag of a link", 20, 50, { dragTo: [30, 300] });
+        press("Drag of a link with Alt held", 20, 50, { modifiers: internals.MOD_ALT, dragTo: [30, 300] });
+        press("Click on editable text inside a draggable element", 30, 90);
+
+        getSelection().selectAllChildren(link);
+        internals.mouseDown(20, 50, 1, 0, internals.MOD_ALT);
+        internals.mouseMove(20, 60);
+        internals.mouseMove(30, 300);
+        internals.mouseUp(30, 300);
+        const selection = getSelection();
+        const selectsFromPress = selection.anchorNode === link.firstChild && selection.anchorOffset > 0;
+        println(`Drag with Alt held from inside a selected link: ${selectsFromPress ? "selects from the press" : describe()}, ${dragStarts ? "dragged" : "not dragged"}`);
+
+        const caretAfterPress = (control, x, y) => {
+            control.setSelectionRange(0, 0);
+            internals.mouseDown(x, y);
+            internals.mouseUp(x, y);
+            return `caret at ${control.selectionStart} of ${control.value.length}`;
+        };
+        println(`Click on the padding of a textarea inside a draggable element: ${caretAfterPress(area, 195, 180)}`);
+        println(`Click on the padding of an input inside a draggable element: ${caretAfterPress(field, 195, 220)}`);
+    });
+</script>

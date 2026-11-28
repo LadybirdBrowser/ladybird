@@ -1,0 +1,12 @@
+Click on draggable text: Range in #other, not dragged
+Double click on draggable text: Range in #other, not dragged
+Press on draggable text and a move within the drag threshold: Range in #other, not dragged
+Drag of draggable text: Range in #other, dragged
+Click on draggable text with Alt held: Caret in #draggable, not dragged
+Click on a link: Range in #other, not dragged
+Drag of a link: Range in #other, dragged
+Drag of a link with Alt held: Range in #link, not dragged
+Click on editable text inside a draggable element: Caret in #editable, not dragged
+Drag with Alt held from inside a selected link: selects from the press, not dragged
+Click on the padding of a textarea inside a draggable element: caret at 13 of 13
+Click on the padding of an input inside a draggable element: caret at 10 of 10
