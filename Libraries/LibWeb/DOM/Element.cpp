@@ -6071,7 +6071,7 @@ Element::Directionality Element::parent_directionality() const
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const&, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     // AD-HOC: Everything below requires that there is no namespace, so return early if there is one.
     //         `xml:lang` is the one exception: it is the element's language exactly as a bare `lang`
@@ -6091,14 +6091,11 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     auto value_or_empty = value.has_value() ? value->utf16_view() : u""sv;
 
     if (local_name == HTML::AttributeNames::id) {
-        // StyleEngine keys local features by interned atom, so capture the old side before the
-        // element's own copy is replaced.
-        auto old_id = m_element_core.id;
-
-        if (value_or_empty.is_empty())
-            m_element_core.id = {};
-        else
-            m_element_core.id = Utf16FlyString::from_utf16(value_or_empty);
+        // NB: libweb_rust has already kept the element's new ID, see Rust/src/dom/attributes.rs, so the old one is
+        //     worked out from the old value.
+        Optional<Utf16FlyString> old_id;
+        if (old_value.has_value() && !old_value->is_empty())
+            old_id = Utf16FlyString::from_utf16(old_value->utf16_view());
 
         // Setting the id an element already has moves nothing that is keyed by it.
         if (m_element_core.id != old_id) {

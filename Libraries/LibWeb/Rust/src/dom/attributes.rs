@@ -416,6 +416,19 @@ pub(super) fn handle_attribute_changes(
     //    namespace.
     // SAFETY: The caller holds a reference to the name's parts.
     let parts = unsafe { name.as_ref() };
+    // NB: The attribute change steps of every element keep the element's ID, see set_id(), which C++ reads. A
+    //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
+    //     id_map.rs. Both happen before C++ hears of the change, whose steps for the id only tell the systems keyed by
+    //     the ID.
+    if value_changed
+        && parts.namespace().is_none()
+        && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"id"))
+    {
+        set_id(element, new_value);
+        if element.is_connected() {
+            id_map::element_id_changing(main_thread, element, old_value, new_value);
+        }
+    }
     // NB: The style engine hears of a change to an attribute of an element that is connected or that it styles, which
     //     the attribute change steps tell it of where they run.
     let style_engine_hears = element.is_connected() || element.core().style_node_id().is_some();
@@ -435,17 +448,6 @@ pub(super) fn handle_attribute_changes(
         steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
     } else if value_changed && style_engine_hears {
         steps |= ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
-    }
-    // NB: A connected element whose ID changes moves between the entries of its tree's map of elements by ID, see
-    //     id_map.rs, before C++ hears of the change, which it does in the attribute change steps it runs for the id of
-    //     a connected element.
-    if steps & ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS != 0
-        && value_changed
-        && element.is_connected()
-        && parts.namespace().is_none()
-        && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"id"))
-    {
-        id_map::element_id_changing(main_thread, element, old_value, new_value);
     }
     if steps & ATTRIBUTE_CHANGE_STEPS != 0 {
         if !value_changed {
@@ -487,8 +489,8 @@ pub(super) fn handle_attribute_changes(
 
 /// Runs the attribute change steps of every element for a change to its attribute without a namespace whose local name
 /// is `local_name` to the value `new_value`, which changes the value where `value_changed` says so, where they change
-/// only the element's core, and answers whether they do. They do for the element's id, and for its classes where no
-/// DOMTokenList reflects them.
+/// only the element's core, and answers whether they do. They do for the element's id, which handle_attribute_changes()
+/// has already kept, and for its classes where no DOMTokenList reflects them.
 #[inline(always)]
 fn run_core_attribute_change_steps(
     element: NodeRef,
@@ -501,12 +503,7 @@ fn run_core_attribute_change_steps(
     };
     let core = element.element_core().expect("only an element has attributes");
     match ascii {
-        b"id" => {
-            if value_changed {
-                set_id(element, new_value);
-            }
-            true
-        }
+        b"id" => true,
         b"class" if core.reflection_flags() & ELEMENT_REFLECTION_HAS_CLASS_LIST == 0 => {
             if value_changed {
                 set_classes(element, new_value);
@@ -527,8 +524,7 @@ pub(super) fn fly_string_of(string: BorrowedString) -> ak::Utf16FlyString {
     ak::Utf16FlyString::from_utf16_string(&string.to_utf16_string())
 }
 
-/// Keeps the element's ID for the value `value` of its id attribute, as the attribute change steps of every element do
-/// for an element the style engine does not see.
+/// Keeps the element's ID for the value `value` of its id attribute, as the attribute change steps of every element do.
 /// https://dom.spec.whatwg.org/#concept-id
 fn set_id(element: NodeRef, value: Option<usize>) {
     // SAFETY: The caller borrows the value for the call.
