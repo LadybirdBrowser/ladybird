@@ -3766,6 +3766,18 @@ bool LocalNavigable::resume_navigation_params_creation(Utf16String const& naviga
     return true;
 }
 
+void LocalNavigable::let_ui_process_create_navigation_params(Utf16String const& navigation_id)
+{
+    if (!take_navigation_parked_for_population(navigation_id).has_value())
+        return;
+    if (has_been_destroyed() || !active_window()) {
+        set_delaying_load_events(false);
+        return;
+    }
+    if (ongoing_navigation() != navigation_id)
+        stop_delaying_load_events_for_navigation(navigation_id);
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid
 void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandlingBehavior history_handling, UserNavigationInvolvement user_involvement, GC::Ptr<DOM::Element> source_element, Optional<StorageSerializationRecord> navigation_api_state, Utf16String navigation_id, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker, Optional<URL::Origin> initiator_origin)
 {

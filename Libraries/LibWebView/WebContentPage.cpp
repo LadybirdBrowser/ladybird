@@ -3398,7 +3398,9 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
             page->did_create_navigation_params(navigable_id, navigation_id, move(result));
         });
-    if (!creating.creation)
+    if (creating.creation)
+        async_ui_process_creates_navigation_params(navigable_id, navigation_id);
+    else
         async_create_navigation_params(ongoing_navigation->loader()->request());
 
     // Requesting navigation params starts the fetch, so a view's top-level population begins its recorded
@@ -3457,9 +3459,6 @@ void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navi
     auto* creating = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
     if (!creating || !creating->creation || ongoing_navigation->worker() != this)
         return;
-
-    // The worker does not create the navigation params of the navigation it parked for them.
-    async_cancel_navigation_params_creation(navigable_id, navigation_id);
 
     auto response_body_client = creating->creation->response_body_client();
     continue_navigation_with_navigation_params(*navigable, *ongoing_navigation, move(navigation_id), move(result), [response_body_client = move(response_body_client)](NavigationLoader& loader, Function<void(bool)> completion_steps) mutable {
