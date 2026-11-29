@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/HTML/HTMLTableColElement.h>
 #include <LibWeb/HTML/Numbers.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 
 namespace Web::HTML {
 
@@ -37,26 +35,6 @@ void HTMLTableColElement::set_span(unsigned int value)
     if (value > 2147483647)
         value = 1;
     set_attribute_value(HTML::AttributeNames::span, Utf16String::number(value));
-}
-
-bool HTMLTableColElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-
-    return name == HTML::AttributeNames::width;
-}
-
-void HTMLTableColElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    Base::apply_presentational_hints(properties);
-    for_each_attribute([&](Utf16FlyString const& name, Utf16View value) {
-        // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:maps-to-the-dimension-property-2
-        if (name == HTML::AttributeNames::width) {
-            if (auto parsed_value = parse_dimension_value(value))
-                properties.append({ .property_id = CSS::PropertyID::Width, .value = *parsed_value });
-        }
-    });
 }
 
 }

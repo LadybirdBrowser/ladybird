@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLHeadingElement.h>
 
@@ -18,32 +16,6 @@ HTMLHeadingElement::HTMLHeadingElement(DOM::RustMadePrefix prefix)
 }
 
 HTMLHeadingElement::~HTMLHeadingElement() = default;
-
-bool HTMLHeadingElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-
-    return name == HTML::AttributeNames::align;
-}
-
-// https://html.spec.whatwg.org/multipage/rendering.html#tables-2
-void HTMLHeadingElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    HTMLElement::apply_presentational_hints(properties);
-    for_each_attribute([&](Utf16FlyString const& name, Utf16View value) {
-        if (name == HTML::AttributeNames::align) {
-            if (value == u"left"sv)
-                properties.append({ .property_id = CSS::PropertyID::TextAlign, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Left) });
-            else if (value == u"right"sv)
-                properties.append({ .property_id = CSS::PropertyID::TextAlign, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Right) });
-            else if (value == u"center"sv)
-                properties.append({ .property_id = CSS::PropertyID::TextAlign, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Center) });
-            else if (value == u"justify"sv)
-                properties.append({ .property_id = CSS::PropertyID::TextAlign, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Justify) });
-        }
-    });
-}
 
 // https://html.spec.whatwg.org/multipage/sections.html#heading-level
 WebIDL::UnsignedLong HTMLHeadingElement::heading_level() const

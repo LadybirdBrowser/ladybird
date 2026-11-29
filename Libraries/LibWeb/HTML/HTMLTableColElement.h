@@ -22,9 +22,6 @@ public:
 private:
     explicit HTMLTableColElement(DOM::VtableProbe);
     virtual ~HTMLTableColElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }

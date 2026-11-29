@@ -53,7 +53,20 @@ impl ElementSteps {
 
 /// The classes that list steps of their own, in the order of their ids, which puts each class after those it derives
 /// from.
-const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[(NodeClassId::HTMLDivElement, html::DIV)];
+const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
+    (NodeClassId::HTMLBRElement, html::BR),
+    (NodeClassId::HTMLDivElement, html::DIV),
+    (NodeClassId::HTMLFontElement, html::FONT),
+    (NodeClassId::HTMLHRElement, html::HR),
+    (NodeClassId::HTMLHeadingElement, html::HEADING),
+    (NodeClassId::HTMLMarqueeElement, html::MARQUEE),
+    (NodeClassId::HTMLOListElement, html::OLIST),
+    (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
+    (NodeClassId::HTMLPreElement, html::PRE),
+    (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
+    (NodeClassId::HTMLTableColElement, html::TABLE_COL),
+    (NodeClassId::HTMLUListElement, html::ULIST),
+];
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
     let mut table = [ElementSteps::NONE; NODE_CLASS_ID_COUNT];

@@ -16,14 +16,14 @@ class HTMLTableCaptionElement final : public HTMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
     // https://www.w3.org/TR/html-aria/#el-caption
     virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::caption; }
 
 private:
-    explicit HTMLTableCaptionElement(DOM::VtableProbe);
+    explicit HTMLTableCaptionElement(DOM::VtableProbe probe)
+        : HTMLElement(probe)
+    {
+    }
     virtual ~HTMLTableCaptionElement() override = default;
 };
 

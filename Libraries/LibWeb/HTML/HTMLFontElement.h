@@ -15,9 +15,6 @@ class HTMLFontElement final : public HTMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
     static Optional<CSS::Keyword> parse_legacy_font_size(Utf16View);
 
 private:
