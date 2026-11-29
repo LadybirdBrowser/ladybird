@@ -830,6 +830,8 @@ struct CellConstructionHook<T> {
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+        if (!IsOneOf<decltype(&T::children_changed), void (Node::*)(Node::ChildrenChangedMetadata const&), void (DOM::Element::*)(Node::ChildrenChangedMetadata const&)>)
+            steps |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
         return steps;
     }
 

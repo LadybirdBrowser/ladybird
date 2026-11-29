@@ -43,12 +43,14 @@
 //! - The callbacks that run the steps also enqueue custom element reactions for connected elements, and cancel the
 //!   animations of elements the style engine tracked, which are connected.
 
+use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::ELEMENT_IS_INERT;
 use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
+use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
@@ -224,6 +226,58 @@ pub(super) fn after_removal_unlink_does_nothing(node: NodeRef, facts: RemovalFac
         return false;
     }
     facts.was_connected || !shadow_including_subtree_has_style_node(node)
+}
+
+/// Whether the children changed steps for `parent` have nothing to do:
+///
+/// - The steps of a class that has some beyond those of every element, which its NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS
+///   bit says, may do anything.
+/// - Node::children_changed() does nothing.
+/// - Element::children_changed() notes the change for a style update that flew, by the element's identity in the style
+///   engine, and does nothing for an element without one.
+/// - It has the style engine recompute the children whose style read their place among their siblings, where
+///   ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION says some child's style did.
+/// - It tells each option element among the ancestors of the element that its descendant text changed.
+///
+/// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
+pub(super) fn children_changed_steps_do_nothing(parent: NodeRef) -> bool {
+    if parent.class_id().steps() & NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS != 0 {
+        return false;
+    }
+    let Some(core) = parent.element_core() else {
+        return true;
+    };
+    if parent.core().style_node_id().is_some() || core.flags() & ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION != 0 {
+        return false;
+    }
+    !has_ancestor_of_class(parent, &[NodeClassId::HTMLOptionElement])
+}
+
+/// Whether `node` is an element with a list owner, an ol, ul or menu element among its ancestors, whose list the
+/// removal of the element may renumber. Without one, removing the element schedules no renumbering.
+pub(super) fn element_has_list_owner(node: NodeRef) -> bool {
+    node.element_core().is_some()
+        && has_ancestor_of_class(
+            node,
+            &[
+                NodeClassId::HTMLOListElement,
+                NodeClassId::HTMLUListElement,
+                NodeClassId::HTMLMenuElement,
+            ],
+        )
+}
+
+/// Whether an ancestor of `node` is of one of the classes `class_ids`.
+#[inline(always)]
+fn has_ancestor_of_class(node: NodeRef, class_ids: &[NodeClassId]) -> bool {
+    let mut ancestor = node.parent();
+    while let Some(current) = ancestor {
+        if class_ids.iter().any(|&class_id| current.class_id().is_a(class_id)) {
+            return true;
+        }
+        ancestor = current.parent();
+    }
+    false
 }
 
 #[cfg(test)]

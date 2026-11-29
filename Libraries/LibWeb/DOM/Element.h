@@ -683,8 +683,8 @@ public:
     void publish_size_container_query_facts();
     void invalidate_descendant_styles_depending_on_style_container_query();
 
-    bool child_style_uses_tree_counting_function() const { return m_child_style_uses_tree_counting_function; }
-    void set_child_style_uses_tree_counting_function() { m_child_style_uses_tree_counting_function = true; }
+    bool child_style_uses_tree_counting_function() const { return has_element_core_flag(RustFFI::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION); }
+    void set_child_style_uses_tree_counting_function() { set_element_core_flag(RustFFI::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION, true); }
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
@@ -1063,7 +1063,6 @@ private:
     bool m_style_depends_on_style_container_query : 1 { false };
     bool m_is_style_query_container : 1 { false };
     bool m_is_size_query_container : 1 { false };
-    bool m_child_style_uses_tree_counting_function : 1 { false };
     bool m_style_uses_tree_counting_function : 1 { false };
     bool m_fullscreen_flag : 1 { false };
     bool m_has_name : 1 { false };

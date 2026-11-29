@@ -615,6 +615,9 @@ pub const ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS: u8 = 1 << 4;
 /// Whether the element is custom, which C++ keeps as the element's custom element state changes.
 /// https://dom.spec.whatwg.org/#concept-element-custom
 pub const ELEMENT_IS_CUSTOM: u8 = 1 << 5;
+/// Whether the style of a child of the element read the child's place among its siblings, which C++ sets as it computes
+/// that style, and never clears.
+pub const ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION: u8 = 1 << 6;
 
 // The ELEMENT_REFLECTION_* flags, of an element's reflection_flags.
 
