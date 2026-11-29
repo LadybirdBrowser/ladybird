@@ -5,9 +5,6 @@
  */
 
 #include <AK/Atomic.h>
-#include <AK/HashMap.h>
-#include <AK/Mutex.h>
-#include <AK/Singleton.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/FontCascadeList.h>
 #include <LibGfx/RustFFI.h>
@@ -17,52 +14,13 @@ namespace Gfx {
 
 namespace {
 
-// The pending faces a frozen cascade can name, by number. A render pass never touches a face: the frozen cascade it
-// reads carries only the number, and the document turns numbers back into faces after the pass has ended. Faces are
-// still created and destroyed wherever a cascade is built or let go of, which need not be the document thread.
-struct PendingFaceRegistry {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Mutex mutex;
-    HashMap<u64, FontCascadeList::PendingFace*> faces;
-};
-
-Singleton<PendingFaceRegistry> s_pending_face_registry;
-
-Atomic<u64> s_next_pending_face_id { 1 };
+Atomic<PendingFaceResolver> s_pending_face_resolver;
 
 }
 
-FontCascadeList::PendingFace::PendingFace(UnicodeRange enclosing, Vector<UnicodeRange> ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font, Function<PendingFontState()> peek_state, u64 source_face_id)
-    : m_enclosing_range(enclosing)
-    , m_unicode_ranges(move(ranges))
-    , m_resolve(move(resolve))
-    , m_resolved_font(move(resolved_font))
-    , m_peek_state(move(peek_state))
-    , m_id(s_next_pending_face_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed))
-    , m_source_face_id(source_face_id)
+void set_pending_face_resolver(PendingFaceResolver resolver)
 {
-    MutexLocker locker(s_pending_face_registry->mutex);
-    s_pending_face_registry->faces.set(m_id, this);
-}
-
-FontCascadeList::PendingFace::~PendingFace()
-{
-    MutexLocker locker(s_pending_face_registry->mutex);
-    s_pending_face_registry->faces.remove(m_id);
-}
-
-RefPtr<FontCascadeList::PendingFace> FontCascadeList::PendingFace::with_id(u64 id)
-{
-    MutexLocker locker(s_pending_face_registry->mutex);
-    auto face = s_pending_face_registry->faces.get(id);
-    if (!face.has_value())
-        return nullptr;
-    // NB: A face whose last reference is being dropped on another thread stays registered until its destructor takes
-    //     the mutex, so it must not be revived.
-    if (!(*face)->try_ref())
-        return nullptr;
-    return adopt_ref(**face);
+    s_pending_face_resolver.store(resolver, AK::MemoryOrder::memory_order_relaxed);
 }
 
 size_t request_wanted_pending_faces()
@@ -106,55 +64,24 @@ EmojiPresentationResult emoji_presentation_for_code_point(u32 code_point, Option
     return { EmojiPresentation::Text, ForcedPresentation::No };
 }
 
-void FontCascadeList::add(NonnullRefPtr<Font const> font)
-{
-    m_first_available_font_cache = nullptr;
-    m_fonts.append({ move(font), {} });
-}
-
 void FontCascadeList::add(NonnullRefPtr<Font const> font, Vector<UnicodeRange> unicode_ranges)
 {
-    m_first_available_font_cache = nullptr;
-    if (unicode_ranges.is_empty()) {
-        m_fonts.append({ move(font), {} });
-        return;
-    }
-    u32 lowest_code_point = 0xFFFFFFFF;
-    u32 highest_code_point = 0;
-
-    for (auto& range : unicode_ranges) {
-        lowest_code_point = min(lowest_code_point, range.min_code_point());
-        highest_code_point = max(highest_code_point, range.max_code_point());
-    }
-
-    m_fonts.append({ move(font),
-        Entry::RangeData {
-            { lowest_code_point, highest_code_point },
-            move(unicode_ranges),
-        } });
+    m_fonts.append({ move(font), move(unicode_ranges) });
 }
 
-void FontCascadeList::add_pending_face(Vector<UnicodeRange> unicode_ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font, Function<PendingFontState()> peek_state, u64 source_face_id)
+void FontCascadeList::add_pending_face(Vector<UnicodeRange> unicode_ranges, u64 face_id, PendingFontState state, PendingFaceFont font)
 {
-    if (unicode_ranges.is_empty())
-        return;
-
-    u32 lowest_code_point = 0xFFFFFFFF;
-    u32 highest_code_point = 0;
-    for (auto const& range : unicode_ranges) {
-        lowest_code_point = min(lowest_code_point, range.min_code_point());
-        highest_code_point = max(highest_code_point, range.max_code_point());
-    }
-
-    m_pending_faces.append({ m_fonts.size(), adopt_ref(*new PendingFace(UnicodeRange { lowest_code_point, highest_code_point }, move(unicode_ranges), move(resolve), move(resolved_font), move(peek_state), source_face_id)) });
+    if (!unicode_ranges.is_empty())
+        m_pending_faces.append({ m_fonts.size(), move(unicode_ranges), face_id, state, move(font) });
 }
 
-void FontCascadeList::extend(FontCascadeList const& other)
+void FontCascadeList::extend(FontCascadeList&& other)
 {
-    m_first_available_font_cache = nullptr;
-    for (auto const& pending : other.m_pending_faces)
-        m_pending_faces.append({ m_fonts.size() + pending.font_index, pending.face });
-    m_fonts.extend(other.m_fonts);
+    for (auto& pending : other.m_pending_faces) {
+        pending.font_index += m_fonts.size();
+        m_pending_faces.append(move(pending));
+    }
+    m_fonts.extend(move(other.m_fonts));
 }
 
 void FontCascadeList::extend_fallback(FontCascadeList const& other)
@@ -165,141 +92,54 @@ void FontCascadeList::extend_fallback(FontCascadeList const& other)
 // https://drafts.csswg.org/css-fonts/#first-available-font
 Gfx::Font const& FontCascadeList::first_available_font() const
 {
-    if (m_first_available_font_cache && m_pending_faces.is_empty())
-        return *m_first_available_font_cache;
-
-    // The first available font, used for example in the definition of font-relative lengths such as ex or in the
-    // definition of the line-height property, is defined to be the first font for which the character U+0020 (space)
-    // is not excluded by a unicode-range, given the font families in the font-family list (or a user agent’s default
-    // font if none are available).
-    static constexpr u32 space_code_point = 0x20;
-
-    size_t pending_index = 0;
-    auto resolve_pending_faces = [&](size_t font_index) -> Font const* {
-        while (pending_index < m_pending_faces.size()
-            && m_pending_faces[pending_index].font_index <= font_index) {
-            auto const& pending = m_pending_faces[pending_index++].face;
-            if (!pending->covers(space_code_point))
-                continue;
-            // NB: Metric probes can use resident faces, but must not initiate font loads.
-            if (auto* font = pending->resolved_font())
-                return font;
-        }
-        return nullptr;
-    };
-
-    for (size_t font_index = 0; font_index < m_fonts.size(); ++font_index) {
-        if (auto* font = resolve_pending_faces(font_index)) {
-            m_first_available_font_cache = font;
-            return *font;
-        }
-        auto const& entry = m_fonts[font_index];
-        if (!entry.range_data.has_value()) {
-            m_first_available_font_cache = entry.font.ptr();
-            return *m_first_available_font_cache;
-        }
-        if (!entry.range_data->enclosing_range.contains(space_code_point))
-            continue;
-
-        for (auto const& range : entry.range_data->unicode_ranges) {
-            if (range.contains(space_code_point)) {
-                m_first_available_font_cache = entry.font.ptr();
-                return *m_first_available_font_cache;
-            }
-        }
-    }
-
-    if (auto* font = resolve_pending_faces(m_fonts.size())) {
-        m_first_available_font_cache = font;
-        return *font;
-    }
-
-    m_first_available_font_cache = m_last_resort_font.ptr();
-    return *m_first_available_font_cache;
+    VERIFY(m_frozen_list);
+    return *static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_first_available_font(m_frozen_list));
 }
 
 Gfx::Font const& FontCascadeList::font_for_code_point(u32 code_point, EmojiPresentationResult presentation, Lookup lookup) const
 {
-    // NB: Only a unit test looks a code point up in a cascade that nobody froze.
-    if (!m_frozen_list)
-        freeze();
+    VERIFY(m_frozen_list);
     return *static_cast<Font const*>(FFI::ladybird_gfx_frozen_font_list_font_for_code_point(m_frozen_list,
         code_point, presentation.presentation == EmojiPresentation::Emoji, presentation.forced == ForcedPresentation::Yes, lookup == Lookup::Live));
 }
 
-Vector<FontCascadeList::SnapshotEntry> FontCascadeList::snapshot_entries(Vector<Entry> const& fonts, bool include_pending_faces) const
+void FontCascadeList::freeze()
 {
-    Vector<SnapshotEntry> entries;
-    entries.ensure_capacity(fonts.size() + (include_pending_faces ? m_pending_faces.size() : 0));
-
-    size_t pending_index = 0;
-    auto take_pending_faces_up_to = [&](size_t font_index) {
-        if (!include_pending_faces)
-            return;
-        while (pending_index < m_pending_faces.size() && m_pending_faces[pending_index].font_index <= font_index) {
-            auto const& face = m_pending_faces[pending_index++].face;
-            auto state = face->peek_state();
-            // A face whose display period has failed never contributes a glyph and never blocks the faces after it.
-            // Only a live lookup still asks the document for it.
-            entries.append({
-                .font = state == PendingFontState::Failed ? nullptr : face->resolved_font(),
-                .unicode_ranges = face->unicode_ranges(),
-                .pending_face_id = face->id(),
-                .pending_state = state,
-                .source_face_id = face->source_face_id(),
-            });
+    VERIFY(!m_frozen_list);
+    // NB: The fonts that pending faces have by now stay alive until the frozen list holds them.
+    Vector<RefPtr<Font const>> pending_fonts;
+    // The entries as flat arrays, in the order that a lookup visits them.
+    auto flatten = [&](Vector<Entry> const& fonts, Vector<PendingEntry>& pending_faces, Vector<FFI::FfiCascadeSnapshotRange>& ranges) {
+        Vector<FFI::FfiCascadeSnapshotEntry> entries;
+        auto append = [&](Font const* font, ReadonlySpan<UnicodeRange> unicode_ranges, u64 face_id = 0, PendingFontState state = PendingFontState::Visible, PendingFaceFont* pending_font = nullptr) {
+            entries.append({ .font = font, .range_offset = ranges.size(), .range_count = unicode_ranges.size(), .face_id = face_id, .pending_state = to_underlying(state), .pending_font = pending_font });
+            for (auto const& range : unicode_ranges)
+                ranges.append({ range.min_code_point(), range.max_code_point() });
+        };
+        size_t pending_index = 0;
+        auto take_pending_faces_up_to = [&](size_t font_index) {
+            for (; pending_index < pending_faces.size() && pending_faces[pending_index].font_index <= font_index; ++pending_index) {
+                auto& face = pending_faces[pending_index];
+                // A face whose display period has failed never contributes a glyph and never blocks the faces after it.
+                // Only a live lookup still asks the document for it.
+                pending_fonts.append(face.state == PendingFontState::Failed || !face.font ? nullptr : face.font());
+                append(pending_fonts.last().ptr(), face.unicode_ranges, face.face_id, face.state, face.font ? new PendingFaceFont(move(face.font)) : nullptr);
+            }
+        };
+        for (size_t font_index = 0; font_index < fonts.size(); ++font_index) {
+            take_pending_faces_up_to(font_index);
+            append(fonts[font_index].font.ptr(), fonts[font_index].unicode_ranges);
         }
+        take_pending_faces_up_to(fonts.size());
+        return entries;
     };
-
-    for (size_t font_index = 0; font_index < fonts.size(); ++font_index) {
-        take_pending_faces_up_to(font_index);
-        auto const& entry = fonts[font_index];
-        entries.append({
-            .font = entry.font.ptr(),
-            .unicode_ranges = entry.range_data.has_value() ? entry.range_data->unicode_ranges.span() : ReadonlySpan<UnicodeRange> {},
-        });
-    }
-    take_pending_faces_up_to(fonts.size());
-
-    return entries;
-}
-
-Vector<FontCascadeList::SnapshotEntry> FontCascadeList::snapshot_entries() const
-{
-    return snapshot_entries(m_fonts, true);
-}
-
-Vector<FontCascadeList::SnapshotEntry> FontCascadeList::snapshot_fallback_entries() const
-{
-    return snapshot_entries(m_fallback_fonts, false);
-}
-
-// Gives the cascade to the callback as flat arrays, which are live for the call.
-template<typename Callback>
-static void with_flat_snapshot(FontCascadeList const& list, Callback callback)
-{
     Vector<FFI::FfiCascadeSnapshotRange> ranges;
     Vector<FFI::FfiCascadeSnapshotRange> fallback_ranges;
-    auto flatten = [](Vector<FontCascadeList::SnapshotEntry> const& entries, Vector<FFI::FfiCascadeSnapshotRange>& ranges) {
-        Vector<FFI::FfiCascadeSnapshotEntry> flat_entries;
-        flat_entries.ensure_capacity(entries.size());
-        for (auto const& entry : entries) {
-            flat_entries.unchecked_append({
-                .font = entry.font,
-                .range_offset = ranges.size(),
-                .range_count = entry.unicode_ranges.size(),
-                .pending_face_id = entry.pending_face_id,
-                .pending_state = to_underlying(entry.pending_state),
-                .source_face_id = entry.source_face_id,
-            });
-            for (auto const& range : entry.unicode_ranges)
-                ranges.append({ range.min_code_point(), range.max_code_point() });
-        }
-        return flat_entries;
-    };
-    auto entries = flatten(list.snapshot_entries(), ranges);
-    auto fallback_entries = flatten(list.snapshot_fallback_entries(), fallback_ranges);
-
+    Vector<PendingEntry> no_pending_faces;
+    auto entries = flatten(m_fonts, m_pending_faces, ranges);
+    auto fallback_entries = flatten(m_fallback_fonts, no_pending_faces, fallback_ranges);
+    // The system fallback matches against the request of the cascade.
+    auto request = m_system_fallback_request.value_or(SystemFallbackRequest {});
     FFI::FfiCascadeSnapshot snapshot {
         .entries = entries.data(),
         .entry_count = entries.size(),
@@ -309,50 +149,22 @@ static void with_flat_snapshot(FontCascadeList const& list, Callback callback)
         .fallback_entry_count = fallback_entries.size(),
         .fallback_ranges = fallback_ranges.data(),
         .fallback_range_count = fallback_ranges.size(),
-        .last_resort_font = list.last_resort_font(),
-        .system_fallback_features = nullptr,
-        .system_fallback_feature_count = 0,
-        .system_fallback_point_size = 0,
-        .system_fallback_weight = 0,
-        .system_fallback_width = 0,
-        .system_fallback_slope = 0,
-        .has_system_fallback = list.system_fallback_request().has_value(),
+        .last_resort_font = m_last_resort_font.ptr(),
+        .system_fallback_features = reinterpret_cast<FFI::FfiShapeFeature const*>(request.shape_features.data()),
+        .system_fallback_feature_count = request.shape_features.size(),
+        .system_fallback_point_size = request.point_size,
+        .system_fallback_weight = request.weight,
+        .system_fallback_width = request.width,
+        .system_fallback_slope = request.slope,
+        .has_system_fallback = m_system_fallback_request.has_value(),
     };
-    if (snapshot.has_system_fallback) {
-        // The system fallback matches against the request of the cascade.
-        auto const& request = *list.system_fallback_request();
-        snapshot.system_fallback_features = reinterpret_cast<FFI::FfiShapeFeature const*>(request.shape_features.data());
-        snapshot.system_fallback_feature_count = request.shape_features.size();
-        snapshot.system_fallback_point_size = request.point_size;
-        snapshot.system_fallback_weight = request.weight;
-        snapshot.system_fallback_width = request.width;
-        snapshot.system_fallback_slope = request.slope;
-    }
-    callback(snapshot);
-}
-
-void FontCascadeList::freeze() const
-{
-    VERIFY(!m_frozen_list);
-    with_flat_snapshot(*this, [&](FFI::FfiCascadeSnapshot const& snapshot) {
-        m_frozen_list = FFI::ladybird_gfx_frozen_font_list_build(&snapshot);
-    });
+    m_frozen_list = FFI::ladybird_gfx_frozen_font_list_build(&snapshot);
 }
 
 bool FontCascadeList::equals(FontCascadeList const& other) const
 {
-    if (m_frozen_list && other.m_frozen_list)
-        return FFI::ladybird_gfx_frozen_font_lists_equal(m_frozen_list, other.m_frozen_list);
-    if (!m_pending_faces.is_empty() || !other.m_pending_faces.is_empty())
-        return false;
-    if (m_fonts.size() != other.m_fonts.size())
-        return false;
-    for (size_t i = 0; i < m_fonts.size(); ++i) {
-        // NB: Two entries with the same font but different Unicode ranges pick different code points.
-        if (m_fonts[i].font != other.m_fonts[i].font || m_fonts[i].range_data != other.m_fonts[i].range_data)
-            return false;
-    }
-    return true;
+    VERIFY(m_frozen_list && other.m_frozen_list);
+    return FFI::ladybird_gfx_frozen_font_lists_equal(m_frozen_list, other.m_frozen_list);
 }
 
 bool FontCascadeList::fills_toward(FontCascadeList const& resolved) const
@@ -369,9 +181,9 @@ void ladybird_gfx_font_cascade_list_ref(void const*);
 void ladybird_gfx_font_cascade_list_unref(void const*);
 u8 ladybird_gfx_emoji_presentation_for_code_point(u32, u32, bool, u32, bool);
 void const* ladybird_gfx_font_cascade_list_frozen(void const*);
-void ladybird_gfx_cascade_snapshot(void const*, void*, void (*)(void*, Gfx::FFI::FfiCascadeSnapshot const*));
 u8 ladybird_gfx_pending_face_resolve(u64);
-void const* ladybird_gfx_pending_face_resolved_font(u64);
+void const* ladybird_gfx_pending_face_font(void*);
+void ladybird_gfx_pending_face_font_release(void*);
 }
 
 extern "C" void const* ladybird_gfx_font_cascade_list_first(void const* list)
@@ -417,24 +229,20 @@ static_assert(sizeof(Gfx::ShapeFeature) == sizeof(Gfx::FFI::FfiShapeFeature));
 static_assert(offsetof(Gfx::ShapeFeature, value) == offsetof(Gfx::FFI::FfiShapeFeature, value));
 static_assert(offsetof(Gfx::ShapeFeature, set_by_feature_settings) == offsetof(Gfx::FFI::FfiShapeFeature, set_by_feature_settings));
 
-// Gives the cascade as it is now to `visit`, as flat arrays that are live for the call.
-extern "C" void ladybird_gfx_cascade_snapshot(void const* list, void* context, void (*visit)(void*, Gfx::FFI::FfiCascadeSnapshot const*))
-{
-    VERIFY(list);
-    Gfx::with_flat_snapshot(*static_cast<Gfx::FontCascadeList const*>(list), [&](Gfx::FFI::FfiCascadeSnapshot const& snapshot) {
-        visit(context, &snapshot);
-    });
-}
-
 // Asks the document for the load of the face, and gives the state of the face, or 3 for a face that is gone.
 extern "C" u8 ladybird_gfx_pending_face_resolve(u64 id)
 {
-    auto face = Gfx::FontCascadeList::PendingFace::with_id(id);
-    return face ? to_underlying(face->resolve()) : 3;
+    auto resolve = Gfx::s_pending_face_resolver.load(AK::MemoryOrder::memory_order_relaxed);
+    auto state = resolve ? resolve(id) : Optional<Gfx::PendingFontState> {};
+    return state.has_value() ? to_underlying(*state) : 3;
 }
 
-extern "C" void const* ladybird_gfx_pending_face_resolved_font(u64 id)
+extern "C" void const* ladybird_gfx_pending_face_font(void* font)
 {
-    auto face = Gfx::FontCascadeList::PendingFace::with_id(id);
-    return face ? face->resolved_font() : nullptr;
+    return (*static_cast<Gfx::PendingFaceFont*>(font))().leak_ref();
+}
+
+extern "C" void ladybird_gfx_pending_face_font_release(void* font)
+{
+    delete static_cast<Gfx::PendingFaceFont*>(font);
 }

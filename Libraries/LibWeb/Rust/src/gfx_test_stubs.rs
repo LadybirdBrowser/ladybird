@@ -51,6 +51,21 @@ extern "C" fn ladybird_gfx_process_note_wanted_pending_face(_face_id: u64) {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_pending_face_resolve(_face_id: u64) -> u8 {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_pending_face_font(_font: *mut c_void) -> *const c_void {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_pending_face_font_release(_font: *mut c_void) {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_code_point_has_cursive_script_extension(_code_point: u32) -> bool {
     unreachable!("no unit test shapes text");
 }

@@ -486,13 +486,9 @@ unsafe extern "C" {
     fn ladybird_gfx_font_cascade_list_frozen(list: *const c_void) -> *const c_void;
     /// Asks the document for the load of a face, and gives its `Gfx::PendingFontState`, or `PENDING_FACE_IS_GONE`.
     fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8;
-    /// The font that a face has by now, or null.
-    fn ladybird_gfx_pending_face_resolved_font(face_id: u64) -> *const c_void;
-    fn ladybird_gfx_cascade_snapshot(
-        list: *const c_void,
-        context: *mut c_void,
-        visit: unsafe extern "C" fn(*mut c_void, &FfiCascadeSnapshot),
-    );
+    /// The font that a face has by now, with a reference that the caller takes over, or null.
+    fn ladybird_gfx_pending_face_font(font: *mut c_void) -> *const c_void;
+    fn ladybird_gfx_pending_face_font_release(font: *mut c_void);
     fn ladybird_gfx_system_fallback_font(
         code_point: u32,
         weight: u16,
@@ -554,10 +550,11 @@ pub struct FfiCascadeSnapshotEntry {
     /// Where the `unicode-range` of the entry starts in the ranges of the snapshot.
     pub range_offset: usize,
     pub range_count: usize,
-    /// Zero unless the entry is a face that waits on its load.
-    pub pending_face_id: u64,
+    /// Zero unless the entry is a face that waits on its load: the number the document knows the face by.
+    pub face_id: u64,
     pub pending_state: u8,
-    pub source_face_id: u64,
+    /// What makes the font of such a face once it has loaded, or null. The list takes it over.
+    pub pending_font: *mut c_void,
 }
 
 #[repr(C)]
@@ -604,13 +601,10 @@ struct FrozenEntry {
     ranges: std::ops::Range<usize>,
     /// The union of `ranges`, so a code point outside it is rejected without a scan.
     enclosing: UnicodeRange,
-    /// Set for a face that is still loading: which `font-display` period it is in, and the
-    /// number the document knows it by.
+    /// Set for a face that is still loading: the number the document knows it by, which is the
+    /// same in every cascade, and which `font-display` period it is in.
     pending: Option<(u64, PendingFontState)>,
-    /// The font that the face had when a live lookup asked the document for it.
-    live_font: std::sync::OnceLock<FontHandle>,
-    /// The source face shared by independently resolved cascades; zero for an anonymous pending entry.
-    source_face_id: u64,
+    pending_font: Option<PendingFaceFont>,
     /// Set once a render pass has wanted this face, so the document requests its load only once
     /// per frozen cascade.
     wanted: std::sync::atomic::AtomicBool,
@@ -620,13 +614,33 @@ struct FrozenEntry {
     loaded: std::sync::OnceLock<FontHandle>,
 }
 
+/// What C++ makes the font of a face that waits on its load with, once the face has loaded, and
+/// the font that it made. The list owns it.
+struct PendingFaceFont {
+    make: NonNull<c_void>,
+    font: std::sync::OnceLock<FontHandle>,
+}
+
+// SAFETY: Making a font reads the typeface that the face publishes under a lock, and makes the
+// font through `Gfx::Typeface::font()`, which takes a lock too. What `make` holds is counted
+// atomically, so it may be released on any thread.
+unsafe impl Send for PendingFaceFont {}
+// SAFETY: See the Send implementation above.
+unsafe impl Sync for PendingFaceFont {}
+
+impl Drop for PendingFaceFont {
+    fn drop(&mut self) {
+        // SAFETY: The list took `make` over, and nothing uses it after this.
+        unsafe { ladybird_gfx_pending_face_font_release(self.make.as_ptr()) };
+    }
+}
+
 /// An entry as it selects now: its own font or the one a load filled in, and whether it still
 /// waits on a load.
 #[derive(Clone, Copy)]
 struct EntrySelection<'a> {
     font: Option<&'a FontHandle>,
     pending: Option<(u64, PendingFontState)>,
-    source_face_id: u64,
     ranges: &'a [UnicodeRange],
 }
 
@@ -899,15 +913,20 @@ impl FrozenEntry {
             .filter(|(_, state)| *state != PendingFontState::Failed && self.loaded.get().is_none())
     }
 
-    /// The font that the face has now, which a live lookup asks the document for.
-    fn live_font(&self, face_id: u64) -> Option<&FontHandle> {
-        if let Some(font) = self.live_font.get() {
+    /// The font that the face has now, which a live lookup asks for.
+    fn live_font(&self) -> Option<&FontHandle> {
+        let pending_font = self.pending_font.as_ref()?;
+        if let Some(font) = pending_font.font.get() {
             return Some(font);
         }
-        // SAFETY: The number names a face that the document registered, and the face keeps its font live.
-        let font = unsafe { ladybird_gfx_pending_face_resolved_font(face_id) };
-        // SAFETY: A font that the face answers with is live.
-        (!font.is_null()).then(|| self.live_font.get_or_init(|| unsafe { FontHandle::intern(font) }))
+        // SAFETY: The list owns `make`, which answers with a live font and a reference for the caller, or with null.
+        let font = unsafe { ladybird_gfx_pending_face_font(pending_font.make.as_ptr()) };
+        if font.is_null() {
+            return None;
+        }
+        // SAFETY: As above.
+        let font = unsafe { FontHandle::adopt(font) };
+        Some(pending_font.font.get_or_init(|| font))
     }
 
     /// Whether the entry waits on a load with no font to select yet, which a fill can change.
@@ -919,7 +938,6 @@ impl FrozenEntry {
         EntrySelection {
             font: self.font(),
             pending: self.pending(),
-            source_face_id: self.source_face_id,
             ranges: &ranges[self.ranges.clone()],
         }
     }
@@ -942,18 +960,7 @@ fn selections_resolve_alike<'a>(
                 return !has_earlier_pending_selection || entry.pending.is_some() == other_entry.pending.is_some();
             }
             has_earlier_pending_selection |= entry.pending.is_some();
-            match (entry.pending, other_entry.pending) {
-                (None, None) => true,
-                (Some((identity, state)), Some((other_identity, other_state))) => {
-                    state == other_state
-                        && if entry.source_face_id != 0 || other_entry.source_face_id != 0 {
-                            entry.source_face_id == other_entry.source_face_id
-                        } else {
-                            identity == other_identity
-                        }
-                }
-                _ => false,
-            }
+            entry.pending == other_entry.pending
         })
 }
 
@@ -1001,7 +1008,10 @@ impl FrozenFontFills {
                     .fallback_entries
                     .iter()
                     .map(|entry| entry.selection(&resolved.fallback_ranges)),
-            );
+            )
+            // The faces that the list waits on must make the fonts filled in, so what a live lookup answers agrees with
+            // what the list answers once filled. A face sized by font-size-adjust, which the load moves, does not.
+            && fills.iter().all(|(index, font)| list.entries[*index].live_font() == Some(font));
         resolves_alike.then_some(Self { list, fills })
     }
 
@@ -1050,22 +1060,6 @@ impl FrozenFontList {
             beyond_ascii_answers: std::sync::OnceLock::new(),
             fill_generation: std::sync::atomic::AtomicU32::new(0),
         }
-    }
-
-    /// The cascade as it selects now.
-    ///
-    /// # Safety
-    ///
-    /// `list` must point to a live, complete `Gfx::FontCascadeList`.
-    pub unsafe fn from_cascade_list(list: *const c_void) -> Self {
-        unsafe extern "C" fn visit(context: *mut c_void, snapshot: &FfiCascadeSnapshot) {
-            // SAFETY: The context is the local below, and C++ lends the snapshot for this call.
-            unsafe { *context.cast::<Option<FrozenFontList>>() = Some(FrozenFontList::from_snapshot(snapshot)) };
-        }
-        let mut frozen: Option<Self> = None;
-        // SAFETY: The caller guarantees the list is live, and the context outlives the synchronous call.
-        unsafe { ladybird_gfx_cascade_snapshot(list, (&raw mut frozen).cast(), visit) };
-        frozen.expect("a cascade gives one snapshot")
     }
 
     /// # Safety
@@ -1130,14 +1124,15 @@ impl FrozenFontList {
                         } else {
                             enclosing
                         },
-                        pending: (entry.pending_face_id != 0)
+                        pending: (entry.face_id != 0)
                             .then(|| {
-                                PendingFontState::from_raw(entry.pending_state)
-                                    .map(|state| (entry.pending_face_id, state))
+                                PendingFontState::from_raw(entry.pending_state).map(|state| (entry.face_id, state))
                             })
                             .flatten(),
-                        source_face_id: entry.source_face_id,
-                        live_font: std::sync::OnceLock::new(),
+                        pending_font: NonNull::new(entry.pending_font).map(|make| PendingFaceFont {
+                            make,
+                            font: std::sync::OnceLock::new(),
+                        }),
                         wanted: std::sync::atomic::AtomicBool::new(false),
                         loaded: std::sync::OnceLock::new(),
                     }
@@ -1244,7 +1239,7 @@ impl FrozenFontList {
     }
 
     /// https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm
-    /// Mirrors `Gfx::FontCascadeList::font_for_code_point`, with every step that would have asked
+    /// The font of a code point as a render pass sees the cascade, with every step that would ask
     /// the document replaced by what the document decided before the pass began.
     pub fn font_for_code_point(&self, code_point: u32, presentation: EmojiPresentation) -> FontHandle {
         self.font_for_code_point_borrowed(code_point, presentation).into_owned()
@@ -1385,7 +1380,7 @@ impl FrozenFontList {
                     // SAFETY: The number names a face that the document registered.
                     match PendingFontState::from_raw(unsafe { ladybird_gfx_pending_face_resolve(face_id) }) {
                         Some(PendingFontState::Failed) | None => continue,
-                        Some(state) => (state, entry.live_font(face_id)),
+                        Some(state) => (state, entry.live_font()),
                     }
                 } else {
                     (state, entry.font.as_ref())
@@ -1461,9 +1456,8 @@ impl FrozenFontList {
     }
 
     /// https://drafts.csswg.org/css-fonts/#first-available-font
-    /// Mirrors `Gfx::FontCascadeList::first_available_font`: the first font whose `unicode-range`
-    /// does not exclude U+0020 SPACE, skipping faces still waiting on their loads, or the last
-    /// resort font.
+    /// The first font whose `unicode-range` does not exclude U+0020 SPACE, skipping faces still
+    /// waiting on their loads, or the last resort font, as a render pass sees the cascade.
     pub fn first_available_font(&self) -> &FontHandle {
         if let Some(font) = self.cached_font(&self.first_available) {
             return font;
@@ -1479,6 +1473,19 @@ impl FrozenFontList {
             .expect("a published font cascade has a first available font");
         self.remember(&self.first_available, generation, font);
         font
+    }
+
+    /// The first available font as the document sees the cascade now, where a face that waits on
+    /// its load counts with the font that it has by now. A metric probe must not load a face, so
+    /// the document is not asked for any.
+    pub fn live_first_available_font(&self) -> &FontHandle {
+        const SPACE: u32 = 0x20;
+        self.entries
+            .iter()
+            .filter(|entry| entry.covers(SPACE, &self.ranges))
+            .find_map(|entry| entry.font().or_else(|| entry.live_font()))
+            .or(self.last_resort.as_ref())
+            .expect("a published font cascade has a first available font")
     }
 
     /// The font a cache word remembers, if it remembers one found since the last fill.
@@ -1742,17 +1749,7 @@ impl FrozenFontFills {
     pub unsafe fn toward_cascade(list: *const c_void, resolved: *const c_void) -> Option<Self> {
         // SAFETY: The caller guarantees both cascades are live for this call.
         let (frozen, resolved) = unsafe { (frozen_font_list_of(list), frozen_font_list_of(resolved)) };
-        let fills = Self::toward(frozen.to_arc()?, resolved.list()?)?;
-        // The cascade's own pending faces must resolve to the fonts filled in, so what it answers on the document
-        // thread agrees with what its frozen list answers once filled. A face sized by font-size-adjust, which the
-        // load moves, does not.
-        // SAFETY: As above.
-        let live = unsafe { FrozenFontList::from_cascade_list(list) };
-        fills
-            .fills
-            .iter()
-            .all(|(index, font)| live.entries.get(*index).and_then(|entry| entry.font.as_ref()) == Some(font))
-            .then_some(fills)
+        Self::toward(frozen.to_arc()?, resolved.list()?)
     }
 }
 
@@ -1800,6 +1797,17 @@ pub extern "C" fn ladybird_gfx_request_wanted_pending_faces() -> usize {
         .into_iter()
         .filter(|(face_id, has_been_retried)| ladybird_gfx_request_wanted_pending_face(*face_id, *has_been_retried))
         .count()
+}
+
+/// # Safety
+///
+/// `frozen` must be a pointer `ladybird_gfx_frozen_font_list_build` returned and nobody released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_first_available_font(frozen: *const c_void) -> *const c_void {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { &*frozen.cast::<FrozenFontList>() }
+        .live_first_available_font()
+        .as_raw()
 }
 
 /// Looks a code point up in a cascade, as a render pass does or, for a `live` lookup, as the document does.
