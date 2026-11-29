@@ -1273,6 +1273,16 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             return true;
         }
         if facts.has_preferred_aspect_ratio() || facts.has_auto_content_box_size() {
+            // NB: Size containment gives a non-replaced box a zero auto content size. That is the size of its contents,
+            //     not a natural size, so with an automatic inline and block size the box is sized as a normal box, and
+            //     its block size transfers through the aspect ratio.
+            if !facts.is_replaced_box()
+                && facts.node_has_size_containment()
+                && self.should_treat_inline_size_as_auto(sized, available_space)
+                && self.preferred_block_size(node, constraints).is_auto()
+            {
+                return false;
+            }
             // An intrinsic block size depends on content layout, so it can't determine an automatic inline size
             // through the aspect ratio. Non-replaced boxes use their normal inline sizing rules in that case.
             if !facts.is_replaced_box()
