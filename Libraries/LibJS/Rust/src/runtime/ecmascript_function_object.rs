@@ -1190,11 +1190,6 @@ impl EcmascriptFunctionObject {
         self.shared_data().formal_parameter_count()
     }
 
-    /// Shares the cached parameter map with an arguments object.
-    pub fn mapped_argument_names(&self) -> Rc<[Utf16FlyString]> {
-        self.shared_data().mapped_argument_names()
-    }
-
     pub fn parameter_binding_names(&self) -> Rc<[Utf16FlyString]> {
         self.shared_data().parameter_binding_names()
     }

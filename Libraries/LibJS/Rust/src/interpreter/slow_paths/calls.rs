@@ -1120,7 +1120,7 @@ pub fn create_arguments(
         create_mapped_arguments_object(
             vm,
             function,
-            ecmascript_function.mapped_argument_names(),
+            ecmascript_function.shared_data(),
             passed_arguments,
             environment,
         )

@@ -533,7 +533,7 @@ pub(super) fn create_arguments_object(vm: &Vm, frame: &ExecutionContext, mapped:
     Value::from_object(create_mapped_arguments_object(
         vm,
         function,
-        ecmascript_function.mapped_argument_names(),
+        ecmascript_function.shared_data(),
         passed_arguments,
         frame.variable_environment().expect("a function runs in an environment"),
     ))

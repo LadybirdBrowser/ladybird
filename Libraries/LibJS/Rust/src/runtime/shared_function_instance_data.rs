@@ -819,11 +819,13 @@ impl SharedFunctionInstanceData {
         self.asm_call_metadata.get() as u32
     }
 
-    pub fn mapped_argument_names(&self) -> Rc<[Utf16FlyString]> {
-        self.storage.parameter_names.get().map_or_else(
-            || Vm::of_cell(self).no_parameter_names.clone(),
-            |names| names.mapped_argument_names.clone(),
-        )
+    /// The name each argument index of a mapped arguments object maps to, which is empty where a later parameter has
+    /// the same name.
+    pub fn mapped_argument_names(&self) -> &[Utf16FlyString] {
+        self.storage
+            .parameter_names
+            .get()
+            .map_or(&[], |names| &names.mapped_argument_names)
     }
 
     pub fn parameter_binding_names(&self) -> Rc<[Utf16FlyString]> {
