@@ -13,10 +13,12 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::web_animations::TimelineRecordRef;
 
+use super::node::node_of;
 pub(crate) use super::node::{
-    append, child_element_count, first_element_child, last_element_child, prepend, replace_children,
+    append, child_element_count, first_element_child, get_element_by_id, last_element_child, prepend, replace_children,
 };
 use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
@@ -271,4 +273,18 @@ pub(crate) fn get_animations<'vm>(
     cx: &mut CallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
     document_or_shadow_root::get_animations(this, cx)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-doctype
+#[inline(always)]
+pub(crate) fn doctype(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::doctype(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-documentelement
+#[inline(always)]
+pub(crate) fn document_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::document_element(this.cell()) }.map(node_of))
 }

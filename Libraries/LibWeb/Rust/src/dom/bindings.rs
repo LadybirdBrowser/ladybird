@@ -40,6 +40,7 @@ use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
 pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
+use super::id_map::get_an_element_by_id;
 use super::insert::with_nodes_to_insert;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
@@ -1725,6 +1726,52 @@ pub unsafe fn remove_attribute_node(this: &NodeCell, attr: &NodeCell) -> bool {
 
     // 3. Return attr.
     true
+}
+
+/// https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
+///
+/// # Safety
+///
+/// The node must be a live document or DocumentFragment node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_element_by_id<'a>(this: &'a NodeCell, element_id: &ak::Utf16String) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The getElementById(elementId) method steps are to return the result of getting an element by ID given this and
+    // elementId.
+    get_an_element_by_id(node, element_id.as_units()).map(|element| cell_of(this, element))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-doctype
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn doctype(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The doctype getter steps are to return the child of this that is a doctype; otherwise null.
+    core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .find(|child| child.node_type() == NodeType::DOCUMENT_TYPE_NODE)
+        .map(|child| cell_of(this, child))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-documentelement
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The documentElement getter steps are to return this’s document element.
+    // NB: The document element of a document is the element whose parent is that document, if it exists; otherwise
+    //     null.
+    core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .find(|child| child.is_element())
+        .map(|child| cell_of(this, child))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-shadowroot
