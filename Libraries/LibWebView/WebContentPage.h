@@ -107,6 +107,9 @@ public:
     };
     static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const&);
 
+    // Handles a navigation's response as a download if it is an attachment that RequestServer holds the body of. Returns
+    // whether it did, in which case the navigation creates no document.
+    bool handle_navigation_response_as_a_download(CanonicalNavigable const&, NavigationLoader&);
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, Function<void(Web::HTML::NavigationPopulationResult)> completion_steps);
@@ -406,7 +409,7 @@ private:
     virtual void did_forward_pinch_event_to_child_frame(Web::HTML::CrossProcessId frame_id, Web::PinchEvent) override;
     virtual void did_destroy_child_frame(Web::HTML::CrossProcessId frame_id) override;
     Messages::WebContentClient::DidStartDownloadWithoutRequestResponse did_start_download_without_request(URL::URL url, ByteString suggested_filename, Optional<u64> total_size);
-    Messages::WebContentClient::DidStartDownloadResponse did_start_download(Web::HTML::CrossProcessId navigable_id, Optional<Utf16String> navigation_id, URL::URL url, ByteString suggested_filename, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, ByteBuffer initial_data,
+    Messages::WebContentClient::DidStartDownloadResponse did_start_download(Web::HTML::CrossProcessId navigable_id, Optional<Utf16String> navigation_id, URL::URL url, ByteString suggested_filename, Optional<u64> total_size, int request_server_client_id, u64 request_server_request_id, ByteBuffer initial_data,
         JsonValue network_response);
     virtual void did_receive_download_data(u64 download_id, ByteBuffer data) override;
     virtual void did_finish_download(u64 download_id) override;

@@ -134,14 +134,6 @@ GC_DEFINE_ALLOCATOR(LocalNavigable);
 
 GC_DEFINE_ALLOCATOR(PopulateSessionHistoryEntryDocumentOutput);
 
-static Optional<u64> response_content_length(HTTP::HeaderList const& headers)
-{
-    auto extracted_length = headers.extract_length();
-    if (extracted_length.has<u64>())
-        return extracted_length.get<u64>();
-    return {};
-}
-
 void LocalNavigable::start_download_for_response(GC::Ref<Fetch::Infrastructure::ResponseView> response, URL::URL const& download_url, ByteString suggested_filename, GC::Ptr<Fetch::Infrastructure::FetchController> fetch_controller)
 {
     auto active_window = this->active_window();
@@ -267,8 +259,7 @@ static bool handle_navigation_response_as_download(GC::Ref<NavigationParams> nav
         for (auto const& received : response->release_body_for_transfer())
             initial_data.append(received.bytes());
 
-        auto same_site_context = navigation_params->request ? navigation_params->request->same_site_context() : HTTP::Cookie::SameSiteContext {};
-        auto download_id = navigation_params->navigable->page().client().page_did_start_download(navigation_params->navigable->id(), navigation_params->id, download_url, suggested_filename, response_content_length(*response->header_list()), same_site_context, lease->source_client_id, lease->source_request_id, move(initial_data),
+        auto download_id = navigation_params->navigable->page().client().page_did_start_download(navigation_params->navigable->id(), navigation_params->id, download_url, suggested_filename, response_content_length(*response->header_list()), lease->source_client_id, lease->source_request_id, move(initial_data),
             move(network_response));
         if (!download_id.has_value())
             stop_response_body_delivery(*navigation_params);

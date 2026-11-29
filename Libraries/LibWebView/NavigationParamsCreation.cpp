@@ -170,6 +170,11 @@ NavigationParamsCreation::~NavigationParamsCreation()
     cancel();
 }
 
+HTTP::Cookie::SameSiteContext NavigationParamsCreation::same_site_context() const
+{
+    return m_request ? m_request->same_site_context() : HTTP::Cookie::SameSiteContext {};
+}
+
 RefPtr<Requests::Request> NavigationParamsCreation::response_body_request() const
 {
     if (!m_response || !m_response->network_transport().has_value())
