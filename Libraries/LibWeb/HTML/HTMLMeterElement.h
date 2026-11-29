@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -41,9 +40,6 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-meter-element-2
     // The meter element is a devolvable widget.
     virtual bool is_devolvable_widget() const override { return true; }
-
-    // https://www.w3.org/TR/html-aria/#el-meter
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::meter; }
 
     enum class ValueState : u8 {
         Optimal,

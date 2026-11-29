@@ -10,7 +10,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -55,9 +54,6 @@ public:
 
     virtual void reset_algorithm() override;
     virtual void clear_algorithm() override;
-
-    // https://www.w3.org/TR/html-aria/#el-output
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::status; }
 
 private:
     explicit HTMLOutputElement(DOM::RustMadePrefix);

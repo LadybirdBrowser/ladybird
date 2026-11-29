@@ -18,9 +18,6 @@ class HTMLHeadingElement final : public HTMLElement {
 public:
     virtual ~HTMLHeadingElement() override;
 
-    // https://www.w3.org/TR/html-aria/#el-h1-h6
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::heading; }
-
     WebIDL::UnsignedLong heading_level() const;
 
     virtual Optional<Utf16String> aria_level() const override

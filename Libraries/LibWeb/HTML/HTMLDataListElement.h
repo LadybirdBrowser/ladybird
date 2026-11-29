@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -18,8 +17,6 @@ class WEB_API HTMLDataListElement final : public HTMLElement {
 
 public:
     virtual ~HTMLDataListElement() override;
-
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::listbox; }
 
     GC::Ref<DOM::HTMLCollection> options();
 

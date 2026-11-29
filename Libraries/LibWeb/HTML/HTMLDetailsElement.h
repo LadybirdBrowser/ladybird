@@ -8,7 +8,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/ToggleTaskTracker.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -20,9 +19,6 @@ class HTMLDetailsElement final : public HTMLElement {
 
 public:
     virtual ~HTMLDetailsElement() override;
-
-    // https://www.w3.org/TR/html-aria/#el-details
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::group; }
 
     bool is_default_summary(HTMLSummaryElement const& summary) const;
 

@@ -8,7 +8,6 @@
 #pragma once
 
 #include <AK/Forward.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/ToggleTaskTracker.h>
 
@@ -42,9 +41,6 @@ public:
     void request_close(Optional<Utf16String> return_value);
 
     static void light_dismiss_open_dialogs(UIEvents::PointerEvent const&, GC::Ptr<DOM::Node>);
-
-    // https://www.w3.org/TR/html-aria/#el-dialog
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::dialog; }
 
     bool is_modal() const { return m_is_modal; }
     void set_is_modal(bool);

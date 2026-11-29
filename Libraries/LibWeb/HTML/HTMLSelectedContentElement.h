@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -17,9 +16,6 @@ class HTMLSelectedContentElement final : public HTMLElement {
 
 public:
     virtual ~HTMLSelectedContentElement() override;
-
-    // https://www.w3.org/TR/html-aria/#el-selectedcontent
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::generic; }
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#clear-a-selectedcontent
     void clear_selectedcontent();

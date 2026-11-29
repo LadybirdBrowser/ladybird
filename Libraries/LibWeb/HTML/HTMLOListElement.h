@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -17,9 +16,6 @@ class HTMLOListElement final : public HTMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    // https://www.w3.org/TR/html-aria/#el-ol
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::list; }
-
     WebIDL::Long start();
     void set_start(WebIDL::Long start);
 

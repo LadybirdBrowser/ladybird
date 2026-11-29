@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -35,9 +34,6 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#the-progress-element-2
     // The progress element is a devolvable widget.
     virtual bool is_devolvable_widget() const override { return true; }
-
-    // https://www.w3.org/TR/html-aria/#el-progress
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::progressbar; }
 
 private:
     explicit HTMLProgressElement(DOM::RustMadePrefix);

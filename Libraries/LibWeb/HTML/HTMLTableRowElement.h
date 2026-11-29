@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -23,9 +22,6 @@ public:
     int section_row_index() const;
     WebIDL::ExceptionOr<GC::Ref<HTMLTableCellElement>> insert_cell(i32 index);
     WebIDL::ExceptionOr<void> delete_cell(i32 index);
-
-    // https://www.w3.org/TR/html-aria/#el-tr
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::row; }
 
 private:
     explicit HTMLTableRowElement(DOM::RustMadePrefix);

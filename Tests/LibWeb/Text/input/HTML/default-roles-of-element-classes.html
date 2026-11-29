@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="container">
+    <blockquote>blockquote</blockquote>
+    <q>q</q>
+    <del>del</del>
+    <ins>ins</ins>
+    <pre>pre</pre>
+    <listing>listing</listing>
+    <xmp>xmp</xmp>
+    <dialog open>dialog</dialog>
+    <datalist></datalist>
+    <select><optgroup label="optgroup"></optgroup></select>
+    <select><button><selectedcontent></selectedcontent></button><option>option</option></select>
+    <div is="x-div">div is=x-div</div>
+    <blockquote is="x-blockquote">blockquote is=x-blockquote</blockquote>
+    <x-autonomous>x-autonomous</x-autonomous>
+    <center>center</center>
+    <bgsound>
+</div>
+<script>
+    customElements.define("x-div", class XDiv extends HTMLDivElement {}, { extends: "div" });
+    customElements.define("x-blockquote", class XBlockquote extends HTMLQuoteElement {}, { extends: "blockquote" });
+    customElements.define("x-autonomous", class XAutonomous extends HTMLElement {});
+
+    test(() => {
+        const elements = [...document.getElementById("container").querySelectorAll("*")];
+        elements.push(document.createElement("caption"), document.createElement("tbody"), document.createElement("h6"));
+        for (const element of elements) {
+            const is = element.getAttribute("is");
+            println(`${element.localName}${is ? ` is=${is}` : ""} (${element.constructor.name}): ${internals.getComputedRole(element)}`);
+        }
+    });
+</script>

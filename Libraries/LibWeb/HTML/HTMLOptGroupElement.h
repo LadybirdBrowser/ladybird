@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
@@ -15,10 +14,6 @@ namespace Web::HTML {
 class WEB_API HTMLOptGroupElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLOptGroupElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
-
-public:
-    // https://www.w3.org/TR/html-aria/#el-optgroup
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::group; }
 
 private:
     explicit HTMLOptGroupElement(DOM::VtableProbe);
