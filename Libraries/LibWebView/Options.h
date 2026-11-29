@@ -48,6 +48,12 @@ enum class DisableSQLDatabase {
     Yes,
 };
 
+// Whether the UI process fetches the navigations it can, rather than the process running the navigation.
+enum class FetchNavigationsInUIProcess {
+    No,
+    Yes,
+};
+
 enum class EnableAutoplay {
     No,
     Yes,
@@ -103,6 +109,7 @@ struct BrowserOptions {
     AllowPopups allow_popups { AllowPopups::No };
     DisableScripting disable_scripting { DisableScripting::No };
     DisableSQLDatabase disable_sql_database { DisableSQLDatabase::No };
+    FetchNavigationsInUIProcess fetch_navigations_in_ui_process { FetchNavigationsInUIProcess::No };
     Vector<ProcessType> debug_helper_processes {};
     Optional<ProcessType> profile_helper_process {};
     ProfileTool profile_tool { ProfileTool::Callgrind };

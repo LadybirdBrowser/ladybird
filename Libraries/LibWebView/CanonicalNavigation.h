@@ -21,6 +21,7 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/NavigationLoader.h>
+#include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView {
@@ -50,6 +51,8 @@ public:
     struct CreatingNavigationParams {
         static constexpr auto runs_in = RunsIn::Worker;
         NonnullRefPtr<NavigationLoader> loader;
+        // The creation of the navigation params, once it has started.
+        RefPtr<NavigationParamsCreation> creation {};
     };
     // NB: The worker hands the response body over to the host.
     struct AcquiringResponseBody {
@@ -103,6 +106,12 @@ public:
     RefPtr<WebContentPage> host() const;
     RefPtr<NavigationLoader> loader() const;
     bool is_finalizing() const { return state.has<Finalizing>(); }
+    // Whether the worker is creating the navigation params, which the UI process does instead for some navigations.
+    bool worker_creates_navigation_params() const
+    {
+        auto const* creating = state.get_pointer<CreatingNavigationParams>();
+        return creating && !creating->creation;
+    }
     // AD-HOC: A later navigation doesn't end a javascript: URL's evaluation, only stopping or a form submission does
     //         (whatwg/html#12120).
     bool ends_when_superseded() const { return !is_finalizing() && !state.has<EvaluatingJavaScriptURL>(); }

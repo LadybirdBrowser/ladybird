@@ -10,9 +10,9 @@
 
 namespace WebView {
 
-ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> NavigationRequestServerClient::connect(BrowsingSession& session, Optional<NavigationRequestSites> sites)
+ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> NavigationRequestServerClient::connect(BrowsingSession& session, Optional<NavigationRequestSites> sites, Optional<u64> performance_owner)
 {
-    auto connection = TRY(RequestServerManager::the().connect_navigation_client(session, sites));
+    auto connection = TRY(RequestServerManager::the().connect_navigation_client(session, sites, performance_owner));
     auto transport = TRY(connection.handle.create_transport());
     auto client = make_ref_counted<Requests::RequestClient>(move(transport), connection.client_id);
     return adopt_ref(*new NavigationRequestServerClient(move(client), connection.client_id, move(sites)));

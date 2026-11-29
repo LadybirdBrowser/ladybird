@@ -34,6 +34,18 @@ static WebContentClient* process_holding_request_server_client(int client_id)
     return WorkerAgentManager::the().host_of_request_server_client(client_id);
 }
 
+static Optional<u64> navigation_client_performance_owner(int client_id)
+{
+    Optional<u64> owner;
+    Application::request_server_manager().for_each_instance([&](RequestServerInstance& instance) {
+        if (!instance.has_navigation_client(client_id))
+            return IterationDecision::Continue;
+        owner = instance.navigation_client_performance_owner(client_id);
+        return IterationDecision::Break;
+    });
+    return owner;
+}
+
 TabPerformanceMonitor& TabPerformanceMonitor::the()
 {
     if (!s_monitor)
@@ -57,8 +69,11 @@ void TabPerformanceMonitor::configure(Requests::RequestControlClient& requests)
         for (auto const& entry : usage) {
             // RequestServer names the client and its process names the page, so a process only charges its own pages.
             auto* process = process_holding_request_server_client(entry.client_id);
-            if (!process)
+            if (!process) {
+                if (auto owner = navigation_client_performance_owner(entry.client_id); owner.has_value())
+                    s_monitor->m_tabs.ensure(*owner).add_network_bytes(now, interval_microseconds, entry.download_bytes, entry.upload_bytes);
                 continue;
+            }
             Optional<u64> owner;
             // NB: What a worker on a thread of the process uses comes with no page.
             if (auto* page = process->page(entry.page_id)) {

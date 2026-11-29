@@ -57,7 +57,8 @@ public:
     bool has_client(int client_id) const { return m_client_ids.contains(client_id); }
 
     // Whether the client is one this RequestServer handed out for a navigation that the UI process fetches.
-    bool has_navigation_client(int client_id) const { return m_navigation_client_top_level_sites.contains(client_id); }
+    bool has_navigation_client(int client_id) const { return m_navigation_clients.contains(client_id); }
+    Optional<u64> navigation_client_performance_owner(int client_id) const;
     // A navigation's client uses the cookies of its own top-level site alone.
     bool navigation_client_may_use_cookies_under(int client_id, Utf16String const& top_level_site) const;
 
@@ -74,8 +75,12 @@ private:
     RefPtr<Requests::RequestClient> m_ui_client;
     HashTable<int> m_client_ids;
     HashTable<int> m_client_ids_retiring_without_delay;
-    // The top-level site of each navigation's client, or nothing for one bound to no site.
-    HashMap<int, Optional<Utf16String>> m_navigation_client_top_level_sites;
+    struct NavigationClient {
+        // The client's top-level site, or nothing for one bound to no site.
+        Optional<Utf16String> top_level_site;
+        Optional<u64> performance_owner;
+    };
+    HashMap<int, NavigationClient> m_navigation_clients;
     RefPtr<Core::Timer> m_idle_timer;
     bool m_retired { false };
 
@@ -111,7 +116,7 @@ public:
 
     // Connects a client for the requests of a navigation the UI process fetches, bound to the given sites, or to none on
     // the session's RequestServer with no site.
-    ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&);
+    ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&, Optional<u64> performance_owner);
 
     // The recently rejected certificate for this session, host and port, if unambiguous.
     Optional<BrowsingSession::RejectedCertificate> rejected_certificate(BrowsingSession&, URL::URL const&) const;

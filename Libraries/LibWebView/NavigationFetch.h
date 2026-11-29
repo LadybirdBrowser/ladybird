@@ -47,7 +47,7 @@ public:
 
     static NonnullRefPtr<NavigationNetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
 
-    static ClientProvider client_provider_for(BrowsingSession&);
+    static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner);
 
     // The client of the request it loaded last over the network.
     RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }

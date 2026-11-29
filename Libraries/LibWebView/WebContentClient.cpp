@@ -1089,7 +1089,7 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
                 return IterationDecision::Continue;
             auto& traversable = view.traversable();
             auto navigation = traversable.uncommitted_navigation();
-            if (navigation && navigation->state.has<CanonicalNavigation::CreatingNavigationParams>()
+            if (navigation && navigation->worker_creates_navigation_params()
                 && navigation->worker() && &navigation->worker()->client() == this
                 && URL::Site::serialize_for_partitioning(navigation->url.origin()) == *top_level_site)
                 navigation_authorized = true;
