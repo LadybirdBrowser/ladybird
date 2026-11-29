@@ -109,6 +109,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         TRY(Compositor::restrict_filesystem(resource_root));
 #endif
 
+    // Test results must not depend on which of Skia's raster pipelines the CPU that runs them gets.
+    if (!enable_test_mode)
+        Gfx::SkiaBackendContext::initialize_cpu_raster_for_this_cpu();
     if (features.is_enabled(PlatformFeatures::Feature::GpuPainting))
         Gfx::SkiaBackendContext::initialize_gpu_backend(preferred_gpu_device);
     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();

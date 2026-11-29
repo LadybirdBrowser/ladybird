@@ -53,6 +53,9 @@ public:
     static RefPtr<SkiaBackendContext> create_metal_context(NonnullRefPtr<MetalContext>);
 #endif
 
+    // Lets Skia pick the raster pipelines for the CPU's instruction set, such as AVX2 or AVX-512 over the SSE2 baseline.
+    static void initialize_cpu_raster_for_this_cpu();
+
     // The preferred GPU is used when there is one, so that the backing stores can be shared with the presentation.
     static void initialize_gpu_backend(Optional<GpuDeviceIdentity> const& preferred_device = {});
     static RefPtr<SkiaBackendContext> create_independent_gpu_backend(Optional<GpuDeviceIdentity> const& preferred_device = {});

@@ -16,6 +16,7 @@
 #endif
 #include <Compositor/SkiaBackendContext.h>
 
+#include <core/SkGraphics.h>
 #include <core/SkSurface.h>
 #include <gpu/ganesh/GrContextOptions.h>
 #include <gpu/ganesh/GrDirectContext.h>
@@ -211,6 +212,11 @@ bool SkiaBackendContext::can_hold_texture_of_size(IntSize size) const
         return false;
     auto max_texture_size = context->maxTextureSize();
     return size.width() <= max_texture_size && size.height() <= max_texture_size;
+}
+
+void SkiaBackendContext::initialize_cpu_raster_for_this_cpu()
+{
+    SkGraphics::Init();
 }
 
 void SkiaBackendContext::initialize_gpu_backend(Optional<GpuDeviceIdentity> const& preferred_device)
