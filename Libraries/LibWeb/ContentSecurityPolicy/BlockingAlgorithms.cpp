@@ -18,7 +18,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -30,6 +29,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::ContentSecurityPolicy {

@@ -12,11 +12,11 @@
 #include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 namespace Web::HTML {

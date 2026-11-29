@@ -16,7 +16,6 @@
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
@@ -28,6 +27,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::HTML {
 

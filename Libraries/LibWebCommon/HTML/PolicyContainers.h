@@ -11,18 +11,19 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Utf16String.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/SRI/IntegrityPolicy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/SerializedPolicyContainer.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
+#include <LibWebCommon/SRI/IntegrityPolicy.h>
 #include <LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicy.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/origin.html#policy-container
 // A policy container is a struct containing policies that apply to a Document, a WorkerGlobalScope, or a WorkletGlobalScope. It has the following items:
-struct PolicyContainer final : public AtomicRefCounted<PolicyContainer> {
+struct WEBCOMMON_API PolicyContainer final : public AtomicRefCounted<PolicyContainer> {
     [[nodiscard]] static NonnullRefPtr<PolicyContainer> create();
 
     // https://html.spec.whatwg.org/multipage/origin.html#policy-container-csp-list
@@ -76,8 +77,8 @@ private:
 };
 
 // https://html.spec.whatwg.org/multipage/browsers.html#requires-storing-the-policy-container-in-history
-[[nodiscard]] bool url_requires_storing_the_policy_container_in_history(URL::URL const& url);
+[[nodiscard]] WEBCOMMON_API bool url_requires_storing_the_policy_container_in_history(URL::URL const& url);
 
-[[nodiscard]] NonnullRefPtr<PolicyContainer> create_a_policy_container_from_serialized_policy_container(SerializedPolicyContainer const&);
+[[nodiscard]] WEBCOMMON_API NonnullRefPtr<PolicyContainer> create_a_policy_container_from_serialized_policy_container(SerializedPolicyContainer const&);
 
 }

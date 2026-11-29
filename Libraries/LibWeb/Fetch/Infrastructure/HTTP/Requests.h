@@ -34,6 +34,7 @@
 #include <LibWeb/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
 #include <LibWeb/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestination.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestPriority.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrer.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -60,31 +61,7 @@ public:
         Include,
     };
 
-    enum class Destination {
-        Audio,
-        AudioWorklet,
-        Document,
-        Embed,
-        Font,
-        Frame,
-        IFrame,
-        Image,
-        JSON,
-        Manifest,
-        Object,
-        PaintWorklet,
-        Report,
-        Script,
-        ServiceWorker,
-        SharedWorker,
-        Style,
-        Text,
-        Track,
-        Video,
-        WebIdentity,
-        Worker,
-        XSLT,
-    };
+    using Destination = RequestDestination;
 
     enum class Initiator {
         Download,

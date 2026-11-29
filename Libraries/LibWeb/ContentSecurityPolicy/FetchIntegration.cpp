@@ -10,8 +10,8 @@
 #include <LibWeb/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::ContentSecurityPolicy {
 

@@ -7,21 +7,12 @@
 
 #pragma once
 
-#include <AK/Utf16String.h>
-#include <AK/Vector.h>
+#include <AK/NonnullRefPtr.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/SRI/IntegrityPolicy.h>
 
 namespace Web::SRI {
-
-// https://w3c.github.io/webappsec-subresource-integrity/#integrity-policy
-struct IntegrityPolicy {
-    Vector<Utf16String> sources;
-    Vector<Fetch::Infrastructure::Request::Destination> blocked_destinations;
-    Vector<Utf16String> endpoints;
-
-    bool is_empty() const { return sources.is_empty() && blocked_destinations.is_empty() && endpoints.is_empty(); }
-};
 
 // https://w3c.github.io/webappsec-subresource-integrity/#should-request-be-blocked-by-integrity-policy
 ContentSecurityPolicy::Directives::Directive::Result should_request_be_blocked_by_integrity_policy(NonnullRefPtr<Fetch::Infrastructure::Request>);
