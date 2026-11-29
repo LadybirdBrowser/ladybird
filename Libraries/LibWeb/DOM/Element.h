@@ -20,6 +20,7 @@
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/Bindings/Element.h>
 #include <LibWeb/CSS/ComputedValues.h>
+#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/DOM/AttributeList.h>
@@ -344,11 +345,15 @@ public:
     // https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes
     virtual bool supports_dimension_attributes() const { return false; }
 
-    virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const;
+    // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
+    // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
+    bool attribute_is_presentational_hint(Utf16FlyString const& name) const;
+    bool has_presentational_hint_attribute() const;
+    // Appends the hints the element's attributes map to, as its class maps them, in order.
+    void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
     virtual bool publishes_presentational_hints_on_arrival() const { return false; }
-    bool presentational_hint_properties_need_publication(ReadonlySpan<CSS::StyleProperty>) const;
-    void did_publish_presentational_hint_properties(ReadonlySpan<CSS::StyleProperty>);
+    bool presentational_hint_properties_need_publication(ReadonlySpan<CSS::PresentationalHint>) const;
+    void did_publish_presentational_hint_properties(ReadonlySpan<CSS::PresentationalHint>);
 
     enum class AttributeValueChanged : bool {
         No,
@@ -609,7 +614,7 @@ public:
     // Whether the environment `custom_property_data()` answers is the overlay of what the element's or the
     // pseudo-element's own animations sample.
     [[nodiscard]] bool custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement>) const;
-    [[nodiscard]] size_t published_presentational_hint_properties_heap_size() const { return m_published_presentational_hint_properties.capacity() * sizeof(CSS::StyleProperty); }
+    [[nodiscard]] size_t published_presentational_hint_properties_heap_size() const { return m_published_presentational_hint_properties.capacity() * sizeof(CSS::PresentationalHint); }
 
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
@@ -935,6 +940,11 @@ public:
     void unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root);
 
 protected:
+    // The presentational hints of the classes whose steps are in C++, see Rust/src/dom/element_steps.rs, which
+    // attribute_is_presentational_hint() and append_presentational_hints() run.
+    virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
+    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const { }
+
     explicit Element(VtableProbe);
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
@@ -1027,7 +1037,7 @@ private:
     CSS::InstalledStyle m_installed_style;
     u64 m_animation_style_generation { 0 };
     u64 m_animation_subtree_style_generation { 0 };
-    Vector<CSS::StyleProperty> m_published_presentational_hint_properties;
+    Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;
 
     void register_element_reference_pseudo_element(CSS::PseudoElement type, GC::Ref<Element> element);
     SyntheticPseudoElement& ensure_synthetic_pseudo_element(CSS::PseudoElement) const;
@@ -1036,6 +1046,7 @@ private:
     friend class NamedNodeMap;
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
+    friend class RustDOMHooks;
 
     bool m_is_being_activated : 1 { false };
     bool m_is_marked_on_focus_within_chain : 1 { false };

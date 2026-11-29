@@ -418,7 +418,6 @@ set(SOURCES
     HTML/HTMLDetailsElement.cpp
     HTML/HTMLDialogElement.cpp
     HTML/HTMLDirectoryElement.cpp
-    HTML/HTMLDivElement.cpp
     HTML/HTMLDListElement.cpp
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp

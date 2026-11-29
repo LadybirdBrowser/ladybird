@@ -11,6 +11,7 @@
 #include <LibGC/WeakHashSet.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/PropertyID.h>
+#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
@@ -399,23 +400,7 @@ void SVGElement::update_presentation_attribute_style(Utf16FlyString const& name,
 void SVGElement::publish_presentation_attribute_style()
 {
     document().flush_deferred_style_change_event();
-
-    Vector<CSS::StyleProperty> properties;
-    Base::apply_presentational_hints(properties);
-    ReadonlySpan<CSS::StyleProperty> hints = *m_presentation_attribute_style;
-    if (!properties.is_empty()) {
-        properties.extend(*m_presentation_attribute_style);
-        HashTable<CSS::PropertyID> seen_properties;
-        for (size_t i = properties.size(); i > 0; --i) {
-            if (seen_properties.set(properties[i - 1].property_id) != AK::HashSetResult::InsertedNewEntry)
-                properties.remove(i - 1);
-        }
-        hints = properties;
-    }
-
-    if (presentational_hint_properties_need_publication(hints)
-        && CSS::record_element_presentational_hint_properties(*this, hints))
-        did_publish_presentational_hint_properties(hints);
+    (void)CSS::StyleComputer::collect_presentational_hint_properties({ *this });
 }
 
 bool SVGElement::should_include_in_accessibility_tree() const

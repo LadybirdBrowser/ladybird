@@ -122,7 +122,7 @@ void invalidate_style_after_attribute_change(
         }
     }
     if (attribute_name != HTML::AttributeNames::style
-        && (element.is_presentational_hint(attribute_name)
+        && (element.attribute_is_presentational_hint(attribute_name)
             || (element.supports_dimension_attributes() && attribute_name.is_one_of(HTML::AttributeNames::width, HTML::AttributeNames::height)))) {
         // The width and height attributes of an element that supports them map to hints the way
         // the presentational hint attributes do. The hints are published now, as a declaration

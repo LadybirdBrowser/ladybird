@@ -806,6 +806,9 @@ struct CellConstructionHook<T> {
             using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             if (is_form_associated || !IsOneOf<decltype(&T::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>)
                 steps |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
+            if (!IsSame<decltype(&T::is_presentational_hint), bool (DOM::Element::*)(Utf16FlyString const&) const>
+                || !IsSame<decltype(&T::apply_presentational_hints), void (DOM::Element::*)(Vector<CSS::StyleProperty>&) const>)
+                steps |= NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;

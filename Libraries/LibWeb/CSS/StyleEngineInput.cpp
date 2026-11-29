@@ -1258,7 +1258,7 @@ static bool element_has_presentational_hints_to_publish(DOM::Element const& elem
         && (element.matches_link_pseudo_class() || element.matches_visited_pseudo_class())
         && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value()))
         return true;
-    return any_of(element.attribute_list(), [&](auto const& attribute) { return element.is_presentational_hint(attribute.name.as_string()); });
+    return element.has_presentational_hint_attribute();
 }
 
 // The element facts the style computation's box-type transformation and element style adjustments
@@ -2315,7 +2315,7 @@ static void record_element_inline_style_properties(DOM::Element& element)
 
 // The hints an element's attributes map to, published at its arrival, wherever what they are mapped
 // from moves, and from where the cascade collects them.
-bool record_element_presentational_hint_properties(DOM::Element& element, ReadonlySpan<StyleProperty> hints)
+bool record_element_presentational_hint_properties(DOM::Element& element, ReadonlySpan<PresentationalHint> hints)
 {
     auto* style_engine = style_engine_for_published(element);
     if (!style_engine)
