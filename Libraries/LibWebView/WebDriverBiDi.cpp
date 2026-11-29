@@ -796,7 +796,7 @@ void WebDriverBiDi::did_receive_navigation_event(WebContentPage& page, Web::HTML
     }
 }
 
-void WebDriverBiDi::download_response_finished(
+void WebDriverBiDi::navigation_response_finished(
     String const& context, JsonObject const& metadata, u64 decoded_body_size,
     Requests::RequestTimingInfo const* timing_info,
     Optional<StringView> error)

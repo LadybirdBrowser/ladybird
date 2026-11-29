@@ -30,6 +30,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/NavigationFetch.h>
+#include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
 #include <LibWebView/WebContentClient.h>
@@ -753,6 +754,114 @@ TEST_CASE(a_srcdoc_navigation_without_an_origin_gets_an_opaque_one)
     auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     VERIFY(params);
     EXPECT(params->origin.is_opaque());
+}
+
+namespace {
+
+struct ResponseCheck {
+    bool creates_document { false };
+    Vector<Utf16FlyString> violated_directives;
+};
+
+ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, StringView url, Vector<HTTP::Header> headers, Vector<Web::ContentSecurityPolicy::SerializedPolicy> csp_list = {})
+{
+    auto response_url = URL::Parser::basic_parse(url).release_value();
+    auto loader = WebView::NavigationLoader::create(population_request(navigable, url));
+    Web::HTML::NavigationParamsDescriptor navigation_params {
+        .id = {},
+        .navigable_id = navigable.id(),
+        .request = Web::HTML::NavigationRequestDescriptor {
+            .url_list = { response_url },
+            .method = "GET"sv,
+            .client_is_null = true,
+            .referrer = Web::Fetch::Infrastructure::RequestReferrer::NoReferrer,
+            .referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
+            .policy_container = {},
+            .redirect_count = 0,
+            .text_directive_user_activation = false,
+            .browsing_context_group_has_multiple_contexts = false,
+            .cache_mode = HTTP::CacheMode::Default,
+        },
+        .response = {},
+        .fetch_timing_info = {},
+        .coop_enforcement_result = { .url = response_url, .origin = response_url.origin(), .opener_policy = {} },
+        .reserved_environment = {},
+        .origin = response_url.origin(),
+        .policy_container = {},
+        .opener_policy = {},
+        .about_base_url = {},
+        .agent_cluster_id = {},
+        .new_browsing_context_group_id = {},
+    };
+    navigation_params.response.url_list = { response_url };
+    navigation_params.response.headers = move(headers);
+    navigation_params.policy_container.csp_list = move(csp_list);
+    loader->did_finish_navigation_params_creation({
+        .navigation_params = move(navigation_params),
+        .redirected_url = {},
+        .classic_history_api_state = {},
+        .replacement_document_state = {},
+    });
+
+    ResponseCheck check;
+    loader->check_whether_the_response_creates_its_document(navigable, [&](auto const&, Utf16FlyString const& directive, URL::URL const&) {
+        check.violated_directives.append(directive);
+    });
+    check.creates_document = loader->result().navigation_params.has<Web::HTML::NavigationParamsDescriptor>();
+    return check;
+}
+
+Web::ContentSecurityPolicy::SerializedPolicy policy_of(Utf16View serialized_policy, Web::ContentSecurityPolicy::Policy::Disposition disposition, StringView self_origin)
+{
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(serialized_policy, Web::ContentSecurityPolicy::Policy::Source::Header, disposition);
+    policy->set_self_origin(origin_of(self_origin));
+    return policy->serialize();
+}
+
+}
+
+TEST_CASE(a_child_navigation_to_a_response_whose_frame_ancestors_refuses_its_ancestors_creates_no_document)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationResponseFrameAncestors"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level);
+
+    auto enforced = check_the_response(frame, "http://b.test/"sv, {}, { policy_of(u"frame-ancestors 'none'"sv, Web::ContentSecurityPolicy::Policy::Disposition::Enforce, "http://b.test/"sv) });
+    EXPECT(!enforced.creates_document);
+    EXPECT(enforced.violated_directives == Vector<Utf16FlyString> { "frame-ancestors"_utf16_fly_string });
+
+    auto allowed = check_the_response(frame, "http://b.test/"sv, {}, { policy_of(u"frame-ancestors http://a.test"sv, Web::ContentSecurityPolicy::Policy::Disposition::Enforce, "http://b.test/"sv) });
+    EXPECT(allowed.creates_document);
+    EXPECT(allowed.violated_directives.is_empty());
+
+    auto top_level_check = check_the_response(traversable, "http://b.test/"sv, {}, { policy_of(u"frame-ancestors 'none'"sv, Web::ContentSecurityPolicy::Policy::Disposition::Enforce, "http://b.test/"sv) });
+    EXPECT(top_level_check.creates_document);
+}
+
+TEST_CASE(a_report_only_frame_ancestors_violation_is_reported_before_x_frame_options_refuses_the_response)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationResponseXFrameOptions"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level);
+    Vector<HTTP::Header> deny { { "X-Frame-Options"sv, "DENY"sv } };
+
+    auto report_only = check_the_response(frame, "http://b.test/"sv, deny, { policy_of(u"frame-ancestors 'none'"sv, Web::ContentSecurityPolicy::Policy::Disposition::Report, "http://b.test/"sv) });
+    EXPECT(!report_only.creates_document);
+    EXPECT(report_only.violated_directives == Vector<Utf16FlyString> { "frame-ancestors"_utf16_fly_string });
+
+    auto same_origin = check_the_response(frame, "http://a.test/frame"sv, { { "X-Frame-Options"sv, "SAMEORIGIN"sv } });
+    EXPECT(same_origin.creates_document);
+
+    auto cross_origin = check_the_response(frame, "http://b.test/"sv, { { "X-Frame-Options"sv, "SAMEORIGIN"sv } });
+    EXPECT(!cross_origin.creates_document);
+
+    EXPECT(check_the_response(traversable, "http://b.test/"sv, deny).creates_document);
 }
 
 TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_params)

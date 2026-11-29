@@ -13,6 +13,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
@@ -20,6 +21,8 @@
 #include <LibRequests/Forward.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTransferLease.h>
+#include <LibURL/URL.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Export.h>
@@ -29,6 +32,8 @@
 #include <time.h>
 
 namespace WebView {
+
+using NavigationResponseViolationReporter = Function<void(Web::ContentSecurityPolicy::Policy const&, Utf16FlyString const& directive_name, URL::URL const& resource)>;
 
 // UI-process owner of navigation population state. It keeps the pending entry
 // and response body alive while the document host is being selected.
@@ -72,7 +77,9 @@ public:
     // until a host adopts it. The client stays connected while the loader holds the body.
     [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>);
     void create_the_permissions_policy(CanonicalNavigable const&);
-    void check_the_responses_adherence_to_its_embedder_policy(CanonicalNavigable const&);
+    // Makes the navigation params null if the response fails a check that keeps it from creating its document,
+    // reporting the violations of the response's Content Security Policy that it finds.
+    void check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
     void move_response_body_to(RequestServerSiteBindings const& host_bindings, Function<void(bool)> completion_steps);
     bool response_body_matches(int request_server_client_id, u64 request_server_request_id) const;
@@ -114,5 +121,8 @@ private:
     Function<void(bool)> m_completion_steps;
     Function<void()> m_steps_after_adopter_designation;
 };
+
+// Reports a violation of a navigation response's policy in the process hosting the navigable's active document.
+WEBVIEW_API NavigationResponseViolationReporter navigation_response_violation_reporter(CanonicalNavigable const&);
 
 }

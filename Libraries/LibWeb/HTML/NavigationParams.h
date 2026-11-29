@@ -229,6 +229,4 @@ using NavigationParamsVariant = Variant<NavigationParamsNullOrError, GC::Ref<Nav
 // Returns whether a network transport was stopped.
 WEB_API bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const&);
 
-bool check_a_navigation_responses_adherence_to_x_frame_options(GC::Ptr<Fetch::Infrastructure::ResponseView> response, LocalNavigable* navigable, ContentSecurityPolicy::PolicyList const& csp_list, URL::Origin destination_origin);
-
 }

@@ -5,15 +5,18 @@
  */
 
 #include <AK/AnyOf.h>
+#include <LibFetch/ContentSecurityPolicy/HTMLIntegration.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibURL/Site.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
+#include <LibWebCommon/HTML/XFrameOptions.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -27,6 +30,7 @@
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebDriverBiDi.h>
 #include <LibWebView/WorkerAgentManager.h>
 
 namespace WebView {
@@ -189,34 +193,70 @@ static bool check_a_navigation_responses_adherence_to_its_embedder_policy(Canoni
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-// NB: The UI process checks the response's adherence to its embedder policy, as it holds navigable's container
-//     document.
-void NavigationLoader::check_the_responses_adherence_to_its_embedder_policy(CanonicalNavigable const& navigable)
+// NB: The UI process runs the checks that decide whether the response creates its document, as it holds navigable's
+//     ancestors' documents.
+void NavigationLoader::check_whether_the_response_creates_its_document(CanonicalNavigable const& navigable, NavigationResponseViolationReporter const& report_violation)
 {
     auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (!navigation_params)
         return;
 
-    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these
-    //    steps:
-    //    4. Otherwise, if any of the following are true:
-    //       [...]
-    //       - navigationParams's reserved environment is non-null and the result of checking a navigation response's
-    //         adherence to its embedder policy given navigationParams's response, navigable, and navigationParams's
-    //         policy container's embedder policy is false; or
-    //       [...]
+    auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
+    Web::ContentSecurityPolicy::PolicyList csp_list { navigation_params->policy_container.csp_list };
+    Vector<URL::Origin> container_document_origins;
+    for (auto const* ancestor = navigable.parent(); ancestor; ancestor = ancestor->parent())
+        container_document_origins.append(ancestor->active_document().origin());
+    Web::ContentSecurityPolicy::NavigationResponseViolationReporter report_response_violation = [&](NonnullRefPtr<Web::ContentSecurityPolicy::Policy const> policy, Utf16FlyString const& directive_name) {
+        report_violation(*policy, directive_name, response_url);
+    };
+
+    auto blocked_with = [&] -> Optional<Utf16String> {
+        // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run
+        //    these steps:
+        //    4. Otherwise, if any of the following are true:
+        //       - navigationParams is null;
+        //       - the result of should navigation response to navigation request of type in target be blocked by
+        //         Content Security Policy? given navigationParams's request, navigationParams's response,
+        //         navigationParams's policy container's CSP list, cspNavigationType, and navigable is "Blocked";
+        // FIXME: File spec issue stating that the request can be null (e.g. from a srcdoc resource).
+        if (navigation_params->request.has_value()
+            && Web::ContentSecurityPolicy::should_navigation_response_to_navigation_request_of_type_in_target_be_blocked_by_content_security_policy(response_url, csp_list, container_document_origins, report_response_violation) == Web::ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
+            return "The request was denied."_utf16;
+        }
+
+        //       - navigationParams's reserved environment is non-null and the result of checking a navigation
+        //         response's adherence to its embedder policy given navigationParams's response, navigable, and
+        //         navigationParams's policy container's embedder policy is false; or
+        if (navigation_params->reserved_environment.has_value()
+            && !check_a_navigation_responses_adherence_to_its_embedder_policy(navigable, navigation_params->policy_container.embedder_policy)) {
+            return "Blocked by Cross-Origin-Embedder-Policy"_utf16;
+        }
+
+        //       - the result of checking a navigation response's adherence to `X-Frame-Options` given
+        //         navigationParams's response, navigable, navigationParams's policy container's CSP list, and
+        //         navigationParams's origin is false,
+        if (!Web::HTML::check_a_navigation_responses_adherence_to_x_frame_options(HTTP::HeaderList::create(navigation_params->response.headers), container_document_origins, csp_list, navigation_params->origin))
+            return "The request was denied."_utf16;
+        return {};
+    }();
+
     //       then:
     //       1. Set entry's document state's document to the result of creating a document for inline content that
     //          doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement. The inline content
     //          should indicate to the user the sort of error that occurred.
-    // NB: The UI process checks this before the page that hosts the document queues the task, which creates that
-    //     document for navigation params that are null.
-    if (!navigation_params->reserved_environment.has_value()
-        || check_a_navigation_responses_adherence_to_its_embedder_policy(navigable, navigation_params->policy_container.embedder_policy)) {
+    // NB: The page that hosts the document queues the task, which creates that document for navigation params that are
+    //     null.
+    if (!blocked_with.has_value())
         return;
+
+    // NB: Building the response's descriptor left the end of its WebDriver BiDi events to the process the response was
+    //     going to, so the Hub reports it.
+    if (auto* bidi = WebDriverBiDi::the(); bidi && navigation_params->response.webdriver_bidi_network_response.is_object()) {
+        auto error = blocked_with->to_utf8();
+        bidi->navigation_response_finished(WebDriverBiDi::navigable_id(navigable), navigation_params->response.webdriver_bidi_network_response.as_object(), 0, nullptr, error.bytes_as_string_view());
     }
     release_response_body();
-    m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { "Blocked by Cross-Origin-Embedder-Policy"_utf16 };
+    m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { blocked_with.release_value() };
 }
 
 bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request)
@@ -452,6 +492,16 @@ void NavigationLoader::release_response_body()
     m_response_body_request->stop();
     m_response_body_request = nullptr;
     m_response_body_client = nullptr;
+}
+
+NavigationResponseViolationReporter navigation_response_violation_reporter(CanonicalNavigable const& navigable)
+{
+    return [document = NonnullRefPtr { navigable.active_document() }, navigable_id = navigable.id()](Web::ContentSecurityPolicy::Policy const& policy, Utf16FlyString const& directive, URL::URL const& resource) {
+        auto const& host = document->host();
+        if (!host || !host->is_open())
+            return;
+        host->async_report_navigation_response_violation(navigable_id, policy.serialize(), directive.to_utf16_string(), resource);
+    };
 }
 
 }

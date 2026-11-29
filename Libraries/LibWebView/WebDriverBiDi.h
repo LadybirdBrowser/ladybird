@@ -104,7 +104,7 @@ public:
     void navigation_failed(CanonicalNavigable const&, NavigationStatus const&);
 
     void did_receive_navigation_event(WebContentPage&, Web::HTML::CrossProcessId navigable_id, String const& name, Optional<Utf16String> navigation_id, URL::URL url);
-    void download_response_finished(String const& context,
+    void navigation_response_finished(String const& context,
         JsonObject const& metadata,
         u64 decoded_body_size,
         Requests::RequestTimingInfo const*,

@@ -1512,7 +1512,7 @@ void CanonicalTraversable::continue_history_navigation_population(HistoryOperati
     auto navigable_id = changing_navigable.id;
     auto navigable = changing_navigable.navigable().make_weak_ptr();
     loader->create_the_permissions_policy(*navigable);
-    loader->check_the_responses_adherence_to_its_embedder_policy(*navigable);
+    loader->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
     auto host_or_error = navigable->obtain_page_to_populate_document(target_entry, *loader, *endpoint);
 
     // Obtaining the page can replace the tab's process, whose change callbacks can end the job, and with its operation
