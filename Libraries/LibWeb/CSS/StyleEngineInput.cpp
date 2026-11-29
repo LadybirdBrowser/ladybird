@@ -451,15 +451,6 @@ void record_text_connected(DOM::Text& text)
     record_node_connected(text, *style_engine);
 }
 
-// Data only ever arrives with the node or is replaced wholesale, so those are the two places it is published from.
-void record_text_data_changed(DOM::Text& text)
-{
-    auto* style_engine = style_engine_for(text);
-    if (!style_engine || text.style_node_id() == no_style_node)
-        return;
-    StyleEngineFFI::style_engine_set_text_data(style_engine->host(), text.style_node_id().value(), &text);
-}
-
 // The document's identity, minted before anything connects under it.
 //
 // The document is not an element and gets no style, but it is the parent the document element's place in the DOM

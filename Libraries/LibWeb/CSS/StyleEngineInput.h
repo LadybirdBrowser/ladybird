@@ -90,9 +90,6 @@ WEB_API void record_element_associated_with_animation(DOM::Element&);
 // Called once the classes of a connected element without a style node identity change.
 WEB_API void record_waiting_element_classes_changed(DOM::Element&);
 
-// Called whenever a text node's data is replaced. The mirror carries the characters, which the layout tree build
-// renders, and whether they are nothing but ASCII whitespace.
-WEB_API void record_text_data_changed(DOM::Text&);
 WEB_API void publish_pending_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 

@@ -185,8 +185,9 @@ void CharacterData::did_replace_data(Utf16String const& old_data, size_t offset,
     }
 
     // NB: Called during DOM text mutation, layout is stale.
+    // NB: libweb_rust tells the style engine of the new data of a text node once this returns, see
+    //     Rust/src/dom/character_data.rs.
     if (is<Text>(*this)) {
-        CSS::record_text_data_changed(as<Text>(*this));
         auto whitespace_only_changed = old_data.is_ascii_whitespace() != m_character_data_core.data.is_ascii_whitespace();
         Layout::RustFFI::FfiBoxMarks marks {};
         marks.text_data_changed = true;
