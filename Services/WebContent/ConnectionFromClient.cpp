@@ -359,6 +359,12 @@ void ConnectionFromClient::report_violation_of_environment(Web::PageId page_id, 
         page->report_violation_of_environment(environment_id, policy_index, directive, move(resource));
 }
 
+void ConnectionFromClient::report_navigation_response_violation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy policy, Utf16String directive, URL::URL resource)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->report_navigation_response_violation(navigable_id, policy, Utf16FlyString { directive }, move(resource));
+}
+
 void ConnectionFromClient::close_traversable_from_script(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
 {
     auto page = this->page(page_id);

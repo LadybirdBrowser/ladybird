@@ -396,7 +396,7 @@ bool WebContentPage::continue_navigation_population_in_selected_process(Web::HTM
         return false;
 
     navigation->loader()->create_the_permissions_policy(*navigable);
-    navigation->loader()->check_the_responses_adherence_to_its_embedder_policy(*navigable);
+    navigation->loader()->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
 
     NonnullRefPtr history_entry = *navigation->history_entry;
     auto host_or_error = navigable->obtain_page_to_populate_document(history_entry, *navigation->loader(), *this);
@@ -3573,7 +3573,7 @@ Messages::WebContentClient::DidStartDownloadResponse WebContentPage::did_start_d
                                        Requests::RequestTimingInfo const* timing,
                                        Optional<StringView> error) {
                 if (weak_bidi)
-                    weak_bidi->download_response_finished(context, metadata, decoded_size,
+                    weak_bidi->navigation_response_finished(context, metadata, decoded_size,
                         timing, error);
             };
         }

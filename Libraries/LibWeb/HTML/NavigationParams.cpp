@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
-#include <LibWebCommon/HTML/XFrameOptions.h>
 
 namespace Web::HTML {
 
@@ -49,20 +48,6 @@ void NonFetchSchemeNavigationParams::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(navigable);
-}
-
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#check-a-navigation-response's-adherence-to-x-frame-options
-bool check_a_navigation_responses_adherence_to_x_frame_options(GC::Ptr<Fetch::Infrastructure::ResponseView> response, LocalNavigable* navigable, ContentSecurityPolicy::PolicyList const& csp_list, URL::Origin destination_origin)
-{
-    // NB: Each container document is the next parent navigable's active document, and a parent navigable answers for
-    //     a document hosted in another process.
-    Vector<URL::Origin> container_document_origins;
-    for (auto ancestor = navigable->parent(); ancestor; ancestor = ancestor->parent()) {
-        // AD-HOC: An ancestor whose document was destroyed has no active document, so its origin counts as opaque.
-        auto origin = ancestor->active_document_origin();
-        container_document_origins.append(origin.has_value() ? origin.release_value() : URL::Origin::create_opaque());
-    }
-    return check_a_navigation_responses_adherence_to_x_frame_options(*response->header_list(), container_document_origins, csp_list, destination_origin);
 }
 
 }

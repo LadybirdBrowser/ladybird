@@ -392,6 +392,15 @@ void PageClient::report_violation_of_environment(Web::HTML::EnvironmentId const&
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
+// AD-HOC: A navigation response's violation has no global, and the realm of navigable's active window reports it.
+void PageClient::report_navigation_response_violation(Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy const& policy, Utf16FlyString const& directive, URL::URL resource)
+{
+    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
+    if (!navigable || navigable->has_been_destroyed() || !navigable->active_window())
+        return;
+    Web::ContentSecurityPolicy::report_a_navigation_response_violation(Web::HTML::relevant_realm(*navigable->active_window()), policy, directive, move(resource));
+}
+
 void PageClient::changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationSourceSnapshot active_document_source_snapshot_params)
 {
     client().async_changing_navigable_history_job_reached_population(m_id, operation_id, navigable_id, move(active_document_source_snapshot_params));

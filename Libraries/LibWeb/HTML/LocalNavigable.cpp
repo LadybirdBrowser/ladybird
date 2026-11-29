@@ -2078,11 +2078,10 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
         : Optional<URL::Origin> {};
     auto user_involvement = request.user_involvement;
     auto navigation_id = request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id };
-    auto csp_navigation_type = request.csp_navigation_type;
     auto navigation_timing_type = request.navigation_timing_type;
 
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these steps:
-    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, source_allows_downloading, source_interface_origin, user_involvement, navigation_id, navigation_params, csp_navigation_type, navigation_timing_type, output, completion_steps), [](LocalNavigable& self, auto& url, auto& source_allows_downloading, auto& source_interface_origin, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& csp_navigation_type, auto& navigation_timing_type, auto& output, auto& completion_steps) {
+    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, source_allows_downloading, source_interface_origin, user_involvement, navigation_id, navigation_params, navigation_timing_type, output, completion_steps), [](LocalNavigable& self, auto& url, auto& source_allows_downloading, auto& source_interface_origin, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& output, auto& completion_steps) {
         // 1. If navigable's ongoing navigation no longer equals navigationId, then run completionSteps and abort these steps.
         // NB: A reload history job keeps the traversal marker while its document is populated.
         auto is_reload_traversal = navigation_timing_type == Bindings::NavigationTimingType::Reload && self.ongoing_navigation().has<Traversal>();
@@ -2118,21 +2117,11 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
         //  - navigationParams's reserved environment is non-null and the result of checking a navigation response's adherence to its embedder policy given navigationParams's response, navigable, and navigationParams's policy container's embedder policy is false; or
         //  - the result of checking a navigation response's adherence to `X-Frame-Options` given navigationParams's response, navigable, navigationParams's policy container's CSP list, and navigationParams's origin is false,
         //    then:
-        // NB: The UI process checks the response's adherence to its embedder policy, as it holds navigable's container
-        //     document.
-        else if (navigation_params.visit(
-                     [](NullOrError) { return true; },
-                     [&self, csp_navigation_type](GC::Ref<NavigationParams> navigation_params) {
-                         auto csp_result = ContentSecurityPolicy::should_navigation_response_to_navigation_request_of_type_in_target_be_blocked_by_content_security_policy(navigation_params->request, *navigation_params->response, navigation_params->policy_container->csp_list, csp_navigation_type, self);
-                         if (csp_result == ContentSecurityPolicy::Directives::Directive::Result::Blocked)
-                             return true;
-
-                         // FIXME: Pass in navigationParams's policy container's CSP list
-                         return !check_a_navigation_responses_adherence_to_x_frame_options(navigation_params->response, &self, navigation_params->policy_container->csp_list, navigation_params->origin);
-                     },
-                     [](GC::Ref<NonFetchSchemeNavigationParams>) { return false; })) {
+        // NB: The UI process runs the other checks, as it holds navigable's ancestors' documents, and makes navigation
+        //     params that fail one null.
+        else if (navigation_params.has<NullOrError>()) {
             // 1. Set entry's document state's document to the result of creating a document for inline content that doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement. The inline content should indicate to the user the sort of error that occurred.
-            auto error_message = navigation_params.has<NullOrError>() ? navigation_params.get<NullOrError>().value_or("Unknown error"_utf16) : "The request was denied."_utf16;
+            auto error_message = navigation_params.get<NullOrError>().value_or("Unknown error"_utf16);
             // AD-HOC: Name the URL that actually failed to load: The last URL the navigation was redirected to, if
             //         any — rather than the URL it started at.
             auto error_url = output->redirected_url.value_or(url);
@@ -2145,28 +2134,15 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             output->save_extra_document_state = false;
 
             // 4. If navigationParams is not null, then:
-            if (!navigation_params.has<NullOrError>()) {
-                // 1. Run the environment discarding steps for navigationParams's reserved environment.
-                navigation_params.visit(
-                    [](GC::Ref<NavigationParams> const& it) {
-                        stop_response_body_delivery(*it);
-                        it->reserved_environment->discard_environment();
-                    },
-                    [](auto const&) { });
-
-                // 2. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose id is navigationId, status is "canceled", and url is navigationParams's response's URL.
-                if (WebDriver::BiDi::is_active()) {
-                    auto response_url = navigation_params.visit(
-                        [&](GC::Ref<NavigationParams> const& it) { return it->response->url().value_or(url); },
-                        [&](auto const&) { return url; });
-                    WebDriver::BiDi::navigation_event(self, "browsingContext.navigationFailed"sv, navigation_id, response_url);
-                }
-            }
+            //    1. Run the environment discarding steps for navigationParams's reserved environment.
+            //    2. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status
+            //       whose id is navigationId, status is "canceled", and url is navigationParams's response's URL.
+            // NB: Navigation params that failed a check arrive null, with no reserved environment in this process. Their
+            //     response's URL is the last URL the navigation was redirected to.
             // INTEROP: A navigation whose fetch failed is reported as failed to WebDriver BiDi too, which is what other
             //          implementations do.
-            else if (WebDriver::BiDi::is_active()) {
+            if (WebDriver::BiDi::is_active())
                 WebDriver::BiDi::navigation_event(self, "browsingContext.navigationFailed"sv, navigation_id, error_url);
-            }
         }
 
         // 5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment

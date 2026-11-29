@@ -49,9 +49,10 @@ ALLOWED_REALM_MENTIONS = {
     "Clipboard": (4, 6, "the C++ facades create the Rust objects in a given realm"),
     "ContentSecurityPolicy": (
         6,
-        15,
+        17,
         "CSP violation/report objects and callbacks still materialize JS-facing values; "
-        "the C++ glue of the Rust SecurityPolicyViolationEvent creates it in a given realm",
+        "the C++ glue of the Rust SecurityPolicyViolationEvent creates it in a given realm, "
+        "and a navigation response's violation that the Hub found is reported in its navigable's active document's realm",
     ),
     "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
