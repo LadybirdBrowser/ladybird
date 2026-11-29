@@ -6,34 +6,14 @@
 
 #pragma once
 
-#include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
-
 namespace Web::DOM {
 
 // https://dom.spec.whatwg.org/#childnode
-// NB: libweb_rust runs the method steps but those of remove(), see Rust/src/dom/node_mixins.rs.
+// NB: The Rust bindings run the method steps, see Bindings/Rust/src/dom/node.rs. HTMLSelectElement's remove() runs
+//     those of remove() here.
 template<typename NodeType>
 class ChildNode {
 public:
-    // https://dom.spec.whatwg.org/#dom-childnode-before
-    WebIDL::ExceptionOr<void> before(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes)
-    {
-        return static_cast<NodeType*>(this)->insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::Before, nodes);
-    }
-
-    // https://dom.spec.whatwg.org/#dom-childnode-after
-    WebIDL::ExceptionOr<void> after(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes)
-    {
-        return static_cast<NodeType*>(this)->insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::After, nodes);
-    }
-
-    // https://dom.spec.whatwg.org/#dom-childnode-replacewith
-    WebIDL::ExceptionOr<void> replace_with(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes)
-    {
-        return static_cast<NodeType*>(this)->insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::ReplaceWith, nodes);
-    }
-
     // https://dom.spec.whatwg.org/#dom-childnode-remove
     void remove_from_parent()
     {

@@ -213,7 +213,7 @@ fn assign_slots_and_finish_unlinking(
 /// https://dom.spec.whatwg.org/#concept-node-pre-remove
 ///
 /// Answers false where it would throw a "NotFoundError" DOMException.
-fn pre_remove(main_thread: &mut MainThread<'_>, child: NodeRef, parent: NodeRef) -> bool {
+pub(super) fn pre_remove(main_thread: &mut MainThread<'_>, child: NodeRef, parent: NodeRef) -> bool {
     // To pre-remove a node child from a node parent:
 
     // 1. If child’s parent is not parent, then throw a "NotFoundError" DOMException.

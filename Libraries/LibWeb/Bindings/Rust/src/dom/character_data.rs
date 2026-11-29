@@ -9,7 +9,7 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings as dom_bindings;
 
-pub(crate) use super::node::{next_element_sibling, previous_element_sibling};
+pub(crate) use super::node::{after, before, next_element_sibling, previous_element_sibling, remove, replace_with};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::{CallContext, WebIdlResult};
 

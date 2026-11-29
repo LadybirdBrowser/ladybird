@@ -12,7 +12,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod, PreInsertValidity,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -20,7 +22,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{web_bindings_throw_hook_exception, web_bindings_wrap_wrappable};
-use crate::bindings::{CallContext, Exception};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
 ///
@@ -151,6 +153,86 @@ impl ToJs for DomNode {
     fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(wrap_node(cx, self)))
     }
+}
+
+/// (Node or DOMString), which the ParentNode and ChildNode mixins name without a typedef. The bindings convert only
+/// arguments to it, whose nodes the arguments of the call keep alive.
+pub(crate) enum NodeOrDOMString {
+    Node(DomNode),
+    DOMString(Utf16String),
+}
+
+/// Runs `method`, a method of the ParentNode or ChildNode mixin that takes nodes and strings, on `this` with `nodes`.
+pub(crate) fn insert_nodes_or_strings(
+    this: &DomNode,
+    method: NodesOrStringsMethod,
+    nodes: &[NodeOrDOMString],
+) -> WebIdlResult<()> {
+    let argument = |node_or_string: &NodeOrDOMString| match node_or_string {
+        NodeOrDOMString::Node(node) => NodeOrString {
+            kind: NodeOrStringKind::Node,
+            value: core::ptr::from_ref(node.cell()) as usize,
+        },
+        NodeOrDOMString::DOMString(string) => NodeOrString {
+            kind: NodeOrStringKind::String,
+            value: string.raw_identity(),
+        },
+    };
+    // NB: The arguments lent to libweb_rust stay on the stack for as few of them as the C++ bindings kept there.
+    const INLINE_CAPACITY: usize = 8;
+    let validity = if nodes.len() <= INLINE_CAPACITY {
+        let mut arguments = [NodeOrString {
+            kind: NodeOrStringKind::String,
+            value: 0,
+        }; INLINE_CAPACITY];
+        for (slot, node_or_string) in arguments.iter_mut().zip(nodes) {
+            *slot = argument(node_or_string);
+        }
+        // SAFETY: The node is live, the nodes and strings of the arguments live for the call, and the bindings run on
+        //         the main thread.
+        unsafe { dom_bindings::insert_nodes_or_strings(this.cell(), method, &arguments[..nodes.len()]) }
+    } else {
+        let arguments: Vec<NodeOrString> = nodes.iter().map(argument).collect();
+        // SAFETY: As above.
+        unsafe { dom_bindings::insert_nodes_or_strings(this.cell(), method, &arguments) }
+    };
+    check_validity(validity)
+}
+
+/// Throws the DOMException that libweb_rust's answer `validity` says to throw, if any, as DOM::throw_if_not_valid()
+/// does for the C++ callers.
+#[inline(always)]
+pub(crate) fn check_validity(validity: PreInsertValidity) -> WebIdlResult<()> {
+    match validity {
+        PreInsertValidity::Valid => Ok(()),
+        _ => Err(validity_exception(validity)),
+    }
+}
+
+/// The DOMException that libweb_rust's answer `validity`, which is not PreInsertValidity::Valid, says to throw.
+#[cold]
+#[inline(never)]
+pub(crate) fn validity_exception(validity: PreInsertValidity) -> Exception {
+    // FIXME: The "Invalid node type for insertion" messages could be more descriptive.
+    let (name, message) = match validity {
+        PreInsertValidity::Valid => unreachable!("a valid insertion throws nothing"),
+        PreInsertValidity::ParentCannotHaveChildren => (
+            "HierarchyRequestError",
+            "Can only insert into a document, document fragment or element",
+        ),
+        PreInsertValidity::NodeIsAnAncestorOfParent => {
+            ("HierarchyRequestError", "New node is an ancestor of this node")
+        }
+        PreInsertValidity::ChildIsNotAChildOfParent => {
+            ("NotFoundError", "This node is not the parent of the given child")
+        }
+        PreInsertValidity::InvalidNodeType => ("HierarchyRequestError", "Invalid node type for insertion"),
+        PreInsertValidity::InvalidAdjacentPosition => (
+            "SyntaxError",
+            "Unknown position. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'",
+        ),
+    };
+    Exception::Dom(name, Utf16String::from_utf8(message))
 }
 
 /// A DOMException with the name and the message, made only as it is thrown.
