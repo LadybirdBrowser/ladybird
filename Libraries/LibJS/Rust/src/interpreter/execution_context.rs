@@ -209,6 +209,7 @@ impl ExecutionContext {
     }
 
     /// The frame's registers, locals, constants and arguments, which follow the context directly.
+    #[inline]
     pub fn slots(&self) -> &[Cell<Value>] {
         let count = self.registers_and_constants_and_locals_and_arguments_count.get() as usize;
         // SAFETY: Contexts are only ever allocated with their slots following them.
@@ -219,11 +220,13 @@ impl ExecutionContext {
         &self.slots()[index as usize]
     }
 
+    #[inline]
     pub fn arguments(&self) -> &[Cell<Value>] {
         let slots = self.slots();
         &slots[slots.len() - self.argument_count.get() as usize..]
     }
 
+    #[inline]
     pub fn argument(&self, index: usize) -> Value {
         self.arguments().get(index).map_or(Value::UNDEFINED, Cell::get)
     }

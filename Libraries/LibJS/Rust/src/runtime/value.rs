@@ -219,6 +219,7 @@ impl Value {
         Self::with_cell_tag(nan_box::ACCESSOR_TAG, accessor)
     }
 
+    #[inline]
     pub fn as_object(self) -> Gc<Object> {
         assert!(self.is_object());
         // SAFETY: The tag says the value holds an object.
