@@ -16,8 +16,7 @@ namespace Compositor {
 
 // Carries the frames of the contexts bound to it, the release of their buffers and the input to them.
 class ConnectionFromPresentation final
-    : public IPC::ConnectionFromClient<CompositorPresentationClientEndpoint, CompositorPresentationServerEndpoint>
-    , public CompositorStateClient {
+    : public IPC::ConnectionFromClient<CompositorPresentationClientEndpoint, CompositorPresentationServerEndpoint> {
     C_OBJECT(ConnectionFromPresentation);
 
 public:
@@ -25,16 +24,12 @@ public:
 
     void set_on_death(Function<void()> on_death) { m_on_death = move(on_death); }
 
-    virtual PresentationId presentation_id() const override { return m_presentation_id; }
+    PresentationId presentation_id() const { return m_presentation_id; }
 
 private:
-    ConnectionFromPresentation(NonnullOwnPtr<IPC::Transport>, NonnullRefPtr<CompositorState>, CompositorState::PresentationCapabilities);
+    ConnectionFromPresentation(NonnullOwnPtr<IPC::Transport>, NonnullRefPtr<CompositorState>, RustFFI::FfiPresentationCapabilities const&);
 
     virtual void die() override;
-    virtual void post_message_to_presentation(IPC::MessageBuffer&) override;
-    virtual void did_allocate_backing_stores(Web::CompositorContextId, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage>&& backing_stores) override;
-    virtual void did_add_backing_stores(Web::CompositorContextId, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage>&& backing_stores) override;
-    virtual void did_retire_backing_stores(Web::CompositorContextId, Vector<i32> bitmap_ids) override;
 
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
     virtual void take_frame_snapshot(Web::CompositorContextId, u64 request_id) override;

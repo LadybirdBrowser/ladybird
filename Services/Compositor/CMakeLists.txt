@@ -5,7 +5,6 @@ set(SOURCES
     Canvas2DCommandPlayer.cpp
     CanvasHost.cpp
     ColorSpaceSkia.cpp
-    CompositorCore.cpp
     CompositorState.cpp
     ContextRasterTargets.cpp
     DisplayListPlayerSkia.cpp
