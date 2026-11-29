@@ -11,7 +11,7 @@ use super::{
     SpatialNodeIndex, VisualContextTree, WorldTransforms,
 };
 use crate::filter_bytes::filter_functions_graph;
-use crate::host::{FfiVisualAnimationSummary, FfiVisualAnimationTargetKind};
+use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_animation::{VisualAnimation, VisualAnimationSample, VisualAnimationValue};
 use libgfx_rust::FloatPoint;
 use libgfx_rust::filter::Filter;
@@ -244,24 +244,14 @@ impl VisualContextTree {
             .all(|animation| self.visual_animation_targets_are_valid(animation.target_kind, &animation.node_indices))
     }
 
-    pub fn visual_animation_summary(&self) -> FfiVisualAnimationSummary {
+    pub fn visual_animations_share_timing_anchor(&self) -> bool {
         let Some(first) = self.visual_animations.first() else {
-            return FfiVisualAnimationSummary {
-                count: 0,
-                local_time_at_anchor_ms_of_first: 0.0,
-                share_timing_anchor: true,
-                targets_are_valid: true,
-            };
+            return true;
         };
-        FfiVisualAnimationSummary {
-            count: self.visual_animations.len(),
-            local_time_at_anchor_ms_of_first: first.local_time_at_anchor_ms,
-            share_timing_anchor: self.visual_animations.iter().all(|animation| {
-                animation.monotonic_time_at_anchor_ns == first.monotonic_time_at_anchor_ns
-                    && animation.local_time_at_anchor_ms == first.local_time_at_anchor_ms
-            }),
-            targets_are_valid: self.visual_animations_target_valid_nodes(),
-        }
+        self.visual_animations.iter().all(|animation| {
+            animation.monotonic_time_at_anchor_ns == first.monotonic_time_at_anchor_ns
+                && animation.local_time_at_anchor_ms == first.local_time_at_anchor_ms
+        })
     }
 
     /// One flag per spatial node: whether a transform animation moves the node or an ancestor.
@@ -450,11 +440,10 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_reports_the_shared_anchor_and_the_targets() {
+    fn animations_report_whether_they_share_an_anchor_and_target_valid_nodes() {
         let mut tree = VisualContextTree::create(transform_data(FloatMatrix4x4::identity()));
-        assert_eq!(tree.visual_animation_summary().count, 0);
-        assert!(tree.visual_animation_summary().share_timing_anchor);
-        assert!(tree.visual_animation_summary().targets_are_valid);
+        assert!(tree.visual_animations_share_timing_anchor());
+        assert!(tree.visual_animations_target_valid_nodes());
 
         let spatial = tree.append_spatial(
             SpatialData::Transform(transform_data(FloatMatrix4x4::identity())),
@@ -479,11 +468,8 @@ mod tests {
                 ..animation.clone()
             },
         ]);
-        let summary = tree.visual_animation_summary();
-        assert_eq!(summary.count, 2);
-        assert_eq!(summary.local_time_at_anchor_ms_of_first, 20.0);
-        assert!(!summary.share_timing_anchor);
-        assert!(summary.targets_are_valid);
+        assert!(!tree.visual_animations_share_timing_anchor());
+        assert!(tree.visual_animations_target_valid_nodes());
 
         tree.set_visual_animations(vec![VisualAnimation {
             node_indices: vec![spatial.0],
@@ -494,7 +480,7 @@ mod tests {
             ],
             ..animation
         }]);
-        assert!(!tree.visual_animation_summary().targets_are_valid);
+        assert!(!tree.visual_animations_target_valid_nodes());
 
         tree.clear_visual_animations();
         assert!(!tree.has_visual_animations());

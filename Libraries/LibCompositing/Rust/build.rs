@@ -433,7 +433,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiVisualAnimationTargetKind",
         "FfiVisualAnimationTransformOperationKind",
         "FfiCompositorAnimationPublishOutcome",
-        "FfiVisualAnimationSummary",
         "FfiRasterPainter",
         "FfiEasingDescriptor",
         "FfiEasingKind",
