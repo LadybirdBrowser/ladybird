@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherSubtleCrypto = iframe.contentWindow.SubtleCrypto.prototype;
+        iframe.remove();
+
+        const describe = value =>
+            typeof value === "object" && value !== null
+                ? `${Object.prototype.toString.call(value)} from this realm: ${value instanceof Object}`
+                : typeof value;
+
+        const data = new Uint8Array([1, 2, 3]);
+        const hmac = { name: "HMAC", hash: "SHA-256" };
+        const key = await crypto.subtle.importKey("raw", new Uint8Array(32), hmac, true, ["sign", "verify"]);
+        const signature = await crypto.subtle.sign("HMAC", key, data);
+
+        const calls = {
+            digest: ["SHA-256", data],
+            generateKey: [hmac, true, ["sign"]],
+            importKey: ["raw", new Uint8Array(32), hmac, true, ["sign"]],
+            exportKey: ["raw", key],
+            sign: ["HMAC", key, data],
+            verify: ["HMAC", key, signature, data],
+            encrypt: ["HMAC", key, data],
+        };
+
+        for (const [method, args] of Object.entries(calls)) {
+            const promise = otherSubtleCrypto[method].apply(crypto.subtle, args);
+            const settled = await promise.then(
+                value => `fulfilled with ${describe(value)}`,
+                error => `rejected with ${error.name}`
+            );
+            println(`${method}(): promise from this realm: ${promise instanceof Promise}, ${settled}`);
+        }
+
+        done();
+    });
+</script>
