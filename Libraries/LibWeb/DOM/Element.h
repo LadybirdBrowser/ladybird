@@ -928,8 +928,8 @@ public:
     virtual bool needs_preparation_for_style_computation() const { return false; }
 
     // Whether the element holds a style node whose initial features the style engine has not been told yet.
-    bool initial_style_features_pending() const { return m_initial_style_features_pending; }
-    void set_initial_style_features_pending(bool value) { m_initial_style_features_pending = value; }
+    bool initial_style_features_pending() const { return has_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING); }
+    void set_initial_style_features_pending(bool value) { set_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING, value); }
 
     // Unregisters the anchor names this element registered in the tree scope `tree_root` is the root of.
     void unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root);
@@ -1037,7 +1037,6 @@ private:
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
 
-    bool m_initial_style_features_pending : 1 { false };
     bool m_is_being_activated : 1 { false };
     bool m_is_marked_on_focus_within_chain : 1 { false };
     bool m_in_top_layer : 1 { false };

@@ -2860,6 +2860,9 @@ void Document::set_quirks_mode(QuirksMode mode)
     if (m_quirks_mode == mode)
         return;
     m_quirks_mode = mode;
+    // NB: libweb_rust reads the mode as it folds the IDs and classes it tells the style engine of.
+    auto quirks_flag = RustFFI::DOCUMENT_STYLE_IN_QUIRKS_MODE;
+    m_document_core.style_flags = static_cast<u8>(in_quirks_mode() ? (m_document_core.style_flags | quirks_flag) : (m_document_core.style_flags & ~quirks_flag));
 
     // Quirks mode changes how id and class selectors match, so cached query results must not survive it.
     bump_dom_tree_version();
@@ -6758,9 +6761,9 @@ void Document::ensure_style_engine_tracks_tree()
 {
     // A document without a browsing context never updates style, so its tree is not tracked until the style of an
     // element in it is asked for.
-    if (m_style_engine_tracks_tree)
+    if (style_engine_tracks_tree())
         return;
-    m_style_engine_tracks_tree = true;
+    m_document_core.style_engine_host = style_computer().style_engine().host();
     CSS::record_document_tree_tracked(*this);
     for (auto* child = first_child(); child; child = child->next_sibling())
         CSS::record_subtree_connecting(*child);
