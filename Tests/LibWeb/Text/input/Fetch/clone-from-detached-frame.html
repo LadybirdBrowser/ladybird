@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherRequestClone = iframe.contentWindow.Request.prototype.clone;
+        const otherResponseClone = iframe.contentWindow.Response.prototype.clone;
+        iframe.remove();
+
+        const request = otherRequestClone.call(new Request("http://example.com/"));
+        println(`Request clone from this realm: ${request instanceof Request}`);
+        println(`Request clone headers from this realm: ${request.headers instanceof Headers}`);
+
+        const response = otherResponseClone.call(new Response("abc"));
+        println(`Response clone from this realm: ${response instanceof Response}`);
+        println(`Response clone headers from this realm: ${response.headers instanceof Headers}`);
+        println(`Response clone body from this realm: ${response.body instanceof ReadableStream}`);
+    });
+</script>
