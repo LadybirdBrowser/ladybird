@@ -31,7 +31,13 @@
             const reversed = await frameAt(300);
             println(`20ms with the pointer 48px above the origin: ${reversed - closer}`);
             internals.mouseMove(50, 50);
-            println(`back at origin: ${await frameAt(320) - reversed}`);
+            const atOrigin = await frameAt(320);
+            println(`back at origin: ${atOrigin - reversed}`);
+            internals.mouseMove(50, 482);
+            const farther = await frameAt(340);
+            println(`20ms with the pointer 432px below the origin: ${farther - atOrigin}`);
+            internals.mouseMove(50, 596);
+            println(`20ms with the pointer 546px below the origin: ${await frameAt(360) - farther}`);
         } finally {
             internals.setManualRenderingOpportunities(false);
         }
