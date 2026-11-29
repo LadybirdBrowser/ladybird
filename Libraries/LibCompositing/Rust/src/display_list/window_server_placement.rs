@@ -172,6 +172,27 @@ pub(crate) struct RoundedRect {
 }
 
 impl RoundedRect {
+    fn of(rect: FloatRect, corner_radii: CornerRadii, scale_x: f32, scale_y: f32) -> Self {
+        let radii = |corner: CornerRadius| {
+            if !corner.is_present() {
+                return (0.0, 0.0);
+            }
+            (
+                corner.horizontal_radius as f32 * scale_x,
+                corner.vertical_radius as f32 * scale_y,
+            )
+        };
+        Self {
+            rect,
+            horizontal_and_vertical_radii_clockwise_from_top_left: [
+                radii(corner_radii.top_left),
+                radii(corner_radii.top_right),
+                radii(corner_radii.bottom_right),
+                radii(corner_radii.bottom_left),
+            ],
+        }
+    }
+
     /// The boxes that the rounded corners curve within, empty for a corner that is not rounded.
     fn corner_boxes(&self) -> [FloatRect; 4] {
         let rect = self.rect;
@@ -237,22 +258,7 @@ fn clip_leaves_content_whole(
     if mode != ClipMode::Intersect || !rect.contains_rect(content_rect) {
         return false;
     }
-    let radii = |corner: CornerRadius| {
-        if !corner.is_present() {
-            return (0.0, 0.0);
-        }
-        (corner.horizontal_radius as f32, corner.vertical_radius as f32)
-    };
-    let rounded_rect = RoundedRect {
-        rect,
-        horizontal_and_vertical_radii_clockwise_from_top_left: [
-            radii(corner_radii.top_left),
-            radii(corner_radii.top_right),
-            radii(corner_radii.bottom_right),
-            radii(corner_radii.bottom_left),
-        ],
-    };
-    !rounded_rect.rounded_corner_reaches_into(content_rect)
+    !RoundedRect::of(rect, corner_radii, 1.0, 1.0).rounded_corner_reaches_into(content_rect)
 }
 
 /// The matrix from a space that a clip is in to the viewport, where the window server can clip in that space: one
@@ -298,33 +304,17 @@ impl ClipsInViewport {
             return Ok(());
         }
         let (scale_x, scale_y) = (elements[0][0], elements[1][1]);
-        let radii_scaled_into_viewport = |corner: CornerRadius| {
-            if !corner.is_present() {
-                return (0.0, 0.0);
-            }
-            (
-                corner.horizontal_radius as f32 * scale_x.abs(),
-                corner.vertical_radius as f32 * scale_y.abs(),
-            )
-        };
-        let mut radii = [
-            radii_scaled_into_viewport(corner_radii.top_left),
-            radii_scaled_into_viewport(corner_radii.top_right),
-            radii_scaled_into_viewport(corner_radii.bottom_right),
-            radii_scaled_into_viewport(corner_radii.bottom_left),
-        ];
+        let mut rounded_clip = RoundedRect::of(rect_in_viewport, corner_radii, scale_x.abs(), scale_y.abs());
+        let radii = &mut rounded_clip.horizontal_and_vertical_radii_clockwise_from_top_left;
         let mirrors_left_and_right = scale_x < 0.0;
         if mirrors_left_and_right {
-            radii = [radii[1], radii[0], radii[3], radii[2]];
+            *radii = [radii[1], radii[0], radii[3], radii[2]];
         }
         let mirrors_top_and_bottom = scale_y < 0.0;
         if mirrors_top_and_bottom {
-            radii = [radii[3], radii[2], radii[1], radii[0]];
+            *radii = [radii[3], radii[2], radii[1], radii[0]];
         }
-        self.rounded_clips.push(RoundedRect {
-            rect: rect_in_viewport,
-            horizontal_and_vertical_radii_clockwise_from_top_left: radii,
-        });
+        self.rounded_clips.push(rounded_clip);
         Ok(())
     }
 

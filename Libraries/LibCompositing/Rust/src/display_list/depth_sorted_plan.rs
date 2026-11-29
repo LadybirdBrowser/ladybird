@@ -35,21 +35,10 @@ struct RunSpanPlacement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum DepthSortedReplayStepKind {
-    RunSpan,
-    PushPlaneClip,
+pub enum DepthSortedReplayStep {
+    RunSpan { first_run: u32, run_count: u32 },
+    PushPlaneClip { vertex_offset: u32, vertex_count: u32 },
     PopPlaneClip,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct DepthSortedReplayStep {
-    pub kind: DepthSortedReplayStepKind,
-    pub first_run: u32,
-    pub run_count: u32,
-    pub vertex_offset: u32,
-    pub vertex_count: u32,
 }
 
 pub struct DepthSortedReplayPlan {
@@ -66,46 +55,16 @@ struct DepthSortedPlanBuilder<'a> {
 }
 
 impl DepthSortedPlanBuilder<'_> {
-    fn append_run_span(&mut self, run_span: &PlaneRunSpan) {
-        self.steps.push(DepthSortedReplayStep {
-            kind: DepthSortedReplayStepKind::RunSpan,
-            first_run: run_span.first_run,
-            run_count: run_span.run_count,
-            vertex_offset: 0,
-            vertex_count: 0,
-        });
-    }
-
-    fn append_plane_clip(&mut self, vertices: Vec<FloatVector3>) {
-        let vertex_offset = self.vertices.len() as u32;
-        let vertex_count = vertices.len() as u32;
-        self.vertices.extend(vertices);
-        self.steps.push(DepthSortedReplayStep {
-            kind: DepthSortedReplayStepKind::PushPlaneClip,
-            first_run: 0,
-            run_count: 0,
-            vertex_offset,
-            vertex_count,
-        });
-    }
-
-    fn append_pop_plane_clip(&mut self) {
-        self.steps.push(DepthSortedReplayStep {
-            kind: DepthSortedReplayStepKind::PopPlaneClip,
-            first_run: 0,
-            run_count: 0,
-            vertex_offset: 0,
-            vertex_count: 0,
-        });
-    }
-
     fn emit_run_spans(&mut self, run_spans: &[PlaneRunSpan], enclosing_context: SpatialNodeIndex) {
         let mut index = 0;
         while index < run_spans.len() {
             let child_context =
                 place_run_span_within(&run_spans[index], enclosing_context, self.contexts).child_context;
             if child_context == NO_SORTING_CONTEXT {
-                self.append_run_span(&run_spans[index]);
+                self.steps.push(DepthSortedReplayStep::RunSpan {
+                    first_run: run_spans[index].first_run,
+                    run_count: run_spans[index].run_count,
+                });
                 index += 1;
                 continue;
             }
@@ -213,9 +172,13 @@ impl DepthSortedPlanBuilder<'_> {
                 if clip_vertices.len() < 3 {
                     continue;
                 }
-                self.append_plane_clip(clip_vertices);
+                self.steps.push(DepthSortedReplayStep::PushPlaneClip {
+                    vertex_offset: self.vertices.len() as u32,
+                    vertex_count: clip_vertices.len() as u32,
+                });
+                self.vertices.extend(clip_vertices);
                 self.emit_run_spans(&run_spans[unit.begin..unit.end], sorting_context);
-                self.append_pop_plane_clip();
+                self.steps.push(DepthSortedReplayStep::PopPlaneClip);
             } else {
                 self.emit_run_spans(&run_spans[unit.begin..unit.end], sorting_context);
             }
@@ -497,20 +460,50 @@ mod tests {
         }
     }
 
-    fn identity_inputs(node_count: usize) -> (Vec<FloatMatrix4x4>, Vec<SpatialNodeIndex>, Vec<bool>) {
-        (
-            vec![FloatMatrix4x4::identity(); node_count],
-            (0..node_count).map(|index| SpatialNodeIndex(index as u32)).collect(),
-            vec![false; node_count],
+    fn plan_of(spatial_nodes: &[u32], contexts: &SortingContexts, palette: &[FloatMatrix4x4]) -> DepthSortedReplayPlan {
+        let command_runs: Vec<DisplayListCommandRun> =
+            spatial_nodes.iter().map(|&spatial| command_run(spatial)).collect();
+        let draw_space: Vec<SpatialNodeIndex> =
+            (0..palette.len()).map(|index| SpatialNodeIndex(index as u32)).collect();
+        build_depth_sorted_replay_plan(
+            &command_runs,
+            contexts,
+            palette,
+            &leaf_to_context_palette(contexts, palette),
+            &draw_space,
+            &vec![false; palette.len()],
+            &TreeCullingScratch::default(),
         )
     }
 
     fn run_spans(plan: &DepthSortedReplayPlan) -> Vec<(u32, u32)> {
         plan.steps
             .iter()
-            .filter(|step| step.kind == DepthSortedReplayStepKind::RunSpan)
-            .map(|step| (step.first_run, step.run_count))
+            .filter_map(|step| match *step {
+                DepthSortedReplayStep::RunSpan { first_run, run_count } => Some((first_run, run_count)),
+                _ => None,
+            })
             .collect()
+    }
+
+    fn plane_clip_vertex_ranges_and_pop_count(plan: &DepthSortedReplayPlan) -> (Vec<(u32, u32)>, usize) {
+        let vertex_ranges = plan
+            .steps
+            .iter()
+            .filter_map(|step| match *step {
+                DepthSortedReplayStep::PushPlaneClip {
+                    vertex_offset,
+                    vertex_count,
+                } => Some((vertex_offset, vertex_count)),
+                _ => None,
+            })
+            .collect();
+        let pop_count = plan
+            .steps
+            .iter()
+            .filter(|step| **step == DepthSortedReplayStep::PopPlaneClip)
+            .count();
+        (vertex_ranges, pop_count)
     }
 
     fn rotate_y(radians: f32) -> FloatMatrix4x4 {
@@ -529,17 +522,8 @@ mod tests {
     #[test]
     fn runs_outside_sorting_contexts_pass_through_in_merged_record_order() {
         let contexts = sorting_contexts(&[0, 0, 1], &[None, None, Some(1)]);
-        let command_runs = [command_run(0), command_run(0)];
-        let (palette, draw_space, backface_culled) = identity_inputs(3);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
+        let palette = vec![FloatMatrix4x4::identity(); 3];
+        let plan = plan_of(&[0, 0], &contexts, &palette);
         assert_eq!(run_spans(&plan), vec![(0, 2)]);
         assert!(plan.vertices.is_empty());
     }
@@ -547,89 +531,44 @@ mod tests {
     #[test]
     fn parallel_planes_emit_back_to_front_regardless_of_record_order() {
         let contexts = sorting_contexts(&[0, 0, 1, 1], &[None, None, Some(1), Some(1)]);
-        let command_runs = [command_run(2), command_run(3)];
-        let (mut palette, draw_space, backface_culled) = identity_inputs(4);
+        let mut palette = vec![FloatMatrix4x4::identity(); 4];
         palette[2] = translation_matrix(0.0, 0.0, 100.0);
         palette[3] = translation_matrix(0.0, 0.0, -100.0);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
+        let plan = plan_of(&[2, 3], &contexts, &palette);
         assert_eq!(run_spans(&plan), vec![(1, 1), (0, 1)]);
         assert!(
             plan.steps
                 .iter()
-                .all(|step| step.kind == DepthSortedReplayStepKind::RunSpan)
+                .all(|step| matches!(step, DepthSortedReplayStep::RunSpan { .. }))
         );
     }
 
     #[test]
     fn intersecting_planes_emit_clips_for_split_pieces() {
         let contexts = sorting_contexts(&[0, 0, 1, 1], &[None, None, Some(1), Some(1)]);
-        let command_runs = [command_run(2), command_run(3)];
-        let (mut palette, draw_space, backface_culled) = identity_inputs(4);
+        let mut palette = vec![FloatMatrix4x4::identity(); 4];
         palette[3] = rotate_y(std::f32::consts::FRAC_PI_4);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
-        let push_steps: Vec<_> = plan
-            .steps
-            .iter()
-            .filter(|step| step.kind == DepthSortedReplayStepKind::PushPlaneClip)
-            .collect();
-        let pop_count = plan
-            .steps
-            .iter()
-            .filter(|step| step.kind == DepthSortedReplayStepKind::PopPlaneClip)
-            .count();
-        assert!(!push_steps.is_empty());
-        assert_eq!(push_steps.len(), pop_count);
-        assert!(push_steps.iter().all(|step| {
-            step.vertex_count >= 3 && step.vertex_offset as usize + step.vertex_count as usize <= plan.vertices.len()
+        let plan = plan_of(&[2, 3], &contexts, &palette);
+        let (plane_clips, pop_count) = plane_clip_vertex_ranges_and_pop_count(&plan);
+        assert!(!plane_clips.is_empty());
+        assert_eq!(plane_clips.len(), pop_count);
+        assert!(plane_clips.iter().all(|&(vertex_offset, vertex_count)| {
+            vertex_count >= 3 && vertex_offset as usize + vertex_count as usize <= plan.vertices.len()
         }));
     }
 
     #[test]
     fn a_plane_crossing_the_eye_plane_emits_a_clip_without_splitting() {
         let contexts = sorting_contexts(&[0, 0, 1], &[None, None, Some(1)]);
-        let command_runs = [command_run(2)];
-        let (mut palette, draw_space, backface_culled) = identity_inputs(3);
+        let mut palette = vec![FloatMatrix4x4::identity(); 3];
         let mut perspective = FloatMatrix4x4::identity();
         perspective.elements[3][2] = -0.0025;
         palette[1] = perspective;
         palette[2] =
             perspective.multiplied(rotate_y(std::f32::consts::FRAC_PI_2).multiplied(scale_matrix(100.0, 100.0, 100.0)));
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
-        let push_count = plan
-            .steps
-            .iter()
-            .filter(|step| step.kind == DepthSortedReplayStepKind::PushPlaneClip)
-            .count();
-        let pop_count = plan
-            .steps
-            .iter()
-            .filter(|step| step.kind == DepthSortedReplayStepKind::PopPlaneClip)
-            .count();
-        assert_eq!(push_count, 1);
+        let plan = plan_of(&[2], &contexts, &palette);
+        let (plane_clips, pop_count) = plane_clip_vertex_ranges_and_pop_count(&plan);
+        assert_eq!(plane_clips.len(), 1);
         assert_eq!(pop_count, 1);
         assert_eq!(run_spans(&plan), vec![(0, 1)]);
     }
@@ -637,40 +576,22 @@ mod tests {
     #[test]
     fn a_singular_leaf_palette_forces_recorded_order_without_clips() {
         let contexts = sorting_contexts(&[0, 0, 1, 2, 1], &[None, None, Some(1), None, Some(1)]);
-        let command_runs = [command_run(3), command_run(4)];
-        let (mut palette, draw_space, backface_culled) = identity_inputs(5);
+        let mut palette = vec![FloatMatrix4x4::identity(); 5];
         palette[2] = scale_matrix(0.0, 1.0, 1.0);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
+        let plan = plan_of(&[3, 4], &contexts, &palette);
         assert_eq!(run_spans(&plan), vec![(0, 1), (1, 1)]);
         assert!(
             plan.steps
                 .iter()
-                .all(|step| step.kind == DepthSortedReplayStepKind::RunSpan)
+                .all(|step| matches!(step, DepthSortedReplayStep::RunSpan { .. }))
         );
     }
 
     #[test]
     fn coplanar_runs_keep_recorded_relative_order() {
         let contexts = sorting_contexts(&[0, 0, 1, 1], &[None, None, Some(1), Some(1)]);
-        let command_runs = [command_run(3), command_run(2)];
-        let (palette, draw_space, backface_culled) = identity_inputs(4);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
+        let palette = vec![FloatMatrix4x4::identity(); 4];
+        let plan = plan_of(&[3, 2], &contexts, &palette);
         assert_eq!(run_spans(&plan), vec![(0, 1), (1, 1)]);
     }
 
@@ -680,22 +601,13 @@ mod tests {
             &[0, 0, 1, 2, 3, 3, 1],
             &[None, None, Some(1), None, Some(3), Some(3), Some(1)],
         );
-        let command_runs = [command_run(5), command_run(4), command_run(6)];
-        let (mut palette, draw_space, backface_culled) = identity_inputs(7);
+        let mut palette = vec![FloatMatrix4x4::identity(); 7];
         palette[2] = translation_matrix(0.0, 0.0, 100.0);
         palette[3] = translation_matrix(0.0, 0.0, 100.0);
         palette[4] = translation_matrix(0.0, 0.0, 90.0);
         palette[5] = translation_matrix(0.0, 0.0, 110.0);
         palette[6] = translation_matrix(0.0, 0.0, -100.0);
-        let plan = build_depth_sorted_replay_plan(
-            &command_runs,
-            &contexts,
-            &palette,
-            &leaf_to_context_palette(&contexts, &palette),
-            &draw_space,
-            &backface_culled,
-            &TreeCullingScratch::default(),
-        );
+        let plan = plan_of(&[5, 4, 6], &contexts, &palette);
         assert_eq!(run_spans(&plan), vec![(2, 1), (1, 1), (0, 1)]);
     }
 }

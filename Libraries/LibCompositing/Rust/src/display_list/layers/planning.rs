@@ -33,7 +33,7 @@ use crate::display_list::builder::{
 use crate::display_list::commands::{ClipNodeIndex, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
-    filter_read_reach_in_device_pixels,
+    filter_read_reach_in_device_pixels, nearest_effects_at_or_above_where,
 };
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, CompositeClip, FiltersAndClipsOfList, RasterSpace, RasterSpaceAnchorKind,
@@ -57,7 +57,10 @@ mod lines_of_plan;
 mod placement_tables;
 mod raster_spaces_for_placing;
 
-use placement_tables::{PlacementTables, RunsReachingOutsideTheirContext, lowest_common_ancestor_space};
+use placement_tables::{
+    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, lowest_common_ancestor_space,
+    spaces_of_runs_by_effect_index,
+};
 use raster_spaces_for_placing::{
     RasterSpaceAnchorsOfTree, RasterSpaceGeometryForPlacing, RasterSpacesForPlacing, rect_swept_over_translations,
     spaces_with_geometries,
@@ -392,14 +395,6 @@ fn effects_of_marked_runs(
     marked_by_effect_index
 }
 
-// Per effect node, whether it is or holds the effect of a run sorted by depth, of a record that blends with what is
-// below it, or an effect that reads what is below it.
-struct WhatEffectsHold {
-    run_sorted_by_depth_by_effect_index: Vec<bool>,
-    records_blending_with_what_is_below_them_by_effect_index: Vec<bool>,
-    effect_reading_what_is_below_it_by_effect_index: Vec<bool>,
-}
-
 // Why each effect is composited whatever its layers hold, and the effects that are, in the order they became so.
 struct WhyEffectsAreCompositedRegardlessOfLayerContent {
     why_by_effect_index: Vec<Option<WhyEffectIsComposited>>,
@@ -549,6 +544,10 @@ struct ListBeingPlaced<'a> {
     first_run_index_by_effect_index: Vec<usize>,
     effects_in_paint_order_with_outer_before_inner: Vec<EffectNodeIndex>,
     runs_reaching_outside: RunsReachingOutsideTheirContext,
+    /// Per effect node, whether it is or holds the effect of a run sorted by depth, and of a record that blends with what
+    /// is below it.
+    effect_holds_run_sorted_by_depth_by_effect_index: Vec<bool>,
+    effect_holds_records_blending_with_what_is_below_them_by_effect_index: Vec<bool>,
     /// Empty where no effect holds content of several spaces.
     effect_holds_content_of_several_spaces_by_effect_index: Vec<bool>,
 }
@@ -633,10 +632,26 @@ impl<'a> ListBeingPlaced<'a> {
             effects_in_paint_order_with_outer_before_inner
                 .extend(newly_reached_effects_inner_to_outer.into_iter().rev());
         }
+        let run_groups = list.run_groups(tree);
+        let mut runs_holding_records_blending_with_what_is_below_them = vec![false; list.run_count()];
+        for record in &list.summary().destination_blending_records {
+            runs_holding_records_blending_with_what_is_below_them[record.run_index as usize] = true;
+        }
+        let mut marks = [
+            effects_of_marked_runs(list, tree, |run_index| run_groups.run_is_sorted_by_depth(run_index)),
+            effects_of_marked_runs(list, tree, |run_index| {
+                runs_holding_records_blending_with_what_is_below_them[run_index]
+            }),
+        ];
+        mark_effects_around_marked_effects(tree, &mut marks);
+        let [
+            effect_holds_run_sorted_by_depth_by_effect_index,
+            effect_holds_records_blending_with_what_is_below_them_by_effect_index,
+        ] = marks;
         let mut placing = Self {
             tree,
             list,
-            run_groups: list.run_groups(tree),
+            run_groups,
             tables,
             geometries,
             nesting_of_live_effects,
@@ -648,6 +663,8 @@ impl<'a> ListBeingPlaced<'a> {
             first_run_index_by_effect_index,
             effects_in_paint_order_with_outer_before_inner,
             runs_reaching_outside: RunsReachingOutsideTheirContext::new(list),
+            effect_holds_run_sorted_by_depth_by_effect_index,
+            effect_holds_records_blending_with_what_is_below_them_by_effect_index,
             effect_holds_content_of_several_spaces_by_effect_index: Vec::new(),
         };
         placing.note_effects_holding_content_of_several_spaces();
@@ -668,20 +685,6 @@ impl<'a> ListBeingPlaced<'a> {
     // what is below it or that content inside it reads, as what each reads is told in the space of its run group.
     fn note_effects_holding_content_of_several_spaces(&mut self) {
         let (tree, list) = (self.tree, self.list);
-        let holds_runs_of_kind = |marks_run: &dyn Fn(usize) -> bool| {
-            let mut marks = [effects_of_marked_runs(list, tree, marks_run)];
-            mark_effects_around_marked_effects(tree, &mut marks);
-            let [marked_by_effect_index] = marks;
-            marked_by_effect_index
-        };
-        let mut runs_holding_records_blending_with_what_is_below_them = vec![false; list.run_count()];
-        for record in &list.summary().destination_blending_records {
-            runs_holding_records_blending_with_what_is_below_them[record.run_index as usize] = true;
-        }
-        let holds_records_blending_with_what_is_below_them =
-            holds_runs_of_kind(&|run_index| runs_holding_records_blending_with_what_is_below_them[run_index]);
-        let holds_runs_sorted_by_depth =
-            holds_runs_of_kind(&|run_index| self.run_groups.run_is_sorted_by_depth(run_index));
         let groups_runs = |effect: EffectNodeIndex| {
             tree.effect_nodes[effect.0 as usize].data.pushes_layer() && tree.root_isolation_effect != Some(effect)
         };
@@ -704,8 +707,8 @@ impl<'a> ListBeingPlaced<'a> {
                 && self
                     .why_compositor_cannot_composite_effect_or_effects_around(effect)
                     .is_none()
-                && !holds_records_blending_with_what_is_below_them[index]
-                && !holds_runs_sorted_by_depth[index];
+                && !self.effect_holds_records_blending_with_what_is_below_them_by_effect_index[index]
+                && !self.effect_holds_run_sorted_by_depth_by_effect_index[index];
         });
         if !may_hold_content_of_several_spaces.contains(&true) {
             return;
@@ -714,12 +717,6 @@ impl<'a> ListBeingPlaced<'a> {
         // Where an effect is composited around its content, the content can go into spaces deeper than the effect's.
         self.tables
             .note_effects_composited_around_content_of_several_spaces(may_hold_content_of_several_spaces.clone());
-        #[derive(Clone, Copy, PartialEq)]
-        enum SpacesOfRuns {
-            NoRun,
-            All(RasterSpaceIndex),
-            Several,
-        }
         let spaces = self.tables.spaces();
         // A space whose anchor the compositor animates may yet hold nothing, as when nothing bounds where its content
         // moves, and its content then goes into the space around it.
@@ -729,24 +726,12 @@ impl<'a> ListBeingPlaced<'a> {
             }
             space
         };
-        let mut spaces_of_runs_by_effect_index = vec![SpacesOfRuns::NoRun; tree.effect_nodes.len()];
-        for run_index in 0..list.run_count() {
-            let run = list.run(run_index);
-            let mut effect = run.context.effect;
-            let space_of_run = nearest_space_at_or_around_whose_anchor_compositor_does_not_animate(
+        let spaces_of_runs_by_effect_index = spaces_of_runs_by_effect_index(tree, list, |run_index| {
+            nearest_space_at_or_around_whose_anchor_compositor_does_not_animate(
                 self.runs_reaching_outside
-                    .deepest_space_of_run(tree, &self.tables, run_index, run),
-            );
-            while !effect.is_none() {
-                let spaces_of_runs = &mut spaces_of_runs_by_effect_index[effect.0 as usize];
-                *spaces_of_runs = match *spaces_of_runs {
-                    SpacesOfRuns::NoRun => SpacesOfRuns::All(space_of_run),
-                    SpacesOfRuns::All(space) if space == space_of_run => SpacesOfRuns::All(space),
-                    _ => SpacesOfRuns::Several,
-                };
-                effect = tree.effect_nodes[effect.0 as usize].parent;
-            }
-        }
+                    .deepest_space_of_run(tree, &self.tables, run_index, list.run(run_index)),
+            )
+        });
         let mut holds_content_of_several_spaces = vec![false; tree.effect_nodes.len()];
         tree.visit_effect_nodes_parents_first(|index| {
             let parent = tree.effect_nodes[index].parent;
@@ -1013,22 +998,12 @@ impl<'a> ListBeingPlaced<'a> {
     // Per effect node, the innermost effect at or around it that holds content of several spaces, or none. Empty where
     // no effect holds content of several spaces.
     fn innermost_effect_holding_content_of_several_spaces_at_or_around_by_effect_index(&self) -> Vec<EffectNodeIndex> {
-        let tree = self.tree;
         if self.effect_holds_content_of_several_spaces_by_effect_index.is_empty() {
             return Vec::new();
         }
-        let mut innermost_by_effect_index = vec![EffectNodeIndex::NONE; tree.effect_nodes.len()];
-        tree.visit_effect_nodes_parents_first(|index| {
-            let parent = tree.effect_nodes[index].parent;
-            innermost_by_effect_index[index] = if self.effect_holds_content_of_several_spaces_by_effect_index[index] {
-                EffectNodeIndex(index as u32)
-            } else if parent.is_none() {
-                EffectNodeIndex::NONE
-            } else {
-                innermost_by_effect_index[parent.0 as usize]
-            };
-        });
-        innermost_by_effect_index
+        nearest_effects_at_or_above_where(self.tree, |effect, _| {
+            self.effect_holds_content_of_several_spaces_by_effect_index[effect.0 as usize]
+        })
     }
 
     // The node of each effect that holds content of several spaces is in the lowest space that holds the run groups of
@@ -1454,39 +1429,17 @@ impl<'a> ListBeingPlaced<'a> {
             later_backdrop_readers_once_worked_out
                 .get_or_init(|| self.backdrop_readers_an_animation_may_cut(runs, placed_media))
         };
-        let what_effects_hold_once_worked_out = std::cell::OnceCell::new();
-        let what_effects_hold = || {
-            what_effects_hold_once_worked_out.get_or_init(|| {
-                let mut runs_holding_records_blending_with_what_is_below_them = vec![false; list.run_count()];
-                for record in &list.summary().destination_blending_records {
-                    runs_holding_records_blending_with_what_is_below_them[record.run_index as usize] = true;
-                }
-                let mut effect_reads_what_is_below_it_by_effect_index = vec![false; tree.effect_nodes.len()];
+        let holds_effect_reading_what_is_below_it_once_worked_out = std::cell::OnceCell::new();
+        let holds_effect_reading_what_is_below_it = |effect: EffectNodeIndex| {
+            holds_effect_reading_what_is_below_it_once_worked_out.get_or_init(|| {
+                let mut marks = [vec![false; tree.effect_nodes.len()]];
                 for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-                    effect_reads_what_is_below_it_by_effect_index[effect.0 as usize] =
-                        effect_reads_what_is_below_it(effect);
+                    marks[0][effect.0 as usize] = effect_reads_what_is_below_it(effect);
                 }
-                let mut marks = [
-                    effects_of_marked_runs(list, tree, |run_index| {
-                        self.run_groups.run_is_sorted_by_depth(run_index)
-                    }),
-                    effects_of_marked_runs(list, tree, |run_index| {
-                        runs_holding_records_blending_with_what_is_below_them[run_index]
-                    }),
-                    effect_reads_what_is_below_it_by_effect_index,
-                ];
                 mark_effects_around_marked_effects(tree, &mut marks);
-                let [
-                    run_sorted_by_depth_by_effect_index,
-                    records_blending_with_what_is_below_them_by_effect_index,
-                    effect_reading_what_is_below_it_by_effect_index,
-                ] = marks;
-                WhatEffectsHold {
-                    run_sorted_by_depth_by_effect_index,
-                    records_blending_with_what_is_below_them_by_effect_index,
-                    effect_reading_what_is_below_it_by_effect_index,
-                }
-            })
+                let [holds_by_effect_index] = marks;
+                holds_by_effect_index
+            })[effect.0 as usize]
         };
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
             if !tree.effect_opacity_or_filter_is_animated(effect) {
@@ -1506,14 +1459,13 @@ impl<'a> ListBeingPlaced<'a> {
                 if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(effect) {
                     return Some(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
                 }
-                let what_effects_hold = what_effects_hold();
-                if what_effects_hold.run_sorted_by_depth_by_effect_index[effect.0 as usize] {
+                if self.effect_holds_run_sorted_by_depth_by_effect_index[effect.0 as usize] {
                     return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
                 }
-                if what_effects_hold.records_blending_with_what_is_below_them_by_effect_index[effect.0 as usize] {
+                if self.effect_holds_records_blending_with_what_is_below_them_by_effect_index[effect.0 as usize] {
                     return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
                 }
-                if what_effects_hold.effect_reading_what_is_below_it_by_effect_index[effect.0 as usize] {
+                if holds_effect_reading_what_is_below_it(effect) {
                     return Some(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
                 }
                 if canvas_or_video_painted_before_can_show_under(

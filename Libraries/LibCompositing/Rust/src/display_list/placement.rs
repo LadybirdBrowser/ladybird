@@ -278,10 +278,6 @@ impl<T: Copy> ValuesFoldedDownSpatialChains<T> {
 
 /// Per spatial node, whether where it lands can change while the list and the tree's structure stay: it is under a
 /// sticky box, an anchor scroll shift or a transform the compositor animates.
-pub fn spatial_nodes_that_move_on_their_own(tree: &VisualContextTree) -> Vec<bool> {
-    spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, None)
-}
-
 pub(crate) fn spatial_nodes_that_move_on_their_own_relative_to_spaces_at(
     tree: &VisualContextTree,
     anchors: Option<&[SpatialNodeIndex]>,
@@ -541,10 +537,8 @@ fn scrollers_to_give_spaces_parents_first(
 /// scrollers that can be held at a sticky edge, held or not, so that a box that starts or stops being held moves its
 /// space rather than changing the spaces. Each kind goes shallowest first and then in tree order up to as many as it
 /// may have.
-pub fn raster_space_anchors(
-    tree: &VisualContextTree,
-    spatial_nodes_that_move_on_their_own: &[bool],
-) -> Vec<SpatialNodeIndex> {
+pub fn raster_space_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIndex> {
+    let spatial_nodes_that_move_on_their_own = &spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, None);
     let mut depths_below_viewport = DepthsBelowViewportOnWholeDevicePixels::new(spatial_nodes_that_move_on_their_own);
     let candidate_scrollers: Vec<ScrollerThatCanHaveSpace> = tree
         .compositor_scroll_table()

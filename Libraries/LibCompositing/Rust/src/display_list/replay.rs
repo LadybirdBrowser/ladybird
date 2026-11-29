@@ -14,7 +14,7 @@ use crate::display_list::commands::{
     FillRect, FillRectWithRoundedCorners, InlineClipKind, OptionalFloatRect, PaintCaret, PaintScrollBar,
     PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
 };
-use crate::display_list::depth_sorted_plan::{DepthSortedReplayStepKind, build_depth_sorted_replay_plan};
+use crate::display_list::depth_sorted_plan::{DepthSortedReplayStep, build_depth_sorted_replay_plan};
 use crate::display_list::effect_clip_plan::EffectClipPlan;
 use crate::display_list::effect_geometry::{
     EffectGeometry, Extent, compute_effect_geometry, nearest_effects_at_or_above_where,
@@ -1547,15 +1547,18 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                 &self.world.backface_culled,
                 &self.culling,
             );
-            for step in &depth_sorted_plan.steps {
-                match step.kind {
-                    DepthSortedReplayStepKind::RunSpan => {
-                        let first_run_index = step.first_run as usize;
-                        for run_index in first_run_index..first_run_index + step.run_count as usize {
+            for &step in &depth_sorted_plan.steps {
+                match step {
+                    DepthSortedReplayStep::RunSpan { first_run, run_count } => {
+                        let first_run_index = first_run as usize;
+                        for run_index in first_run_index..first_run_index + run_count as usize {
                             self.execute_selected_records_of_run(run_index);
                         }
                     }
-                    DepthSortedReplayStepKind::PushPlaneClip => {
+                    DepthSortedReplayStep::PushPlaneClip {
+                        vertex_offset,
+                        vertex_count,
+                    } => {
                         // The root isolation effect is the root of the effect tree under no clip, so the plane clip
                         // sits right above it.
                         if let Some(root_isolation_effect) = root_isolation_effect {
@@ -1569,13 +1572,13 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                             );
                         }
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
-                        let vertex_offset = step.vertex_offset as usize;
+                        let vertex_offset = vertex_offset as usize;
                         self.painter.push_device_space_plane_clip(
-                            &depth_sorted_plan.vertices[vertex_offset..vertex_offset + step.vertex_count as usize],
+                            &depth_sorted_plan.vertices[vertex_offset..vertex_offset + vertex_count as usize],
                         );
                         self.draw_space_of_canvas_matrix = None;
                     }
-                    DepthSortedReplayStepKind::PopPlaneClip => {
+                    DepthSortedReplayStep::PopPlaneClip => {
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
                         self.painter.pop();
                         self.draw_space_of_canvas_matrix = None;

@@ -24,11 +24,11 @@ use crate::display_list::effect_geometry::{
     LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, filter_may_spread_at_some_sample,
 };
 pub use crate::display_list::placement::{
-    CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RunGroupIndex, raster_space_anchors,
+    CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RunGroupIndex,
 };
 use crate::display_list::placement::{
     EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_RASTER_SPACE_COUNT, enclosing_int_rect_within_extent_limit,
-    space_and_ancestors_below_viewport, spatial_nodes_that_move_on_their_own,
+    space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
@@ -1506,39 +1506,29 @@ impl LayerStack {
         shown_by_window_server
     }
 
-    /// Works out where the window server can show the content of each canvas and video layer under `scroll_offsets`,
-    /// and which layers it shows where it can show every canvas and video it has a placement for.
+    /// Works out where the most capable window server, one that shows tiles and filters what is below layers, can
+    /// show the content of each canvas and video layer under `scroll_offsets`, and which layers it shows where it can
+    /// show every canvas and video it has a placement for. A dump tells this whichever window server shows the page, if
+    /// any does, so that it reads the same on every platform.
     pub fn window_server_presentation_of_media(
         &self,
         list: &DisplayListStorage,
         tree: &VisualContextTree,
         scroll_offsets: &[FloatPoint],
         viewport_rect: IntRect,
-        window_server_compositing: WindowServerCompositing,
     ) -> WindowServerPresentationOfMedia {
-        let world_of_frame = std::cell::OnceCell::new();
-        let placements = self.window_server_placements_of_media(
-            list,
-            tree,
-            || {
-                world_of_frame
-                    .get_or_init(|| WorldTransforms::new(tree, scroll_offsets, Some(FloatMatrix4x4::identity())))
-            },
-            viewport_rect,
-        );
-        let placements_of_effects = if window_server_compositing.shows_tiles_of_painted_layers {
-            self.window_server_placements_of_composited_effects(
-                list,
-                tree,
-                || {
-                    world_of_frame
-                        .get_or_init(|| WorldTransforms::new(tree, scroll_offsets, Some(FloatMatrix4x4::identity())))
-                },
-                window_server_compositing,
-            )
-        } else {
-            WindowServerPlacementsOfEffects::default()
+        let window_server_compositing = WindowServerCompositing {
+            shows_tiles_of_painted_layers: true,
+            filters_what_is_below_layers: true,
         };
+        let world_of_frame_once = std::cell::OnceCell::new();
+        let world_of_frame = || {
+            world_of_frame_once
+                .get_or_init(|| WorldTransforms::new(tree, scroll_offsets, Some(FloatMatrix4x4::identity())))
+        };
+        let placements = self.window_server_placements_of_media(list, tree, world_of_frame, viewport_rect);
+        let placements_of_effects =
+            self.window_server_placements_of_composited_effects(list, tree, world_of_frame, window_server_compositing);
         let composite_offsets = self.composite_offsets(scroll_offsets);
         let mut presentation = WindowServerPresentationOfMedia {
             placements,
@@ -1770,8 +1760,4 @@ impl LayeringObstacles {
             sorts_planes_by_depth: tree.may_sort_planes_by_depth(),
         }
     }
-}
-
-fn anchors_of_layer_plans(tree: &VisualContextTree) -> Vec<SpatialNodeIndex> {
-    raster_space_anchors(tree, &spatial_nodes_that_move_on_their_own(tree))
 }
