@@ -16,5 +16,7 @@ namespace Web::WebRTC {
 Optional<RTCRtpCapabilities> capabilities_for_sending(Utf16View kind);
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpreceiver-getcapabilities
 Optional<RTCRtpCapabilities> capabilities_for_receiving(Utf16View kind);
+// https://w3c.github.io/webrtc-pc/#dfn-codec-dictionary-match
+bool codec_dictionary_match(RTCRtpCodec const& first, RTCRtpCodec const& second);
 
 }

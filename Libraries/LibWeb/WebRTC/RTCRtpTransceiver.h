@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibWeb/Bindings/MediaStreamTrack.h>
+#include <LibWeb/Bindings/RTCRtpSender.h>
 #include <LibWeb/Bindings/RTCRtpTransceiver.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -47,6 +48,8 @@ public:
     void set_receptive(bool v) { m_receptive = v; }
 
     WebIDL::ExceptionOr<void> stop_method();
+    WebIDL::ExceptionOr<void> set_codec_preferences(Vector<Bindings::RTCRtpCodec>);
+    Vector<Bindings::RTCRtpCodec> const& preferred_codecs() const { return m_preferred_codecs; }
 
     void stop_sending_and_receiving(bool disappear = false);
     void stop(bool disappear = false);
@@ -73,6 +76,8 @@ private:
     bool m_stopped { false };
     // [[Receptive]]
     bool m_receptive { false };
+    // [[PreferredCodecs]]
+    Vector<Bindings::RTCRtpCodec> m_preferred_codecs;
 
     Bindings::MediaStreamTrackKind m_kind;
     u64 m_transceiver_id { 0 };
