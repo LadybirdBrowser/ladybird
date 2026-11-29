@@ -78,9 +78,9 @@ void PlaybackSession::add_live_audio_source(u64 source_id, Audio::SampleSpecific
     add_live_source(source_id, Media::LiveDemuxer::create_for_audio(source_id, sample_specification, label));
 }
 
-void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& label)
+void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize size)
 {
-    auto live_source = Media::LiveDemuxer::create_for_video(source_id, label);
+    auto live_source = Media::LiveDemuxer::create_for_video(source_id, label, size);
     live_source->on_key_frame_needed = [this, source_id] {
         m_connection.async_playback_session_live_source_key_frame_needed(m_id, source_id);
     };

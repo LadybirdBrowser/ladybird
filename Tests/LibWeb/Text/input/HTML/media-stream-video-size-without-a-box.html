@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas id="canvas" width="64" height="36"></canvas>
+<div id="hidden" style="display: none"></div>
+<script>
+// Pages may wait for a MediaStream video's size before showing it.
+asyncTest(async done => {
+    const context = canvas.getContext("2d");
+    const draw = setInterval(() => context.fillRect(0, 0, canvas.width, canvas.height), 20);
+    const stream = canvas.captureStream();
+
+    const sized = (video, what) => new Promise(resolve => {
+        const finish = result => {
+            println(`${what}: ${result}`);
+            resolve();
+        };
+        video.addEventListener("resize", () => finish(`${video.videoWidth}x${video.videoHeight}`), { once: true });
+        setTimeout(() => finish("no size"), 10000);
+    });
+
+    const detached = document.createElement("video");
+    detached.muted = true;
+    detached.autoplay = true;
+    const detachedSized = sized(detached, "not in the document");
+    detached.srcObject = stream;
+    await detachedSized;
+
+    const unrendered = document.createElement("video");
+    unrendered.muted = true;
+    unrendered.autoplay = true;
+    hidden.appendChild(unrendered);
+    const unrenderedSized = sized(unrendered, "in a display: none element");
+    unrendered.srcObject = stream;
+    await unrenderedSized;
+
+    clearInterval(draw);
+    done();
+});
+</script>

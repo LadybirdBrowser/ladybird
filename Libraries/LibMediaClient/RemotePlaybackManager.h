@@ -93,7 +93,8 @@ public:
         NonnullRefPtr<AddLiveSourcePromise> track;
     };
     LiveSource add_live_audio_source(u32 sample_rate, u8 channel_count, Utf16String const& label);
-    LiveSource add_live_video_source(Utf16String const& label);
+    // The size is that of the video's first frame, and is empty if it isn't known.
+    LiveSource add_live_video_source(Utf16String const& label, Gfx::IntSize);
     // Whole frames of interleaved 32-bit float samples, in the format the source was added with.
     void add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples);
     // The source timestamp only needs to advance at the rate the frames were captured at.

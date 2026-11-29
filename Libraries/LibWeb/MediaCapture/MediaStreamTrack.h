@@ -107,6 +107,9 @@ struct EncodedVideoFrame {
     ReadonlyBytes data;
 };
 
+// Returns the video size for key frames of supported codecs.
+Optional<Gfx::IntSize> key_frame_size(EncodedVideoFrame const&);
+
 // Receives a track's video on the main thread, starting from a key frame and without gaps that would keep the frames
 // from being decoded.
 struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
