@@ -1494,7 +1494,7 @@ bool Application::platform_scrollbars_always_shown() const
 #if defined(AK_OS_MACOS)
     return scrollbars_always_shown();
 #else
-    return true;
+    return false;
 #endif
 }
 
