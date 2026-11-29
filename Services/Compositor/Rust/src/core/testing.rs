@@ -7,25 +7,9 @@
 //! Test queries and input tracing for compositor contexts.
 
 use super::*;
-use libcompositing_rust::ipc_types::Web_InputTraceRecord as InputTraceRecord;
-use libcompositing_rust::scrolling::{
-    AsyncScrollNodeStableID, FirstWheelStepRouteForTesting, NestedContextRegions, WheelDeltaPrecision,
-};
+use libcompositing_rust::scrolling::{FirstWheelStepRouteForTesting, NestedContextRegions, WheelDeltaPrecision};
 
 impl CompositorCore {
-    pub fn scroll_state_for_testing(
-        &self,
-        context_id: CompositorContextId,
-        stretched_scroller: AsyncScrollNodeStableID,
-    ) -> String {
-        let _entered = self.enter();
-
-        let Some(context) = self.context_if_present(context_id) else {
-            return String::new();
-        };
-        context.borrow().scroll_state_for_testing(stretched_scroller)
-    }
-
     pub fn route_first_wheel_step_for_testing(
         &self,
         context_id: CompositorContextId,
@@ -80,30 +64,5 @@ impl CompositorCore {
             route.document_id = taking_context.context.unwrap().borrow().document_id();
         }
         Some(route)
-    }
-
-    pub fn begin_input_trace_for_testing(&self, context_id: CompositorContextId) {
-        let _entered = self.enter();
-
-        if let Some(context) = self.context_if_present(context_id) {
-            context.borrow_mut().input_trace_mut().begin();
-        }
-    }
-
-    pub fn clear_per_test_input_state_for_testing(&self, context_id: CompositorContextId) {
-        let _entered = self.enter();
-
-        if let Some(context) = self.context_if_present(context_id) {
-            context.borrow_mut().clear_per_test_input_state();
-        }
-    }
-
-    pub fn take_input_trace_for_testing(&self, context_id: CompositorContextId) -> Vec<InputTraceRecord> {
-        let _entered = self.enter();
-
-        let Some(context) = self.context_if_present(context_id) else {
-            return Vec::new();
-        };
-        context.borrow_mut().input_trace_mut().take()
     }
 }

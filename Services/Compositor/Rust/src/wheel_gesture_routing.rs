@@ -151,10 +151,6 @@ impl WheelGestureRouting {
     pub fn admission(&self) -> WheelRoutingAdmission {
         self.admission
     }
-    pub fn admits_async_wheel(&self) -> bool {
-        self.admission == WheelRoutingAdmission::Accepted
-    }
-
     pub fn admits_async_pinch(&self) -> bool {
         // Pinch zoom scales the visual viewport, which a page whose viewport cannot be scrolled has too.
         matches!(

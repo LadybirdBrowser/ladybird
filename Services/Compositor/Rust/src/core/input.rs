@@ -9,8 +9,7 @@
 use super::*;
 use crate::context_state::PointerInNestedContexts;
 use libcompositing_rust::ipc_types::{
-    Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking, Web_InputTraceRecord as InputTraceRecord,
-    Web_InputTraceStage as InputTraceStage, compositor_presentation_client,
+    Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking, compositor_presentation_client,
 };
 use libcompositing_rust::scrolling::{
     InputRoutingDecision, KeyEvent, KeyEventType, MouseEvent, MouseEventType, NestedContextHit, PinchEvent,
@@ -18,6 +17,28 @@ use libcompositing_rust::scrolling::{
 };
 
 impl CompositorCore {
+    fn presentation_of_input_to_dispatch(
+        &self,
+        context_id: CompositorContextId,
+        context: &RefCell<ContextState>,
+        event_id: u64,
+    ) -> Option<PresentationId> {
+        // NB: The presentation connection only passes on input for the contexts bound to it.
+        let presentation_id = context
+            .borrow()
+            .bound_presentation()
+            .expect("input comes from the presentation its context is bound to");
+        if context.borrow().can_dispatch_input_to_web_content() {
+            return Some(presentation_id);
+        }
+        // No context could take the event; the UI sends it to WebContent itself.
+        self.host.post_to_presentation(
+            presentation_id,
+            compositor_presentation_client::messages::DidNotDispatchInputEvent { context_id, event_id },
+        );
+        None
+    }
+
     pub fn handle_and_dispatch_key_event(
         &self,
         context_id: CompositorContextId,
@@ -27,21 +48,10 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        // NB: The presentation connection only passes on input for the contexts bound to it.
         let context = self.context_if_present(context_id).expect("context exists");
-        assert!(context.borrow().bound_presentation().is_some());
-        let presentation_id = context.borrow().bound_presentation().unwrap();
-        if !context.borrow().can_dispatch_input_to_web_content() {
-            // No context could take the event; the UI sends it to WebContent itself.
-            self.host.post_to_presentation(
-                presentation_id,
-                compositor_presentation_client::messages::DidNotDispatchInputEvent {
-                    context_id,
-                    event_id: event.id,
-                },
-            );
+        let Some(presentation_id) = self.presentation_of_input_to_dispatch(context_id, context, event.id) else {
             return;
-        }
+        };
 
         let mut later_keys_need_not_wait = false;
         if allow_keyboard_scroll {
@@ -82,30 +92,23 @@ impl CompositorCore {
     ) {
         let _entered = self.enter();
 
-        // NB: The presentation connection only passes on input for the contexts bound to it.
         let context = self.context_if_present(context_id).expect("context exists");
-        assert!(context.borrow().bound_presentation().is_some());
-        let presentation_id = context.borrow().bound_presentation().unwrap();
-        let record_routing = |decision, scroller| {
-            context.borrow_mut().input_trace_mut().record(InputTraceRecord {
-                input_event_id: event.id,
-                stage: InputTraceStage::Compositor,
-                decision,
-                scroller,
-                dom_target: None,
-            });
+        let record_routing = |decision| context.borrow_mut().input_trace_mut().record(event.id, decision, None);
+        let Some(presentation_id) = self.presentation_of_input_to_dispatch(context_id, context, event.id) else {
+            record_routing(InputRoutingDecision::NotDispatchedByCompositor);
+            return;
         };
-        if !context.borrow().can_dispatch_input_to_web_content() {
-            record_routing(InputRoutingDecision::NotDispatchedByCompositor, None);
+        // The compositor performed the event's whole default action, so the UI hears nothing more about it.
+        let consume = |decision| {
+            record_routing(decision);
             self.host.post_to_presentation(
                 presentation_id,
-                compositor_presentation_client::messages::DidNotDispatchInputEvent {
+                compositor_presentation_client::messages::DidConsumeInputEvent {
                     context_id,
                     event_id: event.id,
                 },
             );
-            return;
-        }
+        };
 
         if event.r#type == MouseEventType::MouseMove {
             context.borrow_mut().note_pointer_position(Some(FloatPoint {
@@ -128,15 +131,7 @@ impl CompositorCore {
             // over again.
             let absorbs_event = context.borrow_mut().absorbs_wheel_event_of_interrupted_momentum(&event);
             if absorbs_event {
-                record_routing(InputRoutingDecision::MomentumInterrupted, None);
-                // The compositor performed the event's whole default action, so the UI hears nothing more about it.
-                self.host.post_to_presentation(
-                    presentation_id,
-                    compositor_presentation_client::messages::DidConsumeInputEvent {
-                        context_id,
-                        event_id: event.id,
-                    },
-                );
+                consume(InputRoutingDecision::MomentumInterrupted);
                 return;
             }
             let noted = context.borrow_mut().note_wheel_event_from_ui(&event, now);
@@ -146,14 +141,7 @@ impl CompositorCore {
             // The UI can send the end of a gesture more than once. An end that arrives during a fling belongs to the
             // flicked gesture, so it does not stop the fling.
             if event.scroll_gesture_phase == ScrollGesturePhase::Ended && context.borrow().has_active_scroll_fling() {
-                record_routing(InputRoutingDecision::GestureEndAbsorbedByFling, None);
-                self.host.post_to_presentation(
-                    presentation_id,
-                    compositor_presentation_client::messages::DidConsumeInputEvent {
-                        context_id,
-                        event_id: event.id,
-                    },
-                );
+                consume(InputRoutingDecision::GestureEndAbsorbedByFling);
                 return;
             }
 
@@ -167,14 +155,7 @@ impl CompositorCore {
                 && event.scroll_gesture_phase == ScrollGesturePhase::Ended
                 && context.borrow_mut().start_scroll_fling_if_flicked(&event, now);
             if starts_fling {
-                record_routing(InputRoutingDecision::FlingStarted, None);
-                self.host.post_to_presentation(
-                    presentation_id,
-                    compositor_presentation_client::messages::DidConsumeInputEvent {
-                        context_id,
-                        event_id: event.id,
-                    },
-                );
+                consume(InputRoutingDecision::FlingStarted);
                 context.borrow_mut().request_display_ticks_if_needed(now);
                 return;
             }
@@ -193,12 +174,10 @@ impl CompositorCore {
         } else {
             self.handle_mouse_event_in_nested_contexts(context_id, context, &event, now)
         };
-        if let Some(decision) = result.nested_context_hand_off {
-            record_routing(decision, None);
-        }
-        if let Some(decision) = result.routing_decision {
-            record_routing(decision, result.routed_scroller);
-        }
+        context
+            .borrow_mut()
+            .input_trace_mut()
+            .record_routing_of(event.id, &result);
 
         // Asks for the present, publishes the scroll updates the event produced and asks for a rendering update, the last
         // two of which reach WebContent ahead of the event itself on the same connection. Those of a nested context
@@ -215,19 +194,12 @@ impl CompositorCore {
         } else if handled {
             // The page still sees the events of a drag the compositor scrolls for a scrollbar the display list paints.
             if result.scrollbar_dragged_by_compositor.is_none() {
-                record_routing(InputRoutingDecision::ConsumedByCompositor, None);
-                self.host.post_to_presentation(
-                    presentation_id,
-                    compositor_presentation_client::messages::DidConsumeInputEvent {
-                        context_id,
-                        event_id: event.id,
-                    },
-                );
+                consume(InputRoutingDecision::ConsumedByCompositor);
                 return;
             }
             event.scrollbar_dragged_by_compositor = result.scrollbar_dragged_by_compositor;
         }
-        record_routing(InputRoutingDecision::ForwardedToPage, None);
+        record_routing(InputRoutingDecision::ForwardedToPage);
         context
             .borrow()
             .dispatch_mouse_event_to_web_content(&event, self.nested_context_scrolled_since_last_frame(context_id));
@@ -299,7 +271,7 @@ impl CompositorCore {
         event: &MouseEvent,
         now: MonotonicTime,
     ) -> ContextUpdateResult {
-        let mut pointer = context.borrow().pointer_in_nested_contexts_copy();
+        let mut pointer = context.borrow().pointer_in_nested_contexts();
         let result = (|| {
             let mut context_with_captured_scrollbar =
                 self.context_still_nested_in(context_id, pointer.context_with_captured_scrollbar);
@@ -549,20 +521,10 @@ impl CompositorCore {
     pub fn handle_and_dispatch_pinch_event(&self, context_id: CompositorContextId, mut event: PinchEvent) {
         let _entered = self.enter();
 
-        // NB: The presentation connection only passes on input for the contexts bound to it.
         let context = self.context_if_present(context_id).expect("context exists");
-        assert!(context.borrow().bound_presentation().is_some());
-        let presentation_id = context.borrow().bound_presentation().unwrap();
-        if !context.borrow().can_dispatch_input_to_web_content() {
-            self.host.post_to_presentation(
-                presentation_id,
-                compositor_presentation_client::messages::DidNotDispatchInputEvent {
-                    context_id,
-                    event_id: event.id,
-                },
-            );
+        let Some(presentation_id) = self.presentation_of_input_to_dispatch(context_id, context, event.id) else {
             return;
-        }
+        };
 
         // The first step of a gesture decides for the steps after it: a gesture the page let through zooms from here on,
         // whatever listeners have appeared since, and any other leaves each step to the page, wherever the pinch has moved.

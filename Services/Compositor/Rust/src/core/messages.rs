@@ -10,6 +10,7 @@
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
+use crate::context_state::ContextState;
 use crate::display_list_chunk_stores::chunks_of_list_sent_whole;
 use crate::host::{PresentationId, WebContentClientId};
 use crate::raster_host::SharedMemory;
@@ -201,20 +202,6 @@ fn is_valid_pinch_event(event: &PinchEvent) -> bool {
 }
 
 impl CompositorCore {
-    fn context_is_owned_by(
-        &self,
-        context_id: CompositorContextId,
-        client_id: WebContentClientId,
-    ) -> Result<bool, Misbehavior> {
-        match self.check_context_owner(context_id, client_id) {
-            ContextOwnerCheckResult::OwnedByClient => Ok(true),
-            ContextOwnerCheckResult::ContextUnavailable => Ok(false),
-            ContextOwnerCheckResult::ConflictingOwner => Err(Misbehavior(
-                "WebContent tried to use a compositor context owned by another connection",
-            )),
-        }
-    }
-
     fn is_bound_to(&self, context_id: CompositorContextId, presentation_id: PresentationId) -> bool {
         self.context_if_present(context_id)
             .is_some_and(|context| context.borrow().bound_presentation() == Some(presentation_id))
@@ -229,11 +216,15 @@ pub struct MessagesFromWebContent<'a> {
 
 impl MessagesFromWebContent<'_> {
     fn context_is_owned_by_sender(&self, context_id: CompositorContextId) -> Result<bool, Misbehavior> {
-        self.core.context_is_owned_by(context_id, self.client_id)
+        match self.core.check_context_owner(context_id, self.client_id) {
+            ContextOwnerCheckResult::OwnedByClient => Ok(true),
+            ContextOwnerCheckResult::ContextUnavailable => Ok(false),
+            ContextOwnerCheckResult::ConflictingOwner => Err(Misbehavior(
+                "WebContent tried to use a compositor context owned by another connection",
+            )),
+        }
     }
-}
 
-impl MessagesFromWebContent<'_> {
     /// Rasterizes the display list `message` hands over into the bitmap staged for it, and answers whether it did.
     fn rasterize_staged_display_list(&mut self, message: RasterizeDisplayList) -> Result<bool, Misbehavior> {
         let raster = self.core.raster();
@@ -604,7 +595,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
         }
-        self.core.forget_layer_plan(message.context_id);
+        self.core
+            .update_context(message.context_id, ContextState::forget_layer_plan);
         if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch {
             let _ = writeln!(
                 std::io::stderr(),
@@ -677,10 +669,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             return Err(Misbehavior(DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE));
         }
         self.core
-            .take_layer_plan_of_installed_update(
-                message.context_id,
-                message.layer_plan.map(LayerPlanOnWire::into_received),
-            )
+            .update_context(message.context_id, |context| {
+                context.take_layer_plan_of_installed_update(message.layer_plan.map(LayerPlanOnWire::into_received))
+            })
             .map_err(misbehavior_of_layer_plan)?;
         self.core.keep_only_drawn_resources(message.context_id);
         if display_list_timing_enabled() {
@@ -707,7 +698,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
         }
-        self.core.forget_layer_plan(message.context_id);
+        self.core
+            .update_context(message.context_id, ContextState::forget_layer_plan);
         let mut image_frame_ids = Vec::new();
         tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
         if !self
@@ -730,10 +722,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         );
         if tree_was_replaced {
             self.core
-                .take_layer_plan_of_installed_update(
-                    message.context_id,
-                    message.layer_plan.map(LayerPlanOnWire::into_received),
-                )
+                .update_context(message.context_id, |context| {
+                    context.take_layer_plan_of_installed_update(message.layer_plan.map(LayerPlanOnWire::into_received))
+                })
                 .map_err(misbehavior_of_layer_plan)?;
             self.core.keep_only_drawn_resources(message.context_id);
         }
@@ -754,9 +745,11 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         if !scroll_state_snapshot.has_only_finite_offsets() {
             return Err(Misbehavior("Invalid scroll state"));
         }
-        if self.context_is_owned_by_sender(message.context_id)? {
-            if !self.core.update_scroll_state(
-                message.context_id,
+        if !self.context_is_owned_by_sender(message.context_id)? {
+            return Ok(());
+        }
+        self.core.update_context(message.context_id, |context| {
+            if !context.update_scroll_state(
                 message.visual_context_tree_structural_epoch,
                 scroll_state_snapshot,
                 message.keyboard_scroll_state,
@@ -768,14 +761,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
                 );
                 return Ok(());
             }
-            self.core
-                .take_layer_plan_of_scroll_state(
-                    message.context_id,
-                    message.layer_plan.map(LayerPlanOnWire::into_received),
-                )
-                .map_err(misbehavior_of_layer_plan)?;
-        }
-        Ok(())
+            context
+                .take_layer_plan_of_scroll_state(message.layer_plan.map(LayerPlanOnWire::into_received))
+                .map_err(misbehavior_of_layer_plan)
+        })
     }
 
     fn invalidate_wheel_event_listener_state(
@@ -783,8 +772,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: InvalidateWheelEventListenerState,
     ) -> Result<(), Misbehavior> {
         if self.context_is_owned_by_sender(message.context_id)? {
-            self.core
-                .invalidate_wheel_event_listener_state(message.context_id, message.generation);
+            self.core.update_context(message.context_id, |context| {
+                context.invalidate_wheel_event_listener_state(message.generation);
+            });
         }
         Ok(())
     }
@@ -794,8 +784,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: InvalidateKeyboardScrollState,
     ) -> Result<InvalidateKeyboardScrollStateResponse, Misbehavior> {
         if self.context_is_owned_by_sender(message.context_id)? {
-            self.core
-                .invalidate_keyboard_scroll_state(message.context_id, message.generation);
+            self.core.update_context(message.context_id, |context| {
+                context.invalidate_keyboard_scroll_state(message.generation);
+            });
         }
         Ok(InvalidateKeyboardScrollStateResponse)
     }
@@ -862,8 +853,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: ScrollStateForTesting,
     ) -> Result<ScrollStateForTestingResponse, Misbehavior> {
         let scroll_state = if self.context_is_owned_by_sender(message.context_id)? {
-            self.core
-                .scroll_state_for_testing(message.context_id, message.stretched_scroller)
+            self.core.update_context(message.context_id, |context| {
+                context.scroll_state_for_testing(message.stretched_scroller)
+            })
         } else {
             String::new()
         };
@@ -904,7 +896,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: BeginInputTraceForTesting,
     ) -> Result<BeginInputTraceForTestingResponse, Misbehavior> {
         if self.context_is_owned_by_sender(message.context_id)? {
-            self.core.begin_input_trace_for_testing(message.context_id);
+            self.core
+                .update_context(message.context_id, |context| context.input_trace_mut().begin());
         }
         Ok(BeginInputTraceForTestingResponse)
     }
@@ -914,7 +907,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: ClearPerTestInputStateForTesting,
     ) -> Result<ClearPerTestInputStateForTestingResponse, Misbehavior> {
         if self.context_is_owned_by_sender(message.context_id)? {
-            self.core.clear_per_test_input_state_for_testing(message.context_id);
+            self.core
+                .update_context(message.context_id, ContextState::clear_per_test_input_state);
         }
         Ok(ClearPerTestInputStateForTestingResponse)
     }
@@ -924,7 +918,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: TakeInputTraceForTesting,
     ) -> Result<TakeInputTraceForTestingResponse, Misbehavior> {
         let records = if self.context_is_owned_by_sender(message.context_id)? {
-            self.core.take_input_trace_for_testing(message.context_id)
+            self.core
+                .update_context(message.context_id, |context| context.input_trace_mut().take())
         } else {
             Vec::new()
         };
@@ -936,7 +931,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         message: TakePendingAsyncScrollUpdates,
     ) -> Result<TakePendingAsyncScrollUpdatesResponse, Misbehavior> {
         let updates = if self.context_is_owned_by_sender(message.context_id)? {
-            self.core.take_pending_async_scroll_updates(message.context_id)
+            self.core
+                .update_context(message.context_id, ContextState::take_pending_async_scroll_updates)
         } else {
             PendingAsyncScrollUpdates::default()
         };
