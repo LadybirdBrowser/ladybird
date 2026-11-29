@@ -15,11 +15,11 @@ class MathMLMiElement final : public MathMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 private:
-    explicit MathMLMiElement(DOM::VtableProbe);
+    explicit MathMLMiElement(DOM::VtableProbe probe)
+        : MathMLElement(probe)
+    {
+    }
     virtual ~MathMLMiElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }

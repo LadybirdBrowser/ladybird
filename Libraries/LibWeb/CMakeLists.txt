@@ -647,8 +647,6 @@ set(SOURCES
     MathML/AttributeNames.cpp
     MathML/MathMLAnchorElement.cpp
     MathML/MathMLElement.cpp
-    MathML/MathMLMiElement.cpp
-    MathML/MathMLMspaceElement.cpp
     MathML/TagNames.cpp
     MediaCapabilitiesAPI/MediaCapabilities.cpp
     MediaCapture/CameraVideoSource.cpp

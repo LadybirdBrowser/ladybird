@@ -27,6 +27,7 @@ use super::node_ref::NodeRef;
 use super::strings::BorrowedString;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::presentational_hints as html;
+use crate::mathml::presentational_hints as mathml;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -66,6 +67,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
     (NodeClassId::HTMLTableColElement, html::TABLE_COL),
     (NodeClassId::HTMLUListElement, html::ULIST),
+    (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
+    (NodeClassId::MathMLMiElement, mathml::MI),
+    (NodeClassId::MathMLMspaceElement, mathml::MSPACE),
 ];
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
