@@ -692,7 +692,8 @@ protected:
     // NB: libweb_rust keeps the count, see Rust/src/dom/links.rs.
     u32 m_associated_animation_count_in_subtree { 0 };
     // The slot of the node directory that names the node by its unique id, or 0 before anything asked for the id.
-    mutable u32 m_node_directory_slot { 0 };
+    // NB: libweb_rust keeps the directory and the slot, see Rust/src/dom/node_directory.rs.
+    u32 m_node_directory_slot { 0 };
 
     void build_accessibility_tree(AccessibilityTreeNode& parent);
 

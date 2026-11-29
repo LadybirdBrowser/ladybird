@@ -11,7 +11,6 @@
 #include <AK/AnyOf.h>
 #include <AK/HashTable.h>
 #include <AK/JsonObjectSerializer.h>
-#include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
 #include <LibGC/DeferGC.h>
@@ -149,76 +148,10 @@ static Utf16String generated_content_accessible_text(Element const& element, CSS
         arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element)));
 }
 
-// Every node the style engine hears of gets an identity as it connects, so handing one out and
-// giving it up again are paid per element. The directory is a slab: an identity names a slot and
-// the generation the slot was at when it was handed out, so an identity outliving its node never
-// names the node that takes the slot next. Freed slots are taken again oldest first, which spreads
-// the generations over every slot, and an identity stays within what a JavaScript number holds
-// exactly, as the ones handed to devtools and WebDriver clients are read. Slot 0 names no node, so
-// a node holds 0 until it is named, and ends the list of free slots.
-static constexpr u32 max_node_directory_generation = (1u << 21) - 1;
-
-struct NodeDirectorySlot {
-    GC::Weak<Node> node;
-    u32 generation { 0 };
-    // The free slot freed after this one, while this one is free.
-    u32 next_free { 0 };
-};
-
-static Vector<NodeDirectorySlot>& node_directory()
-{
-    static NeverDestroyed<Vector<NodeDirectorySlot>> directory { Vector<NodeDirectorySlot> { NodeDirectorySlot {} } };
-    return *directory;
-}
-
-// The ends of the list of free slots, oldest first.
-static u32 s_oldest_free_node_directory_slot;
-static u32 s_newest_free_node_directory_slot;
-
-static u32 allocate_node_directory_slot(Node& node)
-{
-    auto& directory = node_directory();
-    u32 index = s_oldest_free_node_directory_slot;
-    if (index != 0) {
-        s_oldest_free_node_directory_slot = directory[index].next_free;
-        if (s_oldest_free_node_directory_slot == 0)
-            s_newest_free_node_directory_slot = 0;
-    } else {
-        index = directory.size();
-        directory.append({});
-    }
-    auto& slot = directory[index];
-    // A generation is never zero, so neither is an identity.
-    slot.generation = (slot.generation % max_node_directory_generation) + 1;
-    slot.node = &node;
-    return index;
-}
-
-static UniqueNodeID unique_id_of_node_directory_slot(u32 index)
-{
-    return (static_cast<i64>(node_directory()[index].generation) << 32) | index;
-}
-
-static void free_node_directory_slot(u32 index)
-{
-    auto& directory = node_directory();
-    directory[index].node = nullptr;
-    directory[index].next_free = 0;
-    if (s_newest_free_node_directory_slot != 0)
-        directory[s_newest_free_node_directory_slot].next_free = index;
-    else
-        s_oldest_free_node_directory_slot = index;
-    s_newest_free_node_directory_slot = index;
-}
-
 Node* Node::from_unique_id(UniqueNodeID unique_id)
 {
-    auto index = static_cast<u32>(unique_id.value() & 0xffffffff);
-    auto generation = static_cast<u32>(unique_id.value() >> 32);
-    auto const& directory = node_directory();
-    if (index >= directory.size() || directory[index].generation != generation)
-        return nullptr;
-    return directory[index].node.ptr().ptr();
+    // NB: libweb_rust keeps the node directory, see Rust/src/dom/node_directory.rs.
+    return RustFFI::rust_dom_node_from_unique_id(unique_id.value());
 }
 
 Node::Node(VtableProbe)
@@ -323,14 +256,13 @@ void Node::finalize()
 {
     Base::finalize();
     if (m_node_directory_slot)
-        free_node_directory_slot(m_node_directory_slot);
+        RustFFI::rust_dom_free_node_directory_slot(this);
 }
 
 UniqueNodeID Node::unique_id() const
 {
-    if (!m_node_directory_slot)
-        m_node_directory_slot = allocate_node_directory_slot(const_cast<Node&>(*this));
-    return unique_id_of_node_directory_slot(m_node_directory_slot);
+    // NB: libweb_rust keeps the node directory, see Rust/src/dom/node_directory.rs.
+    return RustFFI::rust_dom_node_unique_id(this);
 }
 
 Optional<String> Node::webdriver_node_id() const

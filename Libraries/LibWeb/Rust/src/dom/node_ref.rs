@@ -193,6 +193,14 @@ impl NodeRef {
         core::ptr::with_exposed_provenance(address)
     }
 
+    /// The node's slot in the node directory, or 0 where it has none, see node_directory.rs.
+    #[inline(always)]
+    pub(super) fn node_directory_slot(&self) -> &Cell<u32> {
+        // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
+        //         reference is held.
+        &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.node_directory_slot
+    }
+
     /// The number of animations associated with the elements of the node's shadow-including inclusive subtree.
     #[inline(always)]
     pub(super) fn associated_animation_count_in_subtree(&self) -> &Cell<u32> {
