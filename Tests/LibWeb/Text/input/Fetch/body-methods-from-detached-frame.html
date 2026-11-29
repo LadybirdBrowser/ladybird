@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherPrototypes = {
+            Request: iframe.contentWindow.Request.prototype,
+            Response: iframe.contentWindow.Response.prototype,
+        };
+        iframe.remove();
+
+        const bodies = {
+            Request: () => new Request("http://example.com/", { method: "POST", body: new URLSearchParams("a=b") }),
+            Response: () => new Response(new URLSearchParams("a=b")),
+        };
+
+        const describe = value =>
+            typeof value === "object" && value !== null
+                ? `${Object.prototype.toString.call(value)} from this realm: ${value instanceof Object}`
+                : typeof value;
+
+        for (const [interfaceName, otherPrototype] of Object.entries(otherPrototypes)) {
+            for (const method of ["arrayBuffer", "blob", "bytes", "formData", "json", "text"]) {
+                const body = bodies[interfaceName]();
+                const promise = otherPrototype[method].call(body);
+                const settled = await promise.then(
+                    value => `fulfilled with ${describe(value)}`,
+                    error => `rejected with ${error.name}`
+                );
+                println(`${interfaceName}.${method}(): promise from this realm: ${promise instanceof Promise}, ${settled}`);
+            }
+        }
+
+        done();
+    });
+</script>
