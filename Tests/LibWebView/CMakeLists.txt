@@ -181,6 +181,7 @@ if (NOT WIN32)
         TestLinkHoverStatus.cpp
         TestLocalFileNavigation.cpp
         TestNavigationDownloads.cpp
+        TestNavigationRequestServerClients.cpp
         TestPictureInPictureUserActivation.cpp
         TestPictureInPictureWindowControls.cpp
         TestPictureInPictureWindowLifetime.cpp

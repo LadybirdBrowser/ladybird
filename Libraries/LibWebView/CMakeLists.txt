@@ -52,6 +52,7 @@ set(SOURCES
     LingeringIndicator.cpp
     MediaSessionCoordinator.cpp
     NavigationLoader.cpp
+    NavigationRequestServerClient.cpp
     Omnibox.cpp
     OmniboxEngagement.cpp
     NotificationAttribution.cpp
