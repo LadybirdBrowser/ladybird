@@ -1,0 +1,38 @@
+addEventListener: length 2, writable true, enumerable true, configurable true
+removeEventListener: length 2, writable true, enumerable true, configurable true
+order: addEventListener removeEventListener dispatchEvent constructor
+add on a plain object: TypeError: Not an object of type EventTarget
+remove on a plain object: TypeError: Not an object of type EventTarget
+add on a range: TypeError: Not an object of type EventTarget
+add on a number: TypeError: Not an object of type EventTarget
+add with this undefined: undefined
+add on the frame's WindowProxy: undefined
+remove on the frame's WindowProxy: undefined
+add on the frame's Window through its own method: undefined
+add on XMLHttpRequest: undefined
+add on AbortSignal: undefined
+add with one argument: TypeError: addEventListener() needs 2 arguments
+remove with one argument: TypeError: removeEventListener() needs 2 arguments
+add with a number callback: TypeError: 5 is not an object
+remove with a string callback: TypeError: y is not an object
+add with a null callback: undefined
+remove with an undefined callback: undefined
+add with a symbol type: TypeError: Cannot convert symbol to string
+add with a non-AbortSignal signal: TypeError: Not an object of type AbortSignal
+add with a null signal: TypeError: Not an object of type AbortSignal
+add with options that are a string: undefined
+option reads: capture once passive signal capture
+add throws from a getter before checking the callback: Error: capture
+the callback is checked before the options: TypeError: 1 is not an object
+duplicates are added once: 1
+capture tells listeners apart: 2
+remove with the other capture keeps the listener: 1
+remove with the same capture removes the listener: 0
+once: 1
+an aborted signal adds nothing: 0
+an aborting signal removes the listener: 0
+a handleEvent object: 1
+a long type: 1
+default passive for a window wheel listener: false
+default passive for a div wheel listener: true
+passive false for a window wheel listener: true
