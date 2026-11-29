@@ -67,6 +67,7 @@ from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import dom_node_handles
 from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import node_class_name
@@ -775,7 +776,11 @@ def write_parameter_conversions(
                 parameter.type, parameter.extended_attributes, "argument", parameter.name, context, parameter_what
             )
             keeps_cells_alive = holds_cells(parameter.type, context)
-            storage = "MarkedVec::new(vm)" if keeps_cells_alive else "Vec::new()"
+            storage = (
+                "MarkedVec::new(vm)"
+                if keeps_cells_alive
+                else f"Vec::with_capacity(vm.argument_count().saturating_sub({index}))"
+            )
             mutability = "" if keeps_cells_alive else "mut "
             out.write(
                 f"""        let {mutability}{name} = {storage};
@@ -2703,6 +2708,8 @@ pub(crate) mod definitions {
 
     use crate::bindings::CallContext;
     use crate::bindings::callback::{CallbackFunction, CallbackInterface, PromiseCallbackFunction};
+    use crate::bindings::dom_node::DomNode;
+    use libweb_rust::dom::node_class::NodeClassId;
     use crate::bindings::conversions::{
         ArrayBufferView, BufferSource, BufferSourceRules, BufferSourceTypes, ByteString, CppInterface, EmptyDictionary, FromJs, ToJs, UsvString,
         buffer_source_if, dictionary_member, dictionary_object, enumeration_value_to_js, implements_cpp_interface,
@@ -2740,7 +2747,11 @@ pub(crate) mod definitions {
         write_any_interface_from_js(out, interface, context)
     for union_type, directions in usage.rust_unions.items():
         if directions.from_js:
-            write_union_from_js(out, context, union_type)
+            if is_dom_node_handle_union(union_type, context):
+                with dom_node_handles():
+                    write_union_from_js(out, context, union_type)
+            else:
+                write_union_from_js(out, context, union_type)
         if directions.to_js:
             write_union_to_js(out, context, union_type)
     out.write("}\n")

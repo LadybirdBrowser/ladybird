@@ -83,7 +83,15 @@ RUNTIME_UNION_TYPES = {"ArrayBufferView": "ArrayBufferView", "BufferSource": "Bu
 
 # The unions that no typedef names and more than one interface's IDL uses, whose enums the bindings runtime defines,
 # by their type name.
-SHARED_UNNAMED_UNIONS = {"DOMStringOrDOMStringSequence": "crate::bindings::conversions"}
+SHARED_UNNAMED_UNIONS = {
+    "DOMStringOrDOMStringSequence": "crate::bindings::conversions",
+    "NodeOrDOMString": "crate::bindings::dom_node",
+}
+
+# The shared unions whose node members the bindings always hold as DomNode handles (see dom_node_handles()). The IDL
+# uses each only for parameters, whose nodes the arguments of the call keep alive, so a Vec of them hides no cell from
+# the collector that it would otherwise reach only through the Vec.
+DOM_NODE_HANDLE_UNIONS = {"NodeOrDOMString"}
 
 DECIMAL_LITERAL = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
 
@@ -231,6 +239,15 @@ def dom_node_interface(idl_type: IDLType, context: GenerationContext) -> Optiona
     if interface is None or node_class_name(interface, context) is None:
         return None
     return interface
+
+
+def is_dom_node_handle_union(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the type is one of DOM_NODE_HANDLE_UNIONS."""
+    return (
+        isinstance(idl_type, IDLUnionType)
+        and not union_typedef_names(idl_type, context)
+        and idl_type_name(idl_type.without_nullable(), str(idl_type), context) in DOM_NODE_HANDLE_UNIONS
+    )
 
 
 def resolved_dictionary(idl_type: IDLType, context: GenerationContext) -> Optional[Dictionary]:
@@ -605,6 +622,9 @@ def holds_cells(
             # NB: The bindings runtime defines the types of its unions by hand, so nothing checks them against the
             #     members of the unions.
             return True
+        if is_dom_node_handle_union(idl_type, context):
+            # NB: See DOM_NODE_HANDLE_UNIONS.
+            return False
         return any_holds_cells(idl_type.flattened_member_types())
     if isinstance(idl_type, IDLParameterizedType):
         if idl_type.name in ("sequence", "FrozenArray", "record"):

@@ -22,6 +22,7 @@ from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_types import INTEGER_TYPES
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Generators.libweb_bindings.rust_types import idl_integer_value
+from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import IDLType
@@ -64,6 +65,9 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "NewObject",
     "SameObject",
     "SecureContext",
+    # NB: The C++ bindings define @@unscopables on the interface prototype object, whichever language implements the
+    #     member.
+    "Unscopable",
 }
 SUPPORTED_STRINGIFIER_EXTENDED_ATTRIBUTES = {"Exposed"}
 
@@ -632,6 +636,8 @@ def rust_members(interface: Interface) -> RustMembers:
             ):
                 fail(f"its operation {operation.name} is [CreatesPromise] but does not return a non-nullable promise")
             check_exposure(operation.name, operation.extended_attributes)
+            if "Unscopable" in operation.extended_attributes and is_implemented_in_rust(interface):
+                fail(f"its operation {operation.name} is [Unscopable], which only a member of a C++ interface can be")
             if "Default" in operation.extended_attributes and (
                 static or operation.name != "toJSON" or operation.return_type.name != "object" or operation.parameters
             ):
