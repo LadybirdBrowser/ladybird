@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/filter-in-svg-image-pattern-and-mask-runs-under-transforms-ref.html" />
+<style>
+    body { margin: 0; }
+    img, svg { position: absolute; top: 0; }
+</style>
+<!-- A filter in an SVG image, a pattern or a mask runs under its element's and ancestors' transforms. -->
+<img style="left: 0" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><filter id='f'><feFlood flood-color='green'/><feComposite in2='SourceGraphic' operator='in'/></filter><rect x='25' y='1025' width='50' height='50' fill='red' filter='url(%23f)' transform='translate(0 -1000)'/></svg>">
+<img style="left: 100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 50 50'><filter id='f' x='0' y='0' width='2' height='2'><feOffset dx='10' dy='10'/></filter><rect width='20' height='20' fill='green' filter='url(%23f)'/></svg>">
+<img style="left: 200px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><filter id='f' x='0' y='0' width='2' height='2'><feOffset dx='20'/></filter><rect width='30' height='30' fill='green' filter='url(%23f)' transform='translate(70 20) rotate(90)'/></svg>">
+<svg style="left: 300px" width="100" height="100">
+    <filter id="flood">
+        <feFlood flood-color="green" />
+        <feComposite in2="SourceGraphic" operator="in" />
+    </filter>
+    <pattern id="tile" patternUnits="userSpaceOnUse" width="100" height="100">
+        <rect x="25" y="1025" width="50" height="50" fill="red" filter="url(#flood)" transform="translate(0 -1000)" />
+    </pattern>
+    <rect width="100" height="100" fill="url(#tile)" />
+</svg>
+<svg style="left: 0; top: 100px" width="100" height="100">
+    <filter id="flood-white">
+        <feFlood flood-color="white" />
+        <feComposite in2="SourceGraphic" operator="in" />
+    </filter>
+    <mask id="mask" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+        <rect x="25" y="1025" width="50" height="50" fill="black" filter="url(#flood-white)" transform="translate(0 -1000)" />
+    </mask>
+    <rect width="100" height="100" fill="green" mask="url(#mask)" />
+</svg>
+<img style="left: 100px; top: 100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><g transform='scale(4)' filter='brightness(1)'><path d='M 5 12.5 H 20' stroke='green' stroke-width='2' vector-effect='non-scaling-stroke'/></g></svg>">
+<img style="left: 200px; top: 100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><g transform='translate(-400 -400)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g transform='matrix(1 4 1 5 0 0)' filter='brightness(1)'><g transform='matrix(5 -4 -1 1 0 0)' filter='brightness(1)'><g filter='brightness(1)'><rect x='420' y='420' width='60' height='60' fill='green'/></g></g></g></g></g></g></g></g></g></g></g></g></g></g></svg>">
