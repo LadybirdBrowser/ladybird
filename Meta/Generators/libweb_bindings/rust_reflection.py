@@ -2,15 +2,14 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-# The IDL attributes of the HTML, SVG and MathML element interfaces that reflect a content attribute, which the Rust
-# bindings implement without the IDL saying so: https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+# The IDL attributes of the element interfaces that reflect a content attribute, which the Rust bindings implement
+# without the IDL saying so: https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #
-# Every [Reflect] attribute of HTMLElement, SVGElement and MathMLElement and of the interfaces that inherit from them
-# whose shape the Rust bindings handle is one, unless it is [ImplementedIn=Cpp], which leaves its getter and setter to
-# the C++ implementation of the interface. The C++ bindings reflect only element references. The Rust bindings number
-# the reflected attributes in the order of the modules and of the attributes of each interface, and the C++ bindings
-# define each on its interface prototype object through one entry point that takes that number, at the place of the
-# attribute.
+# Every [Reflect] attribute of Element and of the interfaces that inherit from it whose shape the Rust bindings handle
+# is one, unless it is [ImplementedIn=Cpp], which leaves its getter and setter to the C++ implementation of the
+# interface. The C++ bindings reflect only element references. The Rust bindings number the reflected attributes in the
+# order of the modules and of the attributes of each interface, and the C++ bindings define each on its interface
+# prototype object through one entry point that takes that number, at the place of the attribute.
 
 from dataclasses import replace
 from typing import Dict
@@ -61,15 +60,10 @@ def reflected_content_attribute_name(attribute: Attribute) -> str:
     return attribute.name.lower()
 
 
-# The element interfaces whose reflected attributes, and those of the interfaces that inherit from them, the Rust
-# bindings implement.
-REFLECTING_ELEMENT_INTERFACES = {"HTMLElement", "MathMLElement", "SVGElement"}
-
-
-def is_reflecting_element_interface(interface: Interface, context: GenerationContext) -> bool:
+def is_element_interface(interface: Interface, context: GenerationContext) -> bool:
     ancestor: Optional[Interface] = interface
     while ancestor is not None:
-        if ancestor.name in REFLECTING_ELEMENT_INTERFACES:
+        if ancestor.name == "Element":
             return True
         ancestor = context.interfaces.get(ancestor.parent_name)
     return False
@@ -94,7 +88,7 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return False
     if "URL" in extended_attributes and attribute.type.name != "USVString":
         return False
-    return is_reflecting_element_interface(interface, context)
+    return is_element_interface(interface, context)
 
 
 # The reflected attributes of the context that the generator runs with, with the number of each by its interface and
@@ -140,7 +134,7 @@ def check_implemented_in_cpp(interface: Interface, attribute: Attribute, context
     ):
         raise UnsupportedByRustBindings(
             f"{interface.path}: {interface.name}.{attribute.name} is [ImplementedIn=Cpp], which only a reflected "
-            "attribute of an HTML, SVG or MathML element interface that the Rust bindings would reflect can be"
+            "attribute of an element interface that the Rust bindings would reflect can be"
         )
 
 
@@ -187,8 +181,8 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
 
     out.write(
         """
-/// The IDL attributes of the HTML, SVG and MathML element interfaces that reflect a content attribute, by the numbers by
-/// which the C++ bindings define them on the interface prototype objects (see bindings/reflection.rs).
+/// The IDL attributes of the element interfaces that reflect a content attribute, by the numbers by which the C++
+/// bindings define them on the interface prototype objects (see bindings/reflection.rs).
 pub(crate) mod reflected_attributes {
     use crate::bindings::reflection::{ReflectedAttribute as R, ReflectedEnumeration, reflected_attributes};
     use libweb_rust::dom::node_class::NodeClassId as C;
