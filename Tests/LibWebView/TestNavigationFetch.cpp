@@ -21,8 +21,16 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalSessionHistoryEntry.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/NavigationFetch.h>
+#include <LibWebView/NavigationRequest.h>
 
 namespace {
 
@@ -217,6 +225,120 @@ NavigationRequestSites sites_of(StringView site)
     return { .top_level_site = Utf16String::from_utf8(site), .frame_site = Utf16String::from_utf8(site) };
 }
 
+NavigationRequestSites sites_of(StringView top_level_site, StringView frame_site)
+{
+    return { .top_level_site = Utf16String::from_utf8(top_level_site), .frame_site = Utf16String::from_utf8(frame_site) };
+}
+
+URL::Origin origin_of(StringView url)
+{
+    return URL::Parser::basic_parse(url)->origin();
+}
+
+NonnullRefPtr<WebView::CanonicalSessionHistoryEntry> initial_history_entry()
+{
+    return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {})));
+}
+
+WebView::CanonicalBrowsingContext::BrowsingContextAndDocument give_active_document(WebView::CanonicalTraversable& traversable, URL::Origin origin)
+{
+    auto top_level = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({});
+    top_level.document->set_origin_for_testing(move(origin));
+    traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, top_level.document)));
+    return top_level;
+}
+
+WebView::CanonicalNavigable& append_iframe(WebView::CanonicalTraversable& traversable, WebView::CanonicalBrowsingContext::BrowsingContextAndDocument const& container)
+{
+    Web::HTML::ReplicatedContainerState embedder {
+        .is_in_document_tree = true,
+        .local_name = "iframe"_utf16_fly_string,
+    };
+    auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container.document.ptr(), embedder, *container.browsing_context->group(), {}, {}).document;
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }));
+    frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
+    frame.set_hosted_state({
+        .active_document_is_fully_active = true,
+        .is_closing = false,
+        .container = embedder,
+        .delays_the_load_event_of_its_container = false,
+        .compositor_context_id = {},
+    });
+    return frame;
+}
+
+// The settings of the document as its process would serialize them, but with an origin of its own choosing.
+Web::HTML::SerializedEnvironmentSettingsObject settings_claiming_an_origin(WebView::CanonicalDocument const& document, URL::Origin const& claimed_origin)
+{
+    auto claimed_url = URL::Parser::basic_parse(claimed_origin.serialize()).release_value();
+    return {
+        .id = document.relevant_global_object().relevant_settings_object().id(),
+        .environment = { .creation_url = claimed_url, .top_level_creation_url = claimed_url, .top_level_origin = claimed_origin },
+        .api_base_url = claimed_url,
+        .origin = claimed_origin,
+        .has_cross_site_ancestor = false,
+        .policy_container = {},
+        .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
+        .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,
+        .agent_cluster_id = {},
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+        .time_origin = 0,
+        .global = Web::HTML::SerializedWindow {
+            .associated_document = { .url = claimed_url, .site_for_cookies = claimed_origin, .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = {} },
+            .navigable_is_top_level = true,
+        },
+    };
+}
+
+Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavigable const& navigable, StringView url, Web::HTML::NavigationSourceSnapshot source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document())
+{
+    auto history_entry = Web::HTML::create_pending_session_history_entry_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {}));
+    history_entry.url = URL::Parser::basic_parse(url).release_value();
+    return {
+        .navigable_id = navigable.id(),
+        .history_entry = move(history_entry),
+        .source_snapshot_params = move(source_snapshot_params),
+        .target_snapshot_params = {},
+        .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
+        .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
+        .user_involvement = Web::HTML::UserNavigationInvolvement::None,
+        .navigation_id = Utf16String::from_utf8("navigation"sv),
+    };
+}
+
+// Creates the navigation's request, with the reserved client of its first hop, as the UI process would.
+NonnullRefPtr<Request> canonical_navigation_request(WebView::CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, WebView::CanonicalNavigable const* source_navigable = nullptr)
+{
+    auto request = MUST(WebView::create_a_navigation_request(navigable, population_request, source_navigable));
+    request->set_reserved_client_snapshot(WebView::create_a_navigation_reserved_client(navigable, request->current_url()));
+    return request;
+}
+
+enum class SecondHopClient : u8 {
+    New,
+    Reused,
+};
+
+// Fetches the request, following one redirect from its first URL to the second, and gives the sites of each client.
+Vector<Optional<NavigationRequestSites>> sites_of_a_redirected_fetch(NonnullRefPtr<Request> request, StringView redirect_url, SecondHopClient second_hop_client = SecondHopClient::New)
+{
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), move(request), clients.loader(), recording(outcome));
+
+    auto& first = clients.wait_for_request_server(0);
+    first.send_headers(first.wait_for_request("GET"sv), 302, { { "Location"sv, redirect_url } });
+    spin_until([&] { return outcome->redirects.size() == 1; });
+
+    fetch->follow_redirect();
+    auto& second = second_hop_client == SecondHopClient::New ? clients.wait_for_request_server(1) : first;
+    auto second_request = second.wait_for_request("GET"sv);
+    second.send_headers(second_request, 200);
+    second.send_finished(second_request);
+    spin_until([&] { return outcome->responses.size() == 1; });
+    return clients.sites;
+}
+
 }
 
 TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
@@ -381,4 +503,70 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
     settle();
     EXPECT_EQ(clients.sites.size(), 1u);
     EXPECT(outcome->responses.is_empty());
+}
+
+TEST_CASE(a_top_level_navigation_is_bound_to_the_site_of_each_hop)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchTopLevelSites"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    auto request = canonical_navigation_request(traversable, population_request(traversable, "http://a.test/"sv));
+    auto sites = sites_of_a_redirected_fetch(move(request), "http://b.test/"sv);
+    EXPECT(sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv) }));
+}
+
+TEST_CASE(a_child_navigation_keeps_the_top_level_site_across_a_redirect)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchChildSites"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level);
+
+    auto request = canonical_navigation_request(frame, population_request(frame, "http://b.test/"sv));
+    EXPECT(request->destination() == Request::Destination::IFrame);
+    auto sites = sites_of_a_redirected_fetch(move(request), "http://c.test/"sv);
+    EXPECT(sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv, "http://b.test"sv), sites_of("http://a.test"sv, "http://c.test"sv) }));
+}
+
+TEST_CASE(a_child_navigation_under_an_opaque_top_level_origin_has_no_network_partition_key)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchOpaqueTopLevel"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, URL::Origin::create_opaque());
+    auto& frame = append_iframe(traversable, top_level);
+
+    auto request = canonical_navigation_request(frame, population_request(frame, "http://b.test/"sv));
+    auto sites = sites_of_a_redirected_fetch(move(request), "http://c.test/"sv, SecondHopClient::Reused);
+    EXPECT(sites == (Vector<Optional<NavigationRequestSites>> { {} }));
+}
+
+TEST_CASE(the_client_of_a_navigation_request_is_made_from_the_source_documents_records)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchClient"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level);
+
+    auto source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
+    source_snapshot_params.fetch_client = settings_claiming_an_origin(*top_level.document, origin_of("http://evil.test/"sv));
+    auto request = canonical_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), &traversable);
+
+    auto const& client = request->client_snapshot();
+    VERIFY(client);
+    EXPECT(client->origin.is_same_origin(origin_of("http://a.test/"sv)));
+    EXPECT(client->site_for_cookies.is_same_origin(origin_of("http://a.test/"sv)));
+    EXPECT(client->environment.top_level_origin->is_same_origin(origin_of("http://a.test/"sv)));
+    EXPECT(request->remote_client_navigation().has_value());
+
+    // A fetch client that is not the source document's environment makes no request.
+    EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), &frame).is_error());
 }
