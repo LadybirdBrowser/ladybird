@@ -95,8 +95,9 @@ Optional<NetworkPartitionKey> determine_the_network_partition_key(Infrastructure
 
     // AD-HOC: A navigation request of a child navigable belongs to the document it creates, whose site is that of the
     //         request's current URL. Like Chrome, we flag it as a subframe document. That document has a cross-site
-    //         ancestor if its navigable's parent's active document has one, or is of another site.
-    if (request.mode() == Request::Mode::Navigate) {
+    //         ancestor if its navigable's parent's active document has one, or is of another site. The fetch of an
+    //         embed or object element's resource has no reserved client, and creates no document.
+    if (request.mode() == Request::Mode::Navigate && request.reserved_client_snapshot()) {
         key->frame_site = URL::Site::serialize_for_partitioning(current_url_origin);
         key->is_subframe_document = true;
         key->has_cross_site_ancestor = [&] {

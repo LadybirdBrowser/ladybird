@@ -260,7 +260,7 @@ void ConnectionFromClient::bind_to_site(Badge<ControlConnectionFromClient>, Utf1
 
 // A bound client may use only the network isolation keys of the documents that the UI process has its process host, so a
 // compromised process cannot reach the cache entries of another site.
-bool ConnectionFromClient::may_use_network_isolation_key(HTTP::NetworkIsolationKey const& key, URL::URL const* request_url) const
+bool ConnectionFromClient::may_use_network_isolation_key(HTTP::NetworkIsolationKey const& key) const
 {
     if (m_site_binding == SiteBinding::Unrestricted)
         return true;
@@ -268,20 +268,6 @@ bool ConnectionFromClient::may_use_network_isolation_key(HTTP::NetworkIsolationK
     // A site's RequestServer makes no requests under any other top-level site.
     if (auto const& site = process_top_level_site(); site.has_value() && key.top_level_site != *site)
         return false;
-
-    // FIXME: The process of the document that starts a navigation makes the navigation's requests, not the process that
-    //        will host the new document. Until the UI process makes navigation requests itself, a client may make a
-    //        request whose key is that of a navigation to the request's URL. Such keys only reach the partitions of
-    //        navigations, never the one a site's own documents use for their subresources.
-    if (m_site_binding == SiteBinding::Bound && request_url) {
-        auto url_site = URL::Site::serialize_for_partitioning(request_url->origin());
-        if (url_site.has_value() && key.frame_site == url_site) {
-            if (!key.is_subframe_document && key.is_cross_site_main_frame_navigation && key.top_level_site == *url_site)
-                return true;
-            if (key.is_subframe_document && m_bound_top_level_sites.contains(key.top_level_site))
-                return true;
-        }
-    }
 
     if (!key.frame_site.has_value())
         return m_bound_top_level_sites.contains(key.top_level_site);
@@ -355,7 +341,7 @@ void ConnectionFromClient::start_request(u64 request_id, ByteString method, URL:
         return;
     }
 
-    if (network_isolation_key.has_value() && !may_use_network_isolation_key(*network_isolation_key, &url)) {
+    if (network_isolation_key.has_value() && !may_use_network_isolation_key(*network_isolation_key)) {
         dbgln("RequestServer: Client {} is not bound to the network isolation key of its request for {}", client_id(), url);
         async_request_finished(request_id, 0, {}, Requests::NetworkError::Unknown);
         return;
