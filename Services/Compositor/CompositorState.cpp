@@ -1028,35 +1028,16 @@ bool CompositorState::take_registered_image_frames(Web::CompositorContextId cont
     return holds_every_image_frame;
 }
 
-void CompositorState::set_drawn_image_frames(Web::CompositorContextId context_id, ReadonlySpan<u64> image_frame_ids)
+void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, RustFFI::FfiDrawnResources const& resources)
 {
-    presented_context(context_id).raster_targets.retain_only_image_frames(image_frame_ids);
-}
-
-void CompositorState::set_drawn_video_sinks(Web::CompositorContextId context_id, ReadonlySpan<u64> handles)
-{
-    if (presented_context(context_id).raster_targets.set_drawn_video_sinks(handles))
+    auto& raster_targets = presented_context(context_id).raster_targets;
+    raster_targets.retain_only_fonts(resources.font_ids);
+    raster_targets.retain_only_image_frames(resources.image_frame_ids);
+    if (raster_targets.set_drawn_video_sinks(resources.video_sink_handles))
         update_unpainted_video_update_scheduling();
-}
-
-void CompositorState::set_drawn_vector_images(Web::CompositorContextId context_id, ReadonlySpan<u64> vector_image_ids)
-{
-    presented_context(context_id).raster_targets.raster_cache().forget_vector_images_other_than(vector_image_ids);
-}
-
-void CompositorState::set_drawn_fonts(Web::CompositorContextId context_id, ReadonlySpan<u64> font_ids)
-{
-    presented_context(context_id).raster_targets.retain_only_fonts(font_ids);
-}
-
-void CompositorState::set_drawn_clip_paths(Web::CompositorContextId context_id, ReadonlySpan<u64> path_identities)
-{
-    presented_context(context_id).raster_targets.raster_cache().keep_only_clip_paths(path_identities);
-}
-
-void CompositorState::set_drawn_layer_filters(Web::CompositorContextId context_id, ReadonlySpan<u64> layer_filter_cache_keys)
-{
-    presented_context(context_id).raster_targets.raster_cache().keep_only_layer_filters(layer_filter_cache_keys);
+    raster_targets.raster_cache().forget_vector_images_other_than(resources.vector_image_ids);
+    raster_targets.raster_cache().keep_only_clip_paths(resources.clip_path_identities);
+    raster_targets.raster_cache().keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
 
 bool CompositorState::context_holds_fonts(Web::CompositorContextId context_id, ReadonlySpan<u64> font_ids)
@@ -1623,12 +1604,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         },
         .unmap_shared_memory = [](void* mapping) { delete static_cast<SharedMemoryMapping*>(mapping); },
         .take_registered_image_frames = [](void* host, u64 context_id, ReadonlySpan<u64> image_frame_ids) { return state_of(host).take_registered_image_frames(Context { context_id }, image_frame_ids); },
-        .set_drawn_image_frames = [](void* host, u64 context_id, ReadonlySpan<u64> image_frame_ids) { state_of(host).set_drawn_image_frames(Context { context_id }, image_frame_ids); },
-        .set_drawn_video_sinks = [](void* host, u64 context_id, ReadonlySpan<u64> handles) { state_of(host).set_drawn_video_sinks(Context { context_id }, handles); },
-        .set_drawn_vector_images = [](void* host, u64 context_id, ReadonlySpan<u64> vector_image_ids) { state_of(host).set_drawn_vector_images(Context { context_id }, vector_image_ids); },
-        .set_drawn_fonts = [](void* host, u64 context_id, ReadonlySpan<u64> font_ids) { state_of(host).set_drawn_fonts(Context { context_id }, font_ids); },
-        .set_drawn_clip_paths = [](void* host, u64 context_id, ReadonlySpan<u64> path_identities) { state_of(host).set_drawn_clip_paths(Context { context_id }, path_identities); },
-        .set_drawn_layer_filters = [](void* host, u64 context_id, ReadonlySpan<u64> layer_filter_cache_keys) { state_of(host).set_drawn_layer_filters(Context { context_id }, layer_filter_cache_keys); },
+        .set_drawn_resources = [](void* host, u64 context_id, RustFFI::FfiDrawnResources const* resources) { state_of(host).set_drawn_resources(Context { context_id }, *resources); },
         .context_holds_fonts = [](void* host, u64 context_id, ReadonlySpan<u64> font_ids) { return state_of(host).context_holds_fonts(Context { context_id }, font_ids); },
         .staged_rasterization_has_resources = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) { return state_of(host).staged_rasterization_has_resources(WebContentClientId { client }, token, font_ids, image_frame_ids); },
         .begin_staged_rasterization = [](void* host, u64 client, u64 token, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token, *painter); },
@@ -1657,16 +1633,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             gl_context.make_current();
             *defaults = { .framebuffer = gl_context.default_framebuffer(), .renderbuffer = gl_context.default_renderbuffer() }; },
         .set_webgl_drawing_buffer_size = [](void* host, u64 client, Compositing::CanvasId canvas_id, Gfx::IntSize size) { state_of(host).canvas_host_of(WebContentClientId { client }).webgl_context(canvas_id).set_size(size); },
-        .present_webgl_context = [](void* host, u64 client, Compositing::CanvasId canvas_id, bool preserve_drawing_buffer, bool show_presented_frame) {
-            switch (state_of(host).canvas_host_of(WebContentClientId { client }).present_webgl_context(canvas_id, preserve_drawing_buffer, show_presented_frame)) {
-            case CanvasHost::WebGLPresentOutcome::Presented:
-                return RustFFI::PresentOutcome::Presented;
-            case CanvasHost::WebGLPresentOutcome::ShowedPresentedFrame:
-                return RustFFI::PresentOutcome::ShowedPresentedFrame;
-            case CanvasHost::WebGLPresentOutcome::NoDrawingBuffer:
-                return RustFFI::PresentOutcome::NoDrawingBuffer;
-            }
-            VERIFY_NOT_REACHED(); },
+        .present_webgl_context = [](void* host, u64 client, Compositing::CanvasId canvas_id, bool preserve_drawing_buffer, bool show_presented_frame) { return state_of(host).canvas_host_of(WebContentClientId { client }).present_webgl_context(canvas_id, preserve_drawing_buffer, show_presented_frame); },
         .read_back_webgl_drawing_buffer = [](void* host, u64 client, Compositing::CanvasId canvas_id, bool from_presented_frame, Gfx::IntRect rect, u8* pixels, size_t pixels_size, Gfx::IntSize* size) {
             auto read_size = state_of(host).canvas_host_of(WebContentClientId { client }).read_back_webgl_drawing_buffer(canvas_id, from_presented_frame, rect, { pixels, pixels_size });
             if (!read_size.has_value())
@@ -1695,9 +1662,6 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id });
             VERIFY(client);
             VERIFY(conversion.export_format <= to_underlying(Gfx::ExportFormat::RGBA32F));
-            auto image_source = source.is_held_video_frame
-                ? CanvasHost::WebGLImageSource { CanvasHost::HeldVideoFrame { Media::VideoSinkHandle { source.id }, source.generation } }
-                : CanvasHost::WebGLImageSource { Compositing::ImageFrameResourceId { source.id } };
             int export_flags = 0;
             if (conversion.flip_y)
                 export_flags |= Gfx::ExportFlags::FlipY;
@@ -1707,14 +1671,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             if (conversion.has_target_size)
                 target_size = conversion.target_size;
             Gfx::BitmapExportResult pixels;
-            switch (client->canvas_host().convert_image_for_webgl_upload(image_source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, target_size, pixels)) {
-            case CanvasHost::WebGLImageConversion::UnknownImageFrame:
-                return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
-            case CanvasHost::WebGLImageConversion::Failed:
-                return RustFFI::FfiImageConversionOutcome::Failed;
-            case CanvasHost::WebGLImageConversion::Converted:
-                break;
-            }
+            auto outcome = client->canvas_host().convert_image_for_webgl_upload(source, client->registered_image_frames(), static_cast<Gfx::ExportFormat>(conversion.export_format), export_flags, target_size, pixels);
+            if (outcome != RustFFI::FfiImageConversionOutcome::Converted)
+                return outcome;
             auto owned_pixels = make<ConvertedPixelsForRust>(move(pixels.buffer));
             *converted = {
                 .pixels = { .object = owned_pixels.ptr(), .destroy = [](void* object) { delete static_cast<ConvertedPixelsForRust*>(object); } },

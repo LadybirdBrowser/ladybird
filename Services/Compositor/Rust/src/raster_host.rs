@@ -179,6 +179,20 @@ pub struct LiveContent {
     pub image_frames: HashMap<u64, u64>,
 }
 
+/// What the display list and the visual context tree of a context draw, by their IDs: the fonts and the image frames,
+/// which the host keeps for the context, the video sinks, the SVG images, whose rasters the host keeps, the identities
+/// of the paths that the clips of the tree clip to, and the keys of the layers of the tree that hold a filter or a
+/// backdrop filter, whose clip paths and layer filters the host keeps. Lent for the call it is handed to.
+#[repr(C)]
+pub struct FfiDrawnResources<'a> {
+    pub font_ids: ak::Span<'a, u64>,
+    pub image_frame_ids: ak::Span<'a, u64>,
+    pub video_sink_handles: ak::Span<'a, u64>,
+    pub vector_image_ids: ak::Span<'a, u64>,
+    pub clip_path_identities: ak::Span<'a, u64>,
+    pub layer_filter_cache_keys: ak::Span<'a, u64>,
+}
+
 /// The GPU that the main thread's Skia context paints with on Direct3D 12: its `IDXGIAdapter1`, its
 /// `ID3D12CommandQueue`, and the Skia backend context, which tells the surfaces it paints apart from others. Each lives
 /// for as long as the process.
@@ -293,22 +307,9 @@ pub struct FfiRasterHost {
     /// Has the context hold those it lacks of the image frames its client registered, and answers whether it then
     /// holds all of them.
     pub take_registered_image_frames: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>) -> bool,
-    /// Arguments: the context, and the ids of the image frames that its display list and its visual context tree
-    /// draw, which are the image frames the host keeps for it.
-    pub set_drawn_image_frames: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
-    /// Arguments: the context, and the handles of the video sinks that its display list draws.
-    pub set_drawn_video_sinks: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
-    /// Arguments: the context, and the ids of the SVG images that its display list draws, whose rasters the host keeps.
-    pub set_drawn_vector_images: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
-    /// Arguments: the context, and the ids of the fonts that its display list draws, which are the fonts the host
-    /// keeps for it.
-    pub set_drawn_fonts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
-    /// Arguments: the context, and the identities of the paths that the clips of its visual context tree clip to,
-    /// which are the clip paths the host keeps for it.
-    pub set_drawn_clip_paths: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
-    /// Arguments: the context, and the keys of the layers of its visual context tree that hold a filter or a backdrop
-    /// filter, which are the layer filters the host keeps for it.
-    pub set_drawn_layer_filters: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>),
+    /// Arguments: the context, and what it draws. The host lets go of what it kept for the context that it no longer
+    /// draws.
+    pub set_drawn_resources: unsafe extern "C" fn(*mut c_void, u64, *const FfiDrawnResources<'_>),
     /// Arguments: the context, and the ids of the fonts that a display list draws. Answers whether the host holds all
     /// of them for the context.
     pub context_holds_fonts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>) -> bool,
@@ -842,34 +843,9 @@ impl RasterHost {
         unsafe { (self.0.take_registered_image_frames)(self.host(), context_id.0, ak::Span::new(image_frame_ids)) }
     }
 
-    pub fn set_drawn_image_frames(&self, context_id: CompositorContextId, image_frame_ids: &[u64]) {
-        // SAFETY: The host outlives this, and reads the ids during the call.
-        unsafe { (self.0.set_drawn_image_frames)(self.host(), context_id.0, ak::Span::new(image_frame_ids)) };
-    }
-
-    pub fn set_drawn_video_sinks(&self, context_id: CompositorContextId, video_sink_handles: &[u64]) {
-        // SAFETY: The host outlives this, and reads the handles during the call.
-        unsafe { (self.0.set_drawn_video_sinks)(self.host(), context_id.0, ak::Span::new(video_sink_handles)) };
-    }
-
-    pub fn set_drawn_vector_images(&self, context_id: CompositorContextId, vector_image_ids: &[u64]) {
-        // SAFETY: The host outlives this, and reads the ids during the call.
-        unsafe { (self.0.set_drawn_vector_images)(self.host(), context_id.0, ak::Span::new(vector_image_ids)) };
-    }
-
-    pub fn set_drawn_fonts(&self, context_id: CompositorContextId, font_ids: &[u64]) {
-        // SAFETY: The host outlives this, and reads the ids during the call.
-        unsafe { (self.0.set_drawn_fonts)(self.host(), context_id.0, ak::Span::new(font_ids)) };
-    }
-
-    pub fn set_drawn_clip_paths(&self, context_id: CompositorContextId, path_identities: &[u64]) {
-        // SAFETY: The host outlives this, and reads the identities during the call.
-        unsafe { (self.0.set_drawn_clip_paths)(self.host(), context_id.0, ak::Span::new(path_identities)) };
-    }
-
-    pub fn set_drawn_layer_filters(&self, context_id: CompositorContextId, layer_filter_cache_keys: &[u64]) {
-        // SAFETY: The host outlives this, and reads the keys during the call.
-        unsafe { (self.0.set_drawn_layer_filters)(self.host(), context_id.0, ak::Span::new(layer_filter_cache_keys)) };
+    pub fn set_drawn_resources(&self, context_id: CompositorContextId, resources: &FfiDrawnResources<'_>) {
+        // SAFETY: The host outlives this, and reads the IDs during the call.
+        unsafe { (self.0.set_drawn_resources)(self.host(), context_id.0, resources) };
     }
 
     pub fn context_holds_fonts(&self, context_id: CompositorContextId, font_ids: &[u64]) -> bool {

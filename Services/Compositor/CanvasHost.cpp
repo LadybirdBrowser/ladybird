@@ -278,17 +278,17 @@ OpenGLContext& CanvasHost::webgl_context(Compositing::CanvasId canvas_id)
     return *context->get<WebGLContext>();
 }
 
-CanvasHost::WebGLPresentOutcome CanvasHost::present_webgl_context(Compositing::CanvasId canvas_id, bool preserve_drawing_buffer, bool show_presented_frame)
+RustFFI::PresentOutcome CanvasHost::present_webgl_context(Compositing::CanvasId canvas_id, bool preserve_drawing_buffer, bool show_presented_frame)
 {
     auto& gl_context = webgl_context(canvas_id);
-    auto outcome = WebGLPresentOutcome::ShowedPresentedFrame;
+    auto outcome = RustFFI::PresentOutcome::ShowedPresentedFrame;
     auto surface = show_presented_frame ? gl_context.presented_surface() : nullptr;
     if (!surface) {
         gl_context.present_drawing_buffer(preserve_drawing_buffer);
         surface = gl_context.presented_surface();
         if (!surface)
-            return WebGLPresentOutcome::NoDrawingBuffer;
-        outcome = WebGLPresentOutcome::Presented;
+            return RustFFI::PresentOutcome::NoDrawingBuffer;
+        outcome = RustFFI::PresentOutcome::Presented;
     }
     if (auto presentable_surface = gl_context.presented_presentable_surface(); presentable_surface && &presentable_surface->painting_surface() == surface.ptr())
         m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, *presentable_surface);
@@ -313,33 +313,25 @@ RefPtr<Media::VideoFrame> CanvasHost::held_video_frame(Media::VideoSinkHandle ha
     return m_video_frame_holds.held_frame(handle, generation);
 }
 
-CanvasHost::WebGLImageConversion CanvasHost::convert_image_for_webgl_upload(WebGLImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const
+RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(RustFFI::FfiImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const
 {
     Optional<BitmapInColorSpace> bitmap;
-    auto conversion = source.visit(
-        [&](Compositing::ImageFrameResourceId id) {
-            auto image_frame = registered_image_frames.image_frame(id);
-            if (!image_frame)
-                return WebGLImageConversion::UnknownImageFrame;
-            bitmap = BitmapInColorSpace { image_frame->frame().bitmap_sharing_pixels(), image_frame->frame().color_space() };
-            return WebGLImageConversion::Converted;
-        },
-        [&](HeldVideoFrame held_video_frame) {
-            if (auto video_frame = this->held_video_frame(held_video_frame.sink_handle, held_video_frame.generation)) {
-                auto video_bitmap = bitmap_from_video_frame(*video_frame, m_skia_backend_context);
-                if (video_bitmap.is_error())
-                    return WebGLImageConversion::Failed;
-                bitmap = video_bitmap.release_value();
-                return WebGLImageConversion::Converted;
-            }
-            auto missing_frame_bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 1, 1 });
-            if (missing_frame_bitmap.is_error())
-                return WebGLImageConversion::Failed;
-            bitmap = BitmapInColorSpace { missing_frame_bitmap.release_value(), {} };
-            return WebGLImageConversion::Converted;
-        });
-    if (conversion != WebGLImageConversion::Converted)
-        return conversion;
+    if (!source.is_held_video_frame) {
+        auto image_frame = registered_image_frames.image_frame(Compositing::ImageFrameResourceId { source.id });
+        if (!image_frame)
+            return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
+        bitmap = BitmapInColorSpace { image_frame->frame().bitmap_sharing_pixels(), image_frame->frame().color_space() };
+    } else if (auto video_frame = held_video_frame(Media::VideoSinkHandle { source.id }, source.generation)) {
+        auto video_bitmap = bitmap_from_video_frame(*video_frame, m_skia_backend_context);
+        if (video_bitmap.is_error())
+            return RustFFI::FfiImageConversionOutcome::Failed;
+        bitmap = video_bitmap.release_value();
+    } else {
+        auto missing_frame_bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, { 1, 1 });
+        if (missing_frame_bitmap.is_error())
+            return RustFFI::FfiImageConversionOutcome::Failed;
+        bitmap = BitmapInColorSpace { missing_frame_bitmap.release_value(), {} };
+    }
 
     Optional<int> target_width;
     Optional<int> target_height;
@@ -349,9 +341,9 @@ CanvasHost::WebGLImageConversion CanvasHost::convert_image_for_webgl_upload(WebG
     }
     auto pixels = Gfx::export_bitmap_to_byte_buffer(*bitmap->bitmap, bitmap->color_space, format, export_flags, target_width, target_height);
     if (pixels.is_error())
-        return WebGLImageConversion::Failed;
+        return RustFFI::FfiImageConversionOutcome::Failed;
     out_pixels = pixels.release_value();
-    return WebGLImageConversion::Converted;
+    return RustFFI::FfiImageConversionOutcome::Converted;
 }
 
 Gfx::ShareableBitmap CanvasHost::read_back_surface(Gfx::PaintingSurface& surface, Gfx::IntRect rect, Gfx::AlphaType alpha_type, Gfx::ColorSpace const& color_space)
