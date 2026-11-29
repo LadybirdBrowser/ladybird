@@ -71,12 +71,12 @@ fn names_are_converted_as_the_cpp_generators_convert_them() {
 fn the_structs_of_a_function_follow_from_its_signature() {
     let functions = parse_functions(
         r#"[
-            {"name": "glBufferData", "return": "void", "category": "command", "args": [
+            {"name": "glBufferData", "args": [
                 {"type": "GLenum", "name": "target"},
                 {"type": "GLsizeiptr", "name": "size"},
                 {"type": "void const*", "name": "data", "payload": "size", "nullable": true},
                 {"type": "GLenum", "name": "usage"}]},
-            {"name": "glGetActiveAttrib", "return": "void", "category": "sync", "args": [
+            {"name": "glGetActiveAttrib", "category": "sync", "args": [
                 {"type": "GLuint", "name": "program", "object": true},
                 {"type": "GLsizei", "name": "bufSize"},
                 {"type": "GLsizei*", "name": "length", "out": true},
@@ -125,27 +125,26 @@ fn the_structs_of_a_function_follow_from_its_signature() {
 
 #[test]
 fn what_the_model_does_not_know_is_rejected() {
-    let unknown_function_key =
-        r#"[{"name": "glFlush", "return": "void", "category": "command", "args": [], "flushes": true}]"#;
+    let unknown_function_key = r#"[{"name": "glFlush", "flushes": true}]"#;
     assert!(
         parse_functions(unknown_function_key)
             .unwrap_err()
             .contains("glFlush has the key \"flushes\"")
     );
-    let unknown_argument_key = r#"[{"name": "glEnable", "return": "void", "category": "command", "args": [
+    let unknown_argument_key = r#"[{"name": "glEnable", "args": [
         {"type": "GLenum", "name": "cap", "validated": true}]}]"#;
     assert!(
         parse_functions(unknown_argument_key)
             .unwrap_err()
             .contains("has the key \"validated\"")
     );
-    let unknown_category = r#"[{"name": "glFlush", "return": "void", "category": "deferred", "args": []}]"#;
+    let unknown_category = r#"[{"name": "glFlush", "category": "deferred"}]"#;
     assert!(
         parse_functions(unknown_category)
             .unwrap_err()
             .contains("has the category \"deferred\"")
     );
-    let unhandled_pointer = r#"[{"name": "glGetPointerv", "return": "void", "category": "command", "args": [
+    let unhandled_pointer = r#"[{"name": "glGetPointerv", "args": [
         {"type": "void**", "name": "params"}]}]"#;
     let functions = parse_functions(unhandled_pointer).unwrap();
     assert!(
@@ -160,16 +159,16 @@ fn what_the_model_does_not_know_is_rejected() {
 fn what_the_replayer_needs_is_read_from_the_json() {
     let functions = parse_functions(
         r#"[
-            {"name": "glDeleteBuffers", "return": "void", "category": "command", "deletes_objects": true, "args": [
+            {"name": "glDeleteBuffers", "deletes_objects": true, "args": [
                 {"type": "GLsizei", "name": "n"},
                 {"type": "GLuint const*", "name": "buffers", "object": true, "payload": "n * sizeof(GLuint)"}]},
-            {"name": "glBindFramebuffer", "return": "void", "category": "command", "args": [
+            {"name": "glBindFramebuffer", "args": [
                 {"type": "GLenum", "name": "target"},
                 {"type": "GLuint", "name": "framebuffer", "object": true, "zero_means_default": "default_framebuffer"}]},
             {"name": "glClientWaitSync", "return": "GLenum", "category": "sync", "args": [
                 {"type": "GLsync", "name": "sync", "object": true},
                 {"type": "GLuint64", "name": "timeout", "host_override": "0"}]},
-            {"name": "glClearBufferfv", "return": "void", "category": "command", "args": [
+            {"name": "glClearBufferfv", "args": [
                 {"type": "GLenum", "name": "buffer"},
                 {"type": "GLfloat const*", "name": "value", "payload": "(buffer == GL_COLOR ? 4 : 1) * sizeof(GLfloat)"}]}
         ]"#,
@@ -190,7 +189,7 @@ fn what_the_replayer_needs_is_read_from_the_json() {
         functions[3].payload_size(&functions[3].arguments[1]).unwrap(),
         [PayloadFactor::ColorBufferComponents(0), PayloadFactor::Constant(4)]
     );
-    let unknown_default = r#"[{"name": "glBindTexture", "return": "void", "category": "command", "args": [
+    let unknown_default = r#"[{"name": "glBindTexture", "args": [
         {"type": "GLuint", "name": "texture", "object": true, "zero_means_default": "default_texture"}]}]"#;
     assert!(
         parse_functions(unknown_default)
