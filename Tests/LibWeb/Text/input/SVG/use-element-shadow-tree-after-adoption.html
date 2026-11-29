@@ -19,9 +19,9 @@
         const host = document.createElement("div");
         document.body.appendChild(host);
         const shadowRoot = host.attachShadow({ mode: "open" });
-        other.body.innerHTML = `<svg><use href="#icon"/></svg>`;
+        other.body.innerHTML = `<svg><defs><rect id="leaf" width="10" height="20"/><g id="icon"><use href="#leaf"/></g></defs><use id="in-shadow-tree" href="#icon"/></svg>`;
         shadowRoot.appendChild(other.body.firstElementChild);
-        const inShadowTree = shadowRoot.querySelector("use").getBBox();
+        const inShadowTree = shadowRoot.getElementById("in-shadow-tree").getBBox();
         println(`use from another document, in a shadow tree: ${inShadowTree.width}x${inShadowTree.height}`);
     });
 </script>

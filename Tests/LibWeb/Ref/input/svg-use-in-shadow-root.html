@@ -1,0 +1,39 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-use-in-shadow-root-ref.html" />
+<svg style="display: none">
+  <symbol id="square" viewBox="0 0 10 10"><rect width="10" height="10" fill="red" /></symbol>
+</svg>
+<div id="host"></div>
+<div id="moved-from-document"></div>
+<div id="moved-from-shadow-tree"></div>
+<div id="red-shadow-tree" style="display: none"></div>
+<script>
+  const greenSquareSymbol = '<svg style="display: none"><symbol id="square" viewBox="0 0 10 10"><rect width="10" height="10" fill="green" /></symbol></svg>';
+
+  // A use element in a shadow tree references the element with that ID in the same shadow tree, not the one in the
+  // document.
+  document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = greenSquareSymbol + '<svg width="100" height="100"><use href="#square" /></svg>';
+
+  // A use element moved into another node tree with moveBefore() references the element in that tree. The moves
+  // happen after parsing, since the shadow trees of use elements are rebuilt once parsing completes.
+  function attachShadowWithEmptySVG(id, symbol) {
+    const shadowRoot = document.getElementById(id).attachShadow({ mode: "open" });
+    shadowRoot.innerHTML = symbol + '<svg width="100" height="100"></svg>';
+    return shadowRoot.querySelector("svg:not([style])");
+  }
+
+  window.addEventListener("load", () => {
+    const fromDocument = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    fromDocument.setAttribute("href", "#square");
+    document.querySelector("svg").appendChild(fromDocument);
+    const fromShadowTree = attachShadowWithEmptySVG("red-shadow-tree", greenSquareSymbol.replace("green", "red")).appendChild(document.createElementNS("http://www.w3.org/2000/svg", "use"));
+    fromShadowTree.setAttribute("href", "#square");
+    document.body.offsetWidth;
+
+    attachShadowWithEmptySVG("moved-from-document", greenSquareSymbol).moveBefore(fromDocument, null);
+    attachShadowWithEmptySVG("moved-from-shadow-tree", greenSquareSymbol).moveBefore(fromShadowTree, null);
+    document.documentElement.classList.remove("reftest-wait");
+  });
+</script>
+</html>
