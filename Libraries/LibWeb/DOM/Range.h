@@ -150,6 +150,7 @@ private:
     using StartOrEnd = RustFFI::StartOrEnd;
 
     WebIDL::ExceptionOr<void> set_start_or_end(GC::Ref<Node> node, u32 offset, StartOrEnd start_or_end);
+    WebIDL::ExceptionOr<void> set_boundary_point_beside_node(GC::Ref<Node>, RustFFI::BoundaryPointBesideNode);
     WebIDL::ExceptionOr<void> select(GC::Ref<Node> node);
 
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> extract();

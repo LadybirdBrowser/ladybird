@@ -408,6 +408,25 @@ fn code_units(units: Utf16StringUnits<'_>) -> (usize, impl Iterator<Item = u16> 
     (narrow.len() + wide.len(), code_units)
 }
 
+/// The code units of `units` from `start`, up to but not including `end`, which are clamped to its length.
+pub(super) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize) -> Utf16StringUnits<'_> {
+    let clamp = |length: usize| (start.min(length), end.min(length).max(start.min(length)));
+    match units {
+        Utf16StringUnits::Ascii(units) => {
+            let (start, end) = clamp(units.len());
+            Utf16StringUnits::Ascii(&units[start..end])
+        }
+        Utf16StringUnits::Latin1(units) => {
+            let (start, end) = clamp(units.len());
+            Utf16StringUnits::Latin1(&units[start..end])
+        }
+        Utf16StringUnits::Utf16(units) => {
+            let (start, end) = clamp(units.len());
+            Utf16StringUnits::Utf16(&units[start..end])
+        }
+    }
+}
+
 #[inline(always)]
 pub(super) fn units_are_empty(units: Utf16StringUnits<'_>) -> bool {
     match units {

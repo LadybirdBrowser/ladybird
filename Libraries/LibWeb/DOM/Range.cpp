@@ -253,6 +253,8 @@ static WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException e
         return WebIDL::NotSupportedError::create(Utf16String::formatted("Expected 'how' to be one of START_TO_START (0), START_TO_END (1), END_TO_END (2) or END_TO_START (3), got {}", argument));
     case RustFFI::RangeException::WrongDocumentError:
         return WebIDL::WrongDocumentError::create("Given node is not in the same tree as the range."_utf16);
+    case RustFFI::RangeException::NodeHasNoParent:
+        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
     }
     VERIFY_NOT_REACHED();
 }
@@ -285,59 +287,39 @@ WebIDL::ExceptionOr<void> Range::set_end(GC::Ref<Node> node, WebIDL::UnsignedLon
 }
 
 // https://dom.spec.whatwg.org/#dom-range-setstartbefore
+// https://dom.spec.whatwg.org/#dom-range-setstartafter
+// https://dom.spec.whatwg.org/#dom-range-setendbefore
+// https://dom.spec.whatwg.org/#dom-range-setendafter
+WebIDL::ExceptionOr<void> Range::set_boundary_point_beside_node(GC::Ref<Node> node, RustFFI::BoundaryPointBesideNode which)
+{
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
+    GC::Ptr<Document> previous_owner_document = m_owner_document;
+    TRY(throw_range_exception(RustFFI::rust_dom_range_set_boundary_point_beside_node(this, node.ptr(), which), 0));
+
+    update_owner_document();
+    update_associated_selection();
+    update_associated_highlights(previous_owner_document);
+    return {};
+}
+
 WebIDL::ExceptionOr<void> Range::set_start_before(GC::Ref<Node> node)
 {
-    // 1. Let parent be node’s parent.
-    auto* parent = node->parent();
-
-    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
-    if (!parent)
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-
-    // 3. Set the start of this to boundary point (parent, node’s index).
-    return set_start_or_end(*parent, node->index(), StartOrEnd::Start);
+    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::StartBefore);
 }
 
-// https://dom.spec.whatwg.org/#dom-range-setstartafter
 WebIDL::ExceptionOr<void> Range::set_start_after(GC::Ref<Node> node)
 {
-    // 1. Let parent be node’s parent.
-    auto* parent = node->parent();
-
-    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
-    if (!parent)
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-
-    // 3. Set the start of this to boundary point (parent, node’s index plus 1).
-    return set_start_or_end(*parent, node->index() + 1, StartOrEnd::Start);
+    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::StartAfter);
 }
 
-// https://dom.spec.whatwg.org/#dom-range-setendbefore
 WebIDL::ExceptionOr<void> Range::set_end_before(GC::Ref<Node> node)
 {
-    // 1. Let parent be node’s parent.
-    auto* parent = node->parent();
-
-    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
-    if (!parent)
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-
-    // 3. Set the end of this to boundary point (parent, node’s index).
-    return set_start_or_end(*parent, node->index(), StartOrEnd::End);
+    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::EndBefore);
 }
 
-// https://dom.spec.whatwg.org/#dom-range-setendafter
 WebIDL::ExceptionOr<void> Range::set_end_after(GC::Ref<Node> node)
 {
-    // 1. Let parent be node’s parent.
-    auto* parent = node->parent();
-
-    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
-    if (!parent)
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-
-    // 3. Set the end of this to boundary point (parent, node’s index plus 1).
-    return set_start_or_end(*parent, node->index() + 1, StartOrEnd::End);
+    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::EndAfter);
 }
 
 // https://dom.spec.whatwg.org/#dom-range-compareboundarypoints
@@ -352,24 +334,9 @@ WebIDL::ExceptionOr<WebIDL::Short> Range::compare_boundary_points(WebIDL::Unsign
 // https://dom.spec.whatwg.org/#concept-range-select
 WebIDL::ExceptionOr<void> Range::select(GC::Ref<Node> node)
 {
-    // 1. Let parent be node’s parent.
-    auto* parent = node->parent();
-
-    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
-    if (!parent)
-        return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
-
-    // 3. Let index be node’s index.
-    auto index = node->index();
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
     GC::Ptr<Document> previous_owner_document = m_owner_document;
-
-    // 4. Set range’s start to boundary point (parent, index).
-    set_start_container(*parent);
-    set_start_offset(index);
-
-    // 5. Set range’s end to boundary point (parent, index plus 1).
-    set_end_container(*parent);
-    set_end_offset(index + 1);
+    TRY(throw_range_exception(RustFFI::rust_dom_range_select(this, node.ptr()), 0));
 
     update_owner_document();
     update_associated_selection();
@@ -387,14 +354,8 @@ WebIDL::ExceptionOr<void> Range::select_node(GC::Ref<Node> node)
 // https://dom.spec.whatwg.org/#dom-range-collapse
 void Range::collapse(bool to_start)
 {
-    // The collapse(toStart) method steps are to, if toStart is true, set end to start; otherwise set start to end.
-    if (to_start) {
-        set_end_container(start_container());
-        set_end_offset(start_offset());
-    } else {
-        set_start_container(end_container());
-        set_start_offset(end_offset());
-    }
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
+    RustFFI::rust_dom_range_collapse(this, to_start);
     update_associated_selection();
     update_associated_highlights(m_owner_document);
 }
@@ -402,21 +363,9 @@ void Range::collapse(bool to_start)
 // https://dom.spec.whatwg.org/#dom-range-selectnodecontents
 WebIDL::ExceptionOr<void> Range::select_node_contents(GC::Ref<Node> node)
 {
-    // 1. If node is a doctype, throw an "InvalidNodeTypeError" DOMException.
-    if (is<DocumentType>(*node))
-        return WebIDL::InvalidNodeTypeError::create("Node cannot be a DocumentType."_utf16);
-
-    // 2. Let length be the length of node.
-    auto length = node->length();
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
     GC::Ptr<Document> previous_owner_document = m_owner_document;
-
-    // 3. Set start to the boundary point (node, 0).
-    set_start_container(node);
-    set_start_offset(0);
-
-    // 4. Set end to the boundary point (node, length).
-    set_end_container(node);
-    set_end_offset(length);
+    TRY(throw_range_exception(RustFFI::rust_dom_range_select_node_contents(this, node.ptr()), 0));
 
     update_owner_document();
     update_associated_selection();
@@ -464,61 +413,8 @@ WebIDL::ExceptionOr<WebIDL::Short> Range::compare_point(GC::Ref<Node> node, WebI
 // https://dom.spec.whatwg.org/#dom-range-stringifier
 Utf16String Range::to_string() const
 {
-    // 1. Let s be the empty string.
-    Utf16StringBuilder builder;
-
-    // 2. If this’s start node is this’s end node and it is a Text node,
-    //    then return the substring of that Text node’s data beginning at this’s start offset and ending at this’s end offset.
-    auto* start_text = as_if<Text>(*start_container());
-    if (start_text && start_container() == end_container())
-        return MUST(start_text->substring_data(start_offset(), end_offset() - start_offset()));
-
-    auto next_after_subtree = [](GC::Ptr<Node> node) -> GC::Ptr<Node> {
-        while (node) {
-            if (auto* next_sibling = node->next_sibling())
-                return *next_sibling;
-            node = node->parent_node();
-        }
-        return nullptr;
-    };
-
-    GC::Ptr<Node> first_node = start_container();
-    if (!is<CharacterData>(*first_node)) {
-        if (auto* child = first_node->child_at_index(start_offset()))
-            first_node = *child;
-        else if (start_offset() != 0)
-            first_node = next_after_subtree(first_node);
-    }
-
-    GC::Ptr<Node> past_last_node = end_container();
-    if (is<CharacterData>(*past_last_node)) {
-        past_last_node = next_after_subtree(past_last_node);
-    } else if (auto* child = past_last_node->child_at_index(end_offset())) {
-        past_last_node = *child;
-    } else {
-        past_last_node = next_after_subtree(past_last_node);
-    }
-
-    // 3. If this’s start node is a Text node, then append the substring of that node’s data from this’s start offset until the end to s.
-    // 4. Append the concatenation of the data of all Text nodes that are contained in this, in tree order, to s.
-    // 5. If this’s end node is a Text node, then append the substring of that node’s data from its start until this’s end offset to s.
-    // OPTIMIZATION: Perform these steps in one tree-order traversal instead of testing every candidate node for
-    //               containment, which would repeatedly compare its boundaries with the range boundaries.
-    for (auto node = first_node; node != past_last_node; node = node->next_in_pre_order()) {
-        auto* text_node = as_if<Text>(*node);
-        if (!text_node)
-            continue;
-
-        if (node == start_container())
-            builder.append(MUST(text_node->substring_data(start_offset(), text_node->length_in_utf16_code_units() - start_offset())));
-        else if (node == end_container())
-            builder.append(MUST(text_node->substring_data(0, end_offset())));
-        else
-            builder.append(text_node->data());
-    }
-
-    // 6. Return s.
-    return builder.to_string();
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
+    return Utf16String::adopt_raw(RustFFI::rust_dom_range_stringify(this));
 }
 
 // https://dom.spec.whatwg.org/#dom-range-extractcontents
@@ -724,27 +620,15 @@ WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::extract()
 // https://dom.spec.whatwg.org/#contained
 bool Range::contains_node(GC::Ref<Node> node) const
 {
-    // A node node is contained in a live range range if node’s root is range’s root,
-    if (&node->root() != root().ptr())
-        return false;
-
-    // and (node, 0) is after range’s start,
-    if (position_of_boundary_point_relative_to_other_boundary_point({ node, 0 }, start()) != RelativeBoundaryPointPosition::After)
-        return false;
-
-    // and (node, node’s length) is before range’s end.
-    if (position_of_boundary_point_relative_to_other_boundary_point({ node, static_cast<WebIDL::UnsignedLong>(node->length()) }, end()) != RelativeBoundaryPointPosition::Before)
-        return false;
-
-    return true;
+    // NB: libweb_rust answers, see Rust/src/dom/range.rs.
+    return RustFFI::rust_dom_range_contains_node(this, node.ptr());
 }
 
 // https://dom.spec.whatwg.org/#partially-contained
 bool Range::partially_contains_node(GC::Ref<Node> node) const
 {
-    // A node is partially contained in a live range if it’s an inclusive ancestor of the live range’s start node but
-    // not its end node, or vice versa.
-    return node->is_inclusive_ancestor_of(start_container()) != node->is_inclusive_ancestor_of(end_container());
+    // NB: libweb_rust answers, see Rust/src/dom/range.rs.
+    return RustFFI::rust_dom_range_partially_contains_node(this, node.ptr());
 }
 
 // https://dom.spec.whatwg.org/#dom-range-insertnode

@@ -381,14 +381,23 @@ pub unsafe extern "C" fn rust_dom_containing_shadow_root(node: &NodeCell) -> Opt
 }
 
 /// A string built from appended code units, one byte per code unit until a code unit above U+00FF comes along.
-struct ConcatenatedUnits {
+pub(super) struct ConcatenatedUnits {
     latin1: Vec<u8>,
     is_ascii: bool,
     utf16: Option<Vec<u16>>,
 }
 
 impl ConcatenatedUnits {
-    fn append(&mut self, units: Utf16StringUnits<'_>) {
+    /// An empty string to append to.
+    pub(super) fn new() -> Self {
+        Self {
+            latin1: Vec::new(),
+            is_ascii: true,
+            utf16: None,
+        }
+    }
+
+    pub(super) fn append(&mut self, units: Utf16StringUnits<'_>) {
         if let Some(utf16) = &mut self.utf16 {
             match units {
                 Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
@@ -413,7 +422,7 @@ impl ConcatenatedUnits {
         }
     }
 
-    fn into_string(self) -> ak::Utf16String {
+    pub(super) fn into_string(self) -> ak::Utf16String {
         match self.utf16 {
             Some(utf16) => ak::Utf16String::from_utf16(&utf16),
             None => ak::Utf16String::from_latin1_concatenation(self.latin1.len(), self.is_ascii, [&self.latin1[..]]),

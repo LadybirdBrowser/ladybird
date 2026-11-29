@@ -17,6 +17,7 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
+use super::character_data::substring_of_data;
 use super::hooks;
 use super::node::Node;
 use super::node::NodeCell;
@@ -24,6 +25,8 @@ use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::queries::ConcatenatedUnits;
+use super::strings::units_slice;
 use super::weak_cells::WeakCellRegistryField;
 use crate::stage::MainThread;
 
@@ -174,6 +177,8 @@ pub enum RangeException {
     NotSupportedError,
     /// A "WrongDocumentError" DOMException.
     WrongDocumentError,
+    /// An "InvalidNodeTypeError" DOMException: the node has no parent.
+    NodeHasNoParent,
 }
 
 /// What a range method that compares returns, or the DOMException it throws instead.
@@ -966,6 +971,300 @@ pub unsafe extern "C" fn rust_dom_range_intersects_node(range: &RangeCell, node:
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     intersects_node(&main_thread, range.core(), node)
+}
+
+/// Which boundary point setStartBefore(), setStartAfter(), setEndBefore() and setEndAfter() set, and to which side of
+/// the node.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoundaryPointBesideNode {
+    StartBefore,
+    StartAfter,
+    EndBefore,
+    EndAfter,
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setstartbefore
+/// https://dom.spec.whatwg.org/#dom-range-setstartafter
+/// https://dom.spec.whatwg.org/#dom-range-setendbefore
+/// https://dom.spec.whatwg.org/#dom-range-setendafter
+fn set_boundary_point_beside_node(
+    main_thread: &MainThread<'_>,
+    range: &RangeCore,
+    node: Node<'_>,
+    which: BoundaryPointBesideNode,
+) -> RangeException {
+    // 1. Let parent be node’s parent.
+    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
+    let Some(parent) = node.parent() else {
+        return RangeException::NodeHasNoParent;
+    };
+
+    let index = offset(node.index());
+    match which {
+        // 3. Set the start of this to boundary point (parent, node’s index).
+        BoundaryPointBesideNode::StartBefore => {
+            set_the_start_or_end(main_thread, range, parent, index, StartOrEnd::Start)
+        }
+        // 3. Set the start of this to boundary point (parent, node’s index plus 1).
+        BoundaryPointBesideNode::StartAfter => {
+            set_the_start_or_end(main_thread, range, parent, index + 1, StartOrEnd::Start)
+        }
+        // 3. Set the end of this to boundary point (parent, node’s index).
+        BoundaryPointBesideNode::EndBefore => set_the_start_or_end(main_thread, range, parent, index, StartOrEnd::End),
+        // 3. Set the end of this to boundary point (parent, node’s index plus 1).
+        BoundaryPointBesideNode::EndAfter => {
+            set_the_start_or_end(main_thread, range, parent, index + 1, StartOrEnd::End)
+        }
+    }
+}
+
+/// https://dom.spec.whatwg.org/#concept-range-select
+fn select(range: &RangeCore, node: Node<'_>) -> RangeException {
+    // 1. Let parent be node’s parent.
+    // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
+    let Some(parent) = node.parent() else {
+        return RangeException::NodeHasNoParent;
+    };
+
+    // 3. Let index be node’s index.
+    let index = offset(node.index());
+
+    // 4. Set range’s start to boundary point (parent, index).
+    range.set_start(parent.pointer(), index);
+
+    // 5. Set range’s end to boundary point (parent, index plus 1).
+    range.set_end(parent.pointer(), index + 1);
+    RangeException::None
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-collapse
+fn collapse(range: &RangeCore, to_start: bool) {
+    // The collapse(toStart) method steps are to, if toStart is true, set end to start; otherwise set start to end.
+    match to_start {
+        true => range.set_end(range.start_container(), range.start_offset.get()),
+        false => range.set_start(range.end_container(), range.end_offset.get()),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-selectnodecontents
+fn select_node_contents(range: &RangeCore, node: Node<'_>) -> RangeException {
+    // 1. If node is a doctype, throw an "InvalidNodeTypeError" DOMException.
+    if node.node_type() == NodeType::DOCUMENT_TYPE_NODE {
+        return RangeException::InvalidNodeTypeError;
+    }
+
+    // 2. Let length be the length of node.
+    let length = offset(node.length());
+
+    // 3. Set start to the boundary point (node, 0).
+    range.set_start(node.pointer(), 0);
+
+    // 4. Set end to the boundary point (node, length).
+    range.set_end(node.pointer(), length);
+    RangeException::None
+}
+
+/// Whether the node is a CharacterData node.
+/// https://dom.spec.whatwg.org/#characterdata
+#[inline(always)]
+fn is_character_data(node: Node<'_>) -> bool {
+    matches!(
+        node.node_type(),
+        NodeType::TEXT_NODE
+            | NodeType::CDATA_SECTION_NODE
+            | NodeType::PROCESSING_INSTRUCTION_NODE
+            | NodeType::COMMENT_NODE
+    )
+}
+
+/// Whether the node is a Text node, which a CDATASection node is too.
+#[inline(always)]
+fn is_text(node: Node<'_>) -> bool {
+    matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
+}
+
+/// The node after `node` and its descendants in tree order.
+#[inline(always)]
+fn next_after_subtree(node: Node<'_>) -> Option<Node<'_>> {
+    node.next_after_subtree(node.root())
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-stringifier
+fn stringify(main_thread: &MainThread<'_>, range: &RangeCore) -> ak::Utf16String {
+    let (start_node, start_offset) = range.start(main_thread);
+    let (end_node, end_offset) = range.end(main_thread);
+
+    // 1. Let s be the empty string.
+    let mut s = ConcatenatedUnits::new();
+
+    // 2. If this’s start node is this’s end node and it is a Text node, then return the substring of that Text node’s
+    //    data beginning at this’s start offset and ending at this’s end offset.
+    if start_node == end_node && is_text(start_node) {
+        return substring_of_data(
+            start_node.data(),
+            start_offset as usize,
+            (end_offset - start_offset) as usize,
+        );
+    }
+
+    let first_node = match is_character_data(start_node) {
+        true => Some(start_node),
+        false => match start_node.children().nth(start_offset as usize) {
+            Some(child) => Some(child),
+            None if start_offset != 0 => next_after_subtree(start_node),
+            None => Some(start_node),
+        },
+    };
+    let past_last_node = match is_character_data(end_node) {
+        true => next_after_subtree(end_node),
+        false => end_node
+            .children()
+            .nth(end_offset as usize)
+            .or_else(|| next_after_subtree(end_node)),
+    };
+
+    // 3. If this’s start node is a Text node, then append the substring of that node’s data from this’s start offset
+    //    until the end to s.
+    // 4. Append the concatenation of the data of all Text nodes that are contained in this, in tree order, to s.
+    // 5. If this’s end node is a Text node, then append the substring of that node’s data from its start until this’s
+    //    end offset to s.
+    // OPTIMIZATION: Perform these steps in one tree-order traversal instead of testing every candidate node for
+    //               containment, which would repeatedly compare its boundaries with the range boundaries.
+    let mut node = first_node;
+    while let Some(current) = node
+        && Some(current) != past_last_node
+    {
+        if is_text(current) {
+            let units = current.data().units();
+            if current == start_node {
+                s.append(units_slice(units, start_offset as usize, usize::MAX));
+            } else if current == end_node {
+                s.append(units_slice(units, 0, end_offset as usize));
+            } else {
+                s.append(units);
+            }
+        }
+        node = current.next_in_tree_order();
+    }
+
+    // 6. Return s.
+    s.into_string()
+}
+
+/// https://dom.spec.whatwg.org/#contained
+fn contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>) -> bool {
+    // A node node is contained in a live range range if node’s root is range’s root, and (node, 0) is after range’s
+    // start, and (node, node’s length) is before range’s end.
+    node.root().pointer() == range.root(main_thread)
+        && position_of_boundary_point((node, 0), range.start(main_thread)) == RelativeBoundaryPointPosition::After
+        && position_of_boundary_point((node, offset(node.length())), range.end(main_thread))
+            == RelativeBoundaryPointPosition::Before
+}
+
+/// https://dom.spec.whatwg.org/#partially-contained
+fn partially_contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>) -> bool {
+    // A node is partially contained in a live range if it’s an inclusive ancestor of the live range’s start node but
+    // not its end node, or vice versa.
+    node.is_inclusive_ancestor_of(range.start(main_thread).0) != node.is_inclusive_ancestor_of(range.end(main_thread).0)
+}
+
+/// Sets the start or end of `range` to a boundary point beside `node`, as setStartBefore(), setStartAfter(),
+/// setEndBefore() and setEndAfter() do, for DOM::Range, and answers which DOMException to throw, if one is thrown.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_set_boundary_point_beside_node(
+    range: &RangeCell,
+    node: &NodeCell,
+    which: BoundaryPointBesideNode,
+) -> RangeException {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    set_boundary_point_beside_node(&main_thread, range.core(), node, which)
+}
+
+/// Selects `node` within `range`, for DOM::Range, and answers which DOMException to throw, if one is thrown.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_select(range: &RangeCell, node: &NodeCell) -> RangeException {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    select(range.core(), node)
+}
+
+/// Collapses `range` as collapse() does, for DOM::Range.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_collapse(range: &RangeCell, to_start: bool) {
+    collapse(range.core(), to_start);
+}
+
+/// Selects the contents of `node` within `range` as selectNodeContents() does, for DOM::Range, and answers which
+/// DOMException to throw, if one is thrown.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_select_node_contents(range: &RangeCell, node: &NodeCell) -> RangeException {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    select_node_contents(range.core(), node)
+}
+
+/// The string `range` stringifies to, as a reference that passes to the caller, for DOM::Range.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_stringify(range: &RangeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    stringify(&main_thread, range.core()).into_raw()
+}
+
+/// Whether `node` is contained in `range`, for DOM::Range.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_contains_node(range: &RangeCell, node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    contains_node(&main_thread, range.core(), node)
+}
+
+/// Whether `node` is partially contained in `range`, for DOM::Range.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_range_partially_contains_node(range: &RangeCell, node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    partially_contains_node(&main_thread, range.core(), node)
 }
 
 #[cfg(test)]
