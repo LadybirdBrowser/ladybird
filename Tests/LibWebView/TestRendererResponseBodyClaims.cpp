@@ -197,41 +197,6 @@ NonnullRefPtr<Requests::Request> start_leased_request(Requests::RequestClient& c
     return request.release_nonnull();
 }
 
-// Starts a navigation whose navigation params the population worker creates, which a srcdoc navigation's are.
-Utf16String start_navigation(WebView::HeadlessWebView& view)
-{
-    auto& stub = static_cast<WebContentClientStub&>(view.page().client());
-    auto page_id = view.page().id();
-    auto navigable_id = view.traversable().id();
-    auto navigation_id = Utf16String::from_utf8(generate_random_uuid());
-    Web::HTML::NavigationStartRequest start_request {
-        .navigable_id = navigable_id,
-        .url = URL::about_srcdoc(),
-        .document_resource = "<!DOCTYPE html>"_utf16,
-        .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
-        .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
-        .initiator_origin = URL::Origin::create_opaque(),
-        .initiator_base_url = {},
-        .navigable_target_name = {},
-        .source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document(),
-        .target_snapshot_params = {},
-        .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
-        .history_handling = Web::Bindings::NavigationHistoryBehavior::Replace,
-        .user_involvement = Web::HTML::UserNavigationInvolvement::None,
-        .navigation_id = navigation_id,
-        .classic_history_api_state = {},
-        .navigation_api_state = {},
-        .navigation_api_key = {},
-        .navigation_api_id = {},
-        .directive_state_id = {},
-        .directive_state_value = {},
-    };
-    stub.did_request_navigation_start(page_id, navigable_id, Web::NavigationTarget::TopLevel, URL::about_srcdoc(), navigation_id, move(start_request));
-    stub.did_complete_navigation_unload_check(page_id, navigable_id, navigation_id);
-    VERIFY(view.traversable().navigation_with_id(navigation_id)->state.has<WebView::CanonicalNavigation::CreatingNavigationParams>());
-    return navigation_id;
-}
-
 void load_page(WebView::HeadlessWebView& view, URL::URL const& url)
 {
     IGNORE_USE_IN_ESCAPING_LAMBDA bool loaded = false;
@@ -414,8 +379,7 @@ TEST_CASE(renderer_response_body_claims)
     stub.did_finish_history_navigation_params_creation(page_id, app.allocate_ui_process_cross_process_id(), navigable_id, result_with_response_body_of(own_client_id, 0));
     EXPECT(view->page().client().is_open());
 
-    // Nor is the body of a client no live renderer holds. The UI process takes none of it, whether the result is
-    // discarded or continues a navigation in flight.
+    // Nor is the body of a client no live renderer holds, which the UI process takes none of.
     auto new_client = MUST(WebView::connect_new_request_server_client(WebView::Application::default_session(), RequestServer::SiteBinding::Bound));
     auto other_client = make_ref_counted<Requests::RequestClient>(MUST(new_client.handle.create_transport()));
     auto other_request = start_leased_request(*other_client, server.unique_url());
@@ -423,11 +387,6 @@ TEST_CASE(renderer_response_body_claims)
 
     stub.did_finish_navigation_params_creation(page_id, navigable_id, "unknown"_utf16, other_result());
     stub.did_finish_history_navigation_params_creation(page_id, app.allocate_ui_process_cross_process_id(), navigable_id, other_result());
-
-    auto navigation_id = start_navigation(*view);
-    stub.did_finish_navigation_params_creation(page_id, navigable_id, navigation_id, other_result());
-    EXPECT(!view->traversable().has_uncommitted_navigation());
-    EXPECT(view->page().client().is_open());
 
     // Every adoption above has reached RequestServer once the UI process's own client is answered.
     auto other_request_server = WebView::RequestServerManager::the().instance_for_client(other_client->request_server_client_id());
@@ -594,24 +553,6 @@ TEST_CASE(download_of_response_body_with_no_client_recorded_is_refused)
 
     // The navigation has ended.
     expect_refused(population_without_adopter);
-}
-
-// A URL a process reports does not make a navigation the UI process did not admit to a file: URL into one.
-TEST_CASE(made_up_file_url_does_not_reach_a_navigation)
-{
-    TestFixture fixture;
-    auto view = fixture.create_view();
-    auto& stub = static_cast<WebContentClientStub&>(view->page().client());
-    auto client_id = view->page().client().request_server_site_bindings().client_id().value();
-
-    auto navigation_id = start_navigation(*view);
-    auto result = result_with_response_body_of(client_id, 0);
-    result.redirected_url = URL::Parser::basic_parse("file:///made-up"sv).release_value();
-    stub.did_finish_navigation_params_creation(view->page().id(), view->traversable().id(), navigation_id, move(result));
-
-    auto navigation = view->traversable().navigation_with_id(navigation_id);
-    VERIFY(navigation);
-    EXPECT_NE(navigation->url.scheme(), "file"sv);
 }
 
 // The process running a navigation's population steps can host web content, so it does not read the local file that a

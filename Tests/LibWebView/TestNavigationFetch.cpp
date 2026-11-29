@@ -351,7 +351,6 @@ NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
     request.history_entry.document_state.resource = move(resource);
-    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(request));
     return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, move(other_process_steps), clients.loader(), [&results](auto result) { results.append(move(result)); });
 }
 
@@ -625,6 +624,87 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
     EXPECT_EQ(outcome->responses.size(), 1u);
 }
 
+TEST_CASE(a_srcdoc_navigation_gets_its_resource_and_its_container_documents_policies)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsSrcdoc"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(u"img-src 'none'"sv, Web::ContentSecurityPolicy::Policy::Source::Header, Web::ContentSecurityPolicy::Policy::Disposition::Enforce);
+    policy->set_self_origin(origin_of("http://a.test/"sv));
+    Web::ContentSecurityPolicy::PolicyList csp_list;
+    csp_list.enforce_policy(policy);
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level, csp_list.serialize());
+
+    auto request = population_request(frame, "about:srcdoc"sv);
+    request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
+    request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT(params->response.url_list == Vector<URL::URL> { URL::about_srcdoc() });
+    auto const* body = params->response.body.get_pointer<ByteBuffer>();
+    VERIFY(body);
+    EXPECT_EQ(StringView { body->bytes() }, "<p>srcdoc</p>"sv);
+    EXPECT(params->origin.is_same_origin(origin_of("http://a.test/"sv)));
+    EXPECT_EQ(params->policy_container.csp_list.size(), 1u);
+    EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(a_top_level_srcdoc_navigation_gets_its_entrys_history_policy_container)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsTopLevelSrcdoc"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(u"img-src 'none'"sv, Web::ContentSecurityPolicy::Policy::Source::Header, Web::ContentSecurityPolicy::Policy::Disposition::Enforce);
+    policy->set_self_origin(origin_of("http://a.test/"sv));
+    auto history_policy_container = Web::HTML::PolicyContainer::create();
+    history_policy_container->csp_list.enforce_policy(policy);
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto request = population_request(traversable, "about:srcdoc"sv);
+    request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
+    request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
+    request.history_entry.document_state.history_policy_container = history_policy_container->serialize();
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT_EQ(params->policy_container.csp_list.size(), 1u);
+}
+
+TEST_CASE(a_srcdoc_navigation_without_an_origin_gets_an_opaque_one)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsSrcdocWithoutOrigin"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level);
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto request = population_request(frame, "about:srcdoc"sv);
+    request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT(params->origin.is_opaque());
+}
+
 TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_params)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsNonFetchScheme"sv };
@@ -696,7 +776,6 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     auto request = population_request(traversable, "http://a.test/"sv);
     request.history_entry.document_state.initiator_origin = origin_of("http://initiator.test/"sv);
     request.history_entry.document_state.about_base_url = URL::Parser::basic_parse("http://initiator.test/base/"sv);
-    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(request));
     Clients clients;
     Vector<Web::HTML::NavigationPopulationResult> results;
     auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });

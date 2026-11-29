@@ -29,14 +29,8 @@
 
 namespace WebView {
 
-bool NavigationParamsCreation::runs_in_the_ui_process(Web::HTML::NavigationPopulationRequest const& request)
-{
-    return !request.history_entry.document_state.resource.has<Utf16String>();
-}
-
 NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
-    VERIFY(runs_in_the_ui_process(request));
     auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(other_process_steps), move(network_loader), move(completion_steps)));
 
     // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
@@ -53,6 +47,13 @@ void NavigationParamsCreation::create_the_navigation_params()
     auto const& entry = m_population_request.history_entry;
 
     // 4. If navigationParams is null:
+    // 1. If documentResource is a string, then set navigationParams to the result of creating navigation params from a
+    //    srcdoc resource given entry, navigable, targetSnapshotParams, userInvolvement, navigationId, and navTimingType.
+    if (entry.document_state.resource.has<Utf16String>()) {
+        create_navigation_params_from_a_srcdoc_resource();
+        return;
+    }
+
     // 2. Otherwise, if all of the following are true:
     //    - entry's URL's scheme is a fetch scheme; and
     //    - documentResource is null, or allowPOST is true and documentResource's request body is not failure,
@@ -169,6 +170,119 @@ void NavigationParamsCreation::ongoing_navigation_changed()
     // NB: Returning nothing makes the caller's navigationParams null.
     auto completion_steps = move(m_completion_steps);
     completion_steps(null_navigation_population_result());
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-from-a-srcdoc-resource
+void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
+{
+    auto const& entry = m_population_request.history_entry;
+    auto const& target_snapshot_params = m_population_request.target_snapshot_params;
+
+    // 1. Let documentResource be entry's document state's resource.
+    auto const& document_resource = entry.document_state.resource.get<Utf16String>();
+
+    // 2. Let response be a new response with
+    //    URL: about:srcdoc
+    //    header list: (`Content-Type`, `text/html`)
+    //    body: the UTF-8 encoding of documentResource, as a body
+    // AD-HOC: Label the body as UTF-8, matching other engines. Otherwise the encoding sniffing algorithm may decode it
+    //         with another encoding.
+    auto response_url = URL::about_srcdoc();
+    auto document_resource_utf8 = MUST(document_resource.utf16_view().to_utf8());
+    Web::HTML::NavigationResponseDescriptor response {
+        .url_list = { response_url },
+        .status = 200,
+        .status_message = {},
+        .headers = { { "Content-Type"sv, "text/html;charset=utf-8"sv } },
+        .network_error_message = {},
+        .timing_allow_passed = false,
+        .cache_state = {},
+        .navigation_timing_allow_values_list = {},
+        .redirect_taint = Web::Fetch::Infrastructure::RedirectTaint::SameOrigin,
+        .body = MUST(ByteBuffer::copy(document_resource_utf8.bytes())),
+        .encoded_body_size = 0,
+        .decoded_body_size = 0,
+        .webdriver_bidi_network_response = {},
+    };
+
+    // 3. Let responseOrigin be the result of determining the origin given response's URL, targetSnapshotParams's
+    //    sandboxing flags, and entry's document state's origin.
+    // AD-HOC: Determining the origin asserts that sourceOrigin is non-null for about:srcdoc, which an entry whose
+    //         document state's origin is null does not uphold. Such a document gets a new opaque origin.
+    auto response_origin = entry.document_state.origin.has_value()
+        ? Web::HTML::determine_the_origin(response_url, target_snapshot_params.sandboxing_flags, entry.document_state.origin)
+        : URL::Origin::create_opaque();
+
+    // 4. Let coop be a new opener policy.
+    Web::HTML::OpenerPolicy coop {};
+
+    // 5. Let coopEnforcementResult be a new opener policy enforcement result with
+    //    url: response's URL
+    //    origin: responseOrigin
+    //    opener policy: coop
+    Web::HTML::OpenerPolicyEnforcementResult coop_enforcement_result {
+        .url = response_url,
+        .origin = response_origin,
+        .opener_policy = coop,
+    };
+
+    // 6. Let policyContainer be the result of determining navigation params policy container given response's URL,
+    //    entry's document state's history policy container, null, navigable's container document's policy container,
+    //    and null.
+    // NB: Only an iframe's srcdoc attribute navigates a child navigable to about:srcdoc. A top-level traversable, which
+    //     has no container document, is navigated to one to show HTML from the browser, and gets a new policy container
+    //     unless its entry has a history policy container.
+    RefPtr<Web::HTML::PolicyContainer const> history_policy_container;
+    if (auto const* serialized = entry.document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>())
+        history_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(*serialized);
+    RefPtr<Web::HTML::PolicyContainer const> container_document_policy_container;
+    if (auto const& hosted_state = m_navigable.hosted_state(); m_navigable.parent() && hosted_state.has_value())
+        container_document_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(hosted_state->container.document_policy_container);
+    auto policy_container = history_policy_container || container_document_policy_container
+        ? Web::HTML::determine_navigation_params_policy_container(response_url, history_policy_container, {}, container_document_policy_container, {})
+        : Web::HTML::PolicyContainer::create();
+
+    // 7. Return a new navigation params, with
+    //    id: navigationId
+    //    navigable: navigable
+    //    request: null
+    //    response: response
+    //    fetch controller: null
+    //    commit early hints: null
+    //    COOP enforcement result: coopEnforcementResult
+    //    reserved environment: null
+    //    origin: responseOrigin
+    //    policy container: policyContainer
+    //    final sandboxing flag set: targetSnapshotParams's sandboxing flags
+    //    iframe element referrer policy: targetSnapshotParams's iframe element referrer policy
+    //    opener policy: coop
+    //    navigation timing type: navTimingType
+    //    about base URL: entry's document state's about base URL
+    //    user involvement: userInvolvement
+    m_result.navigation_params = Web::HTML::NavigationParamsDescriptor {
+        .id = m_population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_population_request.navigation_id },
+        .navigable_id = m_navigable.id(),
+        .request = {},
+        .response = move(response),
+        .fetch_timing_info = {},
+        .coop_enforcement_result = move(coop_enforcement_result),
+        .reserved_environment = {},
+        .origin = move(response_origin),
+        .policy_container = policy_container->serialize(),
+        .final_sandboxing_flag_set = target_snapshot_params.sandboxing_flags,
+        .iframe_element_referrer_policy = target_snapshot_params.iframe_element_referrer_policy,
+        .opener_policy = move(coop),
+        .navigation_timing_type = m_population_request.navigation_timing_type,
+        .about_base_url = entry.document_state.about_base_url,
+        .user_involvement = m_population_request.user_involvement,
+        .agent_cluster_id = {},
+        .agent_cluster_is_origin_keyed = false,
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+        .new_browsing_context_group_id = {},
+        .permissions_policy = {},
+    };
+    auto completion_steps = move(m_completion_steps);
+    completion_steps(move(m_result));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching

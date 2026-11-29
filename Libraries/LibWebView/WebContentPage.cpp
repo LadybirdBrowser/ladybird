@@ -3350,24 +3350,20 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
     // The source of a navigation another page requested is in the process of that page.
     auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
-    if (NavigationParamsCreation::runs_in_the_ui_process(creating.loader->request())) {
-        auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
-        auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
-        creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source,
-            [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
-                page->did_create_navigation_params(navigable_id, navigation_id, move(result));
-            });
+    auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
+    auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
+    creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source,
+        [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
+            page->did_create_navigation_params(navigable_id, navigation_id, move(result));
+        });
 
-        // A navigation whose source document the UI process cannot find ends without a fetch.
-        if (!creating.creation) {
-            async_cancel_navigation_params_creation(navigable_id, navigation_id);
-            did_fail_navigation_population(navigable_id, navigation_id);
-            return;
-        }
-        async_ui_process_creates_navigation_params(navigable_id, navigation_id);
-    } else {
-        async_create_navigation_params(ongoing_navigation->loader()->request());
+    // A navigation whose source document the UI process cannot find ends without its navigation params.
+    if (!creating.creation) {
+        async_cancel_navigation_params_creation(navigable_id, navigation_id);
+        did_fail_navigation_population(navigable_id, navigation_id);
+        return;
     }
+    async_ui_process_creates_navigation_params(navigable_id, navigation_id);
 
     // Requesting navigation params starts the fetch, so a view's top-level population begins its recorded
     // load here.

@@ -107,9 +107,8 @@ public:
     };
     static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const&);
 
-    // Starts creating the navigation params of a navigation of the navigable that runs_in_the_ui_process() accepts, from
-    // the source document that the request's fetch client names. Returns null if the request names one and the source is
-    // not given.
+    // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
+    // fetch client names. Returns null if the request names one and the source is not given.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, Optional<SourceOfNavigation> const& source, Function<void(Web::HTML::NavigationPopulationResult)> completion_steps);
     Optional<CanonicalEnvironmentSettingsObject const&> hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
 
