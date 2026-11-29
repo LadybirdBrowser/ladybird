@@ -25,6 +25,7 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationRequestServerClient.h>
+#include <LibWebView/WebDriverBiDiNetworkEvents.h>
 
 namespace WebView {
 
@@ -88,10 +89,15 @@ public:
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
     };
 
+    ~NavigationFetch();
+
     static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
     Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }
+
+    // What the process populating the navigation's document reports the response's completion to WebDriver BiDi with.
+    JsonValue webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const&);
 
     void process_the_next_manual_redirect();
     void accept_redirect_as_final();
@@ -104,6 +110,7 @@ private:
     NavigationFetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, Callbacks);
 
     void handle_event(Web::Fetch::Engine::EngineEvent);
+    void resolve_network_interception(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision);
     Web::ContentSecurityPolicy::ViolationReporter violation_reporter(Web::Fetch::Infrastructure::Request const&) const;
     void resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution);
 
@@ -112,6 +119,8 @@ private:
     Web::Fetch::Engine::FetchId m_fetch_id;
     Callbacks m_callbacks;
     Optional<Web::Fetch::Engine::Event::ResponseDelivery::ManualRedirect> m_pending_redirect;
+    NonnullRefPtr<BiDiObservedFetch> m_bidi_observation;
+    Optional<Web::Fetch::Engine::Event::ObservedRequest> m_observed_request;
     bool m_cancelled { false };
 };
 
