@@ -39,6 +39,11 @@ inline RelativeBoundaryPointPosition position_of_boundary_point_relative_to_othe
 
 Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b);
 
+// The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
+struct RustRangeHooks {
+    static void range_boundary_points_set(AbstractRange*);
+};
+
 class WEB_API Range final : public AbstractRange {
     WEB_WRAPPABLE(Range, AbstractRange);
     GC_DECLARE_ALLOCATOR(Range);
@@ -135,6 +140,7 @@ public:
 
 private:
     friend class Document;
+    friend struct RustRangeHooks;
 
     explicit Range(Document&);
     Range(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
@@ -145,6 +151,7 @@ private:
 
     void update_associated_selection();
     void update_associated_highlights(GC::Ptr<Document> previous_owner_document);
+    void boundary_points_set();
 
     // NB: libweb_rust defines the type, see Rust/src/dom/range.rs.
     using StartOrEnd = RustFFI::StartOrEnd;
@@ -153,11 +160,7 @@ private:
     WebIDL::ExceptionOr<void> set_boundary_point_beside_node(GC::Ref<Node>, RustFFI::BoundaryPointBesideNode);
     WebIDL::ExceptionOr<void> select(GC::Ref<Node> node);
 
-    WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> extract();
-    WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> clone_the_contents();
-    WebIDL::ExceptionOr<void> insert(GC::Ref<Node>);
-
-    bool partially_contains_node(GC::Ref<Node>) const;
+    WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> change_contents(RustFFI::RangeContentsMethod, GC::Ptr<Node> = nullptr);
 
     void update_owner_document();
 

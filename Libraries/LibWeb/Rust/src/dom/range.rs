@@ -59,12 +59,12 @@ pub struct RangeCore {
 
 impl RangeCore {
     #[inline(always)]
-    fn start_container(&self) -> NodePointer {
+    pub(super) fn start_container(&self) -> NodePointer {
         self.start_container.get().expect("a range has a start node")
     }
 
     #[inline(always)]
-    fn end_container(&self) -> NodePointer {
+    pub(super) fn end_container(&self) -> NodePointer {
         self.end_container.get().expect("a range has an end node")
     }
 
@@ -85,13 +85,23 @@ impl RangeCore {
     }
 
     #[inline(always)]
-    fn set_start(&self, node: NodePointer, offset: u32) {
+    pub(super) fn start_offset(&self) -> u32 {
+        self.start_offset.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn end_offset(&self) -> u32 {
+        self.end_offset.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn set_start(&self, node: NodePointer, offset: u32) {
         self.start_container.set(Some(node));
         self.start_offset.set(offset);
     }
 
     #[inline(always)]
-    fn set_end(&self, node: NodePointer, offset: u32) {
+    pub(super) fn set_end(&self, node: NodePointer, offset: u32) {
         self.end_container.set(Some(node));
         self.end_offset.set(offset);
     }
@@ -179,6 +189,24 @@ pub enum RangeException {
     WrongDocumentError,
     /// An "InvalidNodeTypeError" DOMException: the node has no parent.
     NodeHasNoParent,
+    /// A "HierarchyRequestError" DOMException: a child the range contains is a doctype.
+    ContainedChildIsADoctype,
+    /// A "HierarchyRequestError" DOMException: the range's start node cannot take the node that is inserted.
+    InappropriateStartNodeForInsertion,
+    /// An "InvalidStateError" DOMException: a node that is not a Text node is partially contained in the range.
+    NonTextNodeIsPartiallyContained,
+    /// An "InvalidNodeTypeError" DOMException: the new parent is a Document, DocumentType or DocumentFragment node.
+    InvalidNewParentType,
+    /// An "IndexSizeError" DOMException: substringing data was given an offset past the node's length.
+    SubstringOffsetOutOfRange,
+    /// An "IndexSizeError" DOMException: replacing data was given an offset past the node's length.
+    ReplacementOffsetOutOfRange,
+    /// An "IndexSizeError" DOMException: splitting a Text node was given an offset past its length.
+    SplitOffsetOutOfRange,
+    /// The DOMException ensuring pre-insert validity throws, the PreInsertValidity the argument is.
+    PreInsertValidity,
+    /// A step of cloning a node that C++ runs threw, and the clone scope holds the exception.
+    CloneThrew,
 }
 
 /// What a range method that compares returns, or the DOMException it throws instead.
@@ -212,7 +240,7 @@ pub enum StartOrEnd {
 
 /// An offset as a range keeps it: a WebIDL unsigned long.
 #[inline(always)]
-fn offset(value: usize) -> u32 {
+pub(super) fn offset(value: usize) -> u32 {
     u32::try_from(value).expect("a boundary point's offset fits in an unsigned long")
 }
 
@@ -608,7 +636,7 @@ pub(super) fn adjust_live_ranges_for_normalize(
 ///
 /// Answers which DOMException to throw, if one is thrown. The caller tells the range's document, selection and
 /// highlights of the change.
-fn set_the_start_or_end(
+pub(super) fn set_the_start_or_end(
     main_thread: &MainThread<'_>,
     range: &RangeCore,
     node: Node<'_>,
@@ -1020,7 +1048,7 @@ fn set_boundary_point_beside_node(
 }
 
 /// https://dom.spec.whatwg.org/#concept-range-select
-fn select(range: &RangeCore, node: Node<'_>) -> RangeException {
+pub(super) fn select(range: &RangeCore, node: Node<'_>) -> RangeException {
     // 1. Let parent be node’s parent.
     // 2. If parent is null, then throw an "InvalidNodeTypeError" DOMException.
     let Some(parent) = node.parent() else {
@@ -1162,13 +1190,6 @@ fn contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>
             == RelativeBoundaryPointPosition::Before
 }
 
-/// https://dom.spec.whatwg.org/#partially-contained
-fn partially_contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>) -> bool {
-    // A node is partially contained in a live range if it’s an inclusive ancestor of the live range’s start node but
-    // not its end node, or vice versa.
-    node.is_inclusive_ancestor_of(range.start(main_thread).0) != node.is_inclusive_ancestor_of(range.end(main_thread).0)
-}
-
 /// Sets the start or end of `range` to a boundary point beside `node`, as setStartBefore(), setStartAfter(),
 /// setEndBefore() and setEndAfter() do, for DOM::Range, and answers which DOMException to throw, if one is thrown.
 ///
@@ -1251,20 +1272,6 @@ pub unsafe extern "C" fn rust_dom_range_contains_node(range: &RangeCell, node: &
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     contains_node(&main_thread, range.core(), node)
-}
-
-/// Whether `node` is partially contained in `range`, for DOM::Range.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_partially_contains_node(range: &RangeCell, node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    partially_contains_node(&main_thread, range.core(), node)
 }
 
 #[cfg(test)]

@@ -11,15 +11,13 @@
 #include <AK/AllOf.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/HighlightRegistry.h>
-#include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
-#include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
+#include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Slottable.h>
@@ -105,6 +103,20 @@ void Range::update_associated_highlights(GC::Ptr<Document> previous_owner_docume
     invalidate_if_registered_in(previous_owner_document);
     if (m_owner_document != previous_owner_document)
         invalidate_if_registered_in(m_owner_document);
+}
+
+// Tells the owner document, the selection and the highlights of the range that its start or end was set.
+void Range::boundary_points_set()
+{
+    GC::Ptr<Document> previous_owner_document = m_owner_document;
+    update_owner_document();
+    update_associated_selection();
+    update_associated_highlights(previous_owner_document);
+}
+
+void RustRangeHooks::range_boundary_points_set(AbstractRange* range)
+{
+    static_cast<Range&>(*range).boundary_points_set();
 }
 
 void Range::set_associated_selection(Badge<Selection::Selection>, GC::Ptr<Selection::Selection> selection)
@@ -255,6 +267,25 @@ static WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException e
         return WebIDL::WrongDocumentError::create("Given node is not in the same tree as the range."_utf16);
     case RustFFI::RangeException::NodeHasNoParent:
         return WebIDL::InvalidNodeTypeError::create("Given node has no parent."_utf16);
+    case RustFFI::RangeException::ContainedChildIsADoctype:
+        return WebIDL::HierarchyRequestError::create("Contained child is a DocumentType"_utf16);
+    case RustFFI::RangeException::InappropriateStartNodeForInsertion:
+        return WebIDL::HierarchyRequestError::create("Range has inappropriate start node for insertion"_utf16);
+    case RustFFI::RangeException::NonTextNodeIsPartiallyContained:
+        return WebIDL::InvalidStateError::create("Non-Text node is partially contained in range."_utf16);
+    case RustFFI::RangeException::InvalidNewParentType:
+        return WebIDL::InvalidNodeTypeError::create("Invalid parent node type"_utf16);
+    case RustFFI::RangeException::SubstringOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Substring offset out of range."_utf16);
+    case RustFFI::RangeException::ReplacementOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Replacement offset out of range."_utf16);
+    case RustFFI::RangeException::SplitOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Split offset is greater than length"_utf16);
+    case RustFFI::RangeException::PreInsertValidity:
+        return throw_if_not_valid(static_cast<RustFFI::PreInsertValidity>(argument));
+    case RustFFI::RangeException::CloneThrew:
+        // NB: The clone scope holds the exception, which the caller throws.
+        break;
     }
     VERIFY_NOT_REACHED();
 }
@@ -263,12 +294,8 @@ static WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException e
 WebIDL::ExceptionOr<void> Range::set_start_or_end(GC::Ref<Node> node, u32 offset, StartOrEnd start_or_end)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    GC::Ptr<Document> previous_owner_document = m_owner_document;
     TRY(throw_range_exception(RustFFI::rust_dom_range_set_start_or_end(this, node.ptr(), offset, start_or_end), offset));
-
-    update_owner_document();
-    update_associated_selection();
-    update_associated_highlights(previous_owner_document);
+    boundary_points_set();
     return {};
 }
 
@@ -293,12 +320,8 @@ WebIDL::ExceptionOr<void> Range::set_end(GC::Ref<Node> node, WebIDL::UnsignedLon
 WebIDL::ExceptionOr<void> Range::set_boundary_point_beside_node(GC::Ref<Node> node, RustFFI::BoundaryPointBesideNode which)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    GC::Ptr<Document> previous_owner_document = m_owner_document;
     TRY(throw_range_exception(RustFFI::rust_dom_range_set_boundary_point_beside_node(this, node.ptr(), which), 0));
-
-    update_owner_document();
-    update_associated_selection();
-    update_associated_highlights(previous_owner_document);
+    boundary_points_set();
     return {};
 }
 
@@ -335,12 +358,8 @@ WebIDL::ExceptionOr<WebIDL::Short> Range::compare_boundary_points(WebIDL::Unsign
 WebIDL::ExceptionOr<void> Range::select(GC::Ref<Node> node)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    GC::Ptr<Document> previous_owner_document = m_owner_document;
     TRY(throw_range_exception(RustFFI::rust_dom_range_select(this, node.ptr()), 0));
-
-    update_owner_document();
-    update_associated_selection();
-    update_associated_highlights(previous_owner_document);
+    boundary_points_set();
     return {};
 }
 
@@ -364,12 +383,8 @@ void Range::collapse(bool to_start)
 WebIDL::ExceptionOr<void> Range::select_node_contents(GC::Ref<Node> node)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    GC::Ptr<Document> previous_owner_document = m_owner_document;
     TRY(throw_range_exception(RustFFI::rust_dom_range_select_node_contents(this, node.ptr()), 0));
-
-    update_owner_document();
-    update_associated_selection();
-    update_associated_highlights(previous_owner_document);
+    boundary_points_set();
     return {};
 }
 
@@ -417,204 +432,25 @@ Utf16String Range::to_string() const
     return Utf16String::adopt_raw(RustFFI::rust_dom_range_stringify(this));
 }
 
+// Runs `method`, a range method that changes the tree, with `node` as its argument, and gives back the fragment it
+// returns, if it returns one.
+WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> Range::change_contents(RustFFI::RangeContentsMethod method, GC::Ptr<Node> node)
+{
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range_contents.rs. The list holds the nodes they collect.
+    CloneScope scope { .fallback_registry = nullptr, .exception = {} };
+    RootedNodeList nodes;
+    GC::Ptr<Node> fragment;
+    auto outcome = RustFFI::rust_dom_range_change_contents(this, method, node.ptr(), &scope, &nodes.core(), &fragment);
+    if (outcome.exception == RustFFI::RangeException::CloneThrew)
+        return scope.exception.release_value();
+    TRY(throw_range_exception(outcome.exception, outcome.argument));
+    return as_if<DocumentFragment>(fragment.ptr());
+}
+
 // https://dom.spec.whatwg.org/#dom-range-extractcontents
 WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::extract_contents()
 {
-    return extract();
-}
-
-// https://dom.spec.whatwg.org/#concept-range-extract
-WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::extract()
-{
-    // 1. Let fragment be a new DocumentFragment node whose node document is range’s start node’s node document.
-    auto fragment = DOM::DocumentFragment::create(const_cast<Document&>(start_container()->document()));
-
-    // 2. If range is collapsed, then return fragment.
-    if (collapsed())
-        return fragment;
-
-    // 3. Let originalStartNode, originalStartOffset, originalEndNode, and originalEndOffset be range’s start node,
-    //    start offset, end node, and end offset, respectively.
-    GC::Ref<Node> original_start_node = start_container();
-    auto original_start_offset = start_offset();
-    GC::Ref<Node> original_end_node = end_container();
-    auto original_end_offset = end_offset();
-
-    // 4. If originalStartNode is originalEndNode and it is a CharacterData node:
-    if (original_start_node.ptr() == original_end_node.ptr() && is<CharacterData>(*original_start_node)) {
-        // 1. Let clone be a clone of originalStartNode.
-        auto clone = TRY(original_start_node->clone_node());
-
-        // 2. Set clone’s data to the result of substringing data of originalStartNode with originalStartOffset and
-        //    originalEndOffset − originalStartOffset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_start_node).substring_data(original_start_offset, original_end_offset - original_start_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 4. Replace data of originalStartNode with originalStartOffset, originalEndOffset − originalStartOffset, and
-        //    the empty string.
-        TRY(static_cast<CharacterData&>(*original_start_node).replace_data(original_start_offset, original_end_offset - original_start_offset, {}));
-
-        // 5. Return fragment.
-        return fragment;
-    }
-
-    // 5. Let commonAncestor be originalStartNode.
-    GC::Ref<Node> common_ancestor = original_start_node;
-
-    // 6. While commonAncestor is not an inclusive ancestor of originalEndNode: set commonAncestor to its own parent.
-    while (!common_ancestor->is_inclusive_ancestor_of(original_end_node))
-        common_ancestor = *common_ancestor->parent_node();
-
-    // 7. Let firstPartiallyContainedChild be null.
-    GC::Ptr<Node> first_partially_contained_child;
-
-    // 8. If originalStartNode is not an inclusive ancestor of originalEndNode, then set firstPartiallyContainedChild
-    //    to the first child of commonAncestor that is partially contained in range.
-    if (!original_start_node->is_inclusive_ancestor_of(original_end_node)) {
-        for (auto* child = common_ancestor->first_child(); child; child = child->next_sibling()) {
-            if (partially_contains_node(*child)) {
-                first_partially_contained_child = child;
-                break;
-            }
-        }
-    }
-
-    // 9. Let lastPartiallyContainedChild be null.
-    GC::Ptr<Node> last_partially_contained_child;
-
-    // 10. If originalEndNode is not an inclusive ancestor of originalStartNode, then set lastPartiallyContainedChild
-    //     to the last child of commonAncestor that is partially contained in range.
-    if (!original_end_node->is_inclusive_ancestor_of(original_start_node)) {
-        for (auto* child = common_ancestor->last_child(); child; child = child->previous_sibling()) {
-            if (partially_contains_node(*child)) {
-                last_partially_contained_child = child;
-                break;
-            }
-        }
-    }
-
-    // 11. Let containedChildren be a list of all children of commonAncestor that are contained in range, in tree order.
-    GC::RootVector<GC::Ref<Node>> contained_children;
-    for (Node* node = common_ancestor->first_child(); node; node = node->next_sibling()) {
-        if (contains_node(*node))
-            contained_children.append(*node);
-    }
-
-    // 12. If any member of containedChildren is a doctype, then throw a "HierarchyRequestError" DOMException.
-    for (auto const& child : contained_children) {
-        if (is<DocumentType>(*child))
-            return WebIDL::HierarchyRequestError::create("Contained child is a DocumentType"_utf16);
-    }
-
-    // 13. Let newNode and newOffset be null.
-    GC::Ptr<Node> new_node;
-    size_t new_offset = 0;
-
-    // 14. If originalStartNode is an inclusive ancestor of originalEndNode, then set newNode to originalStartNode and
-    //     newOffset to originalStartOffset.
-    if (original_start_node->is_inclusive_ancestor_of(original_end_node)) {
-        new_node = original_start_node;
-        new_offset = original_start_offset;
-    }
-    // 15. Otherwise:
-    else {
-        // 1. Let referenceNode be originalStartNode.
-        GC::Ptr<Node> reference_node = original_start_node;
-
-        // 2. While referenceNode’s parent is non-null and is not an inclusive ancestor of originalEndNode:
-        //    set referenceNode to its parent.
-        while (reference_node->parent_node() && !reference_node->parent_node()->is_inclusive_ancestor_of(original_end_node))
-            reference_node = reference_node->parent_node();
-
-        // 3. Set newNode to the parent of referenceNode, and newOffset to referenceNode’s index + 1.
-        new_node = reference_node->parent_node();
-        new_offset = reference_node->index() + 1;
-    }
-
-    // 16. Set range’s start and end to (newNode, newOffset).
-    TRY(set_start(*new_node, new_offset));
-    TRY(set_end(*new_node, new_offset));
-
-    // 17. If firstPartiallyContainedChild is a CharacterData node:
-    if (first_partially_contained_child && is<CharacterData>(*first_partially_contained_child)) {
-        // 1. Let clone be a clone of originalStartNode.
-        auto clone = TRY(original_start_node->clone_node());
-
-        // 2. Set the data of clone to the result of substringing data of originalStartNode with originalStartOffset
-        //    and originalStartNode’s length − originalStartOffset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_start_node).substring_data(original_start_offset, original_start_node->length() - original_start_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 4. Replace data of originalStartNode with originalStartOffset, originalStartNode’s length −
-        //    originalStartOffset, and the empty string.
-        TRY(static_cast<CharacterData&>(*original_start_node).replace_data(original_start_offset, original_start_node->length() - original_start_offset, {}));
-    }
-    // 18. Otherwise, if firstPartiallyContainedChild is non-null:
-    else if (first_partially_contained_child) {
-        // 1. Let clone be a clone of firstPartiallyContainedChild.
-        auto clone = TRY(first_partially_contained_child->clone_node());
-
-        // 2. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 3. Let subrange be a new live range whose start is (originalStartNode, originalStartOffset) and whose end is
-        //    (firstPartiallyContainedChild, firstPartiallyContainedChild’s length).
-        auto subrange = Range::create(original_start_node, original_start_offset, *first_partially_contained_child, first_partially_contained_child->length());
-
-        // 4. Let subfragment be the result of extracting subrange.
-        auto subfragment = TRY(subrange->extract());
-
-        // 5. Append subfragment to clone.
-        TRY(clone->append_child(subfragment));
-    }
-
-    // 19. For each contained child of containedChildren: append contained child to fragment.
-    for (auto& contained_child : contained_children) {
-        TRY(fragment->append_child(contained_child));
-    }
-
-    // 20. If lastPartiallyContainedChild is a CharacterData node:
-    if (last_partially_contained_child && is<CharacterData>(*last_partially_contained_child)) {
-        // 1. Let clone be a clone of originalEndNode.
-        auto clone = TRY(original_end_node->clone_node());
-
-        // 2. Set clone’s data to the result of substringing data of originalEndNode with 0 and originalEndOffset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_end_node).substring_data(0, original_end_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 4. Replace data of originalEndNode with 0, originalEndOffset, and the empty string.
-        TRY(as<CharacterData>(*original_end_node).replace_data(0, original_end_offset, {}));
-    }
-    // 21. Otherwise, if lastPartiallyContainedChild is non-null:
-    else if (last_partially_contained_child) {
-        // 1. Let clone be a clone of lastPartiallyContainedChild.
-        auto clone = TRY(last_partially_contained_child->clone_node());
-
-        // 2. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 3. Let subrange be a new live range whose start is (lastPartiallyContainedChild, 0) and whose end is
-        //    (originalEndNode, originalEndOffset).
-        auto subrange = Range::create(*last_partially_contained_child, 0, original_end_node, original_end_offset);
-
-        // 4. Let subfragment be the result of extracting subrange.
-        auto subfragment = TRY(subrange->extract());
-
-        // 5. Append subfragment to clone.
-        TRY(clone->append_child(subfragment));
-    }
-
-    // 22. Return fragment.
-    return fragment;
+    return GC::Ref { *TRY(change_contents(RustFFI::RangeContentsMethod::ExtractContents)) };
 }
 
 // https://dom.spec.whatwg.org/#contained
@@ -624,356 +460,30 @@ bool Range::contains_node(GC::Ref<Node> node) const
     return RustFFI::rust_dom_range_contains_node(this, node.ptr());
 }
 
-// https://dom.spec.whatwg.org/#partially-contained
-bool Range::partially_contains_node(GC::Ref<Node> node) const
-{
-    // NB: libweb_rust answers, see Rust/src/dom/range.rs.
-    return RustFFI::rust_dom_range_partially_contains_node(this, node.ptr());
-}
-
 // https://dom.spec.whatwg.org/#dom-range-insertnode
 WebIDL::ExceptionOr<void> Range::insert_node(GC::Ref<Node> node)
 {
-    return insert(node);
-}
-
-// https://dom.spec.whatwg.org/#concept-range-insert
-WebIDL::ExceptionOr<void> Range::insert(GC::Ref<Node> node)
-{
-    // 1. If range’s start node is a ProcessingInstruction or Comment node, is a Text node whose parent is null, or is node, then throw a "HierarchyRequestError" DOMException.
-    if ((is<ProcessingInstruction>(*start_container()) || is<Comment>(*start_container()))
-        || (is<Text>(*start_container()) && !start_container()->parent_node())
-        || start_container().ptr() == node.ptr()) {
-        return WebIDL::HierarchyRequestError::create("Range has inappropriate start node for insertion"_utf16);
-    }
-
-    // 2. Let referenceNode be null.
-    GC::Ptr<Node> reference_node;
-
-    // 3. If range’s start node is a Text node, set referenceNode to that Text node.
-    if (is<Text>(*start_container())) {
-        reference_node = start_container();
-    }
-    // 4. Otherwise, set referenceNode to the child of start node whose index is start offset, and null if there is no such child.
-    else {
-        reference_node = start_container()->child_at_index(start_offset());
-    }
-
-    // 5. Let parent be range’s start node if referenceNode is null, and referenceNode’s parent otherwise.
-    GC::Ptr<Node> parent;
-    if (!reference_node)
-        parent = start_container();
-    else
-        parent = reference_node->parent();
-
-    // 6. Ensure pre-insertion validity of node into parent before referenceNode.
-    TRY(parent->ensure_pre_insertion_validity(node, reference_node));
-
-    // 7. If range’s start node is a Text node, set referenceNode to the result of splitting it with offset range’s start offset.
-    if (is<Text>(*start_container()))
-        reference_node = TRY(static_cast<Text&>(*start_container()).split_text(start_offset()));
-
-    // 8. If node is referenceNode, set referenceNode to its next sibling.
-    if (node == reference_node)
-        reference_node = reference_node->next_sibling();
-
-    // 9. If node’s parent is non-null, then remove node.
-    if (node->parent())
-        node->remove();
-
-    // 10. Let newOffset be parent’s length if referenceNode is null, and referenceNode’s index otherwise.
-    size_t new_offset = 0;
-    if (!reference_node)
-        new_offset = parent->length();
-    else
-        new_offset = reference_node->index();
-
-    // 11. Increase newOffset by node’s length if node is a DocumentFragment node, and one otherwise.
-    if (is<DocumentFragment>(*node))
-        new_offset += node->length();
-    else
-        new_offset += 1;
-
-    // 12. Pre-insert node into parent before referenceNode.
-    (void)TRY(parent->pre_insert(node, reference_node));
-
-    // 13. If range is collapsed, then set range’s end to (parent, newOffset).
-    if (collapsed())
-        TRY(set_end(*parent, new_offset));
-
+    TRY(change_contents(RustFFI::RangeContentsMethod::InsertNode, node));
     return {};
 }
 
 // https://dom.spec.whatwg.org/#dom-range-surroundcontents
 WebIDL::ExceptionOr<void> Range::surround_contents(GC::Ref<Node> new_parent)
 {
-    // 1. If a non-Text node is partially contained in this, then throw an "InvalidStateError" DOMException.
-    GC::Ptr<Node> start_non_text_node = start_container();
-    if (is<Text>(*start_non_text_node))
-        start_non_text_node = start_non_text_node->parent_node();
-    GC::Ptr<Node> end_non_text_node = end_container();
-    if (is<Text>(*end_non_text_node))
-        end_non_text_node = end_non_text_node->parent_node();
-    if (start_non_text_node != end_non_text_node)
-        return WebIDL::InvalidStateError::create("Non-Text node is partially contained in range."_utf16);
-
-    // 2. If newParent is a Document, DocumentType, or DocumentFragment node, then throw an "InvalidNodeTypeError" DOMException.
-    if (is<Document>(*new_parent) || is<DocumentType>(*new_parent) || is<DocumentFragment>(*new_parent))
-        return WebIDL::InvalidNodeTypeError::create("Invalid parent node type"_utf16);
-
-    // 3. Let fragment be the result of extracting this.
-    auto fragment = TRY(extract());
-
-    // 4. If newParent has children, then replace all with null within newParent.
-    if (new_parent->has_children())
-        new_parent->replace_all(nullptr);
-
-    // 5. Insert newParent into this.
-    TRY(insert(new_parent));
-
-    // 6. Append fragment to newParent.
-    (void)TRY(new_parent->append_child(fragment));
-
-    // 7. Select newParent within this.
-    return select(*new_parent);
+    TRY(change_contents(RustFFI::RangeContentsMethod::SurroundContents, new_parent));
+    return {};
 }
 
 // https://dom.spec.whatwg.org/#dom-range-clonecontents
 WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::clone_contents()
 {
-    return clone_the_contents();
-}
-
-// https://dom.spec.whatwg.org/#concept-range-clone
-WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::clone_the_contents()
-{
-    // 1. Let fragment be a new DocumentFragment node whose node document is range’s start node’s node document.
-    auto fragment = DOM::DocumentFragment::create(const_cast<Document&>(start_container()->document()));
-
-    // 2. If range is collapsed, then return fragment.
-    if (collapsed())
-        return fragment;
-
-    // 3. Let original start node, original start offset, original end node, and original end offset
-    //    be range’s start node, start offset, end node, and end offset, respectively.
-    GC::Ref<Node> original_start_node = start_container();
-    auto original_start_offset = start_offset();
-    GC::Ref<Node> original_end_node = end_container();
-    auto original_end_offset = end_offset();
-
-    // 4. If original start node is original end node and it is a CharacterData node, then:
-    if (original_start_node.ptr() == original_end_node.ptr() && is<CharacterData>(*original_start_node)) {
-        // 1. Let clone be a clone of original start node.
-        auto clone = TRY(original_start_node->clone_node());
-
-        // 2. Set the data of clone to the result of substringing data with node original start node,
-        //    offset original start offset, and count original end offset minus original start offset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_start_node).substring_data(original_start_offset, original_end_offset - original_start_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 4. Return fragment.
-        return fragment;
-    }
-
-    // 5. Let common ancestor be original start node.
-    GC::Ref<Node> common_ancestor = original_start_node;
-
-    // 6. While common ancestor is not an inclusive ancestor of original end node, set common ancestor to its own parent.
-    while (!common_ancestor->is_inclusive_ancestor_of(original_end_node))
-        common_ancestor = *common_ancestor->parent_node();
-
-    // 7. Let first partially contained child be null.
-    GC::Ptr<Node> first_partially_contained_child;
-
-    // 8. If original start node is not an inclusive ancestor of original end node,
-    //    set first partially contained child to the first child of common ancestor that is partially contained in range.
-    if (!original_start_node->is_inclusive_ancestor_of(original_end_node)) {
-        for (auto* child = common_ancestor->first_child(); child; child = child->next_sibling()) {
-            if (partially_contains_node(*child)) {
-                first_partially_contained_child = child;
-                break;
-            }
-        }
-    }
-
-    // 9. Let last partially contained child be null.
-    GC::Ptr<Node> last_partially_contained_child;
-
-    // 10. If original end node is not an inclusive ancestor of original start node,
-    //     set last partially contained child to the last child of common ancestor that is partially contained in range.
-    if (!original_end_node->is_inclusive_ancestor_of(original_start_node)) {
-        for (auto* child = common_ancestor->last_child(); child; child = child->previous_sibling()) {
-            if (partially_contains_node(*child)) {
-                last_partially_contained_child = child;
-                break;
-            }
-        }
-    }
-
-    // 11. Let contained children be a list of all children of common ancestor that are contained in range, in tree order.
-    GC::RootVector<GC::Ref<Node>> contained_children;
-    for (Node* node = common_ancestor->first_child(); node; node = node->next_sibling()) {
-        if (contains_node(*node))
-            contained_children.append(*node);
-    }
-
-    // 12. If any member of contained children is a doctype, then throw a "HierarchyRequestError" DOMException.
-    for (auto const& child : contained_children) {
-        if (is<DocumentType>(*child))
-            return WebIDL::HierarchyRequestError::create("Contained child is a DocumentType"_utf16);
-    }
-
-    // 13. If first partially contained child is a CharacterData node, then:
-    if (first_partially_contained_child && is<CharacterData>(*first_partially_contained_child)) {
-        // 1. Let clone be a clone of original start node.
-        auto clone = TRY(original_start_node->clone_node());
-
-        // 2. Set the data of clone to the result of substringing data with node original start node, offset original start offset,
-        //    and count original start node’s length minus original start offset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_start_node).substring_data(original_start_offset, original_start_node->length() - original_start_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-    }
-    // 14. Otherwise, if first partially contained child is not null:
-    else if (first_partially_contained_child) {
-        // 1. Let clone be a clone of first partially contained child.
-        auto clone = TRY(first_partially_contained_child->clone_node());
-
-        // 2. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 3. Let subrange be a new live range whose start is (original start node, original start offset) and whose end is (first partially contained child, first partially contained child’s length).
-        auto subrange = Range::create(original_start_node, original_start_offset, *first_partially_contained_child, first_partially_contained_child->length());
-
-        // 4. Let subfragment be the result of cloning the contents of subrange.
-        auto subfragment = TRY(subrange->clone_the_contents());
-
-        // 5. Append subfragment to clone.
-        TRY(clone->append_child(subfragment));
-    }
-
-    // 15. For each contained child in contained children.
-    for (auto& contained_child : contained_children) {
-        // 1. Let clone be a clone of contained child with the clone children flag set.
-        auto clone = TRY(contained_child->clone_node(nullptr, true));
-
-        // 2. Append clone to fragment.
-        TRY(fragment->append_child(move(clone)));
-    }
-
-    // 16. If last partially contained child is a CharacterData node, then:
-    if (last_partially_contained_child && is<CharacterData>(*last_partially_contained_child)) {
-        // 1. Let clone be a clone of original end node.
-        auto clone = TRY(original_end_node->clone_node());
-
-        // 2. Set the data of clone to the result of substringing data with node original end node, offset 0, and count original end offset.
-        auto result = TRY(static_cast<CharacterData const&>(*original_end_node).substring_data(0, original_end_offset));
-        as<CharacterData>(*clone).set_data(move(result));
-
-        // 3. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-    }
-    // 17. Otherwise, if last partially contained child is not null:
-    else if (last_partially_contained_child) {
-        // 1. Let clone be a clone of last partially contained child.
-        auto clone = TRY(last_partially_contained_child->clone_node());
-
-        // 2. Append clone to fragment.
-        TRY(fragment->append_child(clone));
-
-        // 3. Let subrange be a new live range whose start is (last partially contained child, 0) and whose end is (original end node, original end offset).
-        auto subrange = Range::create(*last_partially_contained_child, 0, original_end_node, original_end_offset);
-
-        // 4. Let subfragment be the result of cloning the contents of subrange.
-        auto subfragment = TRY(subrange->clone_the_contents());
-
-        // 5. Append subfragment to clone.
-        TRY(clone->append_child(subfragment));
-    }
-
-    // 18. Return fragment.
-    return fragment;
+    return GC::Ref { *TRY(change_contents(RustFFI::RangeContentsMethod::CloneContents)) };
 }
 
 // https://dom.spec.whatwg.org/#dom-range-deletecontents
 WebIDL::ExceptionOr<void> Range::delete_contents()
 {
-    // 1. If this is collapsed, then return.
-    if (collapsed())
-        return {};
-
-    // 2. Let originalStartNode, originalStartOffset, originalEndNode, and originalEndOffset be this’s start node,
-    //    start offset, end node, and end offset, respectively.
-    GC::Ref<Node> original_start_node = start_container();
-    auto original_start_offset = start_offset();
-    GC::Ref<Node> original_end_node = end_container();
-    auto original_end_offset = end_offset();
-
-    // 3. If originalStartNode is originalEndNode and it is a CharacterData node:
-    if (original_start_node.ptr() == original_end_node.ptr() && is<CharacterData>(*original_start_node)) {
-        // 1. Replace data of originalStartNode with originalStartOffset, originalEndOffset − originalStartOffset, and
-        //    the empty string.
-        TRY(static_cast<CharacterData&>(*original_start_node).replace_data(original_start_offset, original_end_offset - original_start_offset, {}));
-        // 2. Return.
-        return {};
-    }
-
-    // 4. Let nodesToRemove be a list of all the nodes that are contained in this, in tree order, omitting any node
-    //    whose parent is also contained in this.
-    GC::RootVector<GC::Ref<Node>> nodes_to_remove;
-    for (GC::Ptr<Node> node = start_container(); node.ptr() != end_container()->next_sibling(); node = node->next_in_pre_order()) {
-        if (contains_node(*node) && (!node->parent_node() || !contains_node(*node->parent_node())))
-            nodes_to_remove.append(node.as_nonnull());
-    }
-
-    // 5. Let newNode and newOffset be null.
-    GC::Ptr<Node> new_node;
-    size_t new_offset = 0;
-
-    // 6. If originalStartNode is an inclusive ancestor of originalEndNode, then set newNode to originalStartNode and
-    //    newOffset to originalStartOffset.
-    if (original_start_node->is_inclusive_ancestor_of(original_end_node)) {
-        new_node = original_start_node;
-        new_offset = original_start_offset;
-    }
-    // 7. Otherwise
-    else {
-        // 1. Let referenceNode be originalStartNode.
-        auto reference_node = original_start_node;
-
-        // 2. While referenceNode’s parent is non-null and is not an inclusive ancestor of originalEndNode:
-        //    set referenceNode to its parent.
-        while (reference_node->parent_node() && !reference_node->parent_node()->is_inclusive_ancestor_of(original_end_node))
-            reference_node = *reference_node->parent_node();
-
-        // 3. Set newNode to referenceNode’s parent and newOffset to referenceNode’s index + 1.
-        new_node = reference_node->parent_node();
-        new_offset = reference_node->index() + 1;
-    }
-
-    // 8. Set this’s start and end to (newNode, newOffset).
-    TRY(set_start(*new_node, new_offset));
-    TRY(set_end(*new_node, new_offset));
-
-    // 9. If originalStartNode is a CharacterData node, then replace data of originalStartNode with
-    //    originalStartOffset, originalStartNode’s length − originalStartOffset, and the empty string.
-    if (is<CharacterData>(*original_start_node))
-        TRY(static_cast<CharacterData&>(*original_start_node).replace_data(original_start_offset, original_start_node->length() - original_start_offset, {}));
-
-    // 10. For each node of nodesToRemove, in tree order: remove node.
-    for (auto& node : nodes_to_remove)
-        node->remove();
-
-    // 11. If originalEndNode is a CharacterData node, then replace data of originalEndNode with 0, originalEndOffset,
-    //     and the empty string.
-    if (is<CharacterData>(*original_end_node))
-        TRY(static_cast<CharacterData&>(*original_end_node).replace_data(0, original_end_offset, {}));
-
+    TRY(change_contents(RustFFI::RangeContentsMethod::DeleteContents));
     return {};
 }
 

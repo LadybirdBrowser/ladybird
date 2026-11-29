@@ -79,7 +79,7 @@ pub enum NodesOrStringsMethod {
 /// Pre-inserts `node` into `parent` before `child`, with the nodes of step 1 of inserting pushed to `list`, above the
 /// nodes it holds as the call starts.
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
-fn pre_insert_collecting(
+pub(super) fn pre_insert_collecting(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     parent: NodeRef,

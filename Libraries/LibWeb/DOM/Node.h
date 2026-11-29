@@ -173,6 +173,14 @@ inline constexpr bool is_shell_of_rust_object = sizeof(T) == sizeof(RustObject) 
 // The DOMException that libweb_rust's answer `validity` says to throw, if any.
 WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity);
 
+// The C++ state of cloning nodes, which libweb_rust's "clone a node" (see Rust/src/dom/clone.rs) hands to each of its
+// callbacks. It lives in the frame of the C++ function that calls into libweb_rust, below the Rust code.
+struct CloneScope {
+    GC::Ptr<HTML::CustomElementRegistry> fallback_registry;
+    // The exception a callback threw, which ends the clone.
+    Optional<WebIDL::Exception> exception;
+};
+
 class WEB_API Node : public EventTarget
     , public TreeNode<Node> {
     WEB_WRAPPABLE(Node, EventTarget);
