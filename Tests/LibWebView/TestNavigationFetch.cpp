@@ -317,6 +317,7 @@ Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavi
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = Utf16String::from_utf8("navigation"sv),
+        .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
     };
 }
 

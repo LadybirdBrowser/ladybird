@@ -31,8 +31,6 @@ bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& 
     auto const& hosted_state = navigable.hosted_state();
     return (navigable.is_top_level_traversable() || (navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value()))
         && !document_state.resource.has<Utf16String>()
-        && !document_state.reload_pending
-        && !document_state.ever_populated
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
 }
 
@@ -67,6 +65,22 @@ static Web::HTML::OpenerPolicyEnforcementResult initial_coop_enforcement_result(
     };
 }
 
+static Web::HTML::NavigationPopulationResult null_navigation_population_result()
+{
+    return {
+        .navigation_params = Web::HTML::NavigationParamsNullOrError {},
+        .redirected_url = {},
+        .redirect_replaced_fragment = false,
+        .classic_history_api_state = {},
+        .replacement_document_state = {},
+        .resource_cleared = false,
+        .navigation_same_site_status = {},
+        .inline_content_origin = {},
+        .pdf_viewer_origin = {},
+        .document_id = {},
+    };
+}
+
 NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, ViolationReporters report_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
@@ -77,18 +91,7 @@ NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, Can
     , m_request(MUST(create_a_navigation_request(navigable, request, source_navigable)))
     , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
     , m_current_url(m_request->current_url())
-    , m_result({
-          .navigation_params = Web::HTML::NavigationParamsNullOrError {},
-          .redirected_url = {},
-          .redirect_replaced_fragment = false,
-          .classic_history_api_state = {},
-          .replacement_document_state = {},
-          .resource_cleared = false,
-          .navigation_same_site_status = {},
-          .inline_content_origin = {},
-          .pdf_viewer_origin = {},
-          .document_id = {},
-      })
+    , m_result(null_navigation_population_result())
 {
 }
 
@@ -104,6 +107,25 @@ void NavigationParamsCreation::cancel()
     m_cancelled = true;
     if (m_fetch)
         m_fetch->cancel();
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+void NavigationParamsCreation::ongoing_navigation_changed()
+{
+    if (m_cancelled || !m_completion_steps || m_response || m_population_request.navigation_id.is_empty())
+        return;
+
+    // 21.7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
+    //       navigationId. If the latter condition occurs, then abort fetchController, and return.
+    if (m_navigable.ongoing_navigation_id() == m_population_request.navigation_id)
+        return;
+    m_cancelled = true;
+    if (m_fetch)
+        m_fetch->cancel();
+
+    // NB: Returning nothing makes the caller's navigationParams null.
+    auto completion_steps = move(m_completion_steps);
+    completion_steps(null_navigation_population_result());
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -455,7 +477,7 @@ void NavigationParamsCreation::finish()
     }
 
     auto const& history_entry = m_population_request.history_entry;
-    auto const& navigation_id = m_population_request.navigation_id;
+    auto navigation_id = m_population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_population_request.navigation_id };
 
     auto complete = [this] {
         auto completion_steps = move(m_completion_steps);
@@ -480,7 +502,7 @@ void NavigationParamsCreation::finish()
             .target_snapshot_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags,
             .source_snapshot_has_transient_activation = m_population_request.source_snapshot_params.has_transient_activation,
             .initiator_origin = *m_response_origin,
-            .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
+            .navigation_timing_type = m_population_request.navigation_timing_type,
             .user_involvement = m_population_request.user_involvement,
         };
         complete();
@@ -557,7 +579,7 @@ void NavigationParamsCreation::finish()
         .final_sandboxing_flag_set = m_final_sandbox_flags,
         .iframe_element_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
         .opener_policy = m_response_coop,
-        .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
+        .navigation_timing_type = m_population_request.navigation_timing_type,
         .about_base_url = m_population_request.history_entry.document_state.about_base_url,
         .user_involvement = m_population_request.user_involvement,
         .agent_cluster_id = {},

@@ -88,6 +88,8 @@ struct WEBVIEW_API ChangingNavigable {
     struct AwaitingPopulation { };
     struct CreatingNavigationParams {
         NonnullRefPtr<NavigationLoader> loader;
+        // The creation of the navigation params, once it has started.
+        RefPtr<NavigationParamsCreation> creation {};
     };
     struct AcquiringResponseBody {
         NonnullRefPtr<NavigationLoader> loader;
