@@ -60,6 +60,7 @@ pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
 use super::prefix::AttrPrefix;
 use super::prefix::NodePrefix;
+use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
 use super::qualified_name::ValidationContext;
@@ -102,6 +103,10 @@ use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
 use super::rooted_nodes::with_rooted_node_list;
+use super::slots::SHADOW_ROOT_CLONABLE;
+use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
+use super::slots::SHADOW_ROOT_SERIALIZABLE;
+use super::slots::ShadowRootCore;
 use super::strings::BorrowedString;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
@@ -1720,4 +1725,111 @@ pub unsafe fn remove_attribute_node(this: &NodeCell, attr: &NodeCell) -> bool {
 
     // 3. Return attr.
     true
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-shadowroot
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn open_shadow_root(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { node(this) };
+    // 1. Let shadow be this’s shadow root.
+    let shadow = element.shadow_root()?;
+
+    // 2. If shadow is null or its mode is "closed", then return null.
+    if shadow.is_closed_shadow_root() {
+        return None;
+    }
+
+    // 3. Return shadow.
+    Some(cell_of(this, shadow))
+}
+
+/// https://dom.spec.whatwg.org/#dom-shadowroot-mode
+///
+/// Answers whether the mode is "closed", rather than "open".
+///
+/// # Safety
+///
+/// The node must be a live shadow root, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn shadow_root_mode_is_closed(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let shadow_root = unsafe { node(this) };
+    // The mode getter steps are to return this’s mode.
+    shadow_root.is_closed_shadow_root()
+}
+
+/// A flag of a shadow root that an attribute of ShadowRoot returns.
+#[derive(Clone, Copy)]
+pub enum ShadowRootFlag {
+    /// https://dom.spec.whatwg.org/#shadowroot-delegates-focus
+    DelegatesFocus,
+    /// https://dom.spec.whatwg.org/#shadowroot-serializable
+    Serializable,
+    /// https://dom.spec.whatwg.org/#shadowroot-clonable
+    Clonable,
+}
+
+/// https://dom.spec.whatwg.org/#dom-shadowroot-delegatesfocus
+///
+/// # Safety
+///
+/// The node must be a live shadow root, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn shadow_root_flag(this: &NodeCell, flag: ShadowRootFlag) -> bool {
+    // The delegatesFocus getter steps are to return this’s delegates focus.
+    // The serializable getter steps are to return this’s serializable.
+    // The clonable getter steps are to return this’s clonable.
+    let bit = match flag {
+        ShadowRootFlag::DelegatesFocus => SHADOW_ROOT_DELEGATES_FOCUS,
+        ShadowRootFlag::Serializable => SHADOW_ROOT_SERIALIZABLE,
+        ShadowRootFlag::Clonable => SHADOW_ROOT_CLONABLE,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { shadow_root_core_of(this) }.flags() & bit != 0
+}
+
+/// https://dom.spec.whatwg.org/#dom-shadowroot-slotassignment
+///
+/// Answers whether the slot assignment is "manual", rather than "named".
+///
+/// # Safety
+///
+/// The node must be a live shadow root, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn shadow_root_slot_assignment_is_manual(this: &NodeCell) -> bool {
+    // The slotAssignment getter steps are to return this’s slot assignment.
+    // SAFETY: Guaranteed by the caller.
+    unsafe { shadow_root_core_of(this) }.is_manual()
+}
+
+/// The core of the shadow root `this`, which the bindings found behind a ShadowRoot wrapper, read without checking the
+/// node's class again.
+///
+/// # Safety
+///
+/// The node must be a live shadow root, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn shadow_root_core_of(this: &NodeCell) -> &ShadowRootCore {
+    // SAFETY: Every shadow root starts with a ShadowRootPrefix, which ShadowRoot.cpp asserts, and the caller guarantees
+    //         that the node is one.
+    &unsafe { prefix_of::<ShadowRootPrefix, _>(core::ptr::from_ref(this)) }.core
+}
+
+/// https://dom.spec.whatwg.org/#dom-shadowroot-host
+///
+/// # Safety
+///
+/// The node must be a live shadow root, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn shadow_root_host(this: &NodeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let shadow_root = unsafe { node(this) };
+    // The host getter steps are to return this’s host.
+    let host = shadow_root.host().expect("a shadow root has a host");
+    cell_of(this, host)
 }

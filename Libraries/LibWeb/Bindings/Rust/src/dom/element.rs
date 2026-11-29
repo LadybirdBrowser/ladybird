@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
+use super::node::node_of;
 pub(crate) use super::node::{
     after, append, before, child_element_count, first_element_child, last_element_child, next_element_sibling, prepend,
     previous_element_sibling, remove, replace_children, replace_with,
@@ -598,4 +599,11 @@ pub(crate) fn remove_attribute_node(this: &DomNode, _: &mut CallContext, attr: D
         return Err(dom_exception("NotFoundError", "Attribute not found"));
     }
     Ok(attr)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-shadowroot
+#[inline(always)]
+pub(crate) fn shadow_root(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::open_shadow_root(this.cell()) }.map(node_of))
 }

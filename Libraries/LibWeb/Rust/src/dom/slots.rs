@@ -368,7 +368,7 @@ impl ShadowRootCore {
     }
 
     #[inline(always)]
-    fn is_manual(&self) -> bool {
+    pub(super) fn is_manual(&self) -> bool {
         self.slot_assignment.get() == SLOT_ASSIGNMENT_MANUAL
     }
 }

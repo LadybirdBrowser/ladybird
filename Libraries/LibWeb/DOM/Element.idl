@@ -31,7 +31,7 @@ interface Element : Node {
     [CEReactions, ImplementedIn=Rust] Attr removeAttributeNode(Attr attr);
 
     ShadowRoot attachShadow(ShadowRootInit init);
-    [ImplementedAs=open_shadow_root] readonly attribute ShadowRoot? shadowRoot;
+    [ImplementedIn=Rust] readonly attribute ShadowRoot? shadowRoot;
 
     readonly attribute CustomElementRegistry? customElementRegistry;
 

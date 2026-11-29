@@ -32,7 +32,7 @@ pub(crate) fn is_connected(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
 #[inline(always)]
-fn node_of(cell: &NodeCell) -> DomNode {
+pub(crate) fn node_of(cell: &NodeCell) -> DomNode {
     // SAFETY: The entry points of libweb_rust return live nodes.
     unsafe { DomNode::from_cell(cell) }
 }
