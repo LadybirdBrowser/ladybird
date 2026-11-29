@@ -817,6 +817,11 @@ impl Value {
 
     // 7.1.20 ToLength ( argument ), https://tc39.es/ecma262/#sec-tolength
     pub fn to_length(self, vm: &Vm) -> ThrowCompletionOr<u64> {
+        // OPTIMIZATION: Lengths and indices are mostly int32 values, which need no conversion through a double.
+        if self.is_int32() {
+            return Ok(self.as_i32().max(0) as u64);
+        }
+
         // 1. Let len be ? ToIntegerOrInfinity(argument).
         let len = self.to_integer_or_infinity(vm)?;
 
