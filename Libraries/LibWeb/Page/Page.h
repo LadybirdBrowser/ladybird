@@ -1011,6 +1011,7 @@ public:
     virtual void page_did_simulate_worker_request_server_connection_loss() { }
     virtual void page_did_store_hsts_policy_for_testing(String const&, HTTP::HSTS::ParsedHSTSPolicy const&) { }
     virtual void page_did_request_clear_storage_for_testing(StorageAPI::StorageEndpointType, HTML::EnvironmentSettingsObject const&) { }
+    virtual ByteString page_did_request_media_device_salt([[maybe_unused]] Web::HTML::EnvironmentId const& environment_id) { return {}; }
     virtual u64 page_did_request_storage_usage([[maybe_unused]] Web::HTML::EnvironmentId const& environment_id) { return {}; }
 
     virtual FileSystem::Response page_did_request_file_system_operation(HTML::EnvironmentSettingsObject const&, FileSystem::Request const&) { return FileSystem::Response::failure(FileSystem::Error::Failed); }

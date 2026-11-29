@@ -190,6 +190,7 @@ impl Depacketizer for AnyDepacketizer {
 pub struct Frame {
     pub data: Bytes,
     pub rtp_timestamp: u32,
+    pub csrcs: Vec<u32>,
     pub is_key_frame: bool,
 }
 
@@ -201,6 +202,7 @@ pub struct FrameAssembler {
     waiting_for_key_frame: bool,
     /// The RTP timestamps of the VP9 frames whose packets are with the builder, and whether each is a key frame.
     vp9_frames: VecDeque<(u32, bool)>,
+    contributing_sources: VecDeque<(u32, Vec<u32>)>,
 }
 
 impl FrameAssembler {
@@ -215,6 +217,7 @@ impl FrameAssembler {
             builder: SampleBuilder::new(MAX_LATE_PACKETS, depacketizer, VIDEO_CLOCK_RATE),
             waiting_for_key_frame: true,
             vp9_frames: VecDeque::new(),
+            contributing_sources: VecDeque::new(),
         }
     }
 
@@ -266,6 +269,22 @@ impl FrameAssembler {
             self.vp9_frames.push_back((packet.header.timestamp, is_key_frame));
         }
 
+        if !packet.header.csrc.is_empty() {
+            let timestamp = packet.header.timestamp;
+            if let Some((_, sources)) = self.contributing_sources.iter_mut().find(|(ts, _)| *ts == timestamp) {
+                for source in packet.header.csrc.iter().copied() {
+                    if !sources.contains(&source) && sources.len() < usize::from(MAX_LATE_PACKETS) * 15 {
+                        sources.push(source);
+                    }
+                }
+            } else {
+                if self.contributing_sources.len() >= usize::from(MAX_LATE_PACKETS) {
+                    self.contributing_sources.pop_front();
+                }
+                self.contributing_sources
+                    .push_back((timestamp, packet.header.csrc.clone()));
+            }
+        }
         self.builder.push(packet);
         let mut frames = Vec::new();
         while let Some((sample, rtp_timestamp)) = self.builder.pop_with_timestamp() {
@@ -280,7 +299,14 @@ impl FrameAssembler {
                 continue;
             }
             self.waiting_for_key_frame = false;
+            let csrcs = self
+                .contributing_sources
+                .iter()
+                .position(|(ts, _)| *ts == rtp_timestamp)
+                .and_then(|index| self.contributing_sources.remove(index))
+                .map_or_else(Vec::new, |(_, sources)| sources);
             frames.push(Frame {
+                csrcs,
                 data: sample.data,
                 rtp_timestamp,
                 is_key_frame,
@@ -428,6 +454,23 @@ mod tests {
 
     fn push_all(assembler: &mut FrameAssembler, packets: Vec<Packet>) -> Vec<Frame> {
         packets.into_iter().flat_map(|packet| assembler.push(packet)).collect()
+    }
+
+    #[test]
+    fn frame_contributors_come_from_all_packets_of_that_frame() {
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp8);
+        let mut first = vp8_packet(1, 3000, true, false, 0);
+        first.header.csrc = vec![7, 9];
+        let mut last = vp8_packet(2, 3000, false, true, 0);
+        last.header.csrc = vec![9, 11];
+        let mut next = vp8_packet(3, 6000, true, true, 1);
+        next.header.csrc = vec![13];
+        let frames = push_all(
+            &mut assembler,
+            vec![first, last, next, vp8_packet(4, 9000, true, true, 1)],
+        );
+        assert_eq!(frames[0].csrcs, vec![7, 9, 11]);
+        assert_eq!(frames[1].csrcs, vec![13]);
     }
 
     #[test]

@@ -1918,6 +1918,12 @@ void PageClient::page_did_request_clear_storage_for_testing(Web::StorageAPI::Sto
         test_connection->did_request_clear_storage_for_testing(m_id, storage_endpoint, environment.id);
 }
 
+ByteString PageClient::page_did_request_media_device_salt(Web::HTML::EnvironmentId const& environment_id)
+{
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestMediaDeviceSalt>(m_id, environment_id);
+    return response ? response->salt() : ByteString {};
+}
+
 u64 PageClient::page_did_request_storage_usage(Web::HTML::EnvironmentId const& environment_id)
 {
     auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestStorageUsage>(m_id, environment_id);

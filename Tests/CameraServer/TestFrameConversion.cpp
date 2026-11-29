@@ -55,6 +55,16 @@ static ByteBuffer make_nv12(u32 width, u32 height, size_t bytes_per_row)
     return frame;
 }
 
+TEST_CASE(bgra_converts_red_pixels_to_i420_with_padded_rows)
+{
+    u8 const frame[] = { 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255 };
+    auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(2, 2)));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::BGRA, .width = 2, .height = 2, .data = frame, .bytes_per_row = 12, .timestamp = {} }, i420));
+    EXPECT_EQ(i420[0], i420[3]);
+    EXPECT(i420[4] < 128);
+    EXPECT(i420[5] > 220);
+}
+
 TEST_CASE(nv12_has_its_chroma_pulled_apart)
 {
     auto frame = make_nv12(WIDTH, HEIGHT, WIDTH);

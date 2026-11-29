@@ -1,0 +1,4 @@
+same origin uses the same device id: true
+each document has its own group id: true
+different origins have different ids for the same camera: true
+clearing site data rotates the id in open documents: true

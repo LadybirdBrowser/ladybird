@@ -1,2 +1,4 @@
 remote track kind: audio
 audio packets received: true
+audio source has a timestamp and RTP identifiers: true
+unmixed audio has no contributing sources: true

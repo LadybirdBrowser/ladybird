@@ -8,6 +8,7 @@
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/Random.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/StatsLog.h>
@@ -4145,6 +4146,22 @@ void WebContentPage::register_dedicated_worker(Web::HTML::WorkerAgentStartReques
 {
     auto outside_settings = hosted_environment(request.outside_settings.id);
     WorkerAgentManager::the().register_dedicated_worker(client(), m_id, outside_settings, move(request), move(worker_transport));
+}
+
+Messages::WebContentClient::DidRequestMediaDeviceSaltResponse WebContentPage::did_request_media_device_salt(Web::HTML::EnvironmentId environment_id)
+{
+    auto key = canonical_storage_key(environment_id);
+    if (!key.has_value())
+        return ByteString {};
+    auto& jar = *client().session().storage_jar;
+    auto endpoint = Web::StorageAPI::StorageEndpointType::MediaDeviceIdSalt;
+    jar.mark_accessed(endpoint, *key);
+    if (auto salt = jar.get_item(endpoint, *key, {}); salt.has_value())
+        return salt->to_byte_string();
+    auto salt = Utf16String::from_utf8(generate_random_uuid());
+    if (jar.set_item(endpoint, *key, {}, salt).has<StorageOperationError>())
+        return ByteString {};
+    return salt.to_byte_string();
 }
 
 Messages::WebContentClient::DidRequestStorageUsageResponse WebContentPage::did_request_storage_usage(Web::HTML::EnvironmentId environment_id)

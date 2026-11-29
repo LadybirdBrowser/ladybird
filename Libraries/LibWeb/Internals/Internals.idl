@@ -199,7 +199,7 @@ interface Internals {
     undefined simulateDrop(double x, double y);
 
     undefined expireCookiesWithTimeOffset(long long seconds);
-    // Clears this document's local ("local") or session ("session") storage the way the browser does, through its jar.
+    // Clears the named storage endpoint ("local", "session", or "media-device-id") through the browser's storage jar.
     undefined clearStorageForTesting(DOMString type);
     Promise<undefined> deleteAllCookies();
     boolean hasCookieForURL(DOMString url, ByteString name, ByteString value);

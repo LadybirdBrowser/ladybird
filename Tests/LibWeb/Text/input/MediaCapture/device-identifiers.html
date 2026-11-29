@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    async function cameraInfo() {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        try {
+            const [track] = stream.getVideoTracks();
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            return devices.find(device => device.deviceId === track.getSettings().deviceId).toJSON();
+        } finally {
+            stream.getTracks().forEach(track => track.stop());
+        }
+    }
+
+    if (location.search) {
+        onmessage = async event => {
+            try {
+                event.source.postMessage(await cameraInfo(), event.origin);
+            } catch (error) {
+                event.source.postMessage({ error: error.name }, event.origin);
+            }
+        };
+    } else {
+        asyncTest(async done => {
+            const frame = document.createElement("iframe");
+            frame.allow = "camera *";
+            document.body.appendChild(frame);
+            async function fromFrame(host) {
+                const url = new URL(location.href);
+                url.hostname = host;
+                url.search = "frame";
+                const loaded = new Promise(resolve => frame.onload = resolve);
+                frame.src = url;
+                await loaded;
+                frame.focus();
+                const reply = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+                frame.contentWindow.postMessage("capture", url.origin);
+                const { data } = await reply;
+                if (data.error) throw new Error(data.error);
+                return data;
+            }
+            try {
+                await internals.setPermission("camera", "granted");
+                const parent = await cameraInfo();
+                const same = await fromFrame(location.hostname);
+                println(`same origin uses the same device id: ${!!parent.deviceId && parent.deviceId === same.deviceId}`);
+                println(`each document has its own group id: ${!!parent.groupId && !!same.groupId && parent.groupId !== same.groupId}`);
+                const cross = await fromFrame("other.localhost");
+                println(`different origins have different ids for the same camera: ${parent.label === cross.label && !!cross.deviceId && parent.deviceId !== cross.deviceId}`);
+                internals.clearStorageForTesting("media-device-id");
+                const rotated = await cameraInfo();
+                const reopened = await fromFrame(location.hostname);
+                println(`clearing site data rotates the id in open documents: ${!!rotated.deviceId && rotated.deviceId !== parent.deviceId && reopened.deviceId === rotated.deviceId}`);
+            } catch (error) {
+                println(`FAIL: ${error.message}`);
+            } finally {
+                frame.remove();
+                done();
+            }
+        });
+    }
+</script>

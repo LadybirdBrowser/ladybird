@@ -21,11 +21,11 @@
             const [track] = stream.getTracks();
             println(`tracks: ${stream.getTracks().length}, kind ${track.kind}, state ${track.readyState}, label "${track.label}"`);
             const settings = track.getSettings();
-            println(`settings: ${settings.width}x${settings.height} at ${settings.frameRate}, device "${settings.deviceId}"`);
+            println(`settings: ${settings.width}x${settings.height} at ${settings.frameRate}, opaque device id: ${!!settings.deviceId && !settings.deviceId.includes("synthetic")}`);
             println(`permission: ${(await navigator.permissions.query({ name: "camera" })).state}`);
 
             cameras = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "videoinput");
-            println(`cameras after: ${cameras.length}, id "${cameras[0].deviceId}", label "${cameras[0].label}"`);
+            println(`cameras after: ${cameras.length}, id matches track: ${cameras[0].deviceId === settings.deviceId}, label "${cameras[0].label}"`);
             println(`the tab shows it: ${await within(5000, waitForCondition(() => internals.tabIsCapturingVideo()), "the tab to show the camera")}`);
 
             const video = document.getElementById("video");
@@ -50,7 +50,7 @@
             const second = await within(10000, navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: secondCamera.deviceId }, width: 320, height: 180, frameRate: 15 } }), "getUserMedia for the second camera");
             const [secondTrack] = second.getTracks();
             const secondSettings = secondTrack.getSettings();
-            println(`second camera: label "${secondTrack.label}", ${secondSettings.width}x${secondSettings.height} at ${secondSettings.frameRate}, device "${secondSettings.deviceId}"`);
+            println(`second camera: label "${secondTrack.label}", ${secondSettings.width}x${secondSettings.height} at ${secondSettings.frameRate}, id matches selection: ${secondSettings.deviceId === secondCamera.deviceId && secondCamera.deviceId !== cameras[0].deviceId}`);
             video.srcObject = second;
             video.play();
             await within(10000, waitForCondition(() => video.videoWidth === 320), "the video to have the second camera's size");
