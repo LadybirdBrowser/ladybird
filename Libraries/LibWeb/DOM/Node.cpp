@@ -3316,6 +3316,11 @@ public:
         return definition && definition->disable_shadow();
     }
 
+    static void style_engine_staged_first_input(Node* document)
+    {
+        static_cast<Document&>(*document).style_computer().style_engine().note_staged_first_input();
+    }
+
     static void construct_shadow_root(Node* shadow_root)
     {
         (void)GC::CellConstructionHook<ShadowRoot>::construct_payload(*shadow_root);
@@ -3478,6 +3483,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
     .selection_range = RustCharacterDataHooks::selection_range,
+    .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .custom_element_definition_disables_shadow = RustDOMHooks::custom_element_definition_disables_shadow,
     .construct_shadow_root = RustDOMHooks::construct_shadow_root,
     .drop_hook_exception = [](RustFFI::HookException* exception) { (void)take_hook_exception(*exception); },
