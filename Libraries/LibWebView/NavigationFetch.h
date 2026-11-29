@@ -1,0 +1,104 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
+#include <AK/RefCounted.h>
+#include <AK/WeakPtr.h>
+#include <AK/Weakable.h>
+#include <LibFetch/Fetch/Engine/BodyPresentation.h>
+#include <LibFetch/Fetch/Engine/EngineEvent.h>
+#include <LibFetch/Fetch/Engine/FetchExecutor.h>
+#include <LibFetch/Fetch/Engine/Ids.h>
+#include <LibFetch/Fetch/Engine/NetworkLoader.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+#include <LibWebView/NavigationRequestServerClient.h>
+
+namespace WebView {
+
+// The executor that runs the fetches of the browsing session's navigations that the UI process fetches.
+WEBVIEW_API Web::Fetch::Engine::FetchExecutor& navigation_fetch_executor(BrowsingSession&);
+
+// Loads the requests of a navigation the UI process fetches. A request for a network partition key uses a RequestServer
+// client bound to the key's sites, the same one as the request before it while the sites stay the same.
+class WEBVIEW_API NavigationNetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
+public:
+    using ClientProvider = Function<ErrorOr<NonnullRefPtr<NavigationRequestServerClient>>(Optional<NavigationRequestSites> const&)>;
+
+    enum class ContentBlocking : u8 {
+        Disabled,
+        Enabled,
+    };
+
+    enum class MayReadLocalFile : u8 {
+        No,
+        Yes,
+    };
+
+    static NonnullRefPtr<NavigationNetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
+
+    static ClientProvider client_provider_for(BrowsingSession&);
+
+    virtual bool can_load() const override { return true; }
+    virtual RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease) override;
+
+private:
+    NavigationNetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
+
+    RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
+    void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
+
+    ClientProvider m_client_provider;
+    ContentBlocking m_content_blocking { ContentBlocking::Disabled };
+    MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
+    RefPtr<NavigationRequestServerClient> m_client;
+};
+
+// The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing
+// session. A cancelled fetch hears nothing more from the engine.
+class WEBVIEW_API NavigationFetch
+    : public RefCounted<NavigationFetch>
+    , public Weakable<NavigationFetch> {
+public:
+    struct Callbacks {
+        // A manual redirect, which the navigation answers with follow_redirect(), accept_redirect_as_final() or
+        // abandon_redirect().
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>)> on_redirect;
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> on_response;
+    };
+
+    static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
+
+
+    void follow_redirect();
+    void accept_redirect_as_final();
+    void abandon_redirect();
+    void cancel();
+
+private:
+    class EventSink;
+
+    NavigationFetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, Callbacks);
+
+    void handle_event(Web::Fetch::Engine::EngineEvent);
+    void resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution);
+
+    NonnullRefPtr<BrowsingSession> m_session;
+    NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> m_fetch_params;
+    Web::Fetch::Engine::FetchId m_fetch_id;
+    Callbacks m_callbacks;
+    Optional<Web::Fetch::Engine::Event::ResponseDelivery::ManualRedirect> m_pending_redirect;
+    bool m_cancelled { false };
+};
+
+}

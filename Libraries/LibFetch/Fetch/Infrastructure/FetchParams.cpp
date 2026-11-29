@@ -11,7 +11,7 @@
 
 namespace Web::Fetch::Infrastructure {
 
-FetchParams::FetchParams(FetchControllerToken controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
+FetchParams::FetchParams(Optional<FetchControllerToken> controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
     : m_request(move(request))
     , m_controller_token(controller_token)
     , m_control_block(move(control_block))
@@ -37,7 +37,7 @@ FetchParams::FetchParams(FetchParams const& params)
 {
 }
 
-NonnullRefPtr<FetchParams> FetchParams::create(FetchControllerToken controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
+NonnullRefPtr<FetchParams> FetchParams::create(Optional<FetchControllerToken> controller_token, NonnullRefPtr<FetchControlBlock> control_block, NonnullRefPtr<Request> request, NonnullRefPtr<FetchTimingInfo> timing_info, NonnullRefPtr<LoaderConfigSnapshot const> loader_config)
 {
     return adopt_ref(*new FetchParams(controller_token, move(control_block), move(request), move(timing_info), move(loader_config)));
 }

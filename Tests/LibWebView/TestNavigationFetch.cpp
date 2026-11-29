@@ -1,0 +1,384 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include "HeadlessTest.h"
+#include <AK/LexicalPath.h>
+#include <LibCore/AnonymousBuffer.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
+#include <LibCore/Timer.h>
+#include <LibFetch/Loader/ContentBlocker.h>
+#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
+#include <LibIPC/Transport.h>
+#include <LibRequests/RequestClient.h>
+#include <LibTest/TemporaryDirectory.h>
+#include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/HSTSStore.h>
+#include <LibWebView/NavigationFetch.h>
+
+namespace {
+
+using Web::Fetch::Infrastructure::Request;
+using Web::Fetch::Infrastructure::Response;
+using WebView::NavigationFetch;
+using WebView::NavigationNetworkLoader;
+using WebView::NavigationRequestSites;
+
+class TestApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(TestApplication)
+
+public:
+    explicit TestApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions&) override
+    {
+        browser_options.headless_mode = WebView::HeadlessMode::Test;
+        browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+    }
+};
+
+// Runs the event loop until the condition holds. The stand-in RequestServers are not part of it, so a timer keeps the
+// loop from sleeping until they have news.
+void spin_until(Function<bool()> condition)
+{
+    auto wake_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    wake_timer->start();
+    Core::EventLoop::current().spin_until(move(condition));
+}
+
+// Runs the event loop for a while. What has not happened by then is taken not to happen.
+void settle()
+{
+    bool settled = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(200), [&] { settled = true; });
+    timer->start();
+    spin_until([&] { return settled; });
+}
+
+// The RequestServer end of one client, which records what the client sends and answers only as the test says.
+class StandInRequestServer {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    StandInRequestServer()
+    {
+        auto pair = MUST(IPC::Transport::create_paired());
+        m_client = make_ref_counted<Requests::RequestClient>(move(pair.local), 1);
+        m_request_server = MUST(pair.remote_handle.create_transport());
+    }
+
+    NonnullRefPtr<Requests::RequestClient> client() const { return *m_client; }
+
+    u64 wait_for_request(StringView method)
+    {
+        spin_until([&] {
+            read();
+            return m_started.size() > m_taken_count;
+        });
+        auto const& started = m_started[m_taken_count++];
+        EXPECT_EQ(started.method, method);
+        return started.request_id;
+    }
+
+    void wait_for_message(StringView message)
+    {
+        spin_until([&] {
+            read();
+            return m_messages.contains_slow(message);
+        });
+    }
+
+    Optional<ByteString> header_of(u64 request_id, StringView name) const
+    {
+        auto started = m_started.first_matching([&](auto const& started) { return started.request_id == request_id; });
+        VERIFY(started.has_value());
+        auto header = started->headers.first_matching([&](auto const& header) { return header.name.equals_ignoring_ascii_case(name); });
+        return header.map([](auto const& header) { return header.value; });
+    }
+
+    URL::URL const& url_of(u64 request_id) const
+    {
+        auto started = m_started.first_matching([&](auto const& started) { return started.request_id == request_id; });
+        VERIFY(started.has_value());
+        return started->url;
+    }
+
+    void send_headers(u64 request_id, u32 status_code, Vector<HTTP::Header> headers = {})
+    {
+        send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request_id, URL::about_blank(), move(headers), status_code, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
+    }
+
+    void send_finished(u64 request_id)
+    {
+        send(MUST(Messages::RequestClient::RequestFinished::static_encode(request_id, 0, Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
+    }
+
+private:
+    struct StartedRequest {
+        u64 request_id { 0 };
+        ByteString method;
+        URL::URL url;
+        Vector<HTTP::Header> headers;
+    };
+
+    void read()
+    {
+        (void)m_request_server->read_as_many_messages_as_possible_without_blocking([this](auto&& raw_message) {
+            auto message = MUST(RequestServerEndpoint::decode_message(raw_message.bytes.bytes(), raw_message.attachments));
+            if (message->message_id() == Messages::RequestServer::StartRequest::static_message_id()) {
+                auto const& start = static_cast<Messages::RequestServer::StartRequest&>(*message);
+                m_started.append({ start.request_id(), start.method(), start.url(), start.request_headers() });
+                m_messages.append(ByteString::formatted("start {}", start.request_id()));
+            } else if (message->message_id() == Messages::RequestServer::StopRequest::static_message_id()) {
+                auto const& stop = static_cast<Messages::RequestServer::StopRequest&>(*message);
+                m_messages.append(ByteString::formatted("stop {}", stop.request_id()));
+            } else {
+                m_messages.append(message->message_name());
+            }
+        });
+    }
+
+    void send(IPC::MessageBuffer message)
+    {
+        MUST(message.transfer_message(*m_request_server));
+    }
+
+    RefPtr<Requests::RequestClient> m_client;
+    OwnPtr<IPC::Transport> m_request_server;
+    Vector<StartedRequest> m_started;
+    size_t m_taken_count { 0 };
+    Vector<ByteString> m_messages;
+};
+
+// The stand-in RequestServer of each client the loader asks for, in the order it asks.
+struct Clients {
+    Vector<Optional<NavigationRequestSites>> sites;
+    Vector<NonnullOwnPtr<StandInRequestServer>> request_servers;
+
+    NonnullRefPtr<NavigationNetworkLoader> loader(NavigationNetworkLoader::ContentBlocking content_blocking = NavigationNetworkLoader::ContentBlocking::Disabled, NavigationNetworkLoader::MayReadLocalFile may_read_local_file = NavigationNetworkLoader::MayReadLocalFile::No)
+    {
+        auto provider = [this](Optional<NavigationRequestSites> const& requested_sites) -> ErrorOr<NonnullRefPtr<WebView::NavigationRequestServerClient>> {
+            sites.append(requested_sites);
+            auto request_server = make<StandInRequestServer>();
+            auto client = WebView::NavigationRequestServerClient::create_for_testing(request_server->client(), static_cast<int>(request_servers.size()) + 1, requested_sites);
+            request_servers.append(move(request_server));
+            return client;
+        };
+        return NavigationNetworkLoader::create(move(provider), content_blocking, may_read_local_file);
+    }
+
+    StandInRequestServer& wait_for_request_server(size_t index)
+    {
+        spin_until([&] { return request_servers.size() > index; });
+        return *request_servers[index];
+    }
+};
+
+struct Outcome : RefCounted<Outcome> {
+    Vector<NonnullRefPtr<Response const>> redirects;
+    Vector<NonnullRefPtr<Response const>> responses;
+};
+
+NavigationFetch::Callbacks recording(NonnullRefPtr<Outcome> const& outcome)
+{
+    return {
+        .on_redirect = [outcome](auto response) { outcome->redirects.append(move(response)); },
+        .on_response = [outcome](auto response, auto) { outcome->responses.append(move(response)); },
+    };
+}
+
+NonnullRefPtr<Request> navigation_request(StringView url)
+{
+    auto request = Request::create();
+    request->set_url_list({ URL::Parser::basic_parse(url).release_value() });
+    request->set_mode(Request::Mode::Navigate);
+    request->set_destination(Request::Destination::Document);
+    request->set_redirect_mode(Request::RedirectMode::Manual);
+    request->set_credentials_mode(Request::CredentialsMode::Include);
+    request->set_origin(URL::Origin::create_opaque());
+    request->set_policy_container(Web::HTML::PolicyContainer::create());
+    request->set_referrer(Request::Referrer::NoReferrer);
+    return request;
+}
+
+NavigationRequestSites sites_of(StringView site)
+{
+    return { .top_level_site = Utf16String::from_utf8(site), .frame_site = Utf16String::from_utf8(site) };
+}
+
+}
+
+TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchRedirect"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+
+    auto& a = clients.wait_for_request_server(0);
+    auto a_request = a.wait_for_request("GET"sv);
+    EXPECT_EQ(a.header_of(a_request, "Accept"sv), Optional<ByteString> { "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"sv });
+    EXPECT(a.header_of(a_request, "Accept-Language"sv).has_value());
+    a.send_headers(a_request, 302, { { "Location"sv, "http://b.test/next"sv } });
+    spin_until([&] { return outcome->redirects.size() == 1; });
+
+    fetch->follow_redirect();
+    auto& b = clients.wait_for_request_server(1);
+    auto b_request = b.wait_for_request("GET"sv);
+    EXPECT_EQ(b.url_of(b_request).serialize_path(), "/next"sv);
+    b.send_headers(b_request, 200);
+    b.send_finished(b_request);
+    spin_until([&] { return outcome->responses.size() == 1; });
+
+    EXPECT_EQ(outcome->responses[0]->status(), 200);
+    EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv) }));
+}
+
+TEST_CASE(a_redirect_that_http_redirect_fetch_turns_down_ends_the_fetch_with_its_response)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchRedirectLimit"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+
+    // The 21st redirect is one more than HTTP-redirect fetch follows.
+    auto& request_server = clients.wait_for_request_server(0);
+    for (size_t redirect_count = 1; redirect_count <= 21; ++redirect_count) {
+        request_server.send_headers(request_server.wait_for_request("GET"sv), 302, { { "Location"sv, "http://a.test/"sv } });
+        spin_until([&] { return outcome->redirects.size() == redirect_count; });
+        fetch->follow_redirect();
+    }
+    spin_until([&] { return outcome->responses.size() == 1; });
+    EXPECT(outcome->responses[0]->is_network_error());
+}
+
+TEST_CASE(a_known_hsts_host_is_fetched_through_the_client_of_its_secure_site)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchHSTS"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& session = WebView::Application::default_session();
+    VERIFY(session.hsts_store);
+    session.hsts_store->store_policy("hsts.test"_string, { .max_age = AK::Duration::from_seconds(3600) });
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(session, navigation_request("http://hsts.test/"sv), clients.loader(), recording(outcome));
+
+    auto& request_server = clients.wait_for_request_server(0);
+    auto request_id = request_server.wait_for_request("GET"sv);
+    EXPECT_EQ(request_server.url_of(request_id).scheme(), "https"sv);
+    EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("https://hsts.test"sv) }));
+}
+
+TEST_CASE(a_blocked_request_gets_no_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchBlocked"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto& blocker = Web::ContentBlocker::the();
+    TRY_OR_FAIL(blocker.set_patterns(Array { "||blocked.test^"_string }));
+    ScopeGuard clear_patterns = [&] { MUST(blocker.set_patterns({})); };
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://blocked.test/"sv), clients.loader(NavigationNetworkLoader::ContentBlocking::Enabled), recording(outcome));
+    spin_until([&] { return outcome->responses.size() == 1; });
+
+    EXPECT(outcome->responses[0]->is_network_error());
+    EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(a_local_file_is_read_only_when_the_navigation_may_read_it)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchFile"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Test::TemporaryDirectory directory { "TestNavigationFetchFile"sv };
+    auto path = directory.path().append("page.html"sv).string();
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write));
+    TRY_OR_FAIL(file->write_until_depleted("<p>local</p>"sv.bytes()));
+    file->close();
+    auto url = ByteString::formatted("file://{}", path);
+
+    auto fetch_with = [&](NavigationNetworkLoader::MayReadLocalFile may_read_local_file) {
+        Clients clients;
+        auto outcome = make_ref_counted<Outcome>();
+        auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request(url), clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), recording(outcome));
+        spin_until([&] { return outcome->responses.size() == 1; });
+        EXPECT(clients.sites.is_empty());
+        return outcome->responses[0];
+    };
+
+    auto allowed = fetch_with(NavigationNetworkLoader::MayReadLocalFile::Yes);
+    EXPECT(!allowed->is_network_error());
+    EXPECT_EQ(allowed->header_list()->get("Content-Type"sv), Optional<ByteString> { "text/html"sv });
+
+    EXPECT(fetch_with(NavigationNetworkLoader::MayReadLocalFile::No)->is_network_error());
+}
+
+TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchBlob"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& session = WebView::Application::default_session();
+    VERIFY(session.blob_url_store);
+
+    auto origin = URL::Parser::basic_parse("http://a.test/"sv)->origin();
+    auto data = TRY_OR_FAIL(Core::AnonymousBuffer::create_with_size(4));
+    "blob"sv.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
+    Web::FileAPI::SerializedBlobURLEntry entry {
+        .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/plain"_string, .data = move(data) },
+        .origin = origin,
+        .environment_policy_container = {},
+    };
+    auto url = "blob:http://a.test/b8b6b0d6-7c3e-4c8e-9d2a-9a1f3f3d1c1a"sv;
+    (void)session.blob_url_store->add_entry(Utf16String::from_utf8(url), move(entry), WeakPtr<WebView::WebContentClient> {});
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(session, navigation_request(url), clients.loader(), recording(outcome));
+    spin_until([&] { return outcome->responses.size() == 1; });
+
+    EXPECT(!outcome->responses[0]->is_network_error());
+    EXPECT_EQ(outcome->responses[0]->header_list()->get("Content-Type"sv), Optional<ByteString> { "text/plain"sv });
+    EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchCancel"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+
+    auto& a = clients.wait_for_request_server(0);
+    auto request_id = a.wait_for_request("GET"sv);
+    a.send_headers(request_id, 302, { { "Location"sv, "http://b.test/"sv } });
+    spin_until([&] { return outcome->redirects.size() == 1; });
+
+    fetch->cancel();
+    a.wait_for_message(ByteString::formatted("stop {}", request_id));
+
+    // The navigation's answer to the redirect comes too late to run a hop, and the fetch tells it nothing more.
+    fetch->follow_redirect();
+    settle();
+    EXPECT_EQ(clients.sites.size(), 1u);
+    EXPECT(outcome->responses.is_empty());
+}

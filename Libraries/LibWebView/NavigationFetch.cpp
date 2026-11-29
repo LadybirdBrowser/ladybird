@@ -1,0 +1,389 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
+#include <LibCore/MimeData.h>
+#include <LibFetch/Fetch/Engine/EngineCommand.h>
+#include <LibFetch/Fetch/Engine/EngineEvent.h>
+#include <LibFetch/Fetch/Engine/EngineEventSink.h>
+#include <LibFetch/Fetch/Engine/InlineFetchExecutor.h>
+#include <LibFetch/Fetch/Engine/KnownHSTSHostProvider.h>
+#include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
+#include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
+#include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
+#include <LibFetch/Fetch/Fetching/FetchEngine.h>
+#include <LibFetch/Fetch/Fetching/RequestHeaders.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
+#include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/Fetch/Infrastructure/PreflightCache.h>
+#include <LibFetch/Loader/ContentBlocker.h>
+#include <LibFetch/Loader/LoaderConfig.h>
+#include <LibHTTP/HSTSPreloadData.h>
+#include <LibHTTP/Header.h>
+#include <LibRequests/Request.h>
+#include <LibThreading/ThreadPool.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
+#include <LibWebView/BlobURLStore.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/HSTSStore.h>
+#include <LibWebView/NavigationFetch.h>
+#include <LibWebView/Utilities.h>
+
+namespace WebView {
+
+namespace {
+
+// Answers from the HSTS preload list and from the browsing session's own store, which the UI process holds.
+class SessionKnownHSTSHostProvider final : public Web::Fetch::Engine::KnownHSTSHostProvider {
+public:
+    explicit SessionKnownHSTSHostProvider(BrowsingSession& session)
+        : m_session(session)
+    {
+    }
+
+    virtual Optional<bool> known_answer(String const& host) const override
+    {
+        if (HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(host.to_ascii_lowercase()))
+            return true;
+        auto session = m_session.strong_ref();
+        return session && session->hsts_store && session->hsts_store->is_known_hsts_host(host);
+    }
+
+    virtual void look_up(Web::Fetch::Infrastructure::FetchParams const&, String const& host, Function<void(bool is_known)> on_answer) override
+    {
+        on_answer(known_answer(host).value());
+    }
+
+private:
+    WeakPtr<BrowsingSession> m_session;
+};
+
+}
+
+Web::Fetch::Engine::FetchExecutor& navigation_fetch_executor(BrowsingSession& session)
+{
+    if (!session.navigation_fetch_executor) {
+        Web::Fetch::Engine::FetchExecutorServices services {
+            .event_loop = Core::EventLoop::current_weak(),
+            .known_hsts_host_provider = make_ref_counted<SessionKnownHSTSHostProvider>(session),
+            .preflight_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>(),
+        };
+        auto engine = make<Web::Fetch::Fetching::FetchEngine>(Web::Fetch::Engine::NetworkActivityObservers::create(), make<Web::Fetch::Engine::FetchEngineRecords::Agent>());
+        session.navigation_fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(engine));
+    }
+    return *session.navigation_fetch_executor;
+}
+
+NonnullRefPtr<NavigationNetworkLoader> NavigationNetworkLoader::create(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
+{
+    return adopt_ref(*new NavigationNetworkLoader(move(client_provider), content_blocking, may_read_local_file));
+}
+
+NavigationNetworkLoader::NavigationNetworkLoader(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
+    : m_client_provider(move(client_provider))
+    , m_content_blocking(content_blocking)
+    , m_may_read_local_file(may_read_local_file)
+{
+}
+
+NavigationNetworkLoader::ClientProvider NavigationNetworkLoader::client_provider_for(BrowsingSession& session)
+{
+    return [session = NonnullRefPtr { session }](Optional<NavigationRequestSites> const& sites) {
+        return NavigationRequestServerClient::connect(*session, sites);
+    };
+}
+
+RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
+{
+    auto const& url = request.url().value();
+    request.start_timer();
+
+    if (m_content_blocking == ContentBlocking::Enabled) {
+        auto source_url = request.source_url().value_or(url);
+        if (Web::ContentBlocker::the().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode())) {
+            on_complete(false, {}, "Request was blocked"sv, {});
+            return nullptr;
+        }
+    }
+
+    if (url.scheme() == "file"sv) {
+        load_local_file(request, move(on_headers_received), move(on_data_received), move(on_complete));
+        return nullptr;
+    }
+
+    if (url.scheme().is_one_of("http"sv, "https"sv))
+        return load_over_the_network(request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
+
+    auto error = ByteString::formatted("Protocol not implemented: {}", url.scheme());
+    on_complete(false, {}, error, {});
+    return nullptr;
+}
+
+RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
+{
+    Optional<NavigationRequestSites> sites;
+    if (auto const& key = request.network_isolation_key(); key.has_value())
+        sites = NavigationRequestSites { .top_level_site = key->top_level_site, .frame_site = key->frame_site };
+
+    if (!m_client || m_client->sites() != sites || !m_client->client().is_open()) {
+        auto client = m_client_provider(sites);
+        if (client.is_error()) {
+            on_complete(false, {}, "RequestServer is currently unavailable"sv, {});
+            return nullptr;
+        }
+        m_client = client.release_value();
+    }
+    NonnullRefPtr client = *m_client;
+
+    auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
+    auto headers = request.headers().with_normalized_values();
+    auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key());
+    if (!protocol_request) {
+        on_complete(false, {}, "Failed to start network request"sv, {});
+        return nullptr;
+    }
+
+    auto network_transport = Web::Fetch::Engine::NetworkTransportHandle::create(*protocol_request);
+
+    // NB: The request's callbacks keep its client, which its RequestServer counts while they live.
+    auto protocol_headers_received = [on_headers_received = move(on_headers_received), network_transport](auto const& response_headers, auto status_code, auto const& reason_phrase, auto cache_state) {
+        on_headers_received(network_transport.ptr(), response_headers, move(status_code), reason_phrase, cache_state);
+    };
+    auto protocol_data_received = [on_data_received = move(on_data_received), network_transport](auto data) {
+        on_data_received(network_transport.ptr(), move(data));
+    };
+    auto protocol_complete = [on_complete = move(on_complete), network_transport, client](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
+        NetworkRequestEnd network_request_end {
+            .request_id = network_transport->request_id(),
+            .total_size = total_size,
+            .network_error = network_error,
+        };
+        if (!network_error.has_value()) {
+            on_complete(true, timing_info, {}, network_request_end);
+            return;
+        }
+        auto error_description = ByteString::formatted("Request finished with error: {}", Requests::network_error_to_string(*network_error));
+        on_complete(false, timing_info, error_description, network_request_end);
+    };
+    auto protocol_cached_body_available = [on_cached_body_available = move(on_cached_body_available)](auto data) {
+        on_cached_body_available(move(data));
+    };
+
+    protocol_request->set_unbuffered_request_callbacks(move(protocol_headers_received), move(protocol_data_received), move(protocol_cached_body_available), move(protocol_complete));
+    return network_transport;
+}
+
+void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+{
+    if (m_may_read_local_file == MayReadLocalFile::No) {
+        on_complete(false, {}, "The UI process may not read this file"sv, {});
+        return;
+    }
+
+    // NB: The UI process reads the file off its main thread, and answers on the loop the fetch runs on.
+    auto path = request.url()->file_path();
+    Threading::ThreadPool::the().submit([path = move(path), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+        auto read_local_file = [&] -> ErrorOr<ByteBuffer> {
+            auto file = TRY(Core::File::adopt_fd(TRY(open_local_file_for_renderer(path)).take_fd(), Core::File::OpenMode::Read));
+            return TRY(file->read_until_eof());
+        };
+        auto data = read_local_file();
+        event_loop->deferred_invoke([path = move(path), data = move(data), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+            if (data.is_error()) {
+                auto error = ByteString::formatted("{}", data.error());
+                on_complete(false, {}, error, {});
+                return;
+            }
+            auto headers = HTTP::HeaderList::create();
+            headers->append({ "Content-Type"sv, Core::guess_mime_type_based_on_filename(path) });
+            on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
+            on_data_received(nullptr, Requests::ResponseData::from_bytes(data.value()));
+            on_complete(true, {}, {}, {});
+        });
+    });
+}
+
+class NavigationFetch::EventSink final : public Web::Fetch::Engine::EngineEventSink {
+public:
+    explicit EventSink(NavigationFetch& fetch)
+        : m_fetch(fetch)
+    {
+    }
+
+    virtual void handle_event(Web::Fetch::Engine::EngineEvent event) override
+    {
+        if (auto fetch = m_fetch.strong_ref())
+            fetch->handle_event(move(event));
+    }
+
+private:
+    WeakPtr<NavigationFetch> m_fetch;
+};
+
+NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader> network_loader, Callbacks callbacks)
+{
+    (void)request->ensure_network_observation();
+
+    // https://fetch.spec.whatwg.org/#concept-fetch
+    // 4. Populate request from client given request.
+    // NB: The request names its traversable for user prompts and policy container, and holds its client's snapshot, so
+    //     only its origin can be "client".
+    if (auto const* origin = request->origin().get_pointer<Web::Fetch::Infrastructure::Request::Origin>(); origin && *origin == Web::Fetch::Infrastructure::Request::Origin::Client) {
+        VERIFY(request->client_snapshot());
+        request->set_origin(request->client_snapshot()->origin);
+    }
+
+    // 7. Let timingInfo be a new fetch timing info whose start time and post-redirect start time are the coarsened
+    //    shared current time given crossOriginIsolatedCapability, and render-blocking is set to request's
+    //    render-blocking.
+    auto cross_origin_isolated_capability = request->client_snapshot() ? request->client_snapshot()->cross_origin_isolated_capability : Web::HTML::CanUseCrossOriginIsolatedAPIs::No;
+    auto timing_info = Web::Fetch::Infrastructure::FetchTimingInfo::create();
+    auto now = Web::HighResolutionTime::coarsened_shared_current_time(cross_origin_isolated_capability);
+    timing_info->set_start_time(now);
+    timing_info->set_post_redirect_start_time(now);
+    timing_info->set_render_blocking(request->render_blocking());
+
+    // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
+    auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), Web::current_loader_config());
+    auto fetch = adopt_ref(*new NavigationFetch(session, fetch_params, move(callbacks)));
+
+    // 9. If request's body is a byte sequence, then set request's body to request's body as a body.
+    if (auto* buffer = request->body().get_pointer<ByteBuffer>())
+        request->set_body(Web::Fetch::Infrastructure::FetchBody::from_bytes(Core::ImmutableBytes::adopt(move(*buffer))));
+
+    // 11. If request's header list does not contain `Accept`, then append one.
+    Web::Fetch::Fetching::append_accept_header_if_missing(*request);
+
+    // 12. If request's header list does not contain `Accept-Language`, then append one.
+    Web::Fetch::Fetching::append_accept_language_header_if_missing(*request, fetch_params->loader_config());
+
+    // AD-HOC: The blob URL entry of request's URL is resolved when the fetch starts, from the session's store.
+    if (auto const& url = request->url(); url.scheme() == "blob"sv && session.blob_url_store) {
+        Optional<URL::BlobURLEntry::Token> token;
+        if (auto const& entry = url.blob_url_entry(); entry.has_value()) {
+            if (auto const* blob = entry->object.get_pointer<URL::BlobURLEntry::Blob>())
+                token = blob->token;
+        }
+        auto url_string = Utf16String::from_utf8(url.serialize(URL::ExcludeFragment::Yes));
+        fetch_params->set_blob_url_entry(session.blob_url_store->resolve(url_string, token));
+    }
+
+    // https://fetch.spec.whatwg.org/#concept-main-fetch
+    // NB: This is main fetch given recursive false, which the UI process runs for its navigation.
+    // FIXME: Report the violations of a navigation's request to the document that started the navigation.
+    auto& executor = navigation_fetch_executor(session);
+    Web::ContentSecurityPolicy::ViolationReporter report_violation = [](auto const&) { };
+    auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, report_violation, executor.known_hsts_host_provider());
+
+    auto input = fetch_params->start_fetch_input(fetch->m_fetch_id, move(steps.response), make<EventSink>(*fetch), move(network_loader));
+    executor.post(Web::Fetch::Engine::Command::StartFetch { move(input) });
+    return fetch;
+}
+
+NavigationFetch::NavigationFetch(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> fetch_params, Callbacks callbacks)
+    : m_session(session)
+    , m_fetch_params(move(fetch_params))
+    , m_fetch_id(Web::Fetch::Engine::FetchEngineRecords::next_fetch_id())
+    , m_callbacks(move(callbacks))
+{
+}
+
+void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
+{
+    if (m_cancelled)
+        return;
+
+    NonnullRefPtr protect = *this;
+    event.visit(
+        [&](Web::Fetch::Engine::Event::ResponseDelivery& delivery) {
+            if (auto& manual_redirect = delivery.manual_redirect; manual_redirect.has_value()) {
+                m_pending_redirect = manual_redirect;
+                if (m_callbacks.on_redirect)
+                    m_callbacks.on_redirect(manual_redirect->response);
+                return;
+            }
+            if (m_callbacks.on_response)
+                m_callbacks.on_response(delivery.response, move(delivery.body));
+        },
+        [](auto const&) { });
+}
+
+void NavigationFetch::follow_redirect()
+{
+    if (m_cancelled || !m_pending_redirect.has_value())
+        return;
+    auto redirect = m_pending_redirect.release_value();
+
+    // NB: A redirect handed over after its fetch stopped has no continuation to answer.
+    if (!redirect.continuation_id.has_value())
+        return;
+
+    // https://fetch.spec.whatwg.org/#concept-http-redirect-fetch
+    auto steps = Web::Fetch::Fetching::prepare_redirect_hop(redirect.fetch_params, redirect.response);
+
+    // AD-HOC: Abandon the redirect when HTTP-redirect fetch returns early, as nothing else answers it, and hand its
+    //         response to the navigation as the fetch's response.
+    if (auto* response = steps.get_pointer<NonnullRefPtr<Web::Fetch::Infrastructure::Response>>()) {
+        auto early_response = *response;
+        m_pending_redirect = move(redirect);
+        resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Abandon {});
+        if (!m_cancelled && m_callbacks.on_response)
+            m_callbacks.on_response(move(early_response), Web::Fetch::Engine::NullBody {});
+        return;
+    }
+    VERIFY(steps.get<Web::Fetch::Fetching::Recursive>() == Web::Fetch::Fetching::Recursive::No);
+
+    // 22. Return the result of running main fetch given fetchParams and recursive.
+    // FIXME: Report the violations of a navigation's request to the document that started the navigation.
+    auto& executor = navigation_fetch_executor(m_session);
+    Web::ContentSecurityPolicy::ViolationReporter report_violation = [](auto const&) { };
+    auto main_fetch_steps = Web::Fetch::Fetching::prepare_main_fetch(redirect.fetch_params, report_violation, executor.known_hsts_host_provider());
+
+    Web::Fetch::Engine::MainFetchInput next_hop { redirect.fetch_params, move(main_fetch_steps.response) };
+    executor.post(Web::Fetch::Engine::Command::ResolveRedirect {
+        .fetch_id = m_fetch_id,
+        .continuation_id = *redirect.continuation_id,
+        .resolution = Web::Fetch::Engine::Command::ResolveRedirect::Follow { move(next_hop) },
+    });
+}
+
+void NavigationFetch::accept_redirect_as_final()
+{
+    resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::AcceptAsFinal {});
+}
+
+void NavigationFetch::abandon_redirect()
+{
+    resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Abandon {});
+}
+
+void NavigationFetch::resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution resolution)
+{
+    if (m_cancelled || !m_pending_redirect.has_value())
+        return;
+    auto continuation_id = m_pending_redirect.release_value().continuation_id;
+    if (!continuation_id.has_value())
+        return;
+    navigation_fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveRedirect {
+        .fetch_id = m_fetch_id,
+        .continuation_id = *continuation_id,
+        .resolution = move(resolution),
+    });
+}
+
+void NavigationFetch::cancel()
+{
+    if (m_cancelled)
+        return;
+    m_cancelled = true;
+    m_pending_redirect.clear();
+    m_fetch_params->control_block().set_state(Web::Fetch::Infrastructure::FetchControlBlock::State::Stopped);
+    navigation_fetch_executor(m_session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
+}
+
+}

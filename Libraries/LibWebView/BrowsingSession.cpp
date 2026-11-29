@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
@@ -22,7 +23,11 @@ BrowsingSession::BrowsingSession(IsPrivate is_private)
 {
 }
 
-BrowsingSession::~BrowsingSession() = default;
+BrowsingSession::~BrowsingSession()
+{
+    if (navigation_fetch_executor)
+        navigation_fetch_executor->shutdown();
+}
 
 NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
 {
