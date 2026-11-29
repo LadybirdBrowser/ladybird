@@ -3549,7 +3549,7 @@ fn inline_extent_without_removed_whitespace<'item>(
         held_end_margin += item.entered_right_to_left_end_margin;
         position += item.margin_start - item.entered_right_to_left_end_margin + item.border_box_inline_size()
             - removed_inline_size;
-        let end = position.max(position + item.margin_end);
+        let end = (position - item.padding_end - item.border_end).max(position + item.margin_end);
         extent = Some(extent.map_or(end, |extent| extent.max(end)));
         position += item.margin_end;
         // NB: The end margin of a box that started before these items is already part of the line.
