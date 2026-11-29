@@ -435,6 +435,12 @@ void PageClient::cancel_navigation_params_creation(Web::HTML::CrossProcessId nav
         navigable->resume_navigation_params_creation(navigation_id, {});
 }
 
+void PageClient::ui_process_creates_navigation_params(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+{
+    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
+        navigable->let_ui_process_create_navigation_params(navigation_id);
+}
+
 void PageClient::set_ongoing_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
 {
     if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
