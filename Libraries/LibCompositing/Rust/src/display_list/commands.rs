@@ -110,92 +110,16 @@ impl DisplayListCommandType {
     /// A command of the stream of a 2D canvas, which the canvas replays against its own surface in recording order,
     /// under the state that the commands before it saved, transformed, clipped and restored. Such a command draws no
     /// known rect, and the display list of a page never holds one. Its name starts with "Canvas2D", which is how the
-    /// build script tells it apart.
+    /// build script tells it apart, and it comes after every other command.
     pub const fn is_canvas_2d(self) -> bool {
-        matches!(
-            self,
-            Self::Canvas2DFillPath
-                | Self::Canvas2DStrokePath
-                | Self::Canvas2DDrawGlyphRuns
-                | Self::Canvas2DClearRect
-                | Self::Canvas2DDrawImageFrame
-                | Self::Canvas2DDrawCanvas
-                | Self::Canvas2DDrawVideoFrame
-                | Self::Canvas2DSetTransform
-                | Self::Canvas2DSave
-                | Self::Canvas2DRestore
-                | Self::Canvas2DClipPath
-                | Self::Canvas2DReset
-                | Self::Canvas2DClearCanvas
-                | Self::Canvas2DPutImageFrame
-        )
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::DrawGlyphRun => "DrawGlyphRun",
-            Self::FillRect => "FillRect",
-            Self::PaintCaret => "PaintCaret",
-            Self::DrawScaledDecodedImageFrame => "DrawScaledDecodedImageFrame",
-            Self::DrawRepeatedDecodedImageFrame => "DrawRepeatedDecodedImageFrame",
-            Self::DrawRepeatedTile => "DrawRepeatedTile",
-            Self::DrawTiledDecodedImageFrame => "DrawTiledDecodedImageFrame",
-            Self::DrawCompositedContext => "DrawCompositedContext",
-            Self::DrawCanvas => "DrawCanvas",
-            Self::DrawVideoFrame => "DrawVideoFrame",
-            Self::PaintLinearGradient => "PaintLinearGradient",
-            Self::PaintRadialGradient => "PaintRadialGradient",
-            Self::PaintConicGradient => "PaintConicGradient",
-            Self::PaintOuterBoxShadow => "PaintOuterBoxShadow",
-            Self::PaintInnerBoxShadow => "PaintInnerBoxShadow",
-            Self::PaintPathBoxShadow => "PaintPathBoxShadow",
-            Self::PaintTextShadow => "PaintTextShadow",
-            Self::FillRectWithRoundedCorners => "FillRectWithRoundedCorners",
-            Self::FillRoundedRectRing => "FillRoundedRectRing",
-            Self::FillPath => "FillPath",
-            Self::StrokePath => "StrokePath",
-            Self::DrawEllipse => "DrawEllipse",
-            Self::DrawLine => "DrawLine",
-            Self::BackdropFilterRegion => "BackdropFilterRegion",
-            Self::DrawRect => "DrawRect",
-            Self::PaintVectorImage => "PaintVectorImage",
-            Self::DrawIsolatedGroup => "DrawIsolatedGroup",
-            Self::DeclareMaskContent => "DeclareMaskContent",
-            Self::CompositorWheelHitTestTarget => "CompositorWheelHitTestTarget",
-            Self::CompositorWheelHitTestTargetWithCornerRadii => "CompositorWheelHitTestTargetWithCornerRadii",
-            Self::CompositorMainThreadWheelEventRegion => "CompositorMainThreadWheelEventRegion",
-            Self::CompositorScrollbar => "CompositorScrollbar",
-            Self::CompositorBlockingWheelEventRegion => "CompositorBlockingWheelEventRegion",
-            Self::PaintScrollBar => "PaintScrollBar",
-            Self::CompositorNestedContextWheelRegion => "CompositorNestedContextWheelRegion",
-            Self::Canvas2DFillPath => "Canvas2DFillPath",
-            Self::Canvas2DStrokePath => "Canvas2DStrokePath",
-            Self::Canvas2DDrawGlyphRuns => "Canvas2DDrawGlyphRuns",
-            Self::Canvas2DClearRect => "Canvas2DClearRect",
-            Self::Canvas2DDrawImageFrame => "Canvas2DDrawImageFrame",
-            Self::Canvas2DDrawCanvas => "Canvas2DDrawCanvas",
-            Self::Canvas2DDrawVideoFrame => "Canvas2DDrawVideoFrame",
-            Self::Canvas2DSetTransform => "Canvas2DSetTransform",
-            Self::Canvas2DSave => "Canvas2DSave",
-            Self::Canvas2DRestore => "Canvas2DRestore",
-            Self::Canvas2DClipPath => "Canvas2DClipPath",
-            Self::Canvas2DReset => "Canvas2DReset",
-            Self::Canvas2DClearCanvas => "Canvas2DClearCanvas",
-            Self::Canvas2DPutImageFrame => "Canvas2DPutImageFrame",
-        }
+        self as u8 >= Self::Canvas2DFillPath as u8
     }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct SpatialNodeIndex(pub u32);
-
-impl FfiBytes for SpatialNodeIndex {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(SpatialNodeIndex(0));
 
 // Indices into the clip and effect trees. `u32::MAX` is the absent node.
 macro_rules! optional_node_index {
@@ -218,12 +142,7 @@ macro_rules! optional_node_index {
             }
         }
 
-        impl FfiBytes for $name {
-            #[inline]
-            fn write_ffi_bytes(&self, out: &mut [u8]) {
-                self.0.write_ffi_bytes(out);
-            }
-        }
+        ffi_bytes_fields!($name(0));
     };
 }
 
@@ -299,81 +218,70 @@ impl ContextRef {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct FontResourceId(pub u64);
-
-impl FfiBytes for FontResourceId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(FontResourceId(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct ImageFrameResourceId(pub u64);
-
-impl FfiBytes for ImageFrameResourceId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(ImageFrameResourceId(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct VideoSinkHandle(pub u64);
-
-impl FfiBytes for VideoSinkHandle {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(VideoSinkHandle(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(transparent)]
 pub struct DisplayListResourceId(pub u64);
-
-impl FfiBytes for DisplayListResourceId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(DisplayListResourceId(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct CanvasId(pub u64);
-
-impl FfiBytes for CanvasId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(CanvasId(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct CompositorContextId(pub u64);
-
-impl FfiBytes for CompositorContextId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(CompositorContextId(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct UniqueNodeId(pub i64);
-
-impl FfiBytes for UniqueNodeId {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(UniqueNodeId(0));
 
 pub const VISUAL_VIEWPORT_NODE_INDEX: SpatialNodeIndex = SpatialNodeIndex(0);
+
+macro_rules! optional_value {
+    ($name:ident($value:ty), none: $none:expr) => {
+        impl $name {
+            pub const fn none() -> Self {
+                Self {
+                    value: $none,
+                    has_value: false,
+                }
+            }
+            pub const fn some(value: $value) -> Self {
+                Self {
+                    value,
+                    has_value: true,
+                }
+            }
+            pub fn get(self) -> Option<$value> {
+                self.has_value.then_some(self.value)
+            }
+        }
+
+        impl From<Option<$value>> for $name {
+            fn from(value: Option<$value>) -> Self {
+                match value {
+                    Some(value) => Self::some(value),
+                    None => Self::none(),
+                }
+            }
+        }
+    };
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -382,35 +290,7 @@ pub struct OptionalFloatRect {
     pub has_value: bool,
 }
 ffi_bytes_fields!(OptionalFloatRect { value, has_value });
-
-impl OptionalFloatRect {
-    pub const fn none() -> Self {
-        Self {
-            value: FloatRect {
-                x: 0.0,
-                y: 0.0,
-                width: 0.0,
-                height: 0.0,
-            },
-            has_value: false,
-        }
-    }
-    pub const fn some(value: FloatRect) -> Self {
-        Self { value, has_value: true }
-    }
-    pub fn get(self) -> Option<FloatRect> {
-        self.has_value.then_some(self.value)
-    }
-}
-
-impl From<Option<FloatRect>> for OptionalFloatRect {
-    fn from(value: Option<FloatRect>) -> Self {
-        match value {
-            Some(value) => Self::some(value),
-            None => Self::none(),
-        }
-    }
-}
+optional_value!(OptionalFloatRect(FloatRect), none: FloatRect::new(0.0, 0.0, 0.0, 0.0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -419,30 +299,7 @@ pub struct OptionalColor {
     pub has_value: bool,
 }
 ffi_bytes_fields!(OptionalColor { value, has_value });
-
-impl OptionalColor {
-    pub const fn none() -> Self {
-        Self {
-            value: Color(0),
-            has_value: false,
-        }
-    }
-    pub const fn some(value: Color) -> Self {
-        Self { value, has_value: true }
-    }
-    pub fn get(self) -> Option<Color> {
-        self.has_value.then_some(self.value)
-    }
-}
-
-impl From<Option<Color>> for OptionalColor {
-    fn from(value: Option<Color>) -> Self {
-        match value {
-            Some(value) => Self::some(value),
-            None => Self::none(),
-        }
-    }
-}
+optional_value!(OptionalColor(Color), none: Color(0));
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -451,62 +308,7 @@ pub struct OptionalU32 {
     pub has_value: bool,
 }
 ffi_bytes_fields!(OptionalU32 { value, has_value });
-
-impl OptionalU32 {
-    pub const fn none() -> Self {
-        Self {
-            value: 0,
-            has_value: false,
-        }
-    }
-    pub const fn some(value: u32) -> Self {
-        Self { value, has_value: true }
-    }
-    pub fn get(self) -> Option<u32> {
-        self.has_value.then_some(self.value)
-    }
-}
-
-impl From<Option<u32>> for OptionalU32 {
-    fn from(value: Option<u32>) -> Self {
-        match value {
-            Some(value) => Self::some(value),
-            None => Self::none(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct OptionalF32 {
-    pub value: f32,
-    pub has_value: bool,
-}
-ffi_bytes_fields!(OptionalF32 { value, has_value });
-
-impl OptionalF32 {
-    pub const fn none() -> Self {
-        Self {
-            value: 0.0,
-            has_value: false,
-        }
-    }
-    pub const fn some(value: f32) -> Self {
-        Self { value, has_value: true }
-    }
-    pub fn get(self) -> Option<f32> {
-        self.has_value.then_some(self.value)
-    }
-}
-
-impl From<Option<f32>> for OptionalF32 {
-    fn from(value: Option<f32>) -> Self {
-        match value {
-            Some(value) => Self::some(value),
-            None => Self::none(),
-        }
-    }
-}
+optional_value!(OptionalU32(u32), none: 0);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -515,30 +317,7 @@ pub struct OptionalAffineTransform {
     pub has_value: bool,
 }
 ffi_bytes_fields!(OptionalAffineTransform { value, has_value });
-
-impl OptionalAffineTransform {
-    pub const fn none() -> Self {
-        Self {
-            value: AffineTransform { values: [0.0; 6] },
-            has_value: false,
-        }
-    }
-    pub const fn some(value: AffineTransform) -> Self {
-        Self { value, has_value: true }
-    }
-    pub fn get(self) -> Option<AffineTransform> {
-        self.has_value.then_some(self.value)
-    }
-}
-
-impl From<Option<AffineTransform>> for OptionalAffineTransform {
-    fn from(value: Option<AffineTransform>) -> Self {
-        match value {
-            Some(value) => Self::some(value),
-            None => Self::none(),
-        }
-    }
-}
+optional_value!(OptionalAffineTransform(AffineTransform), none: AffineTransform { values: [0.0; 6] });
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -712,65 +491,89 @@ pub trait DisplayListCommand: Copy + FfiBytes + super::record_fields::RecordFiel
     }
 }
 
+pub trait CommandStructVisitor {
+    type Output;
+    fn visit<C: DisplayListCommand>(self) -> Self::Output;
+}
+
+/// Hands `visitor` the command struct of `command_type`.
+pub fn visit_command_struct<V: CommandStructVisitor>(command_type: DisplayListCommandType, visitor: V) -> V::Output {
+    use DisplayListCommandType as T;
+    match command_type {
+        T::DrawGlyphRun => visitor.visit::<DrawGlyphRun>(),
+        T::FillRect => visitor.visit::<FillRect>(),
+        T::PaintCaret => visitor.visit::<PaintCaret>(),
+        T::DrawScaledDecodedImageFrame => visitor.visit::<DrawScaledDecodedImageFrame>(),
+        T::DrawRepeatedDecodedImageFrame => visitor.visit::<DrawRepeatedDecodedImageFrame>(),
+        T::DrawRepeatedTile => visitor.visit::<DrawRepeatedTile>(),
+        T::DrawTiledDecodedImageFrame => visitor.visit::<DrawTiledDecodedImageFrame>(),
+        T::DrawCompositedContext => visitor.visit::<DrawCompositedContext>(),
+        T::DrawCanvas => visitor.visit::<DrawCanvas>(),
+        T::DrawVideoFrame => visitor.visit::<DrawVideoFrame>(),
+        T::PaintLinearGradient => visitor.visit::<PaintLinearGradient>(),
+        T::PaintRadialGradient => visitor.visit::<PaintRadialGradient>(),
+        T::PaintConicGradient => visitor.visit::<PaintConicGradient>(),
+        T::PaintOuterBoxShadow => visitor.visit::<PaintOuterBoxShadow>(),
+        T::PaintInnerBoxShadow => visitor.visit::<PaintInnerBoxShadow>(),
+        T::PaintPathBoxShadow => visitor.visit::<PaintPathBoxShadow>(),
+        T::PaintTextShadow => visitor.visit::<PaintTextShadow>(),
+        T::FillRectWithRoundedCorners => visitor.visit::<FillRectWithRoundedCorners>(),
+        T::FillRoundedRectRing => visitor.visit::<FillRoundedRectRing>(),
+        T::FillPath => visitor.visit::<FillPath>(),
+        T::StrokePath => visitor.visit::<StrokePath>(),
+        T::DrawEllipse => visitor.visit::<DrawEllipse>(),
+        T::DrawLine => visitor.visit::<DrawLine>(),
+        T::BackdropFilterRegion => visitor.visit::<BackdropFilterRegion>(),
+        T::DrawRect => visitor.visit::<DrawRect>(),
+        T::PaintVectorImage => visitor.visit::<PaintVectorImage>(),
+        T::DrawIsolatedGroup => visitor.visit::<DrawIsolatedGroup>(),
+        T::DeclareMaskContent => visitor.visit::<DeclareMaskContent>(),
+        T::CompositorWheelHitTestTarget => visitor.visit::<CompositorWheelHitTestTarget>(),
+        T::CompositorWheelHitTestTargetWithCornerRadii => {
+            visitor.visit::<CompositorWheelHitTestTargetWithCornerRadii>()
+        }
+        T::CompositorMainThreadWheelEventRegion => visitor.visit::<CompositorMainThreadWheelEventRegion>(),
+        T::CompositorScrollbar => visitor.visit::<CompositorScrollbar>(),
+        T::CompositorBlockingWheelEventRegion => visitor.visit::<CompositorBlockingWheelEventRegion>(),
+        T::PaintScrollBar => visitor.visit::<PaintScrollBar>(),
+        T::CompositorNestedContextWheelRegion => visitor.visit::<CompositorNestedContextWheelRegion>(),
+        T::Canvas2DFillPath => visitor.visit::<Canvas2DFillPath>(),
+        T::Canvas2DStrokePath => visitor.visit::<Canvas2DStrokePath>(),
+        T::Canvas2DDrawGlyphRuns => visitor.visit::<Canvas2DDrawGlyphRuns>(),
+        T::Canvas2DClearRect => visitor.visit::<Canvas2DClearRect>(),
+        T::Canvas2DDrawImageFrame => visitor.visit::<Canvas2DDrawImageFrame>(),
+        T::Canvas2DDrawCanvas => visitor.visit::<Canvas2DDrawCanvas>(),
+        T::Canvas2DDrawVideoFrame => visitor.visit::<Canvas2DDrawVideoFrame>(),
+        T::Canvas2DSetTransform => visitor.visit::<Canvas2DSetTransform>(),
+        T::Canvas2DSave => visitor.visit::<Canvas2DSave>(),
+        T::Canvas2DRestore => visitor.visit::<Canvas2DRestore>(),
+        T::Canvas2DClipPath => visitor.visit::<Canvas2DClipPath>(),
+        T::Canvas2DReset => visitor.visit::<Canvas2DReset>(),
+        T::Canvas2DClearCanvas => visitor.visit::<Canvas2DClearCanvas>(),
+        T::Canvas2DPutImageFrame => visitor.visit::<Canvas2DPutImageFrame>(),
+    }
+}
+
+macro_rules! display_list_command_drawing_no_known_rect {
+    ($name:ident) => {
+        impl DisplayListCommand for $name {
+            const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::$name;
+        }
+    };
+}
+
 pub fn command_bounding_rect_computed_from_payload(
     command_type: DisplayListCommandType,
     payload: &[u8],
 ) -> Option<IntRect> {
-    fn of<C: DisplayListCommand>(payload: &[u8]) -> Option<IntRect> {
-        read_command::<C>(payload).bounding_rect()
+    struct BoundingRect<'a>(&'a [u8]);
+    impl CommandStructVisitor for BoundingRect<'_> {
+        type Output = Option<IntRect>;
+        fn visit<C: DisplayListCommand>(self) -> Option<IntRect> {
+            read_command::<C>(self.0).bounding_rect()
+        }
     }
-    use DisplayListCommandType as T;
-    match command_type {
-        T::DrawGlyphRun => of::<DrawGlyphRun>(payload),
-        T::FillRect => of::<FillRect>(payload),
-        T::PaintCaret => of::<PaintCaret>(payload),
-        T::DrawScaledDecodedImageFrame => of::<DrawScaledDecodedImageFrame>(payload),
-        T::DrawRepeatedDecodedImageFrame => of::<DrawRepeatedDecodedImageFrame>(payload),
-        T::DrawRepeatedTile => of::<DrawRepeatedTile>(payload),
-        T::DrawTiledDecodedImageFrame => of::<DrawTiledDecodedImageFrame>(payload),
-        T::DrawCompositedContext => of::<DrawCompositedContext>(payload),
-        T::DrawCanvas => of::<DrawCanvas>(payload),
-        T::DrawVideoFrame => of::<DrawVideoFrame>(payload),
-        T::PaintLinearGradient => of::<PaintLinearGradient>(payload),
-        T::PaintRadialGradient => of::<PaintRadialGradient>(payload),
-        T::PaintConicGradient => of::<PaintConicGradient>(payload),
-        T::PaintOuterBoxShadow => of::<PaintOuterBoxShadow>(payload),
-        T::PaintInnerBoxShadow => of::<PaintInnerBoxShadow>(payload),
-        T::PaintPathBoxShadow => of::<PaintPathBoxShadow>(payload),
-        T::PaintTextShadow => of::<PaintTextShadow>(payload),
-        T::FillRectWithRoundedCorners => of::<FillRectWithRoundedCorners>(payload),
-        T::FillRoundedRectRing => of::<FillRoundedRectRing>(payload),
-        T::FillPath => of::<FillPath>(payload),
-        T::StrokePath => of::<StrokePath>(payload),
-        T::DrawEllipse => of::<DrawEllipse>(payload),
-        T::DrawLine => of::<DrawLine>(payload),
-        T::BackdropFilterRegion => of::<BackdropFilterRegion>(payload),
-        T::DrawRect => of::<DrawRect>(payload),
-        T::PaintVectorImage => of::<PaintVectorImage>(payload),
-        T::DrawIsolatedGroup => of::<DrawIsolatedGroup>(payload),
-        T::DeclareMaskContent => of::<DeclareMaskContent>(payload),
-        T::CompositorWheelHitTestTarget => of::<CompositorWheelHitTestTarget>(payload),
-        T::CompositorWheelHitTestTargetWithCornerRadii => of::<CompositorWheelHitTestTargetWithCornerRadii>(payload),
-        T::CompositorMainThreadWheelEventRegion => of::<CompositorMainThreadWheelEventRegion>(payload),
-        T::CompositorScrollbar => of::<CompositorScrollbar>(payload),
-        T::CompositorBlockingWheelEventRegion => of::<CompositorBlockingWheelEventRegion>(payload),
-        T::PaintScrollBar => of::<PaintScrollBar>(payload),
-        T::CompositorNestedContextWheelRegion => of::<CompositorNestedContextWheelRegion>(payload),
-        T::Canvas2DFillPath => of::<Canvas2DFillPath>(payload),
-        T::Canvas2DStrokePath => of::<Canvas2DStrokePath>(payload),
-        T::Canvas2DDrawGlyphRuns => of::<Canvas2DDrawGlyphRuns>(payload),
-        T::Canvas2DClearRect => of::<Canvas2DClearRect>(payload),
-        T::Canvas2DDrawImageFrame => of::<Canvas2DDrawImageFrame>(payload),
-        T::Canvas2DDrawCanvas => of::<Canvas2DDrawCanvas>(payload),
-        T::Canvas2DDrawVideoFrame => of::<Canvas2DDrawVideoFrame>(payload),
-        T::Canvas2DSetTransform => of::<Canvas2DSetTransform>(payload),
-        T::Canvas2DSave => of::<Canvas2DSave>(payload),
-        T::Canvas2DRestore => of::<Canvas2DRestore>(payload),
-        T::Canvas2DClipPath => of::<Canvas2DClipPath>(payload),
-        T::Canvas2DReset => of::<Canvas2DReset>(payload),
-        T::Canvas2DClearCanvas => of::<Canvas2DClearCanvas>(payload),
-        T::Canvas2DPutImageFrame => of::<Canvas2DPutImageFrame>(payload),
-    }
+    visit_command_struct(command_type, BoundingRect(payload))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1608,10 +1411,7 @@ pub struct CompositorBlockingWheelEventRegion {
     pub rect: FloatRect,
 }
 display_list_record_fields!(CompositorBlockingWheelEventRegion { rect });
-
-impl DisplayListCommand for CompositorBlockingWheelEventRegion {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorBlockingWheelEventRegion;
-}
+display_list_command_drawing_no_known_rect!(CompositorBlockingWheelEventRegion);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1623,10 +1423,7 @@ display_list_record_fields!(CompositorWheelHitTestTarget {
     target_scroll_node_index,
     rect
 });
-
-impl DisplayListCommand for CompositorWheelHitTestTarget {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorWheelHitTestTarget;
-}
+display_list_command_drawing_no_known_rect!(CompositorWheelHitTestTarget);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1640,10 +1437,7 @@ display_list_record_fields!(CompositorWheelHitTestTargetWithCornerRadii {
     rect,
     corner_radii
 });
-
-impl DisplayListCommand for CompositorWheelHitTestTargetWithCornerRadii {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorWheelHitTestTargetWithCornerRadii;
-}
+display_list_command_drawing_no_known_rect!(CompositorWheelHitTestTargetWithCornerRadii);
 
 /// Where a nested context is painted: its content box, clipped to the rounded padding edge. The compositor can hand a
 /// wheel inside `rect` that nothing painted later covers to the nested context's own scroll nodes.
@@ -1659,10 +1453,7 @@ display_list_record_fields!(CompositorNestedContextWheelRegion {
     corner_radii,
     child_context_id
 });
-
-impl DisplayListCommand for CompositorNestedContextWheelRegion {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorNestedContextWheelRegion;
-}
+display_list_command_drawing_no_known_rect!(CompositorNestedContextWheelRegion);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1670,10 +1461,7 @@ pub struct CompositorMainThreadWheelEventRegion {
     pub rect: FloatRect,
 }
 display_list_record_fields!(CompositorMainThreadWheelEventRegion { rect });
-
-impl DisplayListCommand for CompositorMainThreadWheelEventRegion {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorMainThreadWheelEventRegion;
-}
+display_list_command_drawing_no_known_rect!(CompositorMainThreadWheelEventRegion);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1701,10 +1489,7 @@ display_list_record_fields!(CompositorScrollbar {
     max_scroll_offset,
     vertical
 });
-
-impl DisplayListCommand for CompositorScrollbar {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::CompositorScrollbar;
-}
+display_list_command_drawing_no_known_rect!(CompositorScrollbar);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1857,10 +1642,7 @@ display_list_record_fields!(Canvas2DFillPath {
     winding_rule,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DFillPath {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DFillPath;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DFillPath);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1886,10 +1668,7 @@ display_list_record_fields!(Canvas2DStrokePath {
     dash_offset,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DStrokePath {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DStrokePath;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DStrokePath);
 
 // A font and how many of the next glyphs of a Canvas2DDrawGlyphRuns it draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1921,10 +1700,7 @@ display_list_record_fields!(Canvas2DDrawGlyphRuns {
     paint,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DDrawGlyphRuns {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DDrawGlyphRuns;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DDrawGlyphRuns);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1933,10 +1709,7 @@ pub struct Canvas2DClearRect {
     pub color: Color,
 }
 display_list_record_fields!(Canvas2DClearRect { rect, color });
-
-impl DisplayListCommand for Canvas2DClearRect {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DClearRect;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DClearRect);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -1954,10 +1727,7 @@ display_list_record_fields!(Canvas2DDrawImageFrame {
     scaling_mode,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DDrawImageFrame {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DDrawImageFrame;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DDrawImageFrame);
 
 // Draws what another canvas of the same connection holds at this point of the stream.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1976,10 +1746,7 @@ display_list_record_fields!(Canvas2DDrawCanvas {
     scaling_mode,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DDrawCanvas {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DDrawCanvas;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DDrawCanvas);
 
 // Draws a frame of a video that WebContent holds for the stream, named by the handle of its sink and its generation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2000,10 +1767,7 @@ display_list_record_fields!(Canvas2DDrawVideoFrame {
     scaling_mode,
     compositing
 });
-
-impl DisplayListCommand for Canvas2DDrawVideoFrame {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DDrawVideoFrame;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DDrawVideoFrame);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -2011,10 +1775,7 @@ pub struct Canvas2DSetTransform {
     pub transform: AffineTransform,
 }
 display_list_record_fields!(Canvas2DSetTransform { transform });
-
-impl DisplayListCommand for Canvas2DSetTransform {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DSetTransform;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DSetTransform);
 
 // NB: C++ gives a struct without fields a size of one byte, so the commands that take no arguments carry padding to
 //     be the same size on both sides.
@@ -2024,10 +1785,7 @@ pub struct Canvas2DSave {
     pub padding: u32,
 }
 display_list_record_fields!(Canvas2DSave { padding });
-
-impl DisplayListCommand for Canvas2DSave {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DSave;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DSave);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
@@ -2035,10 +1793,7 @@ pub struct Canvas2DRestore {
     pub padding: u32,
 }
 display_list_record_fields!(Canvas2DRestore { padding });
-
-impl DisplayListCommand for Canvas2DRestore {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DRestore;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DRestore);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -2050,10 +1805,7 @@ display_list_record_fields!(Canvas2DClipPath {
     path_data,
     winding_rule
 });
-
-impl DisplayListCommand for Canvas2DClipPath {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DClipPath;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DClipPath);
 
 // Drops every saved state and clip, back to the state the canvas was created with.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -2062,10 +1814,7 @@ pub struct Canvas2DReset {
     pub padding: u32,
 }
 display_list_record_fields!(Canvas2DReset { padding });
-
-impl DisplayListCommand for Canvas2DReset {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DReset;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DReset);
 
 // Sets every pixel of the canvas to the color, outside of any transform or clip.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2074,10 +1823,7 @@ pub struct Canvas2DClearCanvas {
     pub color: Color,
 }
 display_list_record_fields!(Canvas2DClearCanvas { color });
-
-impl DisplayListCommand for Canvas2DClearCanvas {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DClearCanvas;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DClearCanvas);
 
 // Sets the pixels of the canvas at the position to those of the frame, regardless of the transform, the clip and the
 // compositing of the context, as putImageData() does.
@@ -2088,10 +1834,7 @@ pub struct Canvas2DPutImageFrame {
     pub position: IntPoint,
 }
 display_list_record_fields!(Canvas2DPutImageFrame { frame_id, position });
-
-impl DisplayListCommand for Canvas2DPutImageFrame {
-    const COMMAND_TYPE: DisplayListCommandType = DisplayListCommandType::Canvas2DPutImageFrame;
-}
+display_list_command_drawing_no_known_rect!(Canvas2DPutImageFrame);
 
 /// How far from the origin the bounds of a record reach at most, so that the bounds of any two records unite into a rect
 /// whose edges fit.
@@ -2133,12 +1876,8 @@ mod tests {
         // The build script sorts the commands into the C++ lists by their names.
         for value in 0..DISPLAY_LIST_COMMAND_TYPE_COUNT {
             let command_type = DisplayListCommandType::from_u8(value as u8).unwrap();
-            assert_eq!(
-                command_type.is_canvas_2d(),
-                command_type.name().starts_with("Canvas2D"),
-                "{}",
-                command_type.name()
-            );
+            let name = format!("{command_type:?}");
+            assert_eq!(command_type.is_canvas_2d(), name.starts_with("Canvas2D"), "{name}");
             assert!(!(command_type.is_canvas_2d() && command_type.is_compositor_metadata()));
         }
     }

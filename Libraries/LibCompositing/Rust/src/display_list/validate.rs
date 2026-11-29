@@ -9,7 +9,7 @@
 //! damage and the player make of it are sound. The tape of a page and that of a 2D canvas each hold only the
 //! commands of their own kind.
 
-use super::builder::{COMMAND_ALIGNMENT, HEADER_SIZE, bounding_rect_computed_from_payload, read_header};
+use super::builder::{COMMAND_ALIGNMENT, HEADER_SIZE, bounding_rect_computed_from_payload, read_command, read_header};
 use super::commands::*;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{
@@ -332,58 +332,14 @@ fn validate_canvas_2d_compositing(payload: Payload, offset: usize) -> Result<(),
 }
 
 fn command_struct_size(command_type: DisplayListCommandType) -> usize {
-    use DisplayListCommandType as T;
-    match command_type {
-        T::DrawGlyphRun => size_of::<DrawGlyphRun>(),
-        T::FillRect => size_of::<FillRect>(),
-        T::PaintCaret => size_of::<PaintCaret>(),
-        T::DrawScaledDecodedImageFrame => size_of::<DrawScaledDecodedImageFrame>(),
-        T::DrawRepeatedDecodedImageFrame => size_of::<DrawRepeatedDecodedImageFrame>(),
-        T::DrawRepeatedTile => size_of::<DrawRepeatedTile>(),
-        T::DrawTiledDecodedImageFrame => size_of::<DrawTiledDecodedImageFrame>(),
-        T::DrawCompositedContext => size_of::<DrawCompositedContext>(),
-        T::DrawCanvas => size_of::<DrawCanvas>(),
-        T::DrawVideoFrame => size_of::<DrawVideoFrame>(),
-        T::PaintLinearGradient => size_of::<PaintLinearGradient>(),
-        T::PaintRadialGradient => size_of::<PaintRadialGradient>(),
-        T::PaintConicGradient => size_of::<PaintConicGradient>(),
-        T::PaintOuterBoxShadow => size_of::<PaintOuterBoxShadow>(),
-        T::PaintInnerBoxShadow => size_of::<PaintInnerBoxShadow>(),
-        T::PaintPathBoxShadow => size_of::<PaintPathBoxShadow>(),
-        T::PaintTextShadow => size_of::<PaintTextShadow>(),
-        T::FillRectWithRoundedCorners => size_of::<FillRectWithRoundedCorners>(),
-        T::FillRoundedRectRing => size_of::<FillRoundedRectRing>(),
-        T::FillPath => size_of::<FillPath>(),
-        T::StrokePath => size_of::<StrokePath>(),
-        T::DrawEllipse => size_of::<DrawEllipse>(),
-        T::DrawLine => size_of::<DrawLine>(),
-        T::BackdropFilterRegion => size_of::<BackdropFilterRegion>(),
-        T::DrawRect => size_of::<DrawRect>(),
-        T::PaintVectorImage => size_of::<PaintVectorImage>(),
-        T::DrawIsolatedGroup => size_of::<DrawIsolatedGroup>(),
-        T::DeclareMaskContent => size_of::<DeclareMaskContent>(),
-        T::CompositorWheelHitTestTarget => size_of::<CompositorWheelHitTestTarget>(),
-        T::CompositorWheelHitTestTargetWithCornerRadii => size_of::<CompositorWheelHitTestTargetWithCornerRadii>(),
-        T::CompositorMainThreadWheelEventRegion => size_of::<CompositorMainThreadWheelEventRegion>(),
-        T::CompositorScrollbar => size_of::<CompositorScrollbar>(),
-        T::CompositorBlockingWheelEventRegion => size_of::<CompositorBlockingWheelEventRegion>(),
-        T::PaintScrollBar => size_of::<PaintScrollBar>(),
-        T::CompositorNestedContextWheelRegion => size_of::<CompositorNestedContextWheelRegion>(),
-        T::Canvas2DFillPath => size_of::<Canvas2DFillPath>(),
-        T::Canvas2DStrokePath => size_of::<Canvas2DStrokePath>(),
-        T::Canvas2DDrawGlyphRuns => size_of::<Canvas2DDrawGlyphRuns>(),
-        T::Canvas2DClearRect => size_of::<Canvas2DClearRect>(),
-        T::Canvas2DDrawImageFrame => size_of::<Canvas2DDrawImageFrame>(),
-        T::Canvas2DDrawCanvas => size_of::<Canvas2DDrawCanvas>(),
-        T::Canvas2DDrawVideoFrame => size_of::<Canvas2DDrawVideoFrame>(),
-        T::Canvas2DSetTransform => size_of::<Canvas2DSetTransform>(),
-        T::Canvas2DSave => size_of::<Canvas2DSave>(),
-        T::Canvas2DRestore => size_of::<Canvas2DRestore>(),
-        T::Canvas2DClipPath => size_of::<Canvas2DClipPath>(),
-        T::Canvas2DReset => size_of::<Canvas2DReset>(),
-        T::Canvas2DClearCanvas => size_of::<Canvas2DClearCanvas>(),
-        T::Canvas2DPutImageFrame => size_of::<Canvas2DPutImageFrame>(),
+    struct StructSize;
+    impl CommandStructVisitor for StructSize {
+        type Output = usize;
+        fn visit<C: DisplayListCommand>(self) -> usize {
+            size_of::<C>()
+        }
     }
+    visit_command_struct(command_type, StructSize)
 }
 
 // Checks the fields of the command struct at the start of `payload` whose bytes could hold an invalid value.
@@ -756,31 +712,10 @@ fn validate_records<'a>(
 }
 
 fn read_run(bytes: &[u8]) -> Result<DisplayListCommandRun, ValidationError> {
-    let u32_at = |offset: usize| u32::from_ne_bytes(bytes[offset..offset + 4].try_into().unwrap());
-    let i32_at = |offset: usize| i32::from_ne_bytes(bytes[offset..offset + 4].try_into().unwrap());
-    let bool_at = |offset: usize| match bytes[offset] {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err("Display list command run has an invalid bool"),
-    };
-    let context = offset_of!(DisplayListCommandRun, context);
-    let ink_bounds = offset_of!(DisplayListCommandRun, ink_bounds);
-    Ok(DisplayListCommandRun {
-        offset: u32_at(offset_of!(DisplayListCommandRun, offset)),
-        size: u32_at(offset_of!(DisplayListCommandRun, size)),
-        context: ContextRef {
-            spatial: SpatialNodeIndex(u32_at(context + offset_of!(ContextRef, spatial))),
-            clip: ClipNodeIndex(u32_at(context + offset_of!(ContextRef, clip))),
-            effect: EffectNodeIndex(u32_at(context + offset_of!(ContextRef, effect))),
-        },
-        ink_bounds: IntRect::new(
-            i32_at(ink_bounds + offset_of!(IntRect, x)),
-            i32_at(ink_bounds + offset_of!(IntRect, y)),
-            i32_at(ink_bounds + offset_of!(IntRect, width)),
-            i32_at(ink_bounds + offset_of!(IntRect, height)),
-        ),
-        has_compositor_metadata: bool_at(offset_of!(DisplayListCommandRun, has_compositor_metadata))?,
-    })
+    if bytes[offset_of!(DisplayListCommandRun, has_compositor_metadata)] > 1 {
+        return Err("Display list command run has an invalid bool");
+    }
+    Ok(read_command(bytes))
 }
 
 /// Checks a tape and the raw bytes of its run table. Runs must start at zero, follow each other without gaps, stay

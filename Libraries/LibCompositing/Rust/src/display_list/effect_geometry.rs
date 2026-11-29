@@ -17,7 +17,7 @@ use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, RasterSpaceGeometry, enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
 use crate::display_list::reach::Reach;
-use crate::filter_bytes::{self, filter_functions_graph};
+use crate::filter_bytes::filter_functions_graph;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_animation::VisualAnimationValue;
 use crate::visual_context::{EffectNode, EffectNodeData, VisualContextTree, WorldTransforms};
@@ -36,7 +36,7 @@ pub(crate) fn filter_read_reach_in_device_pixels(filter: &[u8], effect_to_device
         return None;
     }
     let probe = FloatRect::new(0.0, 0.0, 1.0, 1.0);
-    let changed_output_bounds_of_probe = filter_bytes::changed_output_bounds(filter, probe)?;
+    let changed_output_bounds_of_probe = Filter::serialized_changed_output_bounds(filter, probe)?;
     let reach_in_effect_space = [
         probe.x - changed_output_bounds_of_probe.x,
         changed_output_bounds_of_probe.right() - probe.right(),
@@ -119,10 +119,10 @@ pub fn effect_output_extent(node: &EffectNode, content: Extent) -> Extent {
     let Some(filter) = effects.filter.as_deref() else {
         return content;
     };
-    if !filter_bytes::may_affect_output_bounds(filter) {
+    if !Filter::serialized_may_affect_output_bounds(filter) {
         return content;
     }
-    filter_bytes::output_bounds(filter, rect).map_or(Extent::Anywhere, Extent::Within)
+    Filter::serialized_output_bounds(filter, rect).map_or(Extent::Anywhere, Extent::Within)
 }
 
 fn output_extent_of_content_change(node: &EffectNode, content_change_in_effect_space: Extent) -> Extent {
@@ -135,7 +135,7 @@ fn output_extent_of_content_change(node: &EffectNode, content_change_in_effect_s
     let Some(filter) = effects.filter.as_deref() else {
         return content_change_in_effect_space;
     };
-    filter_bytes::changed_output_bounds(filter, rect).map_or(Extent::Anywhere, Extent::Within)
+    Filter::serialized_changed_output_bounds(filter, rect).map_or(Extent::Anywhere, Extent::Within)
 }
 
 /// The effect's filter, where it can spread its content outside its bounds.
@@ -147,13 +147,13 @@ pub fn spreading_filter_of(node: &EffectNode) -> Option<&[u8]> {
         .filter
         .as_deref()
         .map(|filter| &filter[..])
-        .filter(|filter| filter_bytes::may_affect_output_bounds(filter))
+        .filter(|filter| Filter::serialized_may_affect_output_bounds(filter))
 }
 
 /// Whether the filter can show its content away from where the content is drawn, as an offset does.
 pub fn filter_moves_what_it_filters(node: &EffectNode) -> bool {
     matches!(&node.data, EffectNodeData::Effects(effects)
-        if effects.filter.as_deref().is_some_and(|filter| filter_bytes::may_move_what_it_filters(filter)))
+        if effects.filter.as_deref().is_some_and(|filter| Filter::serialized_may_move_its_source(filter)))
 }
 
 /// Whether the effect's filter can spread its content outside its bounds at some sample of the animations of the tree:
@@ -218,7 +218,7 @@ impl KeyframeFiltersOfEffects {
                 keyframe_filters
                     .filters
                     .iter()
-                    .any(|filter| filter_bytes::may_move_what_it_filters(filter))
+                    .any(|filter| Filter::serialized_may_move_its_source(filter))
             })
     }
 
@@ -235,7 +235,7 @@ impl KeyframeFiltersOfEffects {
             .into_iter()
             .flat_map(|keyframe_filters| keyframe_filters.filters.iter())
             .map(|filter| &filter[..])
-            .filter(|filter| filter_bytes::may_affect_output_bounds(filter));
+            .filter(|filter| Filter::serialized_may_affect_output_bounds(filter));
         if keyframe_filters.is_some_and(|keyframe_filters| keyframe_filters.samples_can_pass_keyframes)
             && spreading_keyframe_filters.clone().next().is_some()
         {

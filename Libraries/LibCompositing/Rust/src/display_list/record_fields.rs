@@ -191,13 +191,7 @@ macro_rules! record_field_optional {
     };
 }
 
-record_field_optional!(
-    OptionalFloatRect,
-    OptionalColor,
-    OptionalU32,
-    OptionalF32,
-    OptionalAffineTransform
-);
+record_field_optional!(OptionalFloatRect, OptionalColor, OptionalU32, OptionalAffineTransform);
 
 impl RecordField for DisplayListGradientColorStops {
     fn record_field_value(&self) -> RecordFieldValue<'_> {
@@ -239,36 +233,12 @@ record_field_with_fields!(
     Canvas2DCompositing,
 );
 
-impl RecordFields for GradientInterpolationMethod {
-    fn visit_record_fields(&self, visit: &mut dyn FnMut(&'static str, RecordFieldValue<'_>, bool)) {
-        let Self {
-            interpolation_type,
-            rectangular_color_space,
-            polar_color_space,
-            hue_interpolation_method,
-        } = self;
-        visit(
-            "interpolation_type",
-            interpolation_type.record_field_value(),
-            interpolation_type.holds_neutral_value(),
-        );
-        visit(
-            "rectangular_color_space",
-            rectangular_color_space.record_field_value(),
-            rectangular_color_space.holds_neutral_value(),
-        );
-        visit(
-            "polar_color_space",
-            polar_color_space.record_field_value(),
-            polar_color_space.holds_neutral_value(),
-        );
-        visit(
-            "hue_interpolation_method",
-            hue_interpolation_method.record_field_value(),
-            hue_interpolation_method.holds_neutral_value(),
-        );
-    }
-}
+display_list_record_fields!(GradientInterpolationMethod {
+    interpolation_type,
+    rectangular_color_space,
+    polar_color_space,
+    hue_interpolation_method
+});
 
 /// Hands `visit` the fields of the command of `command_type` whose payload starts at `payload`.
 pub fn visit_command_fields(
@@ -276,63 +246,17 @@ pub fn visit_command_fields(
     payload: &[u8],
     visit: &mut dyn FnMut(&'static str, RecordFieldValue<'_>, bool),
 ) {
-    fn of<C: DisplayListCommand>(payload: &[u8], visit: &mut dyn FnMut(&'static str, RecordFieldValue<'_>, bool)) {
-        read_command::<C>(payload).visit_record_fields(visit);
+    struct VisitFields<'p, 'v> {
+        payload: &'p [u8],
+        visit: &'v mut dyn FnMut(&'static str, RecordFieldValue<'_>, bool),
     }
-    use DisplayListCommandType as T;
-    match command_type {
-        T::DrawGlyphRun => of::<DrawGlyphRun>(payload, visit),
-        T::FillRect => of::<FillRect>(payload, visit),
-        T::PaintCaret => of::<PaintCaret>(payload, visit),
-        T::DrawScaledDecodedImageFrame => of::<DrawScaledDecodedImageFrame>(payload, visit),
-        T::DrawRepeatedDecodedImageFrame => of::<DrawRepeatedDecodedImageFrame>(payload, visit),
-        T::DrawRepeatedTile => of::<DrawRepeatedTile>(payload, visit),
-        T::DrawTiledDecodedImageFrame => of::<DrawTiledDecodedImageFrame>(payload, visit),
-        T::DrawCompositedContext => of::<DrawCompositedContext>(payload, visit),
-        T::DrawCanvas => of::<DrawCanvas>(payload, visit),
-        T::DrawVideoFrame => of::<DrawVideoFrame>(payload, visit),
-        T::PaintLinearGradient => of::<PaintLinearGradient>(payload, visit),
-        T::PaintRadialGradient => of::<PaintRadialGradient>(payload, visit),
-        T::PaintConicGradient => of::<PaintConicGradient>(payload, visit),
-        T::PaintOuterBoxShadow => of::<PaintOuterBoxShadow>(payload, visit),
-        T::PaintInnerBoxShadow => of::<PaintInnerBoxShadow>(payload, visit),
-        T::PaintPathBoxShadow => of::<PaintPathBoxShadow>(payload, visit),
-        T::PaintTextShadow => of::<PaintTextShadow>(payload, visit),
-        T::FillRectWithRoundedCorners => of::<FillRectWithRoundedCorners>(payload, visit),
-        T::FillRoundedRectRing => of::<FillRoundedRectRing>(payload, visit),
-        T::FillPath => of::<FillPath>(payload, visit),
-        T::StrokePath => of::<StrokePath>(payload, visit),
-        T::DrawEllipse => of::<DrawEllipse>(payload, visit),
-        T::DrawLine => of::<DrawLine>(payload, visit),
-        T::BackdropFilterRegion => of::<BackdropFilterRegion>(payload, visit),
-        T::DrawRect => of::<DrawRect>(payload, visit),
-        T::PaintVectorImage => of::<PaintVectorImage>(payload, visit),
-        T::DrawIsolatedGroup => of::<DrawIsolatedGroup>(payload, visit),
-        T::DeclareMaskContent => of::<DeclareMaskContent>(payload, visit),
-        T::CompositorWheelHitTestTarget => of::<CompositorWheelHitTestTarget>(payload, visit),
-        T::CompositorWheelHitTestTargetWithCornerRadii => {
-            of::<CompositorWheelHitTestTargetWithCornerRadii>(payload, visit);
+    impl CommandStructVisitor for VisitFields<'_, '_> {
+        type Output = ();
+        fn visit<C: DisplayListCommand>(self) {
+            read_command::<C>(self.payload).visit_record_fields(self.visit);
         }
-        T::CompositorMainThreadWheelEventRegion => of::<CompositorMainThreadWheelEventRegion>(payload, visit),
-        T::CompositorScrollbar => of::<CompositorScrollbar>(payload, visit),
-        T::CompositorBlockingWheelEventRegion => of::<CompositorBlockingWheelEventRegion>(payload, visit),
-        T::PaintScrollBar => of::<PaintScrollBar>(payload, visit),
-        T::CompositorNestedContextWheelRegion => of::<CompositorNestedContextWheelRegion>(payload, visit),
-        T::Canvas2DFillPath => of::<Canvas2DFillPath>(payload, visit),
-        T::Canvas2DStrokePath => of::<Canvas2DStrokePath>(payload, visit),
-        T::Canvas2DDrawGlyphRuns => of::<Canvas2DDrawGlyphRuns>(payload, visit),
-        T::Canvas2DClearRect => of::<Canvas2DClearRect>(payload, visit),
-        T::Canvas2DDrawImageFrame => of::<Canvas2DDrawImageFrame>(payload, visit),
-        T::Canvas2DDrawCanvas => of::<Canvas2DDrawCanvas>(payload, visit),
-        T::Canvas2DDrawVideoFrame => of::<Canvas2DDrawVideoFrame>(payload, visit),
-        T::Canvas2DSetTransform => of::<Canvas2DSetTransform>(payload, visit),
-        T::Canvas2DSave => of::<Canvas2DSave>(payload, visit),
-        T::Canvas2DRestore => of::<Canvas2DRestore>(payload, visit),
-        T::Canvas2DClipPath => of::<Canvas2DClipPath>(payload, visit),
-        T::Canvas2DReset => of::<Canvas2DReset>(payload, visit),
-        T::Canvas2DClearCanvas => of::<Canvas2DClearCanvas>(payload, visit),
-        T::Canvas2DPutImageFrame => of::<Canvas2DPutImageFrame>(payload, visit),
     }
+    visit_command_struct(command_type, VisitFields { payload, visit });
 }
 
 #[cfg(test)]

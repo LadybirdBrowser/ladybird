@@ -435,7 +435,8 @@ impl WhyEffectsAreCompositedRegardlessOfLayerContent {
 /// read, so that what it reads past the edge of the frame does not show.
 fn backdrop_filter_reads_nothing_past_mirrored_edge(filter: &[u8]) -> bool {
     let probe = FloatRect::new(0.0, 0.0, 1.0, 1.0);
-    let reads_past_each_pixel = crate::filter_bytes::changed_output_bounds(filter, probe) != Some(probe);
+    let reads_past_each_pixel =
+        libgfx_rust::filter::Filter::serialized_changed_output_bounds(filter, probe) != Some(probe);
     !reads_past_each_pixel || libgfx_rust::filter::Filter::serialized_has_mirroring_blur(filter)
 }
 

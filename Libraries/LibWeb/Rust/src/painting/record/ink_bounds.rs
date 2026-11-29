@@ -302,10 +302,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 }
                 Some(bounding_rect) if !bounding_rect.is_empty() && !estimate_device.contains_rect(bounding_rect) => {
                     panic!(
-                        "Paint ink bounds violation: {kind:?} of {:?} {owner:?}, border box {:?}, recorded {} {:?} outside own estimate {:?} (device pixels, including 2px comparison slack; CSS estimate {:?})",
+                        "Paint ink bounds violation: {kind:?} of {:?} {owner:?}, border box {:?}, recorded {:?} {:?} outside own estimate {:?} (device pixels, including 2px comparison slack; CSS estimate {:?})",
                         self.source.node_kind_if_live(owner),
                         crate::painting::paintable_geometry::absolute_border_box_rect(self.source, owner),
-                        header.command_type.name(),
+                        header.command_type,
                         bounding_rect,
                         estimate_device,
                         estimate.rect
@@ -492,7 +492,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             {
                 return;
             }
-            require_inside_open_scopes(&header.command_type.name(), bounding_rect, runs[run_index].context);
+            require_inside_open_scopes(&header.command_type, bounding_rect, runs[run_index].context);
         });
         if checked {
             self.ink_bounds_audit.count(Count::CheckedAgainstScopes);

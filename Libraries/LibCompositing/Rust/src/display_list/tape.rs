@@ -94,4 +94,11 @@ pub struct DisplayListCommandRun {
     pub ink_bounds: IntRect,
     pub has_compositor_metadata: bool,
 }
+ffi_bytes_fields!(DisplayListCommandRun {
+    offset,
+    size,
+    context,
+    ink_bounds,
+    has_compositor_metadata
+});
 const _: () = assert!(std::mem::size_of::<DisplayListCommandRun>() == 40);

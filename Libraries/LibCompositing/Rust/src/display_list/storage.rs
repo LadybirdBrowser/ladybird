@@ -19,6 +19,7 @@ use super::commands::{
     EffectNodeIndex,
 };
 use super::effect_clip_plan::EffectClipPlan;
+use super::ffi_bytes::FfiBytes;
 use super::nested_records::span_bytes;
 use super::placement::RunGroups;
 use super::summary::{DisplayListSummary, summarize, summary_of_pieces};
@@ -563,45 +564,8 @@ pub fn chunks_of_recording(
 }
 
 pub(super) fn write_run_with_zeroed_padding(run: &DisplayListCommandRun, out: &mut [u8]) {
-    use std::mem::offset_of;
     out.fill(0);
-    let mut put = |offset: usize, bytes: &[u8]| out[offset..offset + bytes.len()].copy_from_slice(bytes);
-    let context = offset_of!(DisplayListCommandRun, context);
-    let ink_bounds = offset_of!(DisplayListCommandRun, ink_bounds);
-    put(offset_of!(DisplayListCommandRun, offset), &run.offset.to_ne_bytes());
-    put(offset_of!(DisplayListCommandRun, size), &run.size.to_ne_bytes());
-    put(
-        context + offset_of!(ContextRef, spatial),
-        &run.context.spatial.0.to_ne_bytes(),
-    );
-    put(
-        context + offset_of!(ContextRef, clip),
-        &run.context.clip.0.to_ne_bytes(),
-    );
-    put(
-        context + offset_of!(ContextRef, effect),
-        &run.context.effect.0.to_ne_bytes(),
-    );
-    put(
-        ink_bounds + offset_of!(libgfx_rust::IntRect, x),
-        &run.ink_bounds.x.to_ne_bytes(),
-    );
-    put(
-        ink_bounds + offset_of!(libgfx_rust::IntRect, y),
-        &run.ink_bounds.y.to_ne_bytes(),
-    );
-    put(
-        ink_bounds + offset_of!(libgfx_rust::IntRect, width),
-        &run.ink_bounds.width.to_ne_bytes(),
-    );
-    put(
-        ink_bounds + offset_of!(libgfx_rust::IntRect, height),
-        &run.ink_bounds.height.to_ne_bytes(),
-    );
-    put(
-        offset_of!(DisplayListCommandRun, has_compositor_metadata),
-        &[u8::from(run.has_compositor_metadata)],
-    );
+    run.write_ffi_bytes(out);
 }
 
 /// The size of one chunk packed for transport: its records, and then its runs.

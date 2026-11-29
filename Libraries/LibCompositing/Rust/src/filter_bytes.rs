@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The filter graphs painting hands over as bytes, and the device-pixel filter functions hosts
-//! build them from outside the style system.
+//! The device-pixel filter functions hosts build filter graphs from outside the style system.
 
-use libgfx_rust::FloatRect;
 use libgfx_rust::filter::{Filter, MAXIMUM_FILTER_DEPTH};
 use libipc_rust::wire::{Decode, Encode};
 
@@ -70,29 +68,6 @@ pub fn filter_functions_graph(functions: impl IntoIterator<Item = Filter>) -> Op
     graph
 }
 
-/// Whether a serialized filter can change the painted bounds of what it is applied to.
-pub fn may_affect_output_bounds(bytes: &[u8]) -> bool {
-    Filter::serialized_may_affect_output_bounds(bytes)
-}
-
-/// Where a serialized filter paints when what it is applied to paints within `source`, or `None`
-/// when it can paint everywhere.
-pub fn output_bounds(bytes: &[u8], source: FloatRect) -> Option<FloatRect> {
-    Filter::serialized_output_bounds(bytes, source)
-}
-
-/// Whether a serialized filter can show what it is applied to away from where that is drawn, rather
-/// than only over it and around it.
-pub fn may_move_what_it_filters(bytes: &[u8]) -> bool {
-    Filter::serialized_may_move_its_source(bytes)
-}
-
-/// Where a serialized filter's output can change when what it is applied to changes only within
-/// `changed_source`, or `None` when it can change everywhere.
-pub fn changed_output_bounds(bytes: &[u8], changed_source: FloatRect) -> Option<FloatRect> {
-    Filter::serialized_changed_output_bounds(bytes, changed_source)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,12 +112,5 @@ mod tests {
             assert_eq!(filter_functions_graph(functions(MAXIMUM_FILTER_DEPTH + 1)), None);
         };
         with_a_large_stack.spawn(test).unwrap().join().unwrap();
-    }
-
-    #[test]
-    fn unreadable_bytes_are_assumed_to_affect_bounds() {
-        assert!(may_affect_output_bounds(&[]));
-        assert!(may_affect_output_bounds(&[0xff]));
-        assert!(!may_affect_output_bounds(&Filter::hue_rotate(90.0, None).serialize()));
     }
 }
