@@ -24,6 +24,7 @@ use super::hooks;
 use super::hooks::FallbackRegistry;
 use super::hooks::HookException;
 use super::node::Node;
+use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_interface::replace_all_data;
 use super::node_mixins::pre_insert_collecting;
@@ -47,6 +48,7 @@ use super::remove::remove;
 use super::replace::replace_all_collecting;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
+use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
 use crate::stage::MainThread;
 
@@ -77,6 +79,24 @@ impl RangeOutcome {
 
     const fn exception(exception: RangeException) -> Self {
         Self { exception, argument: 0 }
+    }
+
+    /// The PreInsertValidity that the DOMException to throw is that of, if it is RangeException::PreInsertValidity.
+    pub fn pre_insert_validity(self) -> Option<PreInsertValidity> {
+        if self.exception != RangeException::PreInsertValidity {
+            return None;
+        }
+        let validity = [
+            PreInsertValidity::Valid,
+            PreInsertValidity::ParentCannotHaveChildren,
+            PreInsertValidity::NodeIsAnAncestorOfParent,
+            PreInsertValidity::ChildIsNotAChildOfParent,
+            PreInsertValidity::InvalidNodeType,
+            PreInsertValidity::InvalidAdjacentPosition,
+        ]
+        .into_iter()
+        .find(|validity| *validity as u32 == self.argument);
+        Some(validity.expect("the argument is the PreInsertValidity"))
     }
 }
 
@@ -1008,6 +1028,47 @@ fn surround_contents(
     this.select(main_thread, new_parent)
 }
 
+/// Runs `method` on `range`, with `node` as the argument of insertNode() and surroundContents(), and answers the
+/// fragment that extractContents() and cloneContents() return, or which DOMException to throw. Where a step of cloning a
+/// node that C++ runs throws, answers RangeException::CloneThrew, and `exception` holds the exception. `list` holds the
+/// nodes the steps collect.
+fn change_contents(
+    main_thread: &mut MainThread<'_>,
+    range: RangeRef,
+    method: RangeContentsMethod,
+    node: Option<NodeRef>,
+    exception: &mut HookException,
+    list: &mut RootedNodes<'_>,
+) -> Result<Option<NodeRef>, RangeOutcome> {
+    let mut contents = Contents { exception, list };
+    match method {
+        // The extractContents() method steps are to return the result of extracting this.
+        RangeContentsMethod::ExtractContents => {
+            extract(main_thread, &mut contents, Some(range), range.start(), range.end()).map(Some)
+        }
+        // The cloneContents() method steps are to return the result of cloning the contents of this.
+        RangeContentsMethod::CloneContents => {
+            clone_the_contents(main_thread, &mut contents, range.start(), range.end()).map(Some)
+        }
+        RangeContentsMethod::DeleteContents => delete_contents(main_thread, range, contents.list).map(|()| None),
+        // The insertNode(node) method steps are to insert node into this.
+        RangeContentsMethod::InsertNode => insert(
+            main_thread,
+            range,
+            node.expect("insertNode() takes a node"),
+            contents.list,
+        )
+        .map(|()| None),
+        RangeContentsMethod::SurroundContents => surround_contents(
+            main_thread,
+            &mut contents,
+            range,
+            node.expect("surroundContents() takes a node"),
+        )
+        .map(|()| None),
+    }
+}
+
 /// Runs `method` on `range`, with `node` as the argument of insertNode() and surroundContents(), for DOM::Range, and
 /// answers which DOMException to throw, if one is thrown. Sets `fragment` to the fragment extractContents() and
 /// cloneContents() return. Where a step of cloning a node that C++ runs throws, answers RangeException::CloneThrew, and
@@ -1032,41 +1093,45 @@ pub unsafe extern "C" fn rust_dom_range_change_contents(
     let range = RangeRef {
         cell: NonNull::from(range),
     };
-    let node: Option<NodeRef> = node.into();
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
-    let mut contents = Contents {
-        exception,
-        list: &mut list,
-    };
-    let main_thread = &mut main_thread;
-    let result = match method {
-        // The extractContents() method steps are to return the result of extracting this.
-        RangeContentsMethod::ExtractContents => {
-            extract(main_thread, &mut contents, Some(range), range.start(), range.end()).map(|extracted| {
-                *fragment = Some(extracted).into();
-            })
+    match change_contents(&mut main_thread, range, method, node.into(), exception, &mut list) {
+        Ok(changed) => {
+            *fragment = changed.into();
+            RangeOutcome::NONE
         }
-        // The cloneContents() method steps are to return the result of cloning the contents of this.
-        RangeContentsMethod::CloneContents => {
-            clone_the_contents(main_thread, &mut contents, range.start(), range.end()).map(|cloned| {
-                *fragment = Some(cloned).into();
-            })
-        }
-        RangeContentsMethod::DeleteContents => delete_contents(main_thread, range, contents.list),
-        // The insertNode(node) method steps are to insert node into this.
-        RangeContentsMethod::InsertNode => insert(
-            main_thread,
-            range,
-            node.expect("insertNode() takes a node"),
-            contents.list,
-        ),
-        RangeContentsMethod::SurroundContents => surround_contents(
-            main_thread,
-            &mut contents,
-            range,
-            node.expect("surroundContents() takes a node"),
-        ),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Runs `method` on `this`, with `node` as the argument of insertNode() and surroundContents(), for the Rust bindings,
+/// and answers the fragment that extractContents() and cloneContents() return, or which DOMException to throw. Where a
+/// step of cloning a node that C++ runs throws, answers RangeException::CloneThrew, and `exception` holds the
+/// exception.
+///
+/// # Safety
+///
+/// The range must be live, `node` a live node for insertNode() and surroundContents(), `exception` must hold no
+/// exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_change_contents<'a>(
+    this: &'a RangeCell,
+    method: RangeContentsMethod,
+    node: Option<&NodeCell>,
+    exception: &mut HookException,
+) -> Result<Option<&'a NodeCell>, RangeOutcome> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let range = RangeRef {
+        cell: NonNull::from(this),
     };
-    result.err().unwrap_or(RangeOutcome::NONE)
+    // SAFETY: The node is live.
+    let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    // SAFETY: Guaranteed by the caller. The list holds the nodes the steps collect.
+    let changed = unsafe {
+        with_rooted_node_list(|list| change_contents(&mut main_thread, range, method, node, exception, list))
+    }?;
+    // SAFETY: The fragment that a range method returns is a new node, which the conservative scan keeps alive while the
+    //         caller holds it on the stack.
+    Ok(changed.map(|fragment| unsafe { &*core::ptr::from_ref(fragment.cell()) }))
 }

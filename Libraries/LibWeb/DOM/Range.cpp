@@ -377,27 +377,6 @@ Utf16String Range::to_string() const
     return Utf16String::adopt_raw(RustFFI::rust_dom_range_stringify(this));
 }
 
-// Runs `method`, a range method that changes the tree, with `node` as its argument, and gives back the fragment it
-// returns, if it returns one.
-WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> Range::change_contents(RustFFI::RangeContentsMethod method, GC::Ptr<Node> node)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range_contents.rs. The list holds the nodes they collect.
-    RustFFI::HookException exception {};
-    RootedNodeList nodes;
-    GC::Ptr<Node> fragment;
-    auto outcome = RustFFI::rust_dom_range_change_contents(this, method, node.ptr(), &exception, &nodes.core(), &fragment);
-    if (outcome.exception == RustFFI::RangeException::CloneThrew)
-        return take_hook_exception(exception);
-    TRY(throw_range_exception(outcome.exception, outcome.argument));
-    return as_if<DocumentFragment>(fragment.ptr());
-}
-
-// https://dom.spec.whatwg.org/#dom-range-extractcontents
-WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::extract_contents()
-{
-    return GC::Ref { *TRY(change_contents(RustFFI::RangeContentsMethod::ExtractContents)) };
-}
-
 // https://dom.spec.whatwg.org/#contained
 bool Range::contains_node(GC::Ref<Node> node) const
 {
@@ -405,31 +384,17 @@ bool Range::contains_node(GC::Ref<Node> node) const
     return RustFFI::rust_dom_range_contains_node(this, node.ptr());
 }
 
-// https://dom.spec.whatwg.org/#dom-range-insertnode
-WebIDL::ExceptionOr<void> Range::insert_node(GC::Ref<Node> node)
-{
-    TRY(change_contents(RustFFI::RangeContentsMethod::InsertNode, node));
-    return {};
-}
-
-// https://dom.spec.whatwg.org/#dom-range-surroundcontents
-WebIDL::ExceptionOr<void> Range::surround_contents(GC::Ref<Node> new_parent)
-{
-    TRY(change_contents(RustFFI::RangeContentsMethod::SurroundContents, new_parent));
-    return {};
-}
-
-// https://dom.spec.whatwg.org/#dom-range-clonecontents
-WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> Range::clone_contents()
-{
-    return GC::Ref { *TRY(change_contents(RustFFI::RangeContentsMethod::CloneContents)) };
-}
-
 // https://dom.spec.whatwg.org/#dom-range-deletecontents
 WebIDL::ExceptionOr<void> Range::delete_contents()
 {
-    TRY(change_contents(RustFFI::RangeContentsMethod::DeleteContents));
-    return {};
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range_contents.rs. The list holds the nodes they collect.
+    RustFFI::HookException exception {};
+    RootedNodeList nodes;
+    GC::Ptr<Node> fragment;
+    auto outcome = RustFFI::rust_dom_range_change_contents(this, RustFFI::RangeContentsMethod::DeleteContents, nullptr, &exception, &nodes.core(), &fragment);
+    if (outcome.exception == RustFFI::RangeException::CloneThrew)
+        return take_hook_exception(exception);
+    return throw_range_exception(outcome.exception, outcome.argument);
 }
 
 // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
