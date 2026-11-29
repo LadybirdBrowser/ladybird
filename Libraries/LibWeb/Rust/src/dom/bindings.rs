@@ -94,6 +94,7 @@ pub use super::range::range_is_point_in_range;
 pub use super::range::range_set_boundary_points;
 pub use super::range::range_start_container;
 pub use super::range::range_start_offset;
+pub use super::range::range_stringify;
 pub use super::range_contents::RangeContentsMethod;
 pub use super::range_contents::RangeOutcome;
 pub use super::range_contents::range_change_contents;

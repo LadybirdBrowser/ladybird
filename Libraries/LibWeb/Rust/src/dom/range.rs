@@ -1452,6 +1452,18 @@ pub unsafe fn range_collapse(this: &RangeCell, to_start: bool) {
     hooks::range_collapsed(&mut main_thread, NonNull::from(this));
 }
 
+/// https://dom.spec.whatwg.org/#dom-range-stringifier
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_stringify(this: &RangeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    stringify(&main_thread, this.core())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::test_tree::append_child;
