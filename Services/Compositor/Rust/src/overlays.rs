@@ -14,8 +14,12 @@ use libcompositing_rust::display_list::commands::{
 };
 use libcompositing_rust::display_list::ffi_bytes::FfiBytes;
 use libcompositing_rust::display_list::replay::{RecordsContext, ReplayFrame, ReplayPainter, replay_records};
-use libcompositing_rust::ipc_types::{
-    Compositing_PausedDebuggerOverlayAction, Compositing_PictureInPictureControl, Compositing_UIOverlays,
+pub use libcompositing_rust::ipc_types::{
+    Compositing_CompositorLayersOverlayState as CompositorLayersOverlayState,
+    Compositing_PausedDebuggerOverlayAction as PausedDebuggerOverlayAction,
+    Compositing_PausedDebuggerOverlayState as PausedDebuggerOverlayState,
+    Compositing_PictureInPictureControl as PictureInPictureControl,
+    Compositing_PictureInPictureControlsState as PictureInPictureControlsState, Compositing_UIOverlays as UIOverlays,
 };
 use libcompositing_rust::overlays::{
     PausedDebuggerOverlayGeometry, paused_debugger_overlay_geometry, picture_in_picture_controls_geometry,
@@ -30,86 +34,7 @@ use libgfx_rust::{
     IntRect, IntSize, JoinStyle, ShouldAntiAlias, WindingRule, enclosing_int_rect,
 };
 use libipc_rust::wire::Utf8String;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PausedDebuggerOverlayAction {
-    StepOver,
-    Continue,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PictureInPictureControl {
-    BackToTab,
-    Close,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PausedDebuggerOverlayState {
-    pub font_family: Option<String>,
-    pub hovered_action: Option<PausedDebuggerOverlayAction>,
-}
-
-/// The controls stay present while they are hidden, so that they fade out.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PictureInPictureControlsState {
-    pub shown: bool,
-    pub hovered_control: Option<PictureInPictureControl>,
-}
-
-/// The layers the frames are composited from and the tiles each holds, drawn by the compositor that knows them.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CompositorLayersOverlayState {
-    pub font_family: Option<String>,
-    /// The layers the frames leave out, by the ids the descriptions the compositor publishes give them.
-    pub hidden_layer_ids: Vec<u64>,
-    /// The layers the overlay shows the tiles of.
-    pub selected_layer_ids: Vec<u64>,
-    /// The layer the overlay marks out, as the pointer is over it in the window or on the page.
-    pub hovered_layer_id: Option<u64>,
-    /// Each new value zeroes the counts of tiles rastered.
-    pub raster_count_reset_generation: u64,
-}
-
-/// What the browser draws over a context's page, with each overlay the view has present.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct UIOverlays {
-    pub paused_debugger: Option<PausedDebuggerOverlayState>,
-    pub picture_in_picture_controls: Option<PictureInPictureControlsState>,
-    pub compositor_layers: Option<CompositorLayersOverlayState>,
-}
-
-impl From<Compositing_UIOverlays> for UIOverlays {
-    fn from(overlays: Compositing_UIOverlays) -> Self {
-        let font_family_of = |font_family: Option<Utf8String>| {
-            font_family.map(|font_family| String::from_utf8_lossy(font_family.as_bytes()).into_owned())
-        };
-        Self {
-            paused_debugger: overlays.paused_debugger.map(|state| PausedDebuggerOverlayState {
-                font_family: font_family_of(state.font_family),
-                hovered_action: state.hovered_action.map(|action| match action {
-                    Compositing_PausedDebuggerOverlayAction::StepOver => PausedDebuggerOverlayAction::StepOver,
-                    Compositing_PausedDebuggerOverlayAction::Continue => PausedDebuggerOverlayAction::Continue,
-                }),
-            }),
-            picture_in_picture_controls: overlays.picture_in_picture_controls.map(|state| {
-                PictureInPictureControlsState {
-                    shown: state.shown,
-                    hovered_control: state.hovered_control.map(|control| match control {
-                        Compositing_PictureInPictureControl::BackToTab => PictureInPictureControl::BackToTab,
-                        Compositing_PictureInPictureControl::Close => PictureInPictureControl::Close,
-                    }),
-                }
-            }),
-            compositor_layers: overlays.compositor_layers.map(|state| CompositorLayersOverlayState {
-                font_family: font_family_of(state.font_family),
-                hidden_layer_ids: state.hidden_layer_ids,
-                selected_layer_ids: state.selected_layer_ids,
-                hovered_layer_id: state.hovered_layer_id,
-                raster_count_reset_generation: state.raster_count_reset_generation,
-            }),
-        }
-    }
-}
+use std::borrow::Cow;
 
 /// A label of an overlay as the host shapes it: the font it resolved, in the overlays' resources, and where each glyph
 /// goes along the line, in device pixels.
@@ -147,7 +72,7 @@ pub struct ContextOverlays {
     ui_overlays: UIOverlays,
     picture_in_picture_controls_fade: OverlayFade,
     // The label of the paused debugger overlay, for the font family and device pixel ratio it was shaped for.
-    paused_debugger_label: Option<(Option<String>, f64, Option<OverlayLabel>)>,
+    paused_debugger_label: Option<(Option<Utf8String>, f64, Option<OverlayLabel>)>,
     compositor_layers_overlay_needs_frames_until: Option<MonotonicTime>,
 }
 
@@ -259,7 +184,7 @@ impl ContextOverlays {
             });
         if !is_cached {
             let label = label_shaper.shape_overlay_label(
-                paused_debugger.font_family.as_deref(),
+                font_family_name(paused_debugger.font_family.as_ref()).as_deref(),
                 PAUSED_DEBUGGER_LABEL_FONT_SIZE_IN_POINTS,
                 device_pixel_ratio,
                 PAUSED_DEBUGGER_LABEL,
@@ -270,6 +195,10 @@ impl ContextOverlays {
             .as_ref()
             .and_then(|(_, _, label)| label.as_ref())
     }
+}
+
+pub(crate) fn font_family_name(font_family: Option<&Utf8String>) -> Option<Cow<'_, str>> {
+    font_family.map(|font_family| String::from_utf8_lossy(font_family.as_bytes()))
 }
 
 // Records in memory aligned for every command and payload object they hold, which the painter checks and a Vec<u8>
@@ -557,10 +486,10 @@ impl OverlayRecorder<'_> {
             .iter()
             .zip(&label.glyph_x_positions)
             .map(|(glyph_id, x)| DisplayListGlyph {
-                position: FloatPoint {
-                    x: (baseline_origin.x + x) / scale,
-                    y: baseline_origin.y / scale - label.font_ascent,
-                },
+                position: point(
+                    (baseline_origin.x + x) / scale,
+                    baseline_origin.y / scale - label.font_ascent,
+                ),
                 glyph_id: *glyph_id,
             })
             .collect();
@@ -596,104 +525,39 @@ impl OverlayRecorder<'_> {
     }
 }
 
+const fn point(x: f32, y: f32) -> FloatPoint {
+    FloatPoint { x, y }
+}
+
 fn rounded_rect_path(rect: FloatRect, radius: f32) -> Path {
     let radius = radius.min(rect.width / 2.0).min(rect.height / 2.0);
     let (left, top, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
     let mut path = Path::new();
-    path.move_to(FloatPoint {
-        x: left + radius,
-        y: top,
-    });
-    path.line_to(FloatPoint {
-        x: right - radius,
-        y: top,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: right,
-            y: top + radius,
-        },
-        radius,
-        false,
-        true,
-    );
-    path.line_to(FloatPoint {
-        x: right,
-        y: bottom - radius,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: right - radius,
-            y: bottom,
-        },
-        radius,
-        false,
-        true,
-    );
-    path.line_to(FloatPoint {
-        x: left + radius,
-        y: bottom,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: left,
-            y: bottom - radius,
-        },
-        radius,
-        false,
-        true,
-    );
-    path.line_to(FloatPoint {
-        x: left,
-        y: top + radius,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: left + radius,
-            y: top,
-        },
-        radius,
-        false,
-        true,
-    );
+    path.move_to(point(left + radius, top));
+    path.line_to(point(right - radius, top));
+    path.arc_to(point(right, top + radius), radius, false, true);
+    path.line_to(point(right, bottom - radius));
+    path.arc_to(point(right - radius, bottom), radius, false, true);
+    path.line_to(point(left + radius, bottom));
+    path.arc_to(point(left, bottom - radius), radius, false, true);
+    path.line_to(point(left, top + radius));
+    path.arc_to(point(left + radius, top), radius, false, true);
     path.close();
     path
 }
 
 fn circle_path(center: FloatPoint, radius: f32) -> Path {
     let mut path = Path::new();
-    path.move_to(FloatPoint {
-        x: center.x + radius,
-        y: center.y,
-    });
-    path.arc_to(
-        FloatPoint {
-            x: center.x - radius,
-            y: center.y,
-        },
-        radius,
-        false,
-        true,
-    );
-    path.arc_to(
-        FloatPoint {
-            x: center.x + radius,
-            y: center.y,
-        },
-        radius,
-        false,
-        true,
-    );
+    path.move_to(point(center.x + radius, center.y));
+    path.arc_to(point(center.x - radius, center.y), radius, false, true);
+    path.arc_to(point(center.x + radius, center.y), radius, false, true);
     path.close();
     path
 }
 
 fn rect_center(rect: IntRect) -> FloatPoint {
     // An odd size centers on the pixel below and to the right of the middle, as the integer rects of the painter do.
-    FloatPoint {
-        x: (rect.x + rect.width / 2) as f32,
-        y: (rect.y + rect.height / 2) as f32,
-    }
+    point((rect.x + rect.width / 2) as f32, (rect.y + rect.height / 2) as f32)
 }
 
 // These colors are equivalent to those produced by UI/Qt/ChromeStyle.cpp in light mode. The compositor cannot use
@@ -754,14 +618,8 @@ fn record_paused_debugger_overlay(
     let divider_inset = scaled_overlay_length(10, device_pixel_ratio) as f32;
     let divider_x = geometry.step_over_button.x as f32;
     let mut divider = Path::new();
-    divider.move_to(FloatPoint {
-        x: divider_x,
-        y: geometry.toolbar.y as f32 + divider_inset,
-    });
-    divider.line_to(FloatPoint {
-        x: divider_x,
-        y: geometry.toolbar.bottom() as f32 - divider_inset,
-    });
+    divider.move_to(point(divider_x, geometry.toolbar.y as f32 + divider_inset));
+    divider.line_to(point(divider_x, geometry.toolbar.bottom() as f32 - divider_inset));
     recorder.stroke_path(
         &divider,
         DEBUGGER_TOOLBAR_BORDER_COLOR,
@@ -776,7 +634,7 @@ fn record_paused_debugger_overlay(
         let label_y = rect_center(message).y - (label.ascent + label.descent) / 2.0;
         recorder.draw_label(
             label,
-            FloatPoint { x: label_x, y: label_y },
+            point(label_x, label_y),
             DEBUGGER_TEXT_COLOR,
             device_pixel_ratio as f32,
         );
@@ -790,23 +648,11 @@ fn record_paused_debugger_overlay(
     let top = center.y - icon_size / 2.0;
     let right = center.x + icon_size / 2.0;
     let mut arc = Path::new();
-    arc.move_to(FloatPoint {
-        x: left + icon_size / 8.0,
-        y: top + icon_size * 0.55,
-    });
+    arc.move_to(point(left + icon_size / 8.0, top + icon_size * 0.55));
     arc.cubic_bezier_curve_to(
-        FloatPoint {
-            x: left + icon_size / 8.0,
-            y: top + icon_size * 0.15,
-        },
-        FloatPoint {
-            x: right - icon_size / 5.0,
-            y: top + icon_size * 0.15,
-        },
-        FloatPoint {
-            x: right - icon_size / 5.0,
-            y: top + icon_size * 0.55,
-        },
+        point(left + icon_size / 8.0, top + icon_size * 0.15),
+        point(right - icon_size / 5.0, top + icon_size * 0.15),
+        point(right - icon_size / 5.0, top + icon_size * 0.55),
     );
     recorder.stroke_path(
         &arc,
@@ -817,29 +663,14 @@ fn record_paused_debugger_overlay(
     );
     let arrow_width = icon_size / 2.5;
     let mut arrow = Path::new();
-    arrow.move_to(FloatPoint {
-        x: right - arrow_width,
-        y: top + icon_size * 0.55,
-    });
-    arrow.line_to(FloatPoint {
-        x: right,
-        y: top + icon_size * 0.55,
-    });
-    arrow.line_to(FloatPoint {
-        x: right - arrow_width / 2.0,
-        y: top + icon_size * 0.8,
-    });
+    arrow.move_to(point(right - arrow_width, top + icon_size * 0.55));
+    arrow.line_to(point(right, top + icon_size * 0.55));
+    arrow.line_to(point(right - arrow_width / 2.0, top + icon_size * 0.8));
     arrow.close();
     recorder.fill_path(&arrow, DEBUGGER_TEXT_COLOR);
     let dot_size = 2.0f32.max(line_thickness * 2.0);
     recorder.fill_path(
-        &circle_path(
-            FloatPoint {
-                x: center.x,
-                y: center.y + icon_size / 3.0,
-            },
-            dot_size / 2.0,
-        ),
+        &circle_path(point(center.x, center.y + icon_size / 3.0), dot_size / 2.0),
         DEBUGGER_TEXT_COLOR,
     );
 
@@ -848,18 +679,15 @@ fn record_paused_debugger_overlay(
     let icon_left = center.x - icon_size / 2.0;
     let icon_top = center.y - icon_size / 2.0;
     let mut triangle = Path::new();
-    triangle.move_to(FloatPoint {
-        x: icon_left + icon_size / 4.0,
-        y: icon_top + icon_size / 8.0,
-    });
-    triangle.line_to(FloatPoint {
-        x: icon_left + icon_size / 4.0,
-        y: icon_top + icon_size - icon_size / 8.0,
-    });
-    triangle.line_to(FloatPoint {
-        x: icon_left + icon_size - icon_size / 8.0,
-        y: icon_top + icon_size / 2.0,
-    });
+    triangle.move_to(point(icon_left + icon_size / 4.0, icon_top + icon_size / 8.0));
+    triangle.line_to(point(
+        icon_left + icon_size / 4.0,
+        icon_top + icon_size - icon_size / 8.0,
+    ));
+    triangle.line_to(point(
+        icon_left + icon_size - icon_size / 8.0,
+        icon_top + icon_size / 2.0,
+    ));
     triangle.close();
     recorder.fill_path(&triangle, DEBUGGER_TEXT_COLOR);
 }
@@ -892,10 +720,10 @@ fn record_picture_in_picture_controls(
     // The icons are stroked on a grid of 16 units, and drawn at the given size in points.
     let mut record_button =
         |button: IntRect, control: PictureInPictureControl, icon: &[IconStep], icon_points: f32, stroke_units: f32| {
-            let center = FloatPoint {
-                x: button.x as f32 + button.width as f32 / 2.0,
-                y: button.y as f32 + button.height as f32 / 2.0,
-            };
+            let center = point(
+                button.x as f32 + button.width as f32 / 2.0,
+                button.y as f32 + button.height as f32 / 2.0,
+            );
             recorder.fill_path(
                 &circle_path(center, button.width as f32 / 2.0),
                 PICTURE_IN_PICTURE_BUTTON_COLOR,
@@ -903,9 +731,11 @@ fn record_picture_in_picture_controls(
 
             let icon_size = icon_points * device_pixel_ratio as f32;
             let unit = icon_size / 16.0;
-            let at = |x: f32, y: f32| FloatPoint {
-                x: center.x - icon_size / 2.0 + x * unit,
-                y: center.y - icon_size / 2.0 + y * unit,
+            let at = |x: f32, y: f32| {
+                point(
+                    center.x - icon_size / 2.0 + x * unit,
+                    center.y - icon_size / 2.0 + y * unit,
+                )
             };
             let mut path = Path::new();
             for step in icon {

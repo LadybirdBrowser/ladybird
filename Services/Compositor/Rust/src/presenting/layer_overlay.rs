@@ -11,7 +11,7 @@
 //! compositor layers window.
 
 use crate::overlays::{
-    CompositorLayersOverlayState, OverlayLabel, OverlayLabelShaper, OverlayRecorder, OverlayRecords,
+    CompositorLayersOverlayState, OverlayLabel, OverlayLabelShaper, OverlayRecorder, OverlayRecords, font_family_name,
 };
 use libcompositing_rust::display_list::layers::{LayerIdentity, SpaceToFrame};
 use libcompositing_rust::display_list::tiles::TileCoord;
@@ -24,6 +24,7 @@ use libcompositing_rust::ipc_types::{
 };
 use libcompositing_rust::time::{Duration, MonotonicTime};
 use libgfx_rust::{Color, FloatPoint, IntPoint, IntRect, IntSize};
+use libipc_rust::wire::Utf8String;
 use std::collections::{BTreeMap, HashMap, HashSet, btree_map};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -587,7 +588,7 @@ struct RasterHistoryOfTile {
 
 #[derive(Default)]
 struct ShapedLabelCache {
-    font_family: Option<String>,
+    font_family: Option<Utf8String>,
     device_pixel_ratio: f64,
     label_by_text: HashMap<String, Option<OverlayLabel>>,
 }
@@ -596,23 +597,30 @@ impl ShapedLabelCache {
     fn shape_labels_not_cached_yet(
         &mut self,
         texts: &[String],
-        font_family: Option<&str>,
+        font_family: Option<&Utf8String>,
         device_pixel_ratio: f64,
         shaper: &dyn OverlayLabelShaper,
     ) {
-        if self.font_family.as_deref() != font_family
+        if self.font_family.as_ref() != font_family
             || self.device_pixel_ratio != device_pixel_ratio
             || self.label_by_text.len() > MAXIMUM_CACHED_LABEL_COUNT
         {
             self.label_by_text.clear();
-            self.font_family = font_family.map(str::to_owned);
+            self.font_family = font_family.cloned();
             self.device_pixel_ratio = device_pixel_ratio;
         }
+        let mut name_of_font_family = None;
         for text in texts {
             if self.label_by_text.contains_key(text) {
                 continue;
             }
-            let label = shaper.shape_overlay_label(font_family, LABEL_FONT_SIZE_IN_POINTS, device_pixel_ratio, text);
+            let font_family = name_of_font_family.get_or_insert_with(|| font_family_name(font_family));
+            let label = shaper.shape_overlay_label(
+                font_family.as_deref(),
+                LABEL_FONT_SIZE_IN_POINTS,
+                device_pixel_ratio,
+                text,
+            );
             self.label_by_text.insert(text.clone(), label);
         }
     }
@@ -861,7 +869,7 @@ impl LayerOverlay {
         );
         self.shaped_labels.shape_labels_not_cached_yet(
             &label_texts,
-            self.state_from_ui.font_family.as_deref(),
+            self.state_from_ui.font_family.as_ref(),
             device_pixel_ratio,
             shaper,
         );

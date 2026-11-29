@@ -19,19 +19,19 @@ enum Compositing::PictureInPictureControl : u8 {
     Close,
 }
 
-[ExistingCpp]
+[ExistingCpp, RustDerive=Default]
 struct Compositing::PausedDebuggerOverlayState {
     Optional<String> font_family;
     Optional<Compositing::PausedDebuggerOverlayAction> hovered_action;
 }
 
-[ExistingCpp]
+[ExistingCpp, RustDerive=Copy+Default]
 struct Compositing::PictureInPictureControlsState {
     bool shown;
     Optional<Compositing::PictureInPictureControl> hovered_control;
 }
 
-[ExistingCpp]
+[ExistingCpp, RustDerive=Default]
 struct Compositing::CompositorLayersOverlayState {
     Optional<String> font_family;
     Vector<u64> hidden_layer_ids;
@@ -40,7 +40,7 @@ struct Compositing::CompositorLayersOverlayState {
     u64 raster_count_reset_generation;
 }
 
-[ExistingCpp]
+[ExistingCpp, RustDerive=Default]
 struct Compositing::UIOverlays {
     Optional<Compositing::PausedDebuggerOverlayState> paused_debugger;
     Optional<Compositing::PictureInPictureControlsState> picture_in_picture_controls;
