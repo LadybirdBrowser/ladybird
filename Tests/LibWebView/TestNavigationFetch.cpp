@@ -924,6 +924,49 @@ TEST_CASE(the_client_of_a_navigation_request_is_made_from_the_source_documents_r
     EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), &frame).is_error());
 }
 
+TEST_CASE(a_navigation_that_fetches_sends_the_text_directive_user_activation_of_the_navigables_document)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationTextDirectiveUserActivation"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    Function<void(bool)> take_steps;
+    size_t takes = 0;
+    auto other_process_steps = [&] {
+        return WebView::NavigationParamsCreation::OtherProcessSteps {
+            .report_source_violation = {},
+            .report_container_document_violation = {},
+            .clear_container_pending_resource_timing_start_time = {},
+            .take_text_directive_user_activation = [&](Function<void(bool)> steps) {
+                ++takes;
+                take_steps = move(steps);
+            },
+        };
+    };
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto creation = fetch_navigation_params(traversable, "http://b.test/"sv, clients, results, {}, {}, other_process_steps());
+    settle();
+    EXPECT_EQ(takes, 1u);
+    EXPECT(clients.sites.is_empty());
+
+    take_steps(true);
+    auto& request_server = clients.wait_for_request_server(0);
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 200);
+    spin_until([&] { return results.size() == 1; });
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT(params->request->text_directive_user_activation);
+
+    Vector<Web::HTML::NavigationPopulationResult> non_fetch_results;
+    auto non_fetch = fetch_navigation_params(traversable, "mailto:someone@a.test"sv, clients, non_fetch_results, {}, {}, other_process_steps());
+    spin_until([&] { return non_fetch_results.size() == 1; });
+    EXPECT_EQ(takes, 1u);
+}
+
 // Only a navigation that fetches needs its source document, whose environment is the request's client.
 TEST_CASE(a_navigation_whose_source_document_is_gone_fetches_nothing_but_still_creates_srcdoc_params)
 {
@@ -1100,6 +1143,7 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
             },
             .report_container_document_violation = {},
             .clear_container_pending_resource_timing_start_time = {},
+            .take_text_directive_user_activation = {},
         },
         clients.loader(), [&](auto result) { results.append(move(result)); });
 
@@ -1313,6 +1357,7 @@ TEST_CASE(a_child_navigation_that_its_container_documents_frame_src_blocks_is_re
             reported_policies.append(policy_index);
         },
         .clear_container_pending_resource_timing_start_time = {},
+        .take_text_directive_user_activation = {},
     };
     auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
     spin_until([&] { return results.size() == 1; });
@@ -1347,6 +1392,7 @@ TEST_CASE(a_child_navigation_that_a_report_only_frame_src_matches_is_reported_by
             ++reports;
         },
         .clear_container_pending_resource_timing_start_time = {},
+        .take_text_directive_user_activation = {},
     };
     auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
 
@@ -1379,6 +1425,7 @@ TEST_CASE(an_iframe_navigation_that_passes_the_timing_allow_check_clears_its_con
                 EXPECT_EQ(navigation_id, "navigation"sv);
                 ++clears;
             },
+            .take_text_directive_user_activation = {},
         };
         auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
         auto& request_server = clients.wait_for_request_server(0);

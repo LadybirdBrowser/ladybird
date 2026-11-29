@@ -129,12 +129,28 @@ ErrorOr<void> NavigationParamsCreation::create_navigation_params_by_fetching(Can
 void NavigationParamsCreation::continue_in_parallel()
 {
     // A fetch creates the navigation params from its response. Otherwise, step 4 has created them.
-    if (m_request) {
+    if (!m_request) {
+        auto completion_steps = move(m_completion_steps);
+        completion_steps(move(m_result));
+        return;
+    }
+
+    // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
+    // Set request's text directive user activation to navigable's active document's text directive user activation.
+    // Set navigable's active document's text directive user activation to false.
+    // NB: The process hosting navigable's active document takes it, and the fetch starts once it has.
+    auto& take = m_other_process_steps.take_text_directive_user_activation;
+    if (!take) {
         fetch_the_next_response();
         return;
     }
-    auto completion_steps = move(m_completion_steps);
-    completion_steps(move(m_result));
+    take([weak_this = make_weak_ptr()](bool text_directive_user_activation) {
+        auto self = weak_this.strong_ref();
+        if (!self || self->m_cancelled)
+            return;
+        self->m_request->set_text_directive_user_activation(text_directive_user_activation);
+        self->fetch_the_next_response();
+    });
 }
 
 static Web::HTML::NavigationPopulationResult null_navigation_population_result()

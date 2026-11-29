@@ -755,6 +755,9 @@ void WebContentPage::close()
     for (auto request_id : m_active_web_authentication_requests.keys())
         end_web_authentication_request(request_id);
     m_conditional_get_assertion_requests.clear();
+    auto text_directive_user_activation_takers = move(m_text_directive_user_activation_takers);
+    for (auto& [request_id, steps] : text_directive_user_activation_takers)
+        steps(false);
     // NB: The process can outlive the page, for the shared workers it runs, or for other pages.
     if (m_client) {
         WorkerAgentManager::the().remove_web_content_page_owner(*m_client, m_id);
@@ -3340,6 +3343,11 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
                 host->async_clear_pending_resource_timing_start_time_of_container(navigable_id, navigation_id);
         };
     }
+    if (RefPtr host = navigable.active_document().host()) {
+        other_process_steps.take_text_directive_user_activation = [host, navigable_id = navigable.id()](Function<void(bool)> steps) {
+            host->take_text_directive_user_activation(navigable_id, move(steps));
+        };
+    }
     return NavigationParamsCreation::start(session, navigable, request, source.has_value() ? source->navigable : nullptr, allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
@@ -3414,6 +3422,29 @@ void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navi
         return;
     if (auto navigable = population_worker_navigable(navigable_id); navigable.has_value())
         navigable->did_cancel_navigation(navigation_id);
+}
+
+void WebContentPage::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps)
+{
+    if (!is_open()) {
+        steps(false);
+        return;
+    }
+    auto request_id = m_next_text_directive_user_activation_request_id++;
+    m_text_directive_user_activation_takers.set(request_id, move(steps));
+    async_take_text_directive_user_activation(navigable_id, request_id);
+}
+
+void WebContentPage::did_take_text_directive_user_activation(u64 request_id, bool text_directive_user_activation)
+{
+    auto steps = m_text_directive_user_activation_takers.take(request_id);
+    if (!steps.has_value()) {
+        // A closed page answers its requests itself, and can still be sent the process's replies to them.
+        if (is_open())
+            client().did_misbehave("did_take_text_directive_user_activation"sv, "reply to no request"sv);
+        return;
+    }
+    (*steps)(text_directive_user_activation);
 }
 
 void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)

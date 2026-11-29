@@ -2520,10 +2520,8 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 
     // 23. In parallel, run these steps:
     auto source_snapshot = create_navigation_source_snapshot(source_snapshot_params);
-    source_snapshot.text_directive_user_activation = active_document.text_directive_user_activation();
     source_snapshot.browsing_context_group_has_multiple_contexts = active_document.browsing_context_group_has_multiple_contexts();
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
-    active_document.set_text_directive_user_activation(false);
 
     // Session history entry state is structured-serialized in WebContent, where the JavaScript VM lives. The UI
     // process owns the pending entry and document state created from these initial values.
@@ -2557,6 +2555,20 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
     active_browsing_context()->page().client().request_navigation_start(*this, target, stripped_url, navigation_id, move(start_request));
     return;
+}
+
+// https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
+// NB: Creating navigation params by fetching sets request's text directive user activation to navigable's active
+//     document's, then sets the document's to false. This process holds that document, and the Hub asks it for the
+//     activation once that algorithm creates the request.
+bool LocalNavigable::take_text_directive_user_activation()
+{
+    auto document = active_document();
+    if (!document)
+        return false;
+    auto text_directive_user_activation = document->text_directive_user_activation();
+    document->set_text_directive_user_activation(false);
+    return text_directive_user_activation;
 }
 
 void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_id, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(bool)>> completion_steps)

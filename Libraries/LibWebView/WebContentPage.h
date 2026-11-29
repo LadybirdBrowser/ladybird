@@ -107,6 +107,9 @@ public:
     };
     static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const&);
 
+    // Takes the text directive user activation of the active document of the navigable, which this page hosts. The
+    // steps get false if the page closes first.
+    void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps);
     // Handles a navigation's response as a download if it is an attachment that RequestServer holds the body of. Returns
     // whether it did, in which case the navigation creates no document.
     bool handle_navigation_response_as_a_download(CanonicalNavigable const&, NavigationLoader&);
@@ -400,6 +403,7 @@ private:
     virtual void did_request_navigation_start(Web::HTML::CrossProcessId navigable_id, Web::NavigationTarget target, URL::URL url, Utf16String navigation_id, Optional<Web::HTML::NavigationStartRequest> start_request) override;
     virtual void did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id) override;
     virtual void did_fail_navigation_population(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id) override;
+    virtual void did_take_text_directive_user_activation(u64 request_id, bool text_directive_user_activation) override;
     virtual void did_change_hosted_navigable_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::HostedNavigableState state) override;
     virtual void did_set_opener_browsing_context(Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::CrossProcessId> opener_navigable_id) override;
     virtual void did_change_navigable_container_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::ReplicatedContainerState state) override;
@@ -494,6 +498,8 @@ private:
         RefPtr<Core::Timer> lifetime_timer;
     };
     HashMap<u64, ActiveWebAuthenticationRequest> m_active_web_authentication_requests;
+    HashMap<u64, Function<void(bool)>> m_text_directive_user_activation_takers;
+    u64 m_next_text_directive_user_activation_request_id { 0 };
     enum class WebAuthenticationCeremony : u8 {
         MakeCredential,
         GetAssertion,

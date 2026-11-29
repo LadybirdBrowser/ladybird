@@ -176,7 +176,6 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     request->set_referrer_policy(document_state.request_referrer_policy);
     request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(source_snapshot_params.source_policy_container));
     request->set_traversable_for_user_prompts(navigable.top_level_traversable().id());
-    request->set_text_directive_user_activation(source_snapshot_params.text_directive_user_activation);
     request->set_browsing_context_group_has_multiple_contexts(source_snapshot_params.browsing_context_group_has_multiple_contexts);
 
     // 4. If navigable is a top-level traversable, then set request's top-level navigation initiator origin to entry's
