@@ -1087,7 +1087,7 @@ impl RecordDump<'_> {
                 if self.prints_record_ids {
                     write!(self.output, "#{record_id} ").unwrap();
                 }
-                write!(self.output, "{}@", header.command_type.name()).unwrap();
+                write!(self.output, "{:?}@", header.command_type).unwrap();
                 write_context(self.output, self.names, context);
                 let fields = command_fields(header.command_type, payload);
                 push_fields(self.output, &fields, self.names);
@@ -1198,7 +1198,7 @@ impl RecordDump<'_> {
         let mut record = serde_json::Map::new();
         record.insert("type".into(), json!("record"));
         record.insert("id".into(), json!(record_id));
-        record.insert("op".into(), json!(header.command_type.name()));
+        record.insert("op".into(), json!(format!("{:?}", header.command_type)));
         record.insert("depth".into(), json!(place.depth));
         if let Some((parent_id, role)) = place.nested_in {
             record.insert("parent".into(), json!(parent_id));
@@ -1453,7 +1453,7 @@ mod tests {
             let bytes = builder.bytes();
             let header = read_header(bytes);
             let payload = &bytes[HEADER_SIZE..HEADER_SIZE + header.payload_size as usize];
-            let mut output = format!("{}@", header.command_type.name());
+            let mut output = format!("{:?}@", header.command_type);
             let mut names = DumpNames::default();
             write_context(&mut output, &mut names, builder.command_runs()[0].context);
             push_fields(&mut output, &command_fields(header.command_type, payload), &mut names);

@@ -355,8 +355,8 @@ fn require_only_what_misses_the_window_is_left_out(
                 };
                 assert!(
                     spaces.shows_in_window(bounding_rect.to_float(), run.context) != Some(true),
-                    "A recording of a window left out {} at {:?} under {:?}, which shows in the window",
-                    header.command_type.name(),
+                    "A recording of a window left out {:?} at {:?} under {:?}, which shows in the window",
+                    header.command_type,
                     bounding_rect,
                     run.context
                 );
@@ -434,7 +434,7 @@ fn require_same_recording(assembled: &RecordingOutput, from_scratch: &RecordingO
                 if offset <= first_differing_byte {
                     found = Some((
                         offset,
-                        header.command_type.name(),
+                        header.command_type,
                         bounding_rect_computed_from_payload(header, payload),
                     ));
                 }

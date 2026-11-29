@@ -7,10 +7,9 @@
 use crate::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, ColorFilterType, CompositingAndBlendingOperator, CornerRadii, CornerRadius,
-    FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, GlyphRunOrientation, GradientInterpolationMethod,
-    GradientInterpolationType, HueInterpolationMethod, IntPoint, IntRect, IntSize, InterpolationColorSpace, JoinStyle,
-    LineStyle, MaskKind, Orientation, PolarColorSpace, RectangularColorSpace, ScalingMode, ShouldAntiAlias,
-    WindingRule,
+    FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, GlyphRunOrientation, GradientInterpolationType,
+    HueInterpolationMethod, IntPoint, IntRect, IntSize, InterpolationColorSpace, JoinStyle, LineStyle, MaskKind,
+    Orientation, PolarColorSpace, RectangularColorSpace, ScalingMode, ShouldAntiAlias, WindingRule,
 };
 
 pub trait FfiBytes: Sized {
@@ -53,6 +52,14 @@ impl<T: FfiBytes, const N: usize> FfiBytes for [T; N] {
 
 #[macro_export]
 macro_rules! ffi_bytes_fields {
+    ($name:ident(0)) => {
+        impl $crate::display_list::ffi_bytes::FfiBytes for $name {
+            #[inline]
+            fn write_ffi_bytes(&self, out: &mut [u8]) {
+                self.0.write_ffi_bytes(out);
+            }
+        }
+    };
     ($name:ident { $($field:ident),* $(,)? }) => {
         impl $crate::display_list::ffi_bytes::FfiBytes for $name {
             fn write_ffi_bytes(&self, out: &mut [u8]) {
@@ -106,19 +113,8 @@ ffi_bytes_fields!(CornerRadii {
     bottom_right,
     bottom_left
 });
-ffi_bytes_fields!(GradientInterpolationMethod {
-    interpolation_type,
-    rectangular_color_space,
-    polar_color_space,
-    hue_interpolation_method
-});
 
-impl FfiBytes for Color {
-    #[inline]
-    fn write_ffi_bytes(&self, out: &mut [u8]) {
-        self.0.write_ffi_bytes(out);
-    }
-}
+ffi_bytes_fields!(Color(0));
 
 ffi_enum_bytes!(WindingRule as i32);
 ffi_enum_bytes!(LineStyle as u8);
