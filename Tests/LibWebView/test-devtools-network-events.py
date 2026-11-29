@@ -18,6 +18,9 @@ TIMEOUT_SECONDS = devtools["TIMEOUT_SECONDS"]
 
 TITLE = "network-events"
 BODY = b"DevTools network event body"
+FRAME_DOCUMENT = b"<!doctype html><title>frame</title>"
+STREAMED_DOCUMENT_START = b"<!doctype html><title>streamed</title>"
+STREAMED_DOCUMENT_END = b"<p>The rest of the document</p>"
 
 
 class Server(devtools["LocalHTTPServer"]):
@@ -28,6 +31,7 @@ class Server(devtools["LocalHTTPServer"]):
         self.held_transport_closed = threading.Event()
         self.misdirected_preflight_sent = False
         self.release_misdirected_body = threading.Event()
+        self.release_streamed_document = threading.Event()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -39,6 +43,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/page":
             self.send_body("text/html", f"<!doctype html><title>{TITLE}</title>".encode())
+            return
+        if self.path == "/redirect-document":
+            self.send_response(302)
+            self.send_header("Location", "/document")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if self.path == "/document":
+            self.send_body(
+                "text/html", b"<!doctype html><title>document</title><script>fetch('/subresource');</script>"
+            )
+            return
+        if self.path in ["/frame-document", "/redirected-frame-document"]:
+            self.send_body("text/html", FRAME_DOCUMENT)
+            return
+        if self.path == "/cross-site-frame-redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{server.server_port}/redirected-frame-document")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if self.path == "/streamed-document":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(STREAMED_DOCUMENT_START) + len(STREAMED_DOCUMENT_END)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(STREAMED_DOCUMENT_START)
+                self.wfile.flush()
+                if server.release_streamed_document.wait(TIMEOUT_SECONDS):
+                    self.wfile.write(STREAMED_DOCUMENT_END)
+            except (ConnectionResetError, BrokenPipeError):
+                pass
             return
         if self.path == "/redirect":
             self.send_response(302)
@@ -288,6 +328,100 @@ def check_stopped_fetch(client, origin, server):
     print("PASS: A fetch stopped while its body is held reports no completion")
 
 
+def check_document_navigation(client, origin):
+    redirect_url = f"{origin}/redirect-document"
+    document_url = f"{origin}/document"
+    subresource_url = f"{origin}/subresource"
+    client.evaluate("location.href = '/redirect-document'; 0")
+    subresource_id = client.wait_for_update(subresource_url, "responseContentAvailable")
+    requests = [
+        event["url"]
+        for event in client.network_events.values()
+        if event["url"] in [redirect_url, document_url, subresource_url]
+    ]
+    assert requests == [redirect_url, document_url, subresource_url], client.network_events
+    for url, status in [(redirect_url, "302"), (document_url, "200")]:
+        resource_id = client.network_events_for(url)[0]
+        event = client.network_events[resource_id]
+        assert event["isNavigationRequest"] is True and event["cause"] == {"type": "document"}, event
+        headers = client.network_event_updates[resource_id][0]
+        assert headers["responseHeadersAvailable"] and headers["status"] == status, headers
+    document_headers = client.network_event_updates[client.network_events_for(document_url)[0]][0]
+    assert document_headers["mimeType"] == "text/html", document_headers
+    assert subresource_id not in client.network_events_for(document_url), client.network_events
+    print("PASS: A redirected document navigation reports a network event for each request, then its subresource's")
+
+
+def check_streamed_document(client, origin, server):
+    # The rest of the body follows the headers' report, which the UI process sends before the page takes the body over.
+    url = f"{origin}/streamed-document"
+    client.evaluate("location.href = '/streamed-document'; 0")
+    client.wait_for_update(url, "responseHeadersAvailable")
+    server.release_streamed_document.set()
+    resource_id = client.wait_for_update(url, "responseContentAvailable")
+    assert client.network_events_for(url) == [resource_id], client.network_events
+    completion = [
+        update for update in client.network_event_updates[resource_id] if update.get("responseContentAvailable")
+    ]
+    assert len(completion) == 1, client.network_event_updates[resource_id]
+    expected_body = STREAMED_DOCUMENT_START + STREAMED_DOCUMENT_END
+    assert completion[0]["contentSize"] == len(expected_body), completion
+    event = client.network_events[resource_id]
+    client.send({"to": event["actor"], "type": "getResponseContent"})
+    content = client.receive_matching(lambda packet: packet.get("from") == event["actor"])["content"]
+    assert content["text"] == expected_body.decode(), content
+    # The next check's script runs in the streamed document only once the tab shows it.
+    devtools["wait_until"](
+        "the streamed document loads",
+        lambda: client.evaluate("location.pathname + ' ' + document.readyState") == "/streamed-document complete",
+    )
+    print("PASS: A document whose body ends after the page takes it over reports its completion and its body")
+
+
+def check_cross_site_frame_document(client, cross_origin):
+    # Another process hosts a cross-site frame's document, and reports its body's end to the tab showing its request.
+    url = f"{cross_origin}/frame-document"
+    client.evaluate(f"document.body.append(Object.assign(document.createElement('iframe'), {{ src: '{url}' }})); 0")
+    resource_id = client.wait_for_update(url, "responseContentAvailable")
+    assert client.network_events_for(url) == [resource_id], client.network_events
+    completion = [
+        update for update in client.network_event_updates[resource_id] if update.get("responseContentAvailable")
+    ]
+    assert len(completion) == 1, client.network_event_updates[resource_id]
+    event = client.network_events[resource_id]
+    client.send({"to": event["actor"], "type": "getResponseContent"})
+    content = client.receive_matching(lambda packet: packet.get("from") == event["actor"])["content"]
+    assert content["text"] == FRAME_DOCUMENT.decode(), content
+    print("PASS: A cross-site frame's document reports its completion and its body")
+
+
+def check_cross_site_redirected_frame_document(client, origin, cross_origin):
+    redirect_url = f"{origin}/cross-site-frame-redirect"
+    url = f"{cross_origin}/redirected-frame-document"
+    client.evaluate(
+        f"document.body.append(Object.assign(document.createElement('iframe'), {{ src: '{redirect_url}' }})); 0"
+    )
+    resource_id = client.wait_for_update(url, "responseContentAvailable")
+    assert client.network_events_for(url) == [resource_id], client.network_events
+    redirect_ids = client.network_events_for(redirect_url)
+    assert len(redirect_ids) == 1, client.network_events
+    redirect_statuses = [
+        update["status"]
+        for update in client.network_event_updates[redirect_ids[0]]
+        if update.get("responseHeadersAvailable")
+    ]
+    assert redirect_statuses == ["302"], client.network_event_updates[redirect_ids[0]]
+    completion = [
+        update for update in client.network_event_updates[resource_id] if update.get("responseContentAvailable")
+    ]
+    assert len(completion) == 1, client.network_event_updates[resource_id]
+    event = client.network_events[resource_id]
+    client.send({"to": event["actor"], "type": "getResponseContent"})
+    content = client.receive_matching(lambda packet: packet.get("from") == event["actor"])["content"]
+    assert content["text"] == FRAME_DOCUMENT.decode(), content
+    print("PASS: Each request of a frame's cross-site redirect keeps its own network event")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("ladybird_binary")
@@ -322,6 +456,10 @@ def main():
                     check_failed_preflight(client, cross_origin)
                     check_misdirected_preflight(client, cross_origin, server)
                     check_stopped_fetch(client, origin, server)
+                    check_document_navigation(client, origin)
+                    check_streamed_document(client, origin, server)
+                    check_cross_site_frame_document(client, cross_origin)
+                    check_cross_site_redirected_frame_document(client, origin, cross_origin)
                 finally:
                     client.close()
                 assert process.poll() is None, "The browser exited"

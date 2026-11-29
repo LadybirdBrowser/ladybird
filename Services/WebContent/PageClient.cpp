@@ -72,6 +72,7 @@
 #include <LibWeb/WebDriver/UserPrompt.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
+#include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/WebDriver/Input.h>
 #include <LibWebCommon/WebView/Debugger.h>
@@ -2833,7 +2834,9 @@ void PageClient::page_did_receive_network_response_headers(u64 request_id, u32 s
 
 void PageClient::page_did_receive_network_response_body(u64 request_id, ReadonlyBytes data)
 {
-    if (!has_devtools_client())
+    // NB: The rest of the body of a navigation response that the UI process fetched goes to the tab whose DevTools show
+    //     the navigation, which another page can display.
+    if (!has_devtools_client() && request_id < Web::HTML::first_ui_process_network_request_id)
         return;
     client().async_did_receive_network_response_body(m_id, request_id, data);
 }

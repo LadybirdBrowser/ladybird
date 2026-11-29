@@ -200,6 +200,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
     auto protocol_complete = [on_complete = move(on_complete), network_transport, client](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
         NetworkRequestEnd network_request_end {
             .request_id = network_transport->request_id(),
+            .transport_id = network_transport->id(),
             .total_size = total_size,
             .network_error = network_error,
         };
@@ -457,6 +458,10 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
                         resolve_network_interception(*phase.interception, Web::Fetch::Engine::ContinueFetch {});
                 },
                 [](auto const&) { });
+        },
+        [&](Web::Fetch::Engine::Event::TransportActivity const& activity) {
+            if (m_callbacks.on_transport_activity)
+                m_callbacks.on_transport_activity(activity);
         },
         [&](Web::Fetch::Engine::Event::ViolationReport& report) {
             // NB: Main fetch's response check reports a violation through the engine.

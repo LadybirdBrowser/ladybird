@@ -889,7 +889,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
     }
 }
 
-GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm& realm, Infrastructure::Response& response, Optional<Utf16String> const& request_server_top_level_site, Requests::RequestTransferLeaseKey transfer_lease, RefPtr<Infrastructure::FetchTimingInfo> timing_info, GC::Ref<GC::Function<void(Optional<StringView> error)>> on_network_settled)
+GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm& realm, Infrastructure::Response& response, Optional<Utf16String> const& request_server_top_level_site, Requests::RequestTransferLeaseKey transfer_lease, RefPtr<Infrastructure::FetchTimingInfo> timing_info, GC::Ref<GC::Function<void(Optional<StringView> error)>> on_network_settled, GC::Ptr<GC::Function<void(Engine::Event::TransportActivity::Activity)>> report_network_activity)
 {
     if (!ResourceLoader::is_initialized())
         return {};
@@ -945,22 +945,38 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm& realm, I
     };
 
     auto cross_origin_isolated_capability = Bindings::principal_host_defined_environment_settings_object(realm).cross_origin_isolated_capability();
+    // NB: The Hub gives DevTools' id for the request only to a response whose request DevTools shows, which another
+    //     process than this one can display.
+    auto devtools_report = GC::make_root(report_network_activity);
+    auto reports_to_devtools = [devtools_report] { return static_cast<bool>(devtools_report); };
     request->set_unbuffered_request_callbacks(
         [](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) { },
-        [body_pump, is_stop_requested](Requests::ResponseData data) {
+        [body_pump, is_stop_requested, devtools_report, reports_to_devtools](Requests::ResponseData data) {
             if (is_stop_requested())
                 return;
+            if (reports_to_devtools()) {
+                auto const* file_backed_slice = data.file_backed_slice();
+                auto bytes = file_backed_slice ? file_backed_slice->slice : MUST(Core::ImmutableBytes::copy(data.bytes()));
+                devtools_report->function()(Engine::Event::TransportActivity::ResponseBodyBytes { move(bytes) });
+            }
             body_pump->handle_network_data(move(data));
         },
         [body_pump](Core::ImmutableBytes data) {
             body_pump->set_cached_response_body(move(data));
         },
-        [body_pump, timing_info, cross_origin_isolated_capability, network_settled, is_stop_requested, take_stopped_report](u64, Requests::RequestTimingInfo const& request_timing_info, Optional<Requests::NetworkError> network_error) {
+        [body_pump, timing_info, cross_origin_isolated_capability, network_settled, is_stop_requested, take_stopped_report, devtools_report, reports_to_devtools](u64 total_size, Requests::RequestTimingInfo const& request_timing_info, Optional<Requests::NetworkError> network_error) {
             // A stop requested after the body ended reports nothing.
             (void)take_stopped_report();
             if (is_stop_requested()) {
                 body_pump->handle_network_teardown(Requests::Request::TeardownReason::Stopped);
                 return;
+            }
+            if (reports_to_devtools()) {
+                devtools_report->function()(Engine::Event::TransportActivity::RequestFinished {
+                    .total_size = total_size,
+                    .timing_info = request_timing_info,
+                    .network_error = network_error,
+                });
             }
             if (network_error.has_value()) {
                 network_settled->function()("Transferred navigation response failed"sv);

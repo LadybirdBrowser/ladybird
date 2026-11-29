@@ -214,6 +214,7 @@ NavigationFetch::Callbacks recording(NonnullRefPtr<Outcome> const& outcome)
     return {
         .process_response = [outcome](auto response, auto) { outcome->responses.append(move(response)); },
         .on_violation = {},
+        .on_transport_activity = {},
     };
 }
 

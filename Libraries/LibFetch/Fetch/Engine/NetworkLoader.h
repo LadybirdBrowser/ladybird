@@ -35,6 +35,7 @@ public:
     // What RequestServer reported at the end of the request a load started.
     struct NetworkRequestEnd {
         RequestId request_id;
+        TransportId transport_id;
         u64 total_size { 0 };
         Optional<Requests::NetworkError> network_error;
     };

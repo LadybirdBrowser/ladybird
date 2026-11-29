@@ -96,6 +96,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationResponseBodyHandle c
     TRY(encoder.encode(handle.request_server_client_id));
     TRY(encoder.encode(handle.request_server_request_id));
     TRY(encoder.encode(handle.request_server_top_level_site));
+    TRY(encoder.encode(handle.devtools_request_id));
     return {};
 }
 
@@ -106,6 +107,7 @@ ErrorOr<Web::HTML::NavigationResponseBodyHandle> decode(Decoder& decoder)
         .request_server_client_id = TRY(decoder.decode<int>()),
         .request_server_request_id = TRY(decoder.decode<u64>()),
         .request_server_top_level_site = TRY(decoder.decode<Optional<Utf16String>>()),
+        .devtools_request_id = TRY(decoder.decode<Optional<u64>>()),
     };
 }
 

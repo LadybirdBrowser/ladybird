@@ -1466,20 +1466,27 @@ void WebContentPage::did_start_network_request(u64 request_id, URL::URL url, Byt
     }
 }
 
+// NB: A document that took over the response body of a navigation the Hub fetched reports the rest of it under the
+//     Hub's id for the request, to the tab whose DevTools show the navigation, which its page need not display.
+Optional<ViewImplementation&> WebContentPage::view_for_network_activity(u64 request_id) const
+{
+    if (displays_tab())
+        return view();
+    if (ViewImplementation::is_ui_process_network_request_id(request_id))
+        return traversable().view();
+    return {};
+}
+
 void WebContentPage::did_receive_network_response_body(u64 request_id, ByteBuffer data)
 {
-    if (displays_tab()) {
-        if (view().on_network_response_body_received)
-            view().on_network_response_body_received(request_id, move(data));
-    }
+    if (auto view = view_for_network_activity(request_id); view.has_value() && view->on_network_response_body_received)
+        view->on_network_response_body_received(request_id, move(data));
 }
 
 void WebContentPage::did_finish_network_request(u64 request_id, u64 body_size, Requests::RequestTimingInfo timing_info, Optional<Requests::NetworkError> network_error)
 {
-    if (displays_tab()) {
-        if (view().on_network_request_finished)
-            view().on_network_request_finished(request_id, body_size, timing_info, network_error);
-    }
+    if (auto view = view_for_network_activity(request_id); view.has_value() && view->on_network_request_finished)
+        view->on_network_request_finished(request_id, body_size, timing_info, network_error);
 }
 
 void WebContentPage::did_request_set_prompt_text(Utf16String message)

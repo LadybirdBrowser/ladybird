@@ -55,6 +55,7 @@ struct TransportActivity {
     using Activity = Variant<RequestStarted, ResponseHeaders, ResponseBodyBytes, RequestFinished>;
 
     RequestId request_id;
+    TransportId transport_id {};
     Activity activity;
 };
 
