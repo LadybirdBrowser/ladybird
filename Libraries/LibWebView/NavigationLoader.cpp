@@ -444,8 +444,15 @@ void NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRe
     m_completion_steps = move(completion_steps);
 
     auto const* body_handle = response_body_handle(*m_result);
+    if (auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>(); navigation_params && !body_handle) {
+        auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
+        if (response_url.scheme() == "file"sv) {
+            read_local_file_for_response();
+            return;
+        }
+    }
     if (!body_handle) {
-        did_acquire(!reports_an_http_response_of_its_own());
+        did_acquire(true);
         return;
     }
     if (!client || body_handle->request_server_client_id != client->client_id()) {

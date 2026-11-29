@@ -23,6 +23,7 @@
 #include <LibFetch/Fetch/Infrastructure/PreflightCache.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
+#include <LibFetch/Loader/LocalResources.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTSPreloadData.h>
 #include <LibHTTP/Header.h>
@@ -117,6 +118,11 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
         return nullptr;
     }
 
+    if (url.scheme().is_one_of("about"sv, "resource"sv)) {
+        load_local_resource(request, move(on_headers_received), move(on_data_received), move(on_complete));
+        return nullptr;
+    }
+
     if (url.scheme().is_one_of("http"sv, "https"sv))
         return load_over_the_network(request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
 
@@ -182,6 +188,22 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
 
     protocol_request->set_unbuffered_request_callbacks(move(protocol_headers_received), move(protocol_data_received), move(protocol_cached_body_available), move(protocol_complete));
     return network_transport;
+}
+
+// An about: page or a resource of the browser, which the fetch receives once the event loop next turns.
+void NavigationNetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+{
+    auto const& url = request.url().value();
+    auto resource = url.scheme() == "about"sv ? Web::load_about_page(url) : Web::load_resource(url);
+    Core::deferred_invoke([resource = move(resource), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+        if (resource.is_error()) {
+            on_complete(false, {}, resource.error(), {});
+            return;
+        }
+        on_headers_received(nullptr, *resource.value().response_headers, {}, {}, Requests::CacheState::NotCached);
+        on_data_received(nullptr, Requests::ResponseData::from_bytes(resource.value().data));
+        on_complete(true, {}, {}, {});
+    });
 }
 
 void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)

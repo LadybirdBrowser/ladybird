@@ -49,8 +49,8 @@ public:
         Function<void(Utf16String const& navigation_id)> clear_container_pending_resource_timing_start_time;
     };
 
-    // A navigation to an HTTP(S) URL that is not a srcdoc navigation, of a top-level traversable or of a child navigable
-    // whose container the UI process knows of.
+    // A navigation to a URL whose scheme is a fetch scheme that is not a srcdoc navigation, of a top-level traversable
+    // or of a child navigable whose container the UI process knows of.
     static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
@@ -76,7 +76,8 @@ private:
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
     void report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const&);
-    void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&);
+    void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, Web::Fetch::Engine::LocalBodyPresentation);
+    NonnullRefPtr<Web::HTML::PolicyContainer> create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const&, bool environment_is_a_non_secure_context) const;
     void finish();
 
     NonnullRefPtr<BrowsingSession> m_session;
@@ -89,6 +90,7 @@ private:
     NonnullRefPtr<Web::Fetch::Infrastructure::Request> m_request;
     RefPtr<NavigationFetch> m_fetch;
     RefPtr<Web::Fetch::Infrastructure::Response const> m_response;
+    Web::Fetch::Engine::LocalBodyPresentation m_response_body { Web::Fetch::Engine::NullBody {} };
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
     Web::HTML::OpenerPolicyEnforcementResult m_coop_enforcement_result;
     RefPtr<Web::HTML::PolicyContainer const> m_response_policy_container;
