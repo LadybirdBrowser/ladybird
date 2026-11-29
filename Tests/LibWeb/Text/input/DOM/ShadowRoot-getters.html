@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const describe = (shadowRoot) => `mode=${shadowRoot.mode} delegatesFocus=${shadowRoot.delegatesFocus} serializable=${shadowRoot.serializable} slotAssignment=${shadowRoot.slotAssignment} clonable=${shadowRoot.clonable}`;
+
+        const openHost = document.createElement("div");
+        const openRoot = openHost.attachShadow({ mode: "open" });
+        println(`open: ${describe(openRoot)} host=${openRoot.host === openHost} shadowRoot=${openHost.shadowRoot === openRoot}`);
+
+        const closedHost = document.createElement("div");
+        const closedRoot = closedHost.attachShadow({ mode: "closed", delegatesFocus: true, serializable: true, slotAssignment: "manual", clonable: true });
+        println(`closed: ${describe(closedRoot)} host=${closedRoot.host === closedHost} shadowRoot=${closedHost.shadowRoot}`);
+
+        println(`no shadow root: ${document.createElement("div").shadowRoot}`);
+
+        openRoot.innerHTML = "<p id=inner></p>";
+        println(`getElementById in a shadow root: ${openRoot.getElementById("inner").localName}`);
+        const fragment = document.createDocumentFragment();
+        fragment.appendChild(document.createElement("b")).id = "in-fragment";
+        println(`getElementById in a fragment: ${fragment.getElementById("in-fragment").localName}`);
+        println(`doctype: ${document.doctype.name}, documentElement: ${document.documentElement.localName}`);
+        const xmlDocument = document.implementation.createDocument(null, null);
+        println(`empty document: doctype=${xmlDocument.doctype} documentElement=${xmlDocument.documentElement}`);
+
+        try {
+            Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "mode").get.call(document.createDocumentFragment());
+        } catch (e) {
+            println(`mode on a fragment: ${e.name}`);
+        }
+    });
+</script>

@@ -1,0 +1,8 @@
+open: mode=open delegatesFocus=false serializable=false slotAssignment=named clonable=false host=true shadowRoot=true
+closed: mode=closed delegatesFocus=true serializable=true slotAssignment=manual clonable=true host=true shadowRoot=null
+no shadow root: null
+getElementById in a shadow root: p
+getElementById in a fragment: b
+doctype: html, documentElement: html
+empty document: doctype=null documentElement=null
+mode on a fragment: TypeError

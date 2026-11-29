@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const xmlDocument = document.implementation.createDocument(null, "root");
+        const attempt = (description, callback) => {
+            try {
+                const result = callback();
+                println(`${description}: ${result}`);
+            } catch (e) {
+                println(`${description}: ${e.name}: ${e.message}`);
+            }
+        };
+
+        attempt("createCDATASection in an HTML document", () => document.createCDATASection("data"));
+        attempt("createCDATASection with ]]>", () => xmlDocument.createCDATASection("a]]>b"));
+        attempt("createProcessingInstruction with an invalid target", () => document.createProcessingInstruction("1x", "data"));
+        attempt("createProcessingInstruction with a lone surrogate", () => document.createProcessingInstruction("x\uD800", "data"));
+        attempt("createProcessingInstruction with a surrogate pair", () => document.createProcessingInstruction("x𐀀", "data").target.length);
+        attempt("createProcessingInstruction with ?>", () => document.createProcessingInstruction("x", "a?>b"));
+        attempt("createAttribute with an invalid name", () => document.createAttribute("a=b"));
+        attempt("createAttribute in an HTML document", () => document.createAttribute("TiTle").name);
+        attempt("createAttribute in an XML document", () => xmlDocument.createAttribute("TiTle").name);
+        attempt("createAttributeNS with a prefix and no namespace", () => document.createAttributeNS(null, "x:y"));
+        attempt("createAttributeNS with xmlns", () => document.createAttributeNS("http://example.com", "xmlns"));
+        attempt("createAttributeNS with a prefix", () => {
+            const attr = document.createAttributeNS("http://example.com", "x:Y");
+            return `${attr.prefix} ${attr.localName} ${attr.namespaceURI} ${attr.ownerDocument === document}`;
+        });
+        attempt("adoptNode of a document", () => document.adoptNode(xmlDocument));
+        const host = document.createElement("div");
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        attempt("adoptNode of a shadow root", () => document.adoptNode(shadowRoot));
+        const element = xmlDocument.createElement("x");
+        xmlDocument.documentElement.appendChild(element);
+        attempt("adoptNode of a child of another document", () => {
+            const result = document.adoptNode(element);
+            return `${result === element} ${element.ownerDocument === document} ${element.parentNode}`;
+        });
+    });
+</script>

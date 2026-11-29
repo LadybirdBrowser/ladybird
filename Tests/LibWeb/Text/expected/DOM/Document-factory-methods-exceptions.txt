@@ -1,0 +1,15 @@
+createCDATASection in an HTML document: NotSupportedError: This operation is not supported for HTML documents
+createCDATASection with ]]>: InvalidCharacterError: String may not contain ']]>'
+createProcessingInstruction with an invalid target: InvalidCharacterError: Invalid character in target name.
+createProcessingInstruction with a lone surrogate: InvalidCharacterError: Invalid character in target name.
+createProcessingInstruction with a surrogate pair: 3
+createProcessingInstruction with ?>: InvalidCharacterError: String may not contain '?>'
+createAttribute with an invalid name: InvalidCharacterError: Invalid character in attribute name.
+createAttribute in an HTML document: title
+createAttribute in an XML document: TiTle
+createAttributeNS with a prefix and no namespace: NamespaceError: Prefix is non-null and namespace is null.
+createAttributeNS with xmlns: NamespaceError: Either qualifiedName or prefix is 'xmlns' and namespace is not the XMLNS namespace.
+createAttributeNS with a prefix: x Y http://example.com true
+adoptNode of a document: NotSupportedError: Cannot adopt a document into a document
+adoptNode of a shadow root: HierarchyRequestError: Cannot adopt a shadow root into a document
+adoptNode of a child of another document: true true null
