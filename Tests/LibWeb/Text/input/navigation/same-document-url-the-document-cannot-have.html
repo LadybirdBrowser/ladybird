@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The document's process believes the document has a file: URL, and pushes an entry for a file: URL with a query,
+    // which a document of that URL could have its URL rewritten to. The Hub process holds the document's real URL, so
+    // it keeps the entry out of the session history.
+    promiseTest(async () => {
+        const remoteUrl = new URL(
+            await httpTestServer().createEcho("GET", "/same-document-url-of-another-origin", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    const ownURL = location.href;
+                    internals.spoofCurrentURLInThisProcess("file:///etc/hosts");
+                    history.pushState(null, "", "file:///etc/hosts?planted");
+                    internals.spoofCurrentURLInThisProcess(ownURL);
+                    history.pushState(null, "", "?after");
+                    parent.postMessage("pushed", "*");
+                <\/script>`,
+            })
+        );
+        remoteUrl.hostname = uniqueLocalhostHostname("same-document-url-of-another-origin");
+
+        const pushed = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = remoteUrl;
+        document.body.appendChild(iframe);
+        await pushed;
+
+        const iframeEntryURLs = () => {
+            const history = JSON.parse(internals.dumpUIProcessSessionHistory());
+            const urls = [];
+            for (const entry of history.entries) {
+                for (const nestedHistory of entry.nestedHistories) {
+                    for (const nestedEntry of nestedHistory.entries)
+                        urls.push(nestedEntry.url);
+                }
+            }
+            return urls;
+        };
+
+        // Both entries were pushed from one process, so the Hub process handles them in order.
+        while (!iframeEntryURLs().some(url => url.endsWith("?after")))
+            await new Promise(resolve => setTimeout(resolve, 10));
+
+        const urls = [...new Set(iframeEntryURLs())];
+        println(`file: entries: ${urls.filter(url => url.startsWith("file:")).length}`);
+        println(`iframe entries: ${urls.map(url => new URL(url).search || "(none)").join(", ")}`);
+    });
+</script>
