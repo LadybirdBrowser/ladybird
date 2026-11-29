@@ -80,6 +80,10 @@ class TestPageServer(webdriver_helpers.LocalHTTPServer):
         self.same_url_post_result_document_ran = threading.Event()
         self.reload_blocked_document_ran = threading.Event()
         self.history_response_redirect = None
+        self.cross_site_frame_one_ran = threading.Event()
+        self.cross_site_frame_two_ran = threading.Event()
+        self.cross_site_frame_one_request_lock = threading.Lock()
+        self.cross_site_frame_one_request_count = 0
         self.history_response_request_count = 0
         self.history_response_destination_count = 0
 
@@ -142,6 +146,37 @@ class TestPageHandler(http.server.BaseHTTPRequestHandler):
 
         if self.path == "/document-ran?a":
             server.a_document_ran.set()
+            self.send_response(204)
+            self.end_headers()
+            return
+
+        if self.path == "/cross-site-parent":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(
+                f"""<!doctype html>
+<title>Cross-site parent</title>
+<iframe id="frame" src="http://127.0.0.1:{server_port}/cross-site-frame-one"></iframe>""".encode()
+            )
+            return
+
+        if self.path in ("/cross-site-frame-one", "/cross-site-frame-two"):
+            name = self.path.removeprefix("/cross-site-")
+            if name == "frame-one":
+                with server.cross_site_frame_one_request_lock:
+                    server.cross_site_frame_one_request_count += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(f"<!doctype html><script>fetch('/document-ran?cross-site-{name}');</script>".encode())
+            return
+
+        if self.path in ("/document-ran?cross-site-frame-one", "/document-ran?cross-site-frame-two"):
+            if self.path.endswith("one"):
+                server.cross_site_frame_one_ran.set()
+            else:
+                server.cross_site_frame_two_ran.set()
             self.send_response(204)
             self.end_headers()
             return
@@ -2102,6 +2137,51 @@ def run_failed_redirected_navigation_shows_failed_url_test(webdriver_port, page_
     request(webdriver_port, "DELETE", f"/session/{session_id}")
 
 
+def run_parent_traversal_of_cross_site_frame_test(webdriver_port, page_server, page_port):
+    # A parent's history.back() loads its cross-site iframe's earlier entry again, though the parent's document, which
+    # initiates the traversal, is in another process than the iframe's.
+    session_id = create_session(webdriver_port)
+    url_parent = f"http://localhost:{page_port}/cross-site-parent"
+    try:
+        log = [f"parent traversal of cross-site frame: {current_url(webdriver_port, session_id)}"]
+        page_server.cross_site_frame_one_ran.clear()
+        load_url_from_ui(webdriver_port, session_id, url_parent)
+        wait_for_event(page_server.cross_site_frame_one_ran, "the cross-site frame's first document")
+        with page_server.cross_site_frame_one_request_lock:
+            first_document_requests = page_server.cross_site_frame_one_request_count
+
+        page_server.cross_site_frame_two_ran.clear()
+        execute_script(
+            webdriver_port,
+            session_id,
+            f'document.querySelector("#frame").src = "http://127.0.0.1:{page_port}/cross-site-frame-two"; return null;',
+        )
+        wait_for_event(page_server.cross_site_frame_two_ran, "the cross-site frame's second document")
+
+        page_server.cross_site_frame_one_ran.clear()
+        execute_script(webdriver_port, session_id, "window.parentMarker = true; history.back(); return null;")
+        wait_for_event(
+            page_server.cross_site_frame_one_ran, "the cross-site frame's first document after history.back()"
+        )
+        with page_server.cross_site_frame_one_request_lock:
+            if page_server.cross_site_frame_one_request_count != first_document_requests + 1:
+                raise AssertionError(
+                    "Expected history.back() to fetch the cross-site frame's first document once, got "
+                    f"{page_server.cross_site_frame_one_request_count - first_document_requests}\n" + "\n".join(log)
+                )
+        expect_url(webdriver_port, session_id, "after the parent's history.back()", url_parent, log)
+        wait_for_script_result(
+            webdriver_port,
+            session_id,
+            "the parent's document after history.back()",
+            "return window.parentMarker === true;",
+            lambda result: result is True,
+            log,
+        )
+    finally:
+        request(webdriver_port, "DELETE", f"/session/{session_id}")
+
+
 def run_back_to_reloaded_initial_about_blank_test(webdriver_port, url_a):
     # Reloading the initial about:blank leaves a document that isn't initial, so the navigation from it adds an entry
     # rather than replacing it, and going back traverses to the entry the reload populated.
@@ -3102,6 +3182,7 @@ def run_test(webdriver_binary):
         session_id = None
 
         run_back_to_reloaded_initial_about_blank_test(webdriver_port, url_a)
+        run_parent_traversal_of_cross_site_frame_test(webdriver_port, page_server, page_port)
 
         session_id = create_session(webdriver_port)
         log = [f"first-entry replace initial: {current_url(webdriver_port, session_id)}"]
