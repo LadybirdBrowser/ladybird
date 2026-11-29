@@ -69,6 +69,10 @@ unsafe extern "C" {
     /// The cell of the C++ object that the wrapper wraps.
     pub(crate) fn web_bindings_cell_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
 
+    /// The wrapper of the Bindings::GCAllocatedWrappable in the wrapper world of the realm, as Web::Bindings::wrap()
+    /// finds or creates it.
+    pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
+
     /// Whether the object is the exotic object of a WindowProxy.
     pub(crate) fn web_bindings_object_is_window_proxy(object: *mut c_void) -> bool;
 

@@ -7,6 +7,7 @@
 //! https://drafts.csswg.org/web-animations-1/#the-animatable-interface-mixin
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object};
@@ -19,17 +20,17 @@ use super::animation::{
     AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, perform_host_effect,
     realm_of_element,
 };
-use super::animation_timeline::{AnyAnimationTimeline, element_of_wrapper};
+use super::animation_timeline::AnyAnimationTimeline;
 use super::keyframe_effect::{
     KeyframeEffect, KeyframeEffectOptions, KeyframesArgument, UnrestrictedDoubleOrKeyframeEffectOptions,
     process_a_keyframes_argument, pseudo_element_parsing,
 };
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
     fn web_animation_for_each_associated_animation(
-        node_wrapper: *mut c_void,
+        node: *mut c_void,
         subtree: bool,
         context: *mut c_void,
         on_animation: unsafe extern "C" fn(context: *mut c_void, animation: *const c_void),
@@ -55,7 +56,7 @@ pub(crate) enum UnrestrictedDoubleOrKeyframeAnimationOptions {
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
 pub(crate) fn animate(
-    this: &CppInterface,
+    this: &DomNode,
     cx: &mut CallContext,
     keyframes: Option<Gc<Object>>,
     options: UnrestrictedDoubleOrKeyframeAnimationOptions,
@@ -63,7 +64,7 @@ pub(crate) fn animate(
     let vm = cx.vm();
 
     // 1. Let target be the object on which this method was called.
-    let target = element_of_wrapper(*this);
+    let target = NonNull::from(this.cell()).cast();
 
     // INTEROP: Like Chrome, the keyframes are processed before the range is parsed, so the keyframes' getters run first.
     let keyframes = process_a_keyframes_argument(vm, keyframes)?;
@@ -159,7 +160,7 @@ pub(crate) struct GetAnimationsOptions {
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-getanimations
 pub(crate) fn get_animations<'vm>(
-    this: &CppInterface,
+    this: &DomNode,
     cx: &mut CallContext<'vm>,
     options: GetAnimationsOptions,
 ) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
@@ -182,7 +183,7 @@ pub(crate) fn get_animations<'vm>(
 /// The relevant animations of the element or the document or shadow root `node`, and those of its subtree where
 /// `subtree` is set, after the pending style changes are applied, sorted in composite order.
 pub(super) fn sorted_relevant_animations<'vm>(
-    node: &CppInterface,
+    node: &DomNode,
     subtree: bool,
     cx: &mut CallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
@@ -192,10 +193,10 @@ pub(super) fn sorted_relevant_animations<'vm>(
         animations.push(unsafe { AnimationRecordRef::retained_from_host(animation) });
     }
     let mut relevant_animations: Vec<AnimationRecordRef> = Vec::new();
-    // SAFETY: The wrapper is live, and the callback receives the list for as long as the call runs.
+    // SAFETY: The node is live, and the callback receives the list for as long as the call runs.
     unsafe {
         web_animation_for_each_associated_animation(
-            node.wrapper().as_ptr().cast(),
+            core::ptr::from_ref(node.cell()).cast_mut().cast(),
             subtree,
             (&raw mut relevant_animations).cast(),
             on_animation,

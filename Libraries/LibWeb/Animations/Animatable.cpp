@@ -21,7 +21,7 @@ namespace Web::Animations {
 extern "C" {
 
 // Called from Bindings/Rust/src/animations/animatable.rs.
-void web_animation_for_each_associated_animation(JSObject* node_wrapper, bool subtree, void* context, void (*on_animation)(void* context, RustFFI::AnimationCell const*));
+void web_animation_for_each_associated_animation(DOM::Node* node, bool subtree, void* context, void (*on_animation)(void* context, RustFFI::AnimationCell const*));
 i32 web_animation_compare_elements_in_tree_order(void* first, void* second);
 }
 
@@ -42,9 +42,9 @@ static void for_each_associated_animation(DOM::Element const& element, bool subt
 // NB: The Rust implementations of getAnimations() collect the associated animations of an element, or of the subtree
 //     of a node where `subtree` is set, with this, after the pending style changes are applied, and keep the relevant
 //     ones and sort them themselves.
-void web_animation_for_each_associated_animation(JSObject* node_wrapper, bool subtree, void* context, void (*on_animation)(void* context, RustFFI::AnimationCell const*))
+void web_animation_for_each_associated_animation(DOM::Node* node_pointer, bool subtree, void* context, void (*on_animation)(void* context, RustFFI::AnimationCell const*))
 {
-    auto& node = *Bindings::impl_from<DOM::Node>(JS::HostABI::object_from_abi(node_wrapper));
+    auto& node = *node_pointer;
     node.document().update_style();
     Function<void(AnimationRef const&)> push = [&](AnimationRef const& animation) { on_animation(context, &animation.record()); };
     if (auto const* element = as_if<DOM::Element>(node)) {

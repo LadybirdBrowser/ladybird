@@ -57,8 +57,10 @@
 
 use core::cell::Cell;
 use core::cell::UnsafeCell;
+use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::mem::offset_of;
+use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
@@ -153,6 +155,23 @@ impl WrappablePrefix {
     #[inline(always)]
     pub fn class_id(&self) -> NodeClassId {
         self.class_id
+    }
+
+    /// The start of the wrapper that Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject>, holds, or
+    /// none while it holds none.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be one of a live wrappable that C++ constructed, or whose prefix Rust made.
+    #[inline(always)]
+    pub(crate) unsafe fn main_world_wrapper(&self) -> Option<NonNull<c_void>> {
+        // SAFETY: Guaranteed by the caller: the member is a GC::Weak, which holds the address of a live GC::WeakImpl,
+        //         the shared null impl while it holds no wrapper.
+        unsafe {
+            let weak_impl = (*self.main_world_wrapper.0.get()).assume_init_read()[0];
+            let weak_impl = core::ptr::with_exposed_provenance_mut(weak_impl as usize);
+            libgc_api::WeakImpl::cell_of_raw(NonNull::new_unchecked(weak_impl))
+        }
     }
 }
 
