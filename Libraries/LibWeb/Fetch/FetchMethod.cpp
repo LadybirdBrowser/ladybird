@@ -72,7 +72,11 @@ static JS::Value deserialize_serialized_abort_reason(JS::Realm& realm, Infrastru
 // https://fetch.spec.whatwg.org/#dom-global-fetch
 GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindings::RequestInit const& init)
 {
-    auto& vm = realm.vm();
+    // NB: The bindings pass this's relevant realm.
+    // INTEROP: The spec creates p and requestObject in the current realm. We create them in this's relevant realm, so
+    //          that the request gets this's relevant settings object as its client. When fetch() comes from a removed
+    //          iframe, the global of the current realm runs no more tasks, so the fetch would never finish. Other
+    //          engines finish it.
 
     // 1. Let p be a new promise.
     auto promise_capability = WebIDL::create_promise(realm);
@@ -108,8 +112,7 @@ GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindi
     auto response_object_holder = GC::Heap::the().allocate<ResponseObjectHolder>();
 
     // 8. Let relevantRealm be this’s relevant Realm.
-    // NOTE: This assumes that the running execution context is for the fetch() function call.
-    auto& relevant_realm = HTML::relevant_realm(*vm.running_execution_context().function);
+    auto& relevant_realm = realm;
 
     // 9. Let locallyAborted be false.
     // NOTE: This lets us reject promises with predictable timing, when the request to abort comes from the same thread
