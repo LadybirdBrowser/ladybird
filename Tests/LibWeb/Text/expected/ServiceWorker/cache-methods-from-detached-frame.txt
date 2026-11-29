@@ -1,0 +1,12 @@
+Cache.put(): promise from this realm: true, fulfilled with undefined
+Cache.add(): promise from this realm: true, fulfilled with undefined
+Cache.addAll(): promise from this realm: true, fulfilled with undefined
+Cache.match(): promise from this realm: true, fulfilled with [object Response] from this realm: true
+Cache.matchAll(): promise from this realm: true, fulfilled with [object Array] from this realm: true
+Cache.keys(): promise from this realm: true, fulfilled with [object Array] from this realm: true
+Cache.delete(): promise from this realm: true, fulfilled with boolean
+CacheStorage.open(): promise from this realm: true, fulfilled with [object Cache] from this realm: true
+CacheStorage.has(): promise from this realm: true, fulfilled with boolean
+CacheStorage.match(): promise from this realm: true, fulfilled with [object Response] from this realm: true
+CacheStorage.keys(): promise from this realm: true, fulfilled with [object Array] from this realm: true
+CacheStorage.delete(): promise from this realm: true, fulfilled with boolean
