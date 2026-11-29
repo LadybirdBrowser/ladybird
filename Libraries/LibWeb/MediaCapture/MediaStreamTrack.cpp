@@ -383,6 +383,7 @@ GC::Ref<MediaStreamTrack> MediaStreamTrack::clone() const
     track_clone->m_constraints = m_constraints;
     // 7. Set trackClone's [[Settings]] to a clone of track's [[Settings]].
     track_clone->m_settings = m_settings;
+    track_clone->m_platform_device_id = m_platform_device_id;
 
     // Initialize the remaining internal slots to match the source track.
     track_clone->m_enabled = m_enabled;
@@ -416,8 +417,9 @@ GC::Ref<MediaStreamTrack> MediaStreamTrack::clone() const
     return track_clone;
 }
 
-void MediaStreamTrack::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devices)
+void MediaStreamTrack::set_media_devices(Badge<MediaDevices>, MediaDevices& media_devices, Utf16String platform_device_id)
 {
+    m_platform_device_id = move(platform_device_id);
     m_media_devices = media_devices;
 }
 
@@ -433,7 +435,7 @@ bool MediaStreamTrack::is_video() const
 
 Optional<Utf16String> MediaStreamTrack::device_id() const
 {
-    return m_settings.device_id;
+    return m_platform_device_id;
 }
 
 u32 MediaStreamTrack::sample_rate_hz() const

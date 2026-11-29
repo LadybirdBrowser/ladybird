@@ -120,7 +120,7 @@ private:
     void process_pending_enumerate_devices_requests();
     void process_pending_get_user_media_requests();
     GC::RootVector<GC::Ref<MediaDeviceInfo>> create_list_of_device_info_objects(Vector<StoredDevice> const& device_list);
-    void run_device_change_notification_steps(Vector<StoredDevice> const& device_list);
+    void run_device_change_notification_steps(Vector<StoredDevice> const& device_list, GC::RootVector<GC::Ref<MediaDeviceInfo>> const& last_exposed_devices);
     static Vector<StoredDevice> current_device_snapshot();
     void did_observe_audio_device_cache_update();
     void did_observe_camera_device_list_update();
@@ -140,7 +140,11 @@ private:
     void end_tracks(GC::RootVector<GC::Ref<MediaStreamTrack>>);
     virtual void visit_edges(Cell::Visitor&) override;
 
+    ByteString device_id_salt();
+
     GC::Ref<HTML::Window> m_window;
+    ByteString m_fallback_device_id_salt;
+    ByteString m_group_id_salt;
 
     // https://w3c.github.io/mediacapture-main/#mediadevices
     // [[devicesLiveMap]]

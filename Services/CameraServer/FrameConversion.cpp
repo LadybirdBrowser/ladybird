@@ -87,6 +87,10 @@ ErrorOr<void> convert_to_i420(RawFrame const& frame, Bytes destination)
             picture_width, picture_height);
         break;
     }
+    case PixelFormat::BGRA:
+        TRY(require(frame.data, bytes_per_row, width * 4, height));
+        result = libyuv::ARGBToI420(source, source_stride, y, y_stride, u, chroma_stride, v, chroma_stride, picture_width, picture_height);
+        break;
     case PixelFormat::YUY2:
         // Every two pixels are four bytes, and a picture of odd width has its last pixel in a pair of its own.
         TRY(require(frame.data, bytes_per_row, chroma_width * 4, height));

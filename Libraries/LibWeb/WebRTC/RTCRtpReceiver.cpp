@@ -5,7 +5,11 @@
  */
 
 #include <AK/Debug.h>
+#include <AK/Math.h>
 #include <LibGC/Heap.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/EventLoop/Task.h>
+#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
@@ -13,6 +17,7 @@
 #include <LibWeb/WebRTC/RTCRtpReceiver.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransform.h>
 #include <LibWeb/WebRTC/RTCSFrameReceiverTransform.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::WebRTC {
 
@@ -30,6 +35,61 @@ RTCRtpReceiver::RTCRtpReceiver(GC::Ref<MediaCapture::MediaStreamTrack> track)
 }
 
 RTCRtpReceiver::~RTCRtpReceiver() = default;
+
+void RTCRtpReceiver::received_frame(u32 ssrc, u32 rtp_timestamp, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels)
+{
+    // A script transform can discard frames or return them later.
+    if (m_pending_frames.size() >= 256)
+        m_pending_frames.remove(0);
+    m_pending_frames.append({ ssrc, rtp_timestamp, move(csrcs), audio_level, move(csrc_levels) });
+}
+
+void RTCRtpReceiver::delivered_frame(u32 ssrc, u32 rtp_timestamp, double timestamp)
+{
+    auto frame = m_pending_frames.find_if([&](auto const& item) { return item.ssrc == ssrc && item.rtp_timestamp == rtp_timestamp; });
+    if (frame.is_end())
+        return;
+    auto update = [&](auto& sources, u32 id, Optional<u8> level) {
+        sources.remove_all_matching([&](auto const& item) { return item.source == id || item.timestamp < timestamp - 10'000; });
+        typename RemoveReference<decltype(sources)>::ValueType source {};
+        source.source = id;
+        source.timestamp = timestamp;
+        source.rtp_timestamp = rtp_timestamp;
+        if (level.has_value())
+            source.audio_level = *level == 127 ? 0 : AK::pow(10.0, -static_cast<double>(*level) / 20);
+        sources.prepend(move(source));
+    };
+    update(m_synchronization_sources, frame->ssrc, frame->audio_level);
+    for (size_t i = 0; i < frame->csrcs.size(); ++i)
+        update(m_contributing_sources, frame->csrcs[i], i < frame->csrc_levels.size() ? Optional<u8>(frame->csrc_levels[i]) : Optional<u8> {});
+    m_pending_frames.remove(frame.index());
+}
+
+void RTCRtpReceiver::expire_sources()
+{
+    auto task = HTML::main_thread_event_loop().currently_running_task();
+    if (task && m_last_query_task == task->id().value())
+        return;
+    m_last_query_task = task ? Optional<u64>(task->id().value()) : Optional<u64> {};
+    auto cutoff = HighResolutionTime::unsafe_shared_current_time() - HighResolutionTime::estimated_monotonic_time_of_the_unix_epoch() - 10'000;
+    auto expired = [&](auto const& item) { return item.timestamp < cutoff; };
+    m_contributing_sources.remove_all_matching(expired);
+    m_synchronization_sources.remove_all_matching(expired);
+}
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcrtpreceiver-getcontributingsources
+Vector<Bindings::RTCRtpContributingSource> RTCRtpReceiver::get_contributing_sources()
+{
+    expire_sources();
+    return m_contributing_sources;
+}
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcrtpreceiver-getsynchronizationsources
+Vector<Bindings::RTCRtpSynchronizationSource> RTCRtpReceiver::get_synchronization_sources()
+{
+    expire_sources();
+    return m_synchronization_sources;
+}
 
 void RTCRtpReceiver::set_encoded_video_source(NonnullRefPtr<MediaCapture::EncodedVideoSource> source)
 {

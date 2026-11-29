@@ -1842,6 +1842,9 @@ void Application::launch_spare_web_content_process()
 // keeps the page's storage under are two namings of one origin, and the tab's is the one its storage panel knows.
 static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange const& change)
 {
+    if (change.storage_endpoint == Web::StorageAPI::StorageEndpointType::MediaDeviceIdSalt)
+        return;
+
     DevTools::DevToolsDelegate::StorageChange::Type type;
     switch (change.type) {
     case StorageChange::Type::Set:

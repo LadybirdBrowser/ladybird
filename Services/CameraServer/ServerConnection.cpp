@@ -129,7 +129,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
         on_capture_started(stream->page_label);
 
     auto weak_self = make_weak_ptr<ServerConnection>();
-    auto fail = [weak_self, stream_id] {
+    auto fail = [weak_self, stream_id](Camera::CaptureFailure reason) {
         auto self = weak_self.strong_ref();
         if (!self)
             return;
@@ -140,7 +140,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
         if (stream->is_open)
             self->async_capture_stream_ended(stream_id);
         else
-            self->async_capture_stream_creation_failed(stream_id, Camera::CaptureFailure::DeviceUnavailable);
+            self->async_capture_stream_creation_failed(stream_id, reason);
     };
 
     // The client hears of the stream once the camera says what it gives, and of a camera that fails before that as one
@@ -159,7 +159,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
             auto self = weak_self.strong_ref();
             if (self && self->m_streams.contains(stream_id))
                 self->async_frame_captured(stream_id, buffer_index, timestamp.to_microseconds()); },
-                                              .on_ended = [fail] { fail(); },
+                                              .on_ended = [fail](auto reason) { fail(reason); },
                                           },
         request);
     stream->session = session;
@@ -167,7 +167,7 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
     auto camera = m_backend.open(device_id, request, session);
     if (camera.is_error()) {
         warnln("CameraServer: Unable to open a camera: {}", camera.error());
-        fail();
+        fail(Camera::CaptureFailure::DeviceUnavailable);
         return;
     }
     stream->camera = camera.release_value();

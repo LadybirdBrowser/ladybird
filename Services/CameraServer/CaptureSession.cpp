@@ -154,7 +154,7 @@ void CaptureSession::frame_arrived(RawFrame const& frame)
     });
 }
 
-void CaptureSession::ended()
+void CaptureSession::ended(Camera::CaptureFailure reason)
 {
     {
         MutexLocker locker(m_mutex);
@@ -162,9 +162,9 @@ void CaptureSession::ended()
             return;
         m_has_ended = true;
     }
-    on_owner_loop([](auto& self) {
+    on_owner_loop([reason](auto& self) {
         if (self.m_callbacks.on_ended)
-            self.m_callbacks.on_ended();
+            self.m_callbacks.on_ended(reason);
     });
 }
 

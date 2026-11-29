@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const devices = navigator.mediaDevices;
+        const microphones = async () => (await devices.enumerateDevices()).filter(device => device.kind === "audioinput");
+        try {
+            await internals.setPermission("camera", "granted");
+            await internals.setPermission("microphone", "granted");
+            const initial = await devices.enumerateDevices();
+            for (const kind of ["audioinput", "videoinput"])
+                println(`first enumeration includes a granted ${kind}: ${initial.some(d => d.kind === kind && d.label && d.deviceId)}`);
+            const camera = await devices.getUserMedia({ video: true });
+            const [mic] = await microphones();
+            println(`granted microphone has a name and id after camera capture: ${!!mic.label && !!mic.deviceId}`);
+            if (mic.deviceId) {
+                const stream = await devices.getUserMedia({ audio: { deviceId: { exact: mic.deviceId } } });
+                println(`selected microphone matches: ${stream.getAudioTracks()[0].getSettings().deviceId === mic.deviceId}`);
+                stream.getTracks().forEach(track => track.stop());
+            }
+            await internals.setPermission("microphone", "denied");
+            println(`revoked microphone is anonymous during camera capture: ${(await microphones()).every(device => !device.label && !device.deviceId)}`);
+            camera.getTracks().forEach(track => track.stop());
+        } catch (error) {
+            println(`FAIL: ${error}`);
+        }
+        done();
+    });
+</script>

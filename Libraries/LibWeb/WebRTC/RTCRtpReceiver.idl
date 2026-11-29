@@ -7,8 +7,8 @@ interface RTCRtpReceiver {
     [FIXME] readonly attribute RTCDtlsTransport? transport;
     static RTCRtpCapabilities? getCapabilities(DOMString kind);
     [FIXME] RTCRtpReceiveParameters getParameters();
-    [FIXME] sequence<RTCRtpContributingSource> getContributingSources();
-    [FIXME] sequence<RTCRtpSynchronizationSource> getSynchronizationSources();
+    sequence<RTCRtpContributingSource> getContributingSources();
+    sequence<RTCRtpSynchronizationSource> getSynchronizationSources();
     [FIXME] Promise<RTCStatsReport> getStats();
     [FIXME] attribute DOMHighResTimeStamp? jitterBufferTarget;
 };

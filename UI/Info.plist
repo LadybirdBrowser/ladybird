@@ -38,6 +38,10 @@
         <string>Ladybird needs your location to provide it to websites that request geolocation access.</string>
         <key>NSBluetoothAlwaysUsageDescription</key>
         <string>Ladybird uses Bluetooth to find your phone when you create or use a passkey on the phone for a website.</string>
+        <key>NSCameraUsageDescription</key>
+        <string>Ladybird needs access to your camera to provide video capture to websites that request it.</string>
+        <key>NSCameraUseContinuityCameraDeviceType</key>
+        <true/>
         <key>NSMicrophoneUsageDescription</key>
         <string>Ladybird needs access to your microphone to provide audio capture to websites that request it.</string>
         <key>CFBundleDocumentTypes</key>
