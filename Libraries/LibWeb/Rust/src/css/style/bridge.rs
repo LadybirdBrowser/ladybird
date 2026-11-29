@@ -802,7 +802,7 @@ pub mod element_construction_fact {
 /// order and crosses the boundary as its underlying byte.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
+#[cfg_attr(not(test), expect(dead_code, reason = "C++ constructs the variants Rust does not"))]
 pub enum ElementBoxKind {
     /// The computed display decides the box on its own.
     #[default]

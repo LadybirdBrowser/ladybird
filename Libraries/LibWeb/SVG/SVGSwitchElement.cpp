@@ -6,7 +6,6 @@
 
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/SVGSwitchElement.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/SVG/SVGSwitchElement.h>
 
 namespace Web::SVG {
@@ -17,10 +16,5 @@ SVGSwitchElement::SVGSwitchElement(DOM::RustMadePrefix prefix)
 }
 
 SVGSwitchElement::~SVGSwitchElement() = default;
-
-CSS::ElementBoxKind SVGSwitchElement::box_kind() const
-{
-    return CSS::ElementBoxKind::SvgGraphics;
-}
 
 }

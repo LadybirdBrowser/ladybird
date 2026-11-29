@@ -17,8 +17,6 @@ class SVGSwitchElement final : public SVGGraphicsElement {
 public:
     virtual ~SVGSwitchElement() override;
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
 private:
     explicit SVGSwitchElement(DOM::RustMadePrefix);
 };

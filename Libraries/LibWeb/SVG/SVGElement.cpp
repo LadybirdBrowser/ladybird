@@ -9,7 +9,6 @@
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/WeakHashSet.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -79,11 +78,6 @@ SVGElement::SVGElement(DOM::RustMadePrefix prefix)
 {
 }
 
-CSS::ElementBoxKind SVGElement::box_kind() const
-{
-    return CSS::ElementBoxKind::NoBox;
-}
-
 // https://svgwg.org/svg2-draft/render.html#TermNeverRenderedElement
 static bool is_never_rendered_element(SVGElement const& element)
 {
@@ -92,7 +86,7 @@ static bool is_never_rendered_element(SVGElement const& element)
     // ‘radialGradient’, ‘script’, ‘style’ and ‘title’; it also includes a ‘symbol’ element that is not the instance root
     // of a use-element shadow tree.
     if (is<SVGSymbolElement>(element))
-        return element.box_kind() == CSS::ElementBoxKind::NoBox;
+        return !as<SVGSymbolElement>(element).is_direct_child_of_use_shadow_tree();
 
     // https://drafts.csswg.org/filter-effects-1/#FilterElement
     // filter elements are never rendered directly; their only usage is as something that can be referenced using the

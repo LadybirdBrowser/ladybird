@@ -19,7 +19,6 @@ public:
 
 private:
     explicit SVGTitleElement(DOM::RustMadePrefix);
-    virtual CSS::ElementBoxKind box_kind() const override;
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
     void report_title_change_to_page();

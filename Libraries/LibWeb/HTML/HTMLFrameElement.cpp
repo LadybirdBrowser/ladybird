@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -32,17 +31,6 @@ HTMLFrameElement::HTMLFrameElement(DOM::RustMadePrefix prefix)
 }
 
 HTMLFrameElement::~HTMLFrameElement() = default;
-
-// https://html.spec.whatwg.org/multipage/rendering.html#frames-and-framesets
-CSS::ElementBoxKind HTMLFrameElement::box_kind() const
-{
-    // The contents of a frame element that does not have a frameset parent are expected to be rendered as transparent
-    // black; the user agent is expected to not render its content navigable in this case, and its content navigable is
-    // expected to have a viewport with zero width and zero height.
-    if (is<HTMLFrameSetElement>(parent()))
-        return CSS::ElementBoxKind::Frame;
-    return CSS::ElementBoxKind::FromDisplay;
-}
 
 // https://html.spec.whatwg.org/multipage/obsolete.html#frames:html-element-post-connection-steps
 void HTMLFrameElement::post_connection()

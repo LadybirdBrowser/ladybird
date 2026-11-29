@@ -5,7 +5,6 @@
  */
 
 #include <AK/TemporaryChange.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
@@ -16,11 +15,6 @@ namespace Web::SVG {
 SVGTitleElement::SVGTitleElement(DOM::RustMadePrefix prefix)
     : SVGElement(prefix)
 {
-}
-
-CSS::ElementBoxKind SVGTitleElement::box_kind() const
-{
-    return CSS::ElementBoxKind::NoBox;
 }
 
 void SVGTitleElement::children_changed(ChildrenChangedMetadata const& metadata)

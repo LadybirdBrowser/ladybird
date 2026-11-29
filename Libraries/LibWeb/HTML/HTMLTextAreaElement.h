@@ -158,7 +158,6 @@ private:
     virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
 
     virtual void visit_edges(Cell::Visitor&) override;
-    virtual CSS::ElementBoxKind box_kind() const override;
 
     void set_raw_value(Utf16String);
     bool replace_value(Utf16View);

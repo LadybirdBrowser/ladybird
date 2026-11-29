@@ -17,8 +17,6 @@ class SVGGeometryElement : public SVGGraphicsElement {
     WEB_WRAPPABLE(SVGGeometryElement, SVGGraphicsElement);
 
 public:
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     // https://svgwg.org/svg2-draft/paths.html#TermEquivalentPath
     Vector<PathVertex> equivalent_path_vertices();
 

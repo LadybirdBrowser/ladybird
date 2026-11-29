@@ -776,7 +776,7 @@ template<typename T>
 requires(IsBaseOf<Web::DOM::Node, T>)
 struct CellConstructionHook<T> {
     // The RustFFI::NODE_CLASS_HAS_* bits of T.
-    static constexpr u8 node_class_steps()
+    static constexpr u16 node_class_steps()
     {
         using namespace Web;
         using namespace Web::DOM::RustFFI;
@@ -790,7 +790,7 @@ struct CellConstructionHook<T> {
                 return false;
         }();
 
-        u8 steps = 0;
+        u16 steps = 0;
         if (is_form_associated || !IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
         if (is_form_associated || !IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
@@ -809,6 +809,8 @@ struct CellConstructionHook<T> {
             if (!IsSame<decltype(&T::is_presentational_hint), bool (DOM::Element::*)(Utf16FlyString const&) const>
                 || !IsSame<decltype(&T::apply_presentational_hints), void (DOM::Element::*)(Vector<CSS::StyleProperty>&) const>)
                 steps |= NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
+            if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
+                steps |= NODE_CLASS_HAS_BOX_KIND;
         }
         if (!IsSame<decltype(&T::has_activation_behavior), bool (DOM::EventTarget::*)() const>)
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;

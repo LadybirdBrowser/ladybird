@@ -20,6 +20,8 @@ public:
 
     virtual SVGFitToViewBox const* fit_to_view_box() const override { return this; }
 
+    bool is_direct_child_of_use_shadow_tree() const;
+
 private:
     explicit SVGSymbolElement(DOM::RustMadePrefix);
 
@@ -27,8 +29,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
 
     virtual CSS::ElementBoxKind box_kind() const override;
-
-    bool is_direct_child_of_use_shadow_tree() const;
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 };

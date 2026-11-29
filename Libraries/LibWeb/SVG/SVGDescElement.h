@@ -14,8 +14,10 @@ class SVGDescElement final : public SVGElement {
     WEB_WRAPPABLE(SVGDescElement, SVGElement);
 
 private:
-    explicit SVGDescElement(DOM::RustMadePrefix);
-    virtual CSS::ElementBoxKind box_kind() const override;
+    explicit SVGDescElement(DOM::RustMadePrefix prefix)
+        : SVGElement(prefix)
+    {
+    }
 };
 
 }

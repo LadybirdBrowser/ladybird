@@ -18,8 +18,6 @@ class WEB_API HTMLFrameElement final : public NavigableContainer {
 public:
     virtual ~HTMLFrameElement() override;
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
 private:
     explicit HTMLFrameElement(DOM::RustMadePrefix);
 

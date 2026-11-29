@@ -6,7 +6,6 @@
 
 #include <AK/CharacterTypes.h>
 #include <LibGfx/Color.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
@@ -28,11 +27,6 @@ HTMLFrameSetElement::HTMLFrameSetElement(DOM::RustMadePrefix prefix)
 }
 
 HTMLFrameSetElement::~HTMLFrameSetElement() = default;
-
-CSS::ElementBoxKind HTMLFrameSetElement::box_kind() const
-{
-    return CSS::ElementBoxKind::FrameSet;
-}
 
 using Dimension = CSS::StyleEngineFFI::FfiFrameSetDimension;
 using DimensionUnit = CSS::StyleEngineFFI::FfiFrameSetDimensionUnit;

@@ -23,6 +23,7 @@
 #include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CountersSet.h>
+#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
@@ -3450,6 +3451,11 @@ public:
             hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
     }
 
+    static u8 box_kind(Node* element)
+    {
+        return to_underlying(as<Element>(*element).box_kind());
+    }
+
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
     {
         auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
@@ -3518,6 +3524,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .apply_presentational_hints = RustDOMHooks::apply_presentational_hints,
         .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     },
+    .box_kind = RustDOMHooks::box_kind,
 };
 
 static struct RustDOMHooksRegistration {

@@ -14,7 +14,6 @@
 #include <LibJS/Runtime/Object.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/DOM/Document.h>
@@ -146,11 +145,6 @@ void HTMLVideoElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         if (!old_value.has_value() && value.has_value())
             run_disable_picture_in_picture_steps();
     }
-}
-
-CSS::ElementBoxKind HTMLVideoElement::box_kind() const
-{
-    return CSS::ElementBoxKind::Video;
 }
 
 void HTMLVideoElement::set_intrinsic_video_dimensions(Optional<Gfx::Size<u32>> dimensions)

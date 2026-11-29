@@ -19,8 +19,6 @@ class SVGTextPathElement
     WEB_WRAPPABLE(SVGTextPathElement, SVGTextContentElement);
 
 public:
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     // The `href`/`xlink:href` this element names a shape with, and the parsed `startOffset`, as the element publishes
     // them to layout.
     Optional<Utf16String> href_attribute_value() const;

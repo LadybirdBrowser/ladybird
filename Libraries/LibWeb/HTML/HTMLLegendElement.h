@@ -17,8 +17,6 @@ class HTMLLegendElement final : public HTMLElement {
 public:
     HTMLFormElement* form();
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
 private:
     explicit HTMLLegendElement(DOM::VtableProbe);
     virtual ~HTMLLegendElement() override = default;

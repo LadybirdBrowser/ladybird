@@ -24,8 +24,6 @@ class WEB_API HTMLIFrameElement final
 public:
     virtual ~HTMLIFrameElement() override;
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     // ^EventTarget
     virtual bool is_focusable() const override
     {

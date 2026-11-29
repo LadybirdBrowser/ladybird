@@ -58,6 +58,7 @@ fn mathml_element_is_presentational_hint(element: Element<'_>, name: Utf16String
 pub(crate) const MATHML_ELEMENT: ElementSteps = ElementSteps {
     is_presentational_hint: Some(mathml_element_is_presentational_hint),
     presentational_hints: Some(mathml_element_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 /// The value of the attribute `name` of `element` as a CSS <length>, where it has one that is valid and not a
@@ -172,6 +173,7 @@ pub(crate) const MI: ElementSteps = ElementSteps {
         mathml_element_is_presentational_hint(element, name) || units_equal_ascii(name, "mathvariant")
     }),
     presentational_hints: Some(mi_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn mi_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -194,6 +196,7 @@ pub(crate) const MSPACE: ElementSteps = ElementSteps {
                 .any(|candidate| units_equal_ascii(name, candidate))
     }),
     presentational_hints: Some(mspace_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn mspace_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {

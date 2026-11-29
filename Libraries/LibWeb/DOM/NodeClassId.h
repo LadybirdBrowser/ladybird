@@ -40,10 +40,10 @@ constexpr bool node_class_id_is_a(NodeClassId id)
 
 // The RustFFI::NODE_CLASS_HAS_* bits of each class of nodes, by class id, which say which steps the class has. See
 // DOM/NodeClassSteps.cpp.
-extern "C" WEB_API Array<u8, node_class_id_count> const ladybird_dom_node_class_steps;
+extern "C" WEB_API Array<u16, node_class_id_count> const ladybird_dom_node_class_steps;
 
 // The RustFFI::NODE_CLASS_HAS_* bits of the class whose id is `id`.
-inline u8 node_class_steps(NodeClassId id)
+inline u16 node_class_steps(NodeClassId id)
 {
     return ladybird_dom_node_class_steps.data()[to_underlying(id)];
 }
