@@ -9,7 +9,6 @@
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
 namespace Web::DOM {
 
@@ -48,53 +47,23 @@ Element const* Attr::owner_element() const
     return m_attr_core.owner_element.ptr();
 }
 
+// https://dom.spec.whatwg.org/#concept-attribute-value
 Utf16String Attr::value() const
 {
-    if (!owner_element())
-        return m_attr_core.value;
+    // NB: libweb_rust reads it from the element's attribute list while the Attr node has an element, see
+    //     Rust/src/dom/attr.rs.
     return Utf16String::adopt_raw(RustFFI::rust_dom_attr_value(this));
 }
 
 // https://dom.spec.whatwg.org/#set-an-existing-attribute-value
 WebIDL::ExceptionOr<void> Attr::set_value(Utf16String value)
 {
-    // 1. If attribute’s element is null, then set attribute’s value to value and return.
-    if (!owner_element()) {
-        m_attr_core.value = move(value);
-        return {};
-    }
-
-    // 2. Let element be attribute’s element.
-    auto const& element = *owner_element();
-
-    // 3. Let verifiedValue be the result of calling get Trusted Types-compliant attribute value with
-    //    attribute’s local name, attribute’s namespace, element, and value.
-    auto verified_value = TRY(TrustedTypes::get_trusted_types_compliant_attribute_value(
-        local_name(),
-        namespace_uri(),
-        element,
-        value));
-
-    // 4. If attribute’s element is null, then set attribute’s value to verifiedValue, and return.
-    if (!owner_element()) {
-        m_attr_core.value = move(verified_value);
-        return {};
-    }
-
-    // 5. Change attribute to verifiedValue.
-    change_attribute(move(verified_value));
-
+    // NB: libweb_rust runs the steps, see Rust/src/dom/attr.rs, and calls RustAttributeHooks for the Trusted Types
+    //     steps, which can throw.
+    TrustedTypesScope scope;
+    if (!RustFFI::rust_dom_set_an_existing_attribute_value(this, move(value).into_raw(), &scope))
+        return scope.exception.release_value();
     return {};
-}
-
-// https://dom.spec.whatwg.org/#concept-element-attributes-change
-void Attr::change_attribute(Utf16String value)
-{
-    if (auto* element = owner_element()) {
-        element->change_attribute_value(*this, move(value));
-        return;
-    }
-    m_attr_core.value = move(value);
 }
 
 }

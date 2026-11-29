@@ -428,6 +428,18 @@ void RustAttributeHooks::synchronize_style_attribute(Node* node)
     static_cast<Element&>(*node).synchronize_style_attribute();
 }
 
+bool RustAttributeHooks::trusted_types_compliant_attribute_value(TrustedTypesScope* scope, Node* node, QualifiedName::Impl* name_parts, size_t value, size_t* verified_value)
+{
+    QualifiedName name { *name_parts };
+    auto result = TrustedTypes::get_trusted_types_compliant_attribute_value(name.local_name(), name.namespace_(), static_cast<Element&>(*node), Utf16String::from_raw(value));
+    if (result.is_error()) {
+        scope->exception = result.release_error();
+        return false;
+    }
+    *verified_value = result.release_value().into_raw();
+    return true;
+}
+
 // https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
 Optional<size_t> Element::find_attribute_index(Utf16FlyString const& qualified_name) const
 {
@@ -861,7 +873,7 @@ GC::Ptr<Attr> Element::get_attribute_node(Utf16FlyString const& name) const
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given qualifiedName and this.
     if (!find_attribute_index(name).has_value())
         return {};
-    return const_cast<Element&>(*this).attributes()->get_attribute(name);
+    return const_cast<Element&>(*this).attributes()->get_named_item(name);
 }
 
 // https://dom.spec.whatwg.org/#dom-element-getattributenodens
@@ -870,7 +882,7 @@ GC::Ptr<Attr> Element::get_attribute_node_ns(Optional<Utf16FlyString> const& nam
     // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given namespace, localName, and this.
     if (!find_attribute_index_ns(namespace_, name).has_value())
         return {};
-    return const_cast<Element&>(*this).attributes()->get_attribute_ns(namespace_, name);
+    return const_cast<Element&>(*this).attributes()->get_named_item_ns(namespace_, name);
 }
 
 // https://dom.spec.whatwg.org/#validate-and-extract
@@ -911,23 +923,9 @@ void Element::set_attribute_ns(QualifiedName const& qualified_name, Utf16String 
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-append
-void Element::append_attribute(Attr& attribute)
-{
-    attributes()->append_attribute(GC::Ref { attribute });
-}
-
-// https://dom.spec.whatwg.org/#concept-element-attributes-append
 void Element::append_attribute(QualifiedName name, Utf16String value)
 {
     RustFFI::rust_dom_append_an_attribute(this, const_cast<QualifiedName::Impl*>(name.identity()), move(value).into_raw());
-}
-
-// https://dom.spec.whatwg.org/#concept-element-attributes-change
-void Element::change_attribute_value(GC::Ref<Attr> attribute_node, Utf16String value)
-{
-    auto index = find_attribute_index_ns(attribute_node->namespace_uri(), attribute_node->local_name());
-    VERIFY(index.has_value());
-    RustFFI::rust_dom_change_an_attribute(this, *index, move(value).into_raw());
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-set-value
@@ -945,14 +943,14 @@ void Element::set_attribute_value(Utf16FlyString const& local_name, Utf16String 
 WebIDL::ExceptionOr<GC::Ptr<Attr>> Element::set_attribute_node(Attr& attr)
 {
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an attribute given attr and this.
-    return attributes()->set_attribute(GC::Ref { attr });
+    return attributes()->set_named_item(attr);
 }
 
 // https://dom.spec.whatwg.org/#dom-element-setattributenodens
 WebIDL::ExceptionOr<GC::Ptr<Attr>> Element::set_attribute_node_ns(Attr& attr)
 {
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an attribute given attr and this.
-    return attributes()->set_attribute(GC::Ref { attr });
+    return attributes()->set_named_item(attr);
 }
 
 // https://dom.spec.whatwg.org/#dom-element-removeattribute

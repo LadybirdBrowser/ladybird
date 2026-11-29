@@ -132,7 +132,7 @@ impl LookupName {
 /// Whether the element is in the HTML namespace and its node document is an HTML document, where a qualified name to
 /// look an attribute up by is first put in ASCII lowercase.
 #[inline(always)]
-fn lowercases_qualified_names(element: NodeRef) -> bool {
+pub(super) fn lowercases_qualified_names(element: NodeRef) -> bool {
     if element.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0 {
         return false;
     }
@@ -170,7 +170,7 @@ fn find_by_qualified_name(main_thread: &mut MainThread<'_>, element: NodeRef, na
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
 #[inline(always)]
-fn get_an_attribute_by_name(
+pub(super) fn get_an_attribute_by_name(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,
@@ -186,7 +186,7 @@ fn get_an_attribute_by_name(
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
 /// The namespace and the local name are interned strings.
 #[inline(always)]
-fn get_an_attribute_by_namespace_and_local_name(
+pub(super) fn get_an_attribute_by_namespace_and_local_name(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     namespace: Option<BorrowedString>,
@@ -215,7 +215,12 @@ fn get_an_attribute_by_namespace_and_local_name(
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change
-fn change_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize, value: ak::Utf16String) {
+pub(super) fn change_an_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    index: usize,
+    value: ak::Utf16String,
+) {
     let core = element.element_core().expect("only an element has attributes");
     let new_value = value.clone();
 
@@ -338,7 +343,7 @@ pub(super) fn append_to_attribute_list(element: NodeRef, name: NonNull<Qualified
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove
-fn remove_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) {
+pub(super) fn remove_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) {
     // 1. Let element be attribute's element.
     let core = element.element_core().expect("only an element has attributes");
 
@@ -868,25 +873,6 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
     };
 
     // 3. Change attribute to value.
-    change_an_attribute(&mut main_thread, element, index, value);
-}
-
-/// "Change an attribute", for the attribute at `index` in the element's attribute list, to the value whose reference
-/// passes to the call.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-change
-///
-/// # Safety
-///
-/// The element must be live and have an attribute at `index`, `value` must be a reference to a string, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_change_an_attribute(element: &NodeCell, index: usize, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     change_an_attribute(&mut main_thread, element, index, value);
 }
 
