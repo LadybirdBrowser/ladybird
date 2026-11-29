@@ -11,32 +11,28 @@
 #include <LibGfx/Rect.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 
-[ExistingCpp]
 enum Compositing::WindowResizingInProgress : u8 {
     No,
     Yes,
 }
 
-[ExistingCpp]
 enum Compositing::ContextVisibility : u8 {
     Visible,
     Hidden,
 }
 
-[ExistingCpp]
 enum Compositing::RenderingOpportunityFrameTime : u8 {
     DisplayTick,
     BetweenDisplayTicks,
 }
 
-[ExistingCpp]
 enum Compositing::RemoteLayerHostKind : u8 {
     None,
     CoreAnimationContext,
     Win32ChildWindow,
 }
 
-[ExistingCpp]
+[Equatable]
 struct Compositing::RemoteLayerHostHandle {
     Compositing::RemoteLayerHostKind kind;
     u64 id;
@@ -55,13 +51,17 @@ enum Compositing::AsyncScrollOperationTracking : u8 {
     Yes,
 }
 
-[ExistingCpp]
+// When the compositor routes a wheel event that WebContent's main thread passes on to it, which it names the gesture of
+// either way: before the page dispatches the event, as it routes the UI's wheel events, or only once the page lets the
+// event through with the scrollers around its target. The main thread asks for the latter while the compositor's
+// display list misses changes to the scrollers.
 enum Compositing::WheelEventRouting : u8 {
     BeforeDispatch,
     AfterDispatch,
 }
 
-[ExistingCpp]
+// Blocking wheel event listeners hold a wheel step back from the compositor until the page has dispatched it. A step
+// that the page dispatched and did not cancel has nothing left to wait for.
 enum Compositing::WheelStepDispatch : u8 {
     NotYetDispatched,
     DispatchedAndNotCanceled,
@@ -79,7 +79,8 @@ enum Compositing::WebGL::WebGLVersion : u8 {
     WebGL2,
 }
 
-[ExistingCpp]
+// Published with a display list or an incremental scroll-state snapshot. An absent target keeps keyboard default
+// actions on WebContent. The epoch also binds incremental updates to the tree whose target they describe.
 struct Compositing::KeyboardScrollState {
     u64 generation;
     Optional<Web::AsyncScrollNodeStableID> target;
@@ -120,7 +121,11 @@ struct Compositing::SnapDestination {
     Compositing::SnappedAreas snapped_areas;
 }
 
-[ExistingCpp]
+// A scroll the compositor started for user input of its own: the main thread registers it as a user scroll in
+// flight. A scroll started for a step of a gesture is owed the scrollend event by that gesture, which continues
+// from the offset its steps have asked for; a scroll started for the end of a gesture settles the gesture. The
+// selection of a scroll that snapped along no axis carries only the destination. Repeated reports for the same
+// operation update its accumulated input without starting another animation.
 struct Compositing::StartedUserScroll {
     Web::AsyncScrollNodeStableID stable_node_id;
     u64 operation_id;
@@ -133,25 +138,30 @@ struct Compositing::StartedUserScroll {
     Optional<Compositing::ScrollAnimationKind> animation_kind;
 }
 
-[ExistingCpp]
+// A scroll request the compositor applied, which it tells the main thread of whether or not the box is there.
 struct Compositing::AppliedScrollRequest {
     Web::AsyncScrollNodeStableID stable_node_id;
     u64 request_id;
     bool moved_the_box;
 }
 
-[ExistingCpp, RustDerive=Default]
+[RustDerive=Default]
 struct Compositing::PendingAsyncScrollUpdates {
     Optional<Web::UniqueNodeID> document_id;
+    // The publication these updates were handed out in, per context and increasing.
     u64 sequence;
     Vector<Compositing::AsyncScrollOffset> scroll_offsets;
     Vector<u64> completed_operation_ids;
     Vector<u64> operation_ids_taken_over_by_user_input;
     Vector<Compositing::StartedUserScroll> started_user_scrolls;
     Vector<Compositing::AppliedScrollRequest> applied_scroll_requests;
+    // The boxes whose gesture held input of the compositor's own keeps going, and those whose gesture ended since the
+    // previous updates, which may never have been published as going on.
     Vector<Web::AsyncScrollNodeStableID> boxes_in_user_scroll_gesture;
     Vector<Web::AsyncScrollNodeStableID> boxes_whose_user_scroll_gesture_ended;
     Optional<Web::AsyncScrollNodeStableID> wheel_latched_scroller;
+    // How many times the compositor had scrolled any box of the context for user input of its own when it published
+    // these.
     u64 context_user_input_scroll_count;
 }
 
@@ -188,66 +198,77 @@ struct Compositing::ScrollRequest {
     bool takes_over_from_momentum;
 }
 
-[ExistingCpp, RustDerive=Default]
+// What the compositor did with a wheel event that WebContent's main thread passed on to it, as the compositor does with
+// the UI's wheel events before the main thread gets them.
+[RustDerive=Default]
 struct Compositing::WheelEventAnswer {
     bool performed_default_action;
     Optional<Web::WheelGestureMark> wheel_gesture_mark;
+    // The operation the event started, whose end the scroll updates of the context report.
     Optional<u64> operation_id;
     Optional<Web::CompositorContextId> operation_context_id;
+    // Why the compositor took or turned away the event, and the scroller it routed the event to.
     Optional<Web::InputRoutingDecision> routing_decision;
     Optional<Web::AsyncScrollNodeStableID> routed_scroller;
 }
 
-[ExistingCpp]
+// A step of a wheel gesture that WebContent's page dispatched and did not cancel, which the compositor scrolls by.
 struct Compositing::WheelStepLetThrough {
     Web::UniqueNodeID document_id;
     Web::WheelGestureMark wheel_gesture_mark;
+    // In the device pixels of the viewport of the context the step is let through in.
     Gfx::FloatPoint position;
+    // In CSS pixels, with the axes already swapped for Shift.
     Gfx::FloatPoint delta_in_css_pixels;
     Web::WheelDeltaPrecision wheel_delta_precision;
     Web::ScrollGesturePhase scroll_gesture_phase;
+    // The scroll containers around the target of the step, innermost first, ending at the viewport.
     Vector<Web::AsyncScrollNodeStableID> scroll_chain;
 }
 
-[ExistingCpp]
 enum Compositing::VisualContextNodeKind : u8 {
     Spatial,
     Effect,
 }
 
-[ExistingCpp, RustDerive=Eq]
+// A node of the visual context tree that the name of a layer mentions, with the element whose box owns it. The
+// compositor names the node, and the view asks the page for the element.
+[Equatable, RustDerive=Eq]
 struct Compositing::CompositorLayerNodeDescription {
     Compositing::VisualContextNodeKind kind;
     u32 index;
     String element;
 }
 
-[ExistingCpp, RustDerive=Eq+Default]
+[Equatable, RustDerive=Eq+Default]
 struct Compositing::CompositorLayerDescription {
     u64 id;
     String name;
     String details;
     u32 rgb_of_outline;
     bool hidden;
+    // In the device pixels of the viewport: what of the layer's outline the frame shows.
     Gfx::IntRect visible_rect_in_viewport;
     Vector<Compositing::CompositorLayerNodeDescription> nodes;
     u64 tiles_rastered_since_reset;
     String raster_causes_since_reset;
 }
 
-[ExistingCpp, RustDerive=Eq+Default]
+[Equatable, RustDerive=Eq+Default]
 struct Compositing::CompositorTileHighlightDescription {
     String raster_cause;
     u32 rgb;
 }
 
-[ExistingCpp, RustDerive=Eq+Default]
+[Equatable, RustDerive=Eq+Default]
 struct Compositing::CompositorLayersDescription {
+    // From the base layer up.
     Vector<Compositing::CompositorLayerDescription> layers;
     Vector<String> notes;
     String summary_of_last_frame;
     Vector<Compositing::CompositorTileHighlightDescription> tile_highlights;
     String summary_since_reset;
+    // The tree whose nodes the layers name, which the page names the elements of only while it holds the same tree.
     u64 visual_context_tree_structural_epoch;
 }
 

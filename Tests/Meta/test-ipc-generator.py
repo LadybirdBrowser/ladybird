@@ -468,6 +468,26 @@ pub struct Test_Record {
                 generate_rust(f"struct Test::Text {{ [MaxBytes=4] {cpp_type} text; }}"),
             )
 
+    def test_equatable_structs_compare_field_by_field(self) -> None:
+        header, _ = generate_files("[Equatable] struct Test::Pair { u32 first; String second; }")
+        self.assertIn(
+            """\
+struct Pair {
+    u32 first {};
+    String second {};
+
+    bool operator==(Pair const&) const = default;
+};
+""",
+            header,
+        )
+        for declaration in [
+            "[ExistingCpp, Equatable] struct Test::Pair { u32 first; }",
+            "[Equatable] enum Test::Shape : u8 { Circle }",
+        ]:
+            with self.assertRaisesRegex(RuntimeError, "Only a struct defined here can be equatable"):
+                generate_files(declaration)
+
     def test_definitions_include_the_ak_types_their_fields_hold(self) -> None:
         header, _ = generate_files("struct Test::Map { HashMap<u32, Optional<String>> entries; IPC::File file; }")
         for name in ["HashMap", "Optional", "String"]:
