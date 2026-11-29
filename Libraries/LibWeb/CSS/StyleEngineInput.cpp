@@ -1113,7 +1113,9 @@ CSS::ElementBoxKind box_kind_for_layout(DOM::Element const& element)
     //     will not be rendered.
     if (auto const* svg_graphics_element = as_if<SVG::SVGGraphicsElement>(element); svg_graphics_element && !svg_graphics_element->conditional_processing_attributes_evaluate_to_true())
         return CSS::ElementBoxKind::NoBox;
-    return element.box_kind();
+    if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
+        return CSS::ElementBoxKind::NoBox;
+    return static_cast<CSS::ElementBoxKind>(DOM::RustFFI::rust_dom_element_box_kind(&element));
 }
 
 void record_waiting_children_may_be_revealed(DOM::Element& element)

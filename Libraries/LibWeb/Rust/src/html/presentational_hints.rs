@@ -184,6 +184,7 @@ fn is_one_of(name: Utf16StringUnits<'_>, names: &[&str]) -> bool {
 pub(crate) const BR: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "clear")),
     presentational_hints: Some(br_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn br_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -206,6 +207,7 @@ fn br_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
 pub(crate) const DIV: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "align")),
     presentational_hints: Some(div_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 // https://html.spec.whatwg.org/multipage/rendering.html#flow-content-3
@@ -228,6 +230,7 @@ fn div_presentational_hints(element: Element<'_>, hints: &mut PresentationalHint
 pub(crate) const FONT: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| is_one_of(name, &["color", "face", "size"])),
     presentational_hints: Some(font_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn font_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -339,6 +342,7 @@ fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
 pub(crate) const HR: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| is_one_of(name, &["align", "color", "noshade", "width", "size"])),
     presentational_hints: Some(hr_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -427,6 +431,7 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
 pub(crate) const HEADING: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "align")),
     presentational_hints: Some(heading_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
@@ -449,6 +454,7 @@ fn heading_presentational_hints(element: Element<'_>, hints: &mut Presentational
 pub(crate) const MARQUEE: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| is_one_of(name, &["bgcolor", "height", "hspace", "vspace", "width"])),
     presentational_hints: Some(marquee_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn marquee_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -484,6 +490,7 @@ fn marquee_presentational_hints(element: Element<'_>, hints: &mut Presentational
 pub(crate) const OLIST: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| is_one_of(name, &["type", "start", "reversed"])),
     presentational_hints: Some(olist_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -535,6 +542,7 @@ fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
 pub(crate) const PARAGRAPH: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "align")),
     presentational_hints: Some(paragraph_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
@@ -557,6 +565,7 @@ fn paragraph_presentational_hints(element: Element<'_>, hints: &mut Presentation
 pub(crate) const PRE: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "wrap")),
     presentational_hints: Some(pre_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn pre_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -570,6 +579,7 @@ fn pre_presentational_hints(element: Element<'_>, hints: &mut PresentationalHint
 pub(crate) const TABLE_CAPTION: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "align")),
     presentational_hints: Some(table_caption_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
@@ -587,6 +597,7 @@ fn table_caption_presentational_hints(element: Element<'_>, hints: &mut Presenta
 pub(crate) const TABLE_COL: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "width")),
     presentational_hints: Some(table_col_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn table_col_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
@@ -603,6 +614,7 @@ fn table_col_presentational_hints(element: Element<'_>, hints: &mut Presentation
 pub(crate) const ULIST: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| units_equal_ascii(name, "type")),
     presentational_hints: Some(ulist_presentational_hints),
+    ..ElementSteps::NONE
 };
 
 fn ulist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {

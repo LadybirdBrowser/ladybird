@@ -20,12 +20,15 @@ use smallvec::SmallVec;
 use super::element::Element;
 use super::hooks;
 use super::node::NodeCell;
+use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
 use super::strings::BorrowedString;
+use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
+use crate::html::box_kinds;
 use crate::html::presentational_hints as html;
 use crate::mathml::presentational_hints as mathml;
 
@@ -37,11 +40,23 @@ pub(crate) type IsPresentationalHintStep = fn(Element<'_>, Utf16StringUnits<'_>)
 /// Appends the presentational hints of the attributes of an element.
 pub(crate) type PresentationalHintsStep = fn(Element<'_>, &mut PresentationalHints);
 
+/// Which principal box an element of a class asks for, before its computed style has a say.
+#[derive(Clone, Copy)]
+pub(crate) enum BoxKindStep {
+    /// Every element of the class asks for this box.
+    Is(ElementBoxKind),
+    /// The function works out the box from the element.
+    Of(fn(Element<'_>) -> ElementBoxKind),
+}
+
 /// The steps that Rust runs for a class of elements.
 #[derive(Clone, Copy)]
 pub(crate) struct ElementSteps {
     pub(crate) is_presentational_hint: Option<IsPresentationalHintStep>,
     pub(crate) presentational_hints: Option<PresentationalHintsStep>,
+    /// The box an element of a class that Rust has none for asks for is the one its C++ class works out, or else the
+    /// one its computed display decides.
+    pub(crate) box_kind: Option<BoxKindStep>,
 }
 
 impl ElementSteps {
@@ -49,27 +64,124 @@ impl ElementSteps {
     pub(crate) const NONE: Self = Self {
         is_presentational_hint: None,
         presentational_hints: None,
+        box_kind: None,
     };
+
+    /// The steps of a class whose elements all ask for the box `box_kind`, and for which Rust runs no other step.
+    const fn box_kind(box_kind: ElementBoxKind) -> Self {
+        Self::NONE.with_box_kind(BoxKindStep::Is(box_kind))
+    }
+
+    /// These steps, with `box_kind` as the box kind step.
+    const fn with_box_kind(self, box_kind: BoxKindStep) -> Self {
+        Self {
+            box_kind: Some(box_kind),
+            ..self
+        }
+    }
 }
 
 /// The classes that list steps of their own, in the order of their ids, which puts each class after those it derives
 /// from.
+///
+/// NB: A class whose C++ class works out the box its elements ask for is listed without Rust steps where it would take
+///     those of the class it derives from.
 const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
-    (NodeClassId::HTMLBRElement, html::BR),
+    (
+        NodeClassId::HTMLElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(box_kinds::html_element)),
+    ),
+    (
+        NodeClassId::HTMLBRElement,
+        html::BR.with_box_kind(BoxKindStep::Is(ElementBoxKind::Break)),
+    ),
+    (
+        NodeClassId::HTMLCanvasElement,
+        ElementSteps::box_kind(ElementBoxKind::Canvas),
+    ),
     (NodeClassId::HTMLDivElement, html::DIV),
+    (
+        NodeClassId::HTMLFieldSetElement,
+        ElementSteps::box_kind(ElementBoxKind::FieldSet),
+    ),
     (NodeClassId::HTMLFontElement, html::FONT),
+    (
+        NodeClassId::HTMLFrameSetElement,
+        ElementSteps::box_kind(ElementBoxKind::FrameSet),
+    ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
+    (NodeClassId::HTMLImageElement, ElementSteps::NONE),
+    (NodeClassId::HTMLInputElement, ElementSteps::NONE),
+    (
+        NodeClassId::HTMLLegendElement,
+        ElementSteps::box_kind(ElementBoxKind::Legend),
+    ),
     (NodeClassId::HTMLMarqueeElement, html::MARQUEE),
+    (
+        NodeClassId::HTMLAudioElement,
+        ElementSteps::box_kind(ElementBoxKind::Audio),
+    ),
+    (
+        NodeClassId::HTMLVideoElement,
+        ElementSteps::box_kind(ElementBoxKind::Video),
+    ),
     (NodeClassId::HTMLOListElement, html::OLIST),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
     (NodeClassId::HTMLTableColElement, html::TABLE_COL),
+    (
+        NodeClassId::HTMLTextAreaElement,
+        ElementSteps::box_kind(ElementBoxKind::TextArea),
+    ),
     (NodeClassId::HTMLUListElement, html::ULIST),
+    (NodeClassId::NavigableContainer, ElementSteps::NONE),
+    (
+        NodeClassId::HTMLFrameElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(box_kinds::frame)),
+    ),
+    (
+        NodeClassId::HTMLIFrameElement,
+        ElementSteps::box_kind(ElementBoxKind::NavigableContainerViewport),
+    ),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (NodeClassId::MathMLMiElement, mathml::MI),
     (NodeClassId::MathMLMspaceElement, mathml::MSPACE),
+    (NodeClassId::SVGElement, ElementSteps::box_kind(ElementBoxKind::NoBox)),
+    (NodeClassId::SVGAElement, ElementSteps::NONE),
+    (NodeClassId::SVGForeignObjectElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGGElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
+    ),
+    (
+        NodeClassId::SVGGeometryElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgGeometry),
+    ),
+    (
+        NodeClassId::SVGImageElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgImage),
+    ),
+    (
+        NodeClassId::SVGSVGElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgSvg),
+    ),
+    (
+        NodeClassId::SVGSwitchElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
+    ),
+    (NodeClassId::SVGSymbolElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGTextPathElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgTextPath),
+    ),
+    (NodeClassId::SVGTSpanElement, ElementSteps::NONE),
+    (NodeClassId::SVGTextElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGUseElement,
+        ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
+    ),
 ];
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
@@ -107,6 +219,12 @@ pub(super) fn verify_steps_are_not_in_cxx_too() {
             assert!(
                 class.steps() & NODE_CLASS_HAS_PRESENTATIONAL_HINTS == 0,
                 "a class whose presentational hints are in Rust has them in C++ too"
+            );
+        }
+        if steps.box_kind.is_some() {
+            assert!(
+                class.steps() & NODE_CLASS_HAS_BOX_KIND == 0,
+                "a class whose box kind is in Rust has it in C++ too"
             );
         }
     }
@@ -237,4 +355,30 @@ pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &
     if class.steps() & NODE_CLASS_HAS_PRESENTATIONAL_HINTS != 0 {
         hooks::apply_presentational_hints(&mut main_thread, element, hints);
     }
+}
+
+/// Which principal box `element` asks for, before its computed style has a say, as a CSS::ElementBoxKind.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let class = element.class_id();
+    let box_kind = match element_steps(class).box_kind {
+        Some(BoxKindStep::Is(box_kind)) => box_kind,
+        Some(BoxKindStep::Of(box_kind)) => box_kind(
+            element
+                .read(&main_thread)
+                .as_element()
+                .expect("only an element asks for a box"),
+        ),
+        None if class.steps() & NODE_CLASS_HAS_BOX_KIND != 0 => return hooks::box_kind(&mut main_thread, element),
+        None => ElementBoxKind::FromDisplay,
+    };
+    box_kind as u8
 }

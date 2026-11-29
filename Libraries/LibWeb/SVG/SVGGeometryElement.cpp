@@ -8,7 +8,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/DOMPointReadOnly.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -33,11 +32,6 @@ void SVGGeometryElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_path_length);
-}
-
-CSS::ElementBoxKind SVGGeometryElement::box_kind() const
-{
-    return CSS::ElementBoxKind::SvgGeometry;
 }
 
 // The style of an element outside the document, where no rule reaches it: the style engine cascades its own

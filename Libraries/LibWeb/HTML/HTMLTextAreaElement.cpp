@@ -11,7 +11,6 @@
 #include <AK/Utf16View.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
@@ -674,11 +673,6 @@ Optional<Utf16String> HTMLTextAreaElement::placeholder_value() const
     if (!has_attribute(HTML::AttributeNames::placeholder))
         return {};
     return get_attribute_value(HTML::AttributeNames::placeholder);
-}
-
-CSS::ElementBoxKind HTMLTextAreaElement::box_kind() const
-{
-    return CSS::ElementBoxKind::TextArea;
 }
 
 }

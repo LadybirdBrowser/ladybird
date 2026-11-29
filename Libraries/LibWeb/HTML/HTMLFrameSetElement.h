@@ -20,8 +20,6 @@ class HTMLFrameSetElement final
 public:
     virtual ~HTMLFrameSetElement() override;
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     // Gives the style engine what layout and painting need from this element's attributes and children.
     void publish_layout_data() const;
     void layout_data_changed();

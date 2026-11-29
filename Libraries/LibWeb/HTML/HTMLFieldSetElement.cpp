@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -105,11 +104,6 @@ GC::Ptr<DOM::HTMLCollection> const& HTMLFieldSetElement::elements()
         m_elements = DOM::HTMLCollection::create(*this, DOM::HTMLCollection::Scope::Descendants, filter, DOM::HTMLCollection::AttributeInvalidationType::FormControls, nullptr, DOM::HTMLCollection::Kind::FormControls);
     }
     return m_elements;
-}
-
-CSS::ElementBoxKind HTMLFieldSetElement::box_kind() const
-{
-    return CSS::ElementBoxKind::FieldSet;
 }
 
 }

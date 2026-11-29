@@ -15,7 +15,6 @@
 #include <LibWeb/Bindings/WebGLRenderingContextBase.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
@@ -384,11 +383,6 @@ void HTMLCanvasElement::attribute_changed(Utf16FlyString const& local_name, Opti
         reset_context_to_default_state();
         set_needs_layout_update(DOM::SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange);
     }
-}
-
-CSS::ElementBoxKind HTMLCanvasElement::box_kind() const
-{
-    return CSS::ElementBoxKind::Canvas;
 }
 
 HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_2d_context(CanvasRenderingContext2DSettings context_attributes)

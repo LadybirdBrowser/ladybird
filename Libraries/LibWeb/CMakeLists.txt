@@ -722,7 +722,6 @@ set(SOURCES
     SVG/SVGComponentTransferFunctionElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGDefsElement.cpp
-    SVG/SVGDescElement.cpp
     SVG/SVGElement.cpp
     SVG/SVGEllipseElement.cpp
     SVG/SVGFEBlendElement.cpp
@@ -753,7 +752,6 @@ set(SOURCES
     SVG/SVGFilterPrimitiveStandardAttributes.cpp
     SVG/SVGFitToViewBox.cpp
     SVG/SVGForeignObjectElement.cpp
-    SVG/SVGGElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGGradientElement.cpp
     SVG/SVGGraphicsElement.cpp
@@ -766,7 +764,6 @@ set(SOURCES
     SVG/SVGList.cpp
     SVG/SVGMarkerElement.cpp
     SVG/SVGMaskElement.cpp
-    SVG/SVGMetadataElement.cpp
     SVG/SVGMPathElement.cpp
     SVG/SVGNumber.cpp
     SVG/SVGNumberList.cpp

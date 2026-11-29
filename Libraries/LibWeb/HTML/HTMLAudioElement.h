@@ -20,7 +20,6 @@ public:
 
 private:
     explicit HTMLAudioElement(DOM::RustMadePrefix);
-    virtual CSS::ElementBoxKind box_kind() const override;
 };
 
 }

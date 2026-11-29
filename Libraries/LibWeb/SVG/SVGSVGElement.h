@@ -28,8 +28,6 @@ class SVGSVGElement final : public SVGGraphicsElement
     WEB_WRAPPABLE(SVGSVGElement, SVGGraphicsElement);
 
 public:
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     virtual Optional<ViewBox> active_view_box() const override;
     virtual SVGFitToViewBox const* fit_to_view_box() const override { return this; }
 

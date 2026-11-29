@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/HTMLAudioElement.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/HTML/HTMLAudioElement.h>
 #include <LibWeb/HTML/Window.h>
@@ -19,11 +18,6 @@ HTMLAudioElement::HTMLAudioElement(DOM::RustMadePrefix prefix)
 }
 
 HTMLAudioElement::~HTMLAudioElement() = default;
-
-CSS::ElementBoxKind HTMLAudioElement::box_kind() const
-{
-    return CSS::ElementBoxKind::Audio;
-}
 
 bool HTMLAudioElement::should_paint() const
 {

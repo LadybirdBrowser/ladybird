@@ -691,9 +691,6 @@ public:
     // The same, with the compositor's animations sampled at the time, as the screen shows them then.
     [[nodiscard]] CSSPixelRect bounding_client_rect_assuming_layout_clean(Layout::BegunRead const& read, MonotonicTime visual_animation_sample_time) const;
 
-    // Which principal box this element asks for, before its computed style has a say.
-    virtual CSS::ElementBoxKind box_kind() const;
-
     virtual void did_receive_focus() { }
     virtual void did_lose_focus() { }
     bool should_indicate_focus() const;
@@ -944,6 +941,9 @@ protected:
     // attribute_is_presentational_hint() and append_presentational_hints() run.
     virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const { }
+    // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
+    // say, see Rust/src/dom/element_steps.rs, which CSS::box_kind_for_layout() asks.
+    virtual CSS::ElementBoxKind box_kind() const;
 
     explicit Element(VtableProbe);
     explicit Element(RustMadePrefix);

@@ -409,6 +409,8 @@ pub struct DomHooks {
     pub drop_hook_exception: unsafe extern "C" fn(exception: &mut HookException),
     /// See [`PresentationalHintHooks`].
     pub presentational_hints: PresentationalHintHooks,
+    /// See [`box_kind`].
+    pub box_kind: unsafe extern "C" fn(element: RawNodeRef) -> u8,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1236,4 +1238,14 @@ pub(crate) fn append_presentational_hints(
 ) {
     // SAFETY: The callback is called on the main thread, and the caller passes on the list C++ gave it.
     unsafe { (hooks(main_thread).presentational_hints.append_presentational_hints)(list, ak::Span::new(hints)) }
+}
+
+/// Which principal box `element` asks for, before its computed style has a say, as its C++ class works it out, as a
+/// CSS::ElementBoxKind.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> u8 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).box_kind)(element) }
 }

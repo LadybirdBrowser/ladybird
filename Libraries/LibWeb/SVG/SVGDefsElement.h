@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 
@@ -17,8 +16,6 @@ class SVGDefsElement final : public SVGGraphicsElement {
 
 public:
     virtual ~SVGDefsElement();
-
-    virtual CSS::ElementBoxKind box_kind() const override { return CSS::ElementBoxKind::NoBox; }
 
 private:
     explicit SVGDefsElement(DOM::RustMadePrefix);

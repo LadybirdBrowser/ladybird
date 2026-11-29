@@ -55,7 +55,7 @@ impl NodeClassId {
 
     /// The NODE_CLASS_HAS_* bits of the class, which say which steps it has.
     #[inline(always)]
-    pub fn steps(self) -> u8 {
+    pub fn steps(self) -> u16 {
         ladybird_dom_node_class_steps[self.index()]
     }
 
@@ -84,43 +84,46 @@ impl NodeClassId {
 
 /// Whether the class has insertion steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
-pub const NODE_CLASS_HAS_INSERTION_STEPS: u8 = 1 << 0;
+pub const NODE_CLASS_HAS_INSERTION_STEPS: u16 = 1 << 0;
 /// Whether the class has removing steps of its own, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
-pub const NODE_CLASS_HAS_REMOVING_STEPS: u8 = 1 << 1;
+pub const NODE_CLASS_HAS_REMOVING_STEPS: u16 = 1 << 1;
 /// Whether the class has moving steps of its own, is form-associated, or is a body or frameset element, whose moving
 /// steps DOM::Node runs.
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
-pub const NODE_CLASS_HAS_MOVING_STEPS: u8 = 1 << 2;
+pub const NODE_CLASS_HAS_MOVING_STEPS: u16 = 1 << 2;
 /// Whether the class has post-connection steps, which only a class that overrides post_connection() has.
 /// https://dom.spec.whatwg.org/#concept-node-post-connection-ext
-pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u8 = 1 << 3;
+pub const NODE_CLASS_HAS_POST_CONNECTION_STEPS: u16 = 1 << 3;
 /// Whether the class has attribute change steps beyond those of every element and every HTML element, whose names
 /// attributes.rs knows, or is form-associated.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 4;
+pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 4;
 /// Whether the class overrides has_activation_behavior(), which only then can answer true.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u8 = 1 << 5;
+pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u16 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u8 = 1 << 6;
+pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u16 = 1 << 6;
 /// Whether the C++ class has presentational hints beyond those of every element, which C++ maps as it collects them,
 /// see element_steps.rs.
 /// https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
-pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u8 = 1 << 7;
+pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u16 = 1 << 7;
+/// Whether the C++ class works out the box its elements ask for, which C++ does as layout asks for it, see
+/// element_steps.rs.
+pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
 
 #[cfg(not(test))]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 unsafe extern "C" {
     /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, which DOM/NodeClassSteps.cpp defines.
-    safe static ladybird_dom_node_class_steps: [u8; NODE_CLASS_ID_COUNT];
+    safe static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT];
 }
 
 /// The unit tests take an input element to have the steps it has in C++, and every other class to have none.
 #[cfg(test)]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
-static ladybird_dom_node_class_steps: [u8; NODE_CLASS_ID_COUNT] = {
+static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
     let mut steps = [0; NODE_CLASS_ID_COUNT];
     steps[NodeClassId::HTMLInputElement.index()] = NODE_CLASS_HAS_INSERTION_STEPS
         | NODE_CLASS_HAS_REMOVING_STEPS

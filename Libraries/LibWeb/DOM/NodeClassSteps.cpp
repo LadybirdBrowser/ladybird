@@ -20,7 +20,7 @@ static constexpr bool is_listed_under_its_base()
         return NodeClassTraits<T>::parent == NodeClassTraits<typename T::Base>::id;
 }
 
-static constexpr u8 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | RustFFI::NODE_CLASS_HAS_REMOVING_STEPS
+static constexpr u16 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | RustFFI::NODE_CLASS_HAS_REMOVING_STEPS
     | RustFFI::NODE_CLASS_HAS_MOVING_STEPS | RustFFI::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 
 // NB: Every class DOM/NodeClasses.json lists is checked here, including those no node is ever constructed as, and
@@ -32,9 +32,9 @@ static constexpr u8 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | RustF
 ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
 #undef __ENUMERATE_NODE_CLASS
 
-static consteval Array<u8, node_class_id_count> compute_node_class_steps()
+static consteval Array<u16, node_class_id_count> compute_node_class_steps()
 {
-    Array<u8, node_class_id_count> steps {};
+    Array<u16, node_class_id_count> steps {};
 #define __ENUMERATE_NODE_CLASS(T) \
     steps[to_underlying(NodeClassTraits<T>::id)] = GC::CellConstructionHook<T>::node_class_steps();
     ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
@@ -42,6 +42,6 @@ static consteval Array<u8, node_class_id_count> compute_node_class_steps()
     return steps;
 }
 
-constinit Array<u8, node_class_id_count> const ladybird_dom_node_class_steps = compute_node_class_steps();
+constinit Array<u16, node_class_id_count> const ladybird_dom_node_class_steps = compute_node_class_steps();
 
 }

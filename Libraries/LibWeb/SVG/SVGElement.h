@@ -31,8 +31,6 @@ class WEB_API SVGElement
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 
 public:
-    virtual CSS::ElementBoxKind box_kind() const override;
-
     // ^EventTarget
     virtual bool is_focusable() const override;
 

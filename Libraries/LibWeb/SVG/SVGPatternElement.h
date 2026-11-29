@@ -9,7 +9,6 @@
 #include <AK/IntrusiveList.h>
 #include <LibGC/RootHashTable.h>
 #include <LibGfx/Matrix4x4.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/SVG/AttributeParsing.h>
@@ -71,8 +70,6 @@ public:
     GC::Ptr<SVGPatternElement const> pattern_content_element() const;
 
     void push_paint_server_description(void* sink, Layout::Node const& target_layout_node) const;
-
-    virtual CSS::ElementBoxKind box_kind() const override { return CSS::ElementBoxKind::NoBox; }
 
 protected:
     explicit SVGPatternElement(DOM::RustMadePrefix);

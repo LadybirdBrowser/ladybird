@@ -16,10 +16,11 @@ class SVGGElement final : public SVGGraphicsElement {
 public:
     virtual ~SVGGElement() override = default;
 
-    virtual CSS::ElementBoxKind box_kind() const override;
-
 private:
-    explicit SVGGElement(DOM::RustMadePrefix);
+    explicit SVGGElement(DOM::RustMadePrefix prefix)
+        : SVGGraphicsElement(prefix)
+    {
+    }
 };
 
 }

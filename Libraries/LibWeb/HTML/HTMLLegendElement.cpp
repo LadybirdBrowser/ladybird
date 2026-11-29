@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
 
@@ -27,11 +26,6 @@ HTMLFormElement* HTMLLegendElement::form()
 
     // Otherwise, it must return null.
     return nullptr;
-}
-
-CSS::ElementBoxKind HTMLLegendElement::box_kind() const
-{
-    return CSS::ElementBoxKind::Legend;
 }
 
 static void refresh_disabled_state_of_form_controls_under_disabled_field_set(DOM::Node* node)

@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
@@ -17,11 +16,6 @@ namespace Web::HTML {
 HTMLBRElement::HTMLBRElement(DOM::VtableProbe probe)
     : HTMLElement(probe)
 {
-}
-
-CSS::ElementBoxKind HTMLBRElement::box_kind() const
-{
-    return CSS::ElementBoxKind::Break;
 }
 
 bool HTMLBRElement::represents_empty_line(Layout::BegunRead const& read) const

@@ -94,7 +94,7 @@ fn nearest_html_element_is_inert(node: NodeRef) -> bool {
 /// every HTML element, and those have nothing to do for it, with the nearest HTML element of `old_or_new_parent`
 /// deciding its inertness, besides what the steps would do to the editable flag.
 #[inline(always)]
-fn element_steps_do_nothing(element: NodeRef, old_or_new_parent: NodeRef, class_steps: u8, extra_flags: u8) -> bool {
+fn element_steps_do_nothing(element: NodeRef, old_or_new_parent: NodeRef, class_steps: u16, extra_flags: u8) -> bool {
     let Some(core) = element.element_core() else {
         return false;
     };
