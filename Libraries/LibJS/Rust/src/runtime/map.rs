@@ -466,9 +466,7 @@ define_cell!(
 
 impl ExternalMemorySize for Map {
     fn external_memory_size(&self) -> usize {
-        self.base
-            .external_memory_size()
-            .saturating_add(self.storage.borrow().external_memory_size())
+        self.storage.borrow().external_memory_size()
     }
 }
 

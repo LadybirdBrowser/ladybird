@@ -75,6 +75,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
+use crate::runtime::indexed_properties::IndexedDictionary;
 use crate::runtime::job_callback::{JobCallback, call_job_callback, make_job_callback};
 use crate::runtime::json_object::JsonStringifyCache;
 use crate::runtime::json_text_parser::JsonParseCache;
@@ -82,7 +83,7 @@ use crate::runtime::module::{Module, finish_loading_imported_module};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{FunctionIndexedDictionary, IntrinsicAccessor};
+use crate::runtime::object::IntrinsicAccessor;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
 use crate::runtime::property_key::PropertyKey;
@@ -587,9 +588,9 @@ pub struct Vm {
     native_function_indices: RefCell<HashMap<(usize, u32), u32>>,
     /// The indexed property dictionaries of the ECMAScript function objects that have one. Those objects have no
     /// pointer to their indexed elements (see `EcmascriptFunctionFields`), and hardly any of them has indexed
-    /// properties. The objects trace their dictionaries, which go away with their entries.
+    /// properties. The objects trace their dictionary cells.
     pub(crate) function_indexed_dictionaries:
-        RefCell<HashMap<Gc<Object>, FunctionIndexedDictionary, foldhash::fast::RandomState>>,
+        RefCell<HashMap<Gc<Object>, Gc<IndexedDictionary>, foldhash::fast::RandomState>>,
     roots: RootSet,
 
     pub names: CommonPropertyNames,
@@ -1502,7 +1503,7 @@ impl Vm {
         }
     }
 
-    /// Frees the indexed dictionaries of functions that died in this collection. The map is keyed by the identity of
+    /// Forgets the indexed dictionaries of functions that died in this collection. The map is keyed by the identity of
     /// the functions, which moves do not change, and a collection that moves a function rewrites its key.
     fn remove_dead_functions_from_indexed_dictionaries(&self, sweep: &Sweep<'_>) {
         let mut dictionaries = self.function_indexed_dictionaries.borrow_mut();

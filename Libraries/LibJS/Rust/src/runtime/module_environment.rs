@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
@@ -51,13 +51,7 @@ pub struct ModuleEnvironment {
     indirect_bindings: GcRefCell<IndirectBindings>,
 }
 
-define_cell!(ModuleEnvironment, Other, extends: [DeclarativeEnvironment, Environment], finalize: finalize);
-
-impl Finalize for ModuleEnvironment {
-    fn finalize(&self) {
-        self.base.finalize();
-    }
-}
+define_cell!(ModuleEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
 
 impl Deref for ModuleEnvironment {
     type Target = DeclarativeEnvironment;

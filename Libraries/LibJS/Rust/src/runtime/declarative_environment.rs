@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
-use crate::gc::class::{Class, Finalize, GcCell, define_cell};
+use crate::gc::class::{Class, GcCell, define_cell};
 use crate::gc::class_id::ClassId;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::visitor::Visitor;
@@ -186,9 +186,9 @@ fn padded_binding_capacity(capacity: usize) -> usize {
     4 + capacity + capacity / 4
 }
 
-/// The binding values of an environment, which it keeps in its cell or in value storage (see value_storage), which is
-/// a ValueStorage cell unless there are too many values for one. A collection can rewrite the values in a cell where they
-/// are, so the cells they name can move, as with the properties of objects.
+/// The binding values of an environment, which it keeps in its cell or in a ValueStorage cell (see value_storage). A
+/// collection can rewrite the values in a cell where they are, so the cells they name can move, as with the properties
+/// of objects.
 struct BindingValues<'a> {
     environment: &'a DeclarativeEnvironment,
 }
@@ -250,12 +250,6 @@ impl BindingValues<'_> {
         }
     }
 
-    /// Removes every value and frees the storage, if it is malloc storage.
-    fn clear(&self) {
-        self.environment.binding_count.set(0);
-        self.reallocate(0);
-    }
-
     /// Moves the values from the cell to value storage, with room for at least `needed_capacity` values and as much more
     /// as append() would make.
     fn move_to_owned_storage(&self, needed_capacity: usize) {
@@ -266,7 +260,6 @@ impl BindingValues<'_> {
         let size = self.size();
         assert!(new_capacity >= size);
         let old_data = self.environment.binding_values.get();
-        let was_inline = self.environment.binding_values_are_inline();
         let new_data = if new_capacity == 0 {
             core::ptr::null_mut()
         } else {
@@ -280,16 +273,12 @@ impl BindingValues<'_> {
             }
             new_data
         };
-        if !old_data.is_null() && !was_inline {
-            // SAFETY: The old storage is value storage that this method allocated, which nothing uses any more.
-            unsafe { value_storage::deallocate(old_data) };
-        }
         self.environment.binding_values.set(new_data);
         self.environment.inline_binding_capacity.set(0);
     }
 }
 
-define_cell!(DeclarativeEnvironment, Other, extends: [Environment], finalize: finalize);
+define_cell!(DeclarativeEnvironment, Other, extends: [Environment]);
 
 // SAFETY: Visits the outer environment and the shape (in the Environment), the rare data's dispose capability and shape
 // cache and every binding value.
@@ -305,25 +294,11 @@ unsafe impl Trace for DeclarativeEnvironment {
             visitor.visit_values(values);
         } else if !binding_values.is_null() {
             // SAFETY: Binding values that are not in the environment's cell are value storage.
-            match unsafe { value_storage::cell(binding_values) } {
-                Some(storage) => {
-                    // NB: The pointer to the storage is visited as a slot, so that a collection that moves the
-                    //     environment or its storage cell keeps it pointing into it.
-                    visitor.visit_interior_pointer(&self.binding_values, storage);
-                    visitor.visit_values(values);
-                }
-                // SAFETY: Malloc storage is the environment's own, which only its own methods change, and only its
-                //         finalizer frees.
-                None => unsafe { visitor.visit_owned_values(values) },
-            }
-        }
-    }
-}
-
-impl Finalize for DeclarativeEnvironment {
-    fn finalize(&self) {
-        if !self.binding_values_are_inline() {
-            self.binding_values().clear();
+            let storage = unsafe { value_storage::cell(binding_values) };
+            // NB: The pointer to the storage is visited as a slot, so that a collection that moves the environment or
+            //     its storage cell keeps it pointing into it.
+            visitor.visit_interior_pointer(&self.binding_values, storage);
+            visitor.visit_values(values);
         }
     }
 }
@@ -383,13 +358,7 @@ pub fn allocate_environment<T: GcCell>(
     environment
 }
 
-define_cell!(GlobalDeclarativeEnvironment, Other, extends: [DeclarativeEnvironment, Environment], finalize: finalize);
-
-impl Finalize for GlobalDeclarativeEnvironment {
-    fn finalize(&self) {
-        self.base.finalize();
-    }
-}
+define_cell!(GlobalDeclarativeEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
 
 // SAFETY: Visits what the declarative environment holds. The serial number is no cell.
 unsafe impl Trace for GlobalDeclarativeEnvironment {

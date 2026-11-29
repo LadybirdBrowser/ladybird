@@ -32,6 +32,8 @@ pub struct Heap {
     shared_class_allocators: RefCell<HashMap<usize, SharedClassAllocator, foldhash::fast::RandomState>>,
     /// The size classes of each class, by class id, out of line, as few classes have any.
     size_class_tables: Box<[OnceCell<SizeClassTable>; CLASS_COUNT]>,
+    /// The allocator of large cells of each class, by class id, out of line, as few classes have any.
+    large_allocators: Box<[OnceCell<LargeAllocator>; CLASS_COUNT]>,
     inline_allocation_info: InlineAllocationInfo,
     /// LibGC's count of deferrals, and whether a collection waits for it to reach zero.
     deferrals: NonNull<usize>,
@@ -113,6 +115,12 @@ impl PartialEq for RuntimeClassAllocator {
 
 impl Eq for RuntimeClassAllocator {}
 
+/// The allocator of the large cells of a class, see gc_allocator_set_large(), with the type info it was created with.
+struct LargeAllocator {
+    allocator: HeapAllocator,
+    _type_info: Box<CellTypeInfo>,
+}
+
 /// One size class of a class whose cells end in a variable-size part, like an array of trailing values: an allocator of
 /// its own, whose cells are larger than the type of the class. It belongs to the heap that created it and lives as long
 /// as it. LibGC dispatches through the class's type info with the size class's cell size, so gc_cell_type_info() of
@@ -183,6 +191,7 @@ impl Heap {
             runtime_class_allocators: RefCell::default(),
             shared_class_allocators: RefCell::default(),
             size_class_tables: Box::new([const { OnceCell::new() }; CLASS_COUNT]),
+            large_allocators: Box::new([const { OnceCell::new() }; CLASS_COUNT]),
             inline_allocation_info: InlineAllocationInfo {
                 allocated_bytes_since_last_gc: counter(layout.heap_allocated_bytes_since_last_gc_offset),
                 gc_bytes_threshold: counter(layout.heap_gc_bytes_threshold_offset),
@@ -693,6 +702,94 @@ impl Heap {
         }
     }
 
+    /// Allocates a large cell of `T`'s class, with `size` bytes, a size that gc_large_cell_capacity() gave, so that the
+    /// cell takes all of its blocks: the `T` that `build` makes, and copies of `tail` for the rest. It never collects
+    /// garbage, as gc_heap_allocate_large_storage_cell() says, and never moves.
+    pub fn allocate_large_storage<T: GcCell, E: Copy>(
+        &self,
+        size: usize,
+        build: impl FnOnce(&DeferGc<'_>) -> T,
+        tail: E,
+    ) -> Gc<T> {
+        const {
+            assert!(
+                size_of::<E>() > 0 && align_of::<E>() <= 8 && align_of::<T>() <= 8,
+                "the tail starts 8-byte aligned"
+            );
+        }
+        let class = T::CLASS;
+        assert!(
+            capi::gc_large_cell_capacity(size) == size,
+            "a large cell takes all of its blocks"
+        );
+        let tail_size = size - size_of::<T>();
+        assert!(
+            size_of::<T>().is_multiple_of(8) && tail_size.is_multiple_of(size_of::<E>()),
+            "the tail of a large cell is a whole number of values"
+        );
+        let allocator = self.large_allocators[class.id as usize]
+            .get_or_init(|| self.create_large_allocator(class))
+            .allocator;
+        let defer_gc = DeferGc::of_heap(self);
+        let cell = build(&defer_gc);
+        // SAFETY: The heap and the allocator are live, and the allocator hands out large cells.
+        let storage =
+            unsafe { capi::gc_heap_allocate_large_storage_cell(self.raw.as_ptr(), allocator.raw.as_ptr(), size) };
+        let storage = NonNull::new(storage).expect("LibGC allocates the cell").cast::<T>();
+        let initialize_tail = |tail_start: *mut u8| {
+            let tail_start = tail_start.cast::<E>();
+            for index in 0..tail_size / size_of::<E>() {
+                // SAFETY: The cell has tail_size bytes beyond the T, which starts 8-byte aligned.
+                unsafe { tail_start.add(index).write(tail) };
+            }
+        };
+        // SAFETY: LibGC returned uninitialized storage of `size` bytes, aligned for any cell, and the tail initializer
+        //         writes every byte beyond the T.
+        let cell = unsafe { Self::write_cell(storage, cell, initialize_tail) };
+        drop(defer_gc);
+        cell
+    }
+
+    #[cold]
+    fn create_large_allocator(&self, class: &'static Class) -> LargeAllocator {
+        assert!(
+            !class.is_derived_at_run_time() && !class.shares_allocator() && class.id != ClassId::EmbedderCell,
+            "{} has large cells of its own",
+            class.name
+        );
+        // NB: The cell size of an allocator of large cells is the smallest size of its cells, which LibGC keeps at
+        //     least MIN_CELL_SIZE, the size of a free cell.
+        let type_info = Box::new(CellTypeInfo {
+            cell_size: class.type_info.cell_size.max(MIN_CELL_SIZE as u32),
+            ..class.type_info
+        });
+        let name = class.name;
+        // SAFETY: The heap destroys the allocator before the type info, and the class lives forever.
+        let raw = unsafe {
+            capi::gc_allocator_create(
+                &raw const *type_info,
+                name.as_ptr().cast(),
+                name.len(),
+                core::ptr::from_ref(class).cast(),
+            )
+        };
+        let raw = NonNull::new(raw).expect("LibGC creates the allocator");
+        // SAFETY: The allocator is live and has not allocated yet.
+        unsafe {
+            if class.is_traced_on_owner_thread_only() {
+                capi::gc_allocator_set_traced_on_owner_thread_only(raw.as_ptr());
+            }
+            capi::gc_allocator_set_large(raw.as_ptr());
+        }
+        LargeAllocator {
+            allocator: HeapAllocator {
+                raw,
+                local_free_list: core::ptr::null_mut(),
+            },
+            _type_info: type_info,
+        }
+    }
+
     #[inline(always)]
     fn allocator_for(&self, class: &'static Class) -> HeapAllocator {
         let slot = &self.allocators[class.id as usize];
@@ -845,6 +942,9 @@ impl Drop for Heap {
                 for size_class in &table.allocators {
                     capi::gc_allocator_destroy(size_class.allocator.raw.as_ptr());
                 }
+            }
+            for large in self.large_allocators.iter().filter_map(OnceCell::get) {
+                capi::gc_allocator_destroy(large.allocator.raw.as_ptr());
             }
         }
     }
