@@ -3317,6 +3317,29 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
         });
 }
 
+// The navigable whose active document has the environment, and the page hosting that document, in the process.
+struct SourceOfNavigation {
+    CanonicalNavigable const* navigable { nullptr };
+    NonnullRefPtr<WebContentPage> page;
+};
+
+static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const& environment_id)
+{
+    Optional<SourceOfNavigation> source;
+    process.for_each_page([&](WebContentPage& page) {
+        if (!page.has_traversable())
+            return IterationDecision::Continue;
+        page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != environment_id || !page.hosts_active_document_of(navigable))
+                return IterationDecision::Continue;
+            source = SourceOfNavigation { &navigable, page };
+            return IterationDecision::Break;
+        });
+        return source.has_value() ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return source;
+}
+
 void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
 {
     auto navigable = population_worker_navigable(navigable_id);
@@ -3335,13 +3358,27 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
     ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes) };
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
-    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::Yes && NavigationParamsCreation::runs_in_the_ui_process(*navigable, creating.loader->request())) {
+    // The source of a navigation another page requested is in the process of that page.
+    auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
+    auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
+    auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
+    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::Yes
+        && NavigationParamsCreation::runs_in_the_ui_process(*navigable, creating.loader->request())
+        && (!fetch_client.has_value() || source.has_value())) {
         auto& session = client().session();
         auto content_blocking = Application::the().content_blocking_enabled() ? NavigationNetworkLoader::ContentBlocking::Enabled : NavigationNetworkLoader::ContentBlocking::Disabled;
         auto* performance_view = view_if_exists();
         auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
         auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
-        creating.creation = NavigationParamsCreation::start(session, *navigable, creating.loader->request(), move(network_loader),
+        NavigationParamsCreation::FormActionViolationReporter report_violation = [](u64, URL::URL const&) { };
+        if (source.has_value()) {
+            report_violation = [source_page = source->page, environment_id = fetch_client->id](u64 policy_index, URL::URL const& url) {
+                if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
+                    return;
+                source_page->async_report_violation_of_environment(environment_id, policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, url);
+            };
+        }
+        creating.creation = NavigationParamsCreation::start(session, *navigable, creating.loader->request(), source.has_value() ? source->navigable : nullptr, move(report_violation), move(network_loader),
             [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
                 page->did_create_navigation_params(navigable_id, navigation_id, move(result));
             });

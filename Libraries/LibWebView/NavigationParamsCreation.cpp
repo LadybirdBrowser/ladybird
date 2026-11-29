@@ -4,9 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/EventLoop.h>
+#include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
+#include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
@@ -24,19 +28,22 @@ bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& 
 {
     auto const& document_state = request.history_entry.document_state;
     return navigable.is_top_level_traversable()
-        && !request.source_snapshot_params.fetch_client.has_value()
-        && request.source_snapshot_params.source_policy_container.csp_list.is_empty()
         && document_state.resource.has<Empty>()
         && !document_state.reload_pending
         && !document_state.ever_populated
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
 }
 
-NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, FormActionViolationReporter report_form_action_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
     VERIFY(runs_in_the_ui_process(navigable, request));
-    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, move(network_loader), move(completion_steps)));
-    creation->fetch_the_next_response();
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(report_form_action_violation), move(network_loader), move(completion_steps)));
+
+    // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
+    Core::deferred_invoke([weak_creation = creation->make_weak_ptr()] {
+        if (auto creation = weak_creation.strong_ref(); creation && !creation->m_cancelled)
+            creation->fetch_the_next_response();
+    });
     return creation;
 }
 
@@ -58,13 +65,14 @@ static Web::HTML::OpenerPolicyEnforcementResult initial_coop_enforcement_result(
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, FormActionViolationReporter report_form_action_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
     , m_network_loader(move(network_loader))
+    , m_report_form_action_violation(move(report_form_action_violation))
     , m_completion_steps(move(completion_steps))
-    , m_request(MUST(create_a_navigation_request(navigable, request, nullptr)))
+    , m_request(MUST(create_a_navigation_request(navigable, request, source_navigable)))
     , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
     , m_current_url(m_request->current_url())
     , m_result({
@@ -120,7 +128,15 @@ void NavigationParamsCreation::fetch_the_next_response()
 
     // 3. If the result of should navigation request of type be blocked by Content Security Policy? given request and
     //    cspNavigationType is "Blocked", then set response to a network error and break.
-    // NB: The navigation's source policy container has an empty CSP list, so nothing blocks the request.
+    if (should_the_request_be_blocked_by_content_security_policy()) {
+        if (m_fetch) {
+            m_fetch->abandon_redirect();
+            m_response_is_a_manual_redirect = false;
+        }
+        m_response = Web::Fetch::Infrastructure::Response::network_error("Blocked by Content Security Policy"_string);
+        finish();
+        return;
+    }
 
     // 4. Set response to null.
     m_response = nullptr;
@@ -147,6 +163,46 @@ void NavigationParamsCreation::fetch_the_next_response()
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
     //    navigationId. If the latter condition occurs, then abort fetchController, and return.
     // NB: The owner of the navigation cancels this when its ongoing navigation changes.
+}
+
+// https://w3c.github.io/webappsec-csp/#should-block-navigation-request
+bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security_policy()
+{
+    // 1. Let result be "Allowed".
+    auto blocked = false;
+
+    // 2. For each policy of navigation request's policy container's CSP list:
+    auto const& policy_container = m_request->policy_container().get<NonnullRefPtr<Web::HTML::PolicyContainer const>>();
+    for (auto const& policy : policy_container->csp_list.policies()) {
+        // 1. For each directive of policy:
+        for (auto const& directive : policy->directives()) {
+            // 1. If directive's pre-navigation check returns "Allowed" when executed upon navigation request, type, and
+            //    policy skip to the next directive.
+            // NB: Of the directives with a pre-navigation check, require-trusted-types-for checks only javascript:
+            //     URLs, which runs_in_the_ui_process() turns away.
+            if (directive.kind() != Web::ContentSecurityPolicy::Directives::Directive::Kind::FormAction
+                || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
+                continue;
+            }
+
+            // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global,
+            //    policy, and directive on navigation request's client's global object, policy, and directive's name.
+            // 3. Set violation's resource to navigation request's URL.
+            // 4. Execute § 5.5 Report a violation on violation.
+            // NB: The process hosting the client creates and reports the violation.
+            m_report_form_action_violation(Web::ContentSecurityPolicy::index_of_policy_in_requests_csp_list(*m_request, *policy), m_request->url());
+
+            // 5. If policy's disposition is "enforce", then set result to "Blocked".
+            if (policy->disposition() == Web::ContentSecurityPolicy::Policy::Disposition::Enforce)
+                blocked = true;
+        }
+    }
+
+    // 3. If result is "Allowed", and if navigation request's current URL's scheme is javascript:
+    // NB: runs_in_the_ui_process() turns away a javascript: URL, and the request is never redirected to one.
+
+    // 4. Return result.
+    return blocked;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
