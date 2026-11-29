@@ -1,6 +1,7 @@
 ladybird_test_suite(LibFetch)
 
 set(TEST_SOURCES
+    TestContentBlocker.cpp
     TestFetchBodyDeliveryGate.cpp
     TestFetchByteChannel.cpp
     TestFetchEngineMessages.cpp

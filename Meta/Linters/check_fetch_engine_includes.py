@@ -26,6 +26,7 @@ GENERATED_HEADERS = {
     "AK/Debug.h",
     "LibCore/BrowserVersion.h",
     "LibCore/Export.h",
+    "LibFetch/ContentBlockerRustFFI.h",
     "LibHTTP/Cookie/CookieCodecs.h",
     "LibTextCodec/Export.h",
     "LibURL/RustFFI.h",

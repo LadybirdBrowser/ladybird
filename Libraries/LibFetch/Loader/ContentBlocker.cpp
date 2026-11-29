@@ -7,9 +7,9 @@
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
 #include <AK/Vector.h>
+#include <LibFetch/ContentBlockerRustFFI.h>
+#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/ContentBlockerRustFFI.h>
-#include <LibWeb/Loader/ContentBlocker.h>
 
 namespace Web {
 
