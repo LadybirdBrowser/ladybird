@@ -272,7 +272,7 @@ static constexpr auto MICROPHONE_ICON_PATH = "M7.5 1.5a2 2 0 0 1 2 2v4a2 2 0 0 1
 // A video camera: its body, and the hood of its lens to the right.
 static constexpr auto CAMERA_ICON_PATH = "M2.5 4.5h7a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM10.5 7l4-2.5v7l-4-2.5"sv;
 static constexpr auto LOCATION_ICON_PATH = "M7.5 14.5C4.5 11.3 2.5 8.8 2.5 6.5a5 5 0 0 1 10 0c0 2.3-2 4.8-5 8zM9.5 6.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0"sv;
-static constexpr auto NOTIFICATIONS_ICON_PATH = "M7.5 1.5a4 4 0 0 1 4 4v3l2 3h-13l2-3v-3a4 4 0 0 1 4-4zM5.5 14.5h4"sv;
+static constexpr auto NOTIFICATIONS_ICON_PATH = "M7.5 1.5a4 4 0 0 1 4 4v3l2 3h-12l2-3v-3a4 4 0 0 1 4-4zM5.5 14.5h4"sv;
 // A head over shoulders.
 static constexpr auto PERSON_ICON_PATH = "M10 5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M2.5 13.5c0-2.8 2.2-4.5 5-4.5s5 1.7 5 4.5"sv;
 // A key: its bow at the top left, and two bits on the blade.
@@ -460,10 +460,19 @@ static IconStems find_icon_stems(QPainterPath const& path)
         positions.append(position);
     };
     auto point_at = [&](int index) -> QPointF { return path.elementAt(index); };
+    auto is_start_of_closed_shape = [&](int start) {
+        auto end = start + 1;
+        while (end < path.elementCount() && !path.elementAt(end).isMoveTo())
+            ++end;
+        return end - start > 2 && point_at(end - 1) == point_at(start);
+    };
 
     auto element_count = path.elementCount();
+    int shape_start = 0;
     for (int index = 0; index < element_count; ++index) {
         auto const& element = path.elementAt(index);
+        if (element.isMoveTo())
+            shape_start = index;
 
         if (element.isLineTo()) {
             auto from = point_at(index - 1);
@@ -480,8 +489,10 @@ static IconStems find_icon_stems(QPainterPath const& path)
             // The ends of a line that stops in the open are put on the grid too, so that it ends on a whole pixel.
             // NB: A dot is a line too short to see, and has to keep its length.
             auto is_dot = abs(from.x() - to.x()) + abs(from.y() - to.y()) < 0.5;
-            auto starts_open = path.elementAt(index - 1).isMoveTo();
-            auto ends_open = index + 1 == element_count || path.elementAt(index + 1).isMoveTo();
+            // NB: The first line of a closed shape starts where its last line ends, and that is not in the open.
+            auto is_closed = is_start_of_closed_shape(shape_start);
+            auto starts_open = path.elementAt(index - 1).isMoveTo() && !is_closed;
+            auto ends_open = (index + 1 == element_count || path.elementAt(index + 1).isMoveTo()) && !is_closed;
             if (is_vertical) {
                 if (starts_open)
                     add(stems.horizontal, from.y());
@@ -542,6 +553,16 @@ static bool lies_between_pixel_grid_positions(qreal position, int stroke_width)
     return coordinates_match(position - pixel_phase(stroke_width) + 0.5, round(position - pixel_phase(stroke_width) + 0.5));
 }
 
+// Whether each of the lines, which are in order, has its mirror image around their middle among them.
+static bool mirror_each_other(Vector<qreal> const& stems)
+{
+    for (size_t index = 0; index < stems.size() / 2; ++index) {
+        if (!coordinates_match(stems[index] + stems[stems.size() - 1 - index], stems.first() + stems.last()))
+            return false;
+    }
+    return stems.size() % 2 == 0 || coordinates_match(2 * stems[stems.size() / 2], stems.first() + stems.last());
+}
+
 static Vector<FittedPosition> fit_stems_to_pixels(Vector<qreal> const& stems, qreal scale, int stroke_width, int canvas_size)
 {
     Vector<FittedPosition> fitted;
@@ -572,6 +593,20 @@ static Vector<FittedPosition> fit_stems_to_pixels(Vector<qreal> const& stems, qr
             target = max(target, previous.to);
         }
         fitted.append({ position, target });
+    }
+
+    // Lines that mirror each other around the middle of an icon do so after fitting too. Each line goes to the pixel
+    // nearest to it, and a line and its mirror image are not always rounded the same way. A circle in the middle of a
+    // box then sits half a pixel to one side.
+    if (auto stem_count = fitted.size(); stem_count > 2 && mirror_each_other(stems)) {
+        auto middle = stem_count % 2 == 1 ? fitted[stem_count / 2].to : (fitted.first().to + fitted.last().to) / 2;
+        // NB: The middle between two lines can be between two places of the grid, where no line can go.
+        auto last_place_before_middle = coordinates_match(nearest_on_pixel_grid(middle, stroke_width), middle) ? middle : middle - 0.5;
+        for (size_t index = 0; index < stem_count / 2; ++index)
+            fitted[index].to = min(fitted[index].to, last_place_before_middle);
+
+        for (size_t index = 0; index < stem_count / 2; ++index)
+            fitted[stem_count - 1 - index].to = (2 * middle) - fitted[index].to;
     }
     return fitted;
 }
