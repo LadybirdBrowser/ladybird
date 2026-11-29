@@ -3368,7 +3368,7 @@ static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& 
 
 RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, WebContentClient& source_process, NavigationParamsCreation::CompletionSteps completion_steps)
 {
-    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::No || !NavigationParamsCreation::runs_in_the_ui_process(navigable, request))
+    if (!NavigationParamsCreation::runs_in_the_ui_process(navigable, request))
         return {};
     auto const& fetch_client = request.source_snapshot_params.fetch_client;
     auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};

@@ -196,6 +196,7 @@ NonnullRefPtr<Requests::Request> start_leased_request(Requests::RequestClient& c
     return request.release_nonnull();
 }
 
+// Starts a navigation whose navigation params the population worker creates, which a srcdoc navigation's are.
 Utf16String start_navigation(WebView::HeadlessWebView& view)
 {
     auto& stub = static_cast<WebContentClientStub&>(view.page().client());
@@ -204,8 +205,8 @@ Utf16String start_navigation(WebView::HeadlessWebView& view)
     auto navigation_id = Utf16String::from_utf8(generate_random_uuid());
     Web::HTML::NavigationStartRequest start_request {
         .navigable_id = navigable_id,
-        .url = URL::about_blank(),
-        .document_resource = {},
+        .url = URL::about_srcdoc(),
+        .document_resource = "<!DOCTYPE html>"_utf16,
         .request_referrer = Web::Fetch::Infrastructure::RequestReferrer::Client,
         .request_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
         .initiator_origin = URL::Origin::create_opaque(),
@@ -224,7 +225,7 @@ Utf16String start_navigation(WebView::HeadlessWebView& view)
         .directive_state_id = {},
         .directive_state_value = {},
     };
-    stub.did_request_navigation_start(page_id, navigable_id, Web::NavigationTarget::TopLevel, URL::about_blank(), navigation_id, move(start_request));
+    stub.did_request_navigation_start(page_id, navigable_id, Web::NavigationTarget::TopLevel, URL::about_srcdoc(), navigation_id, move(start_request));
     stub.did_complete_navigation_unload_check(page_id, navigable_id, navigation_id);
     VERIFY(view.traversable().navigation_with_id(navigation_id)->state.has<WebView::CanonicalNavigation::CreatingNavigationParams>());
     return navigation_id;

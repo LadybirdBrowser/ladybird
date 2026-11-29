@@ -261,7 +261,7 @@ TEST_CASE(renderer_violation_reports)
         }
     </script>)" });
     pages.set("/source-frame"sv, {
-                                     .headers = "Content-Security-Policy: frame-src http://target.test:*; report-uri /violation-report\r\n",
+                                     .headers = "Content-Security-Policy: frame-src http://target.test:*; report-uri /source-violation-report\r\n",
                                      .body = R"(<!DOCTYPE html><body><script>
         function navigateSibling(host, path) {
             const link = document.createElement("a");
@@ -316,57 +316,25 @@ TEST_CASE(renderer_violation_reports)
     },
                10'000),
         "the frame's navigation is fetching"sv);
-
-    // The page running a navigation's population is its worker.
     auto worker = held_navigation->page;
     auto& source_page = source_view->page();
     expect(worker && &worker->client() != &source_page.client(), "another renderer runs the frame's navigation"sv);
 
-    auto report = [&](WebView::WebContentPage& page, WebView::CanonicalNavigable& navigable, Utf16String navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective directive, u64 policy_index = 0) {
-        auto& stub = static_cast<WebContentClientStub&>(page.client());
-        stub.did_report_navigation_violation(page.id(), navigable.id(), move(navigation_id), policy_index, directive, false);
-    };
-
-    report(*worker, target, "not-the-navigation"_utf16, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    expect(worker->client().is_open(), "a report for another navigation does not terminate the worker"sv);
-
-    report(source_page, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    expect(source_page.client().is_open(), "a report from a page that is not the navigation's worker does not terminate that page"sv);
-
-    // The source reports only for its policy at the given index, and only one governing the directive. Both channels
-    // keep their order, so the last report's violation comes after every earlier report's.
-    report(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc, 7);
-    report(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc);
-    report(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    report(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    expect(spin_until_or_timeout([&] { return saw_title("violation 3: frame-src"sv); }, 10'000), "the source reports the reports for its governing policy"sv);
-    expect(!any_of(titles, [](auto const& title) { return title.contains("object-src"sv); }), "the source drops a report its policy does not govern"sv);
-    expect(saw_title("violation 2: frame-src"sv), "the source drops a report for a policy it does not have"sv);
+    // The UI process fetches the frame's navigation and reports its violations itself, so a renderer's report of one
+    // adds no violation, and is no fault of the renderer.
+    auto& worker_stub = static_cast<WebContentClientStub&>(worker->client());
+    for (auto directive : { Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction }) {
+        worker_stub.did_report_navigation_violation(worker->id(), target.id(), held_navigation->navigation_id, 0, directive, false);
+        worker_stub.did_report_container_document_navigation_violation(worker->id(), target.id(), held_navigation->navigation_id, 0, directive, false);
+    }
 
     // A title the source sets two tasks after a later script comes after every violation the reports above add.
     source_view->run_javascript("setTimeout(() => setTimeout(() => (document.title = 'reports handled')))"_string);
     expect(spin_until_or_timeout([&] { return saw_title("reports handled"sv); }, 10'000), "the source handles every report it was sent"sv);
-    expect(!any_of(titles, [](auto const& title) { return title.starts_with("violation 4"sv); }), "neither a report for another navigation nor one from a page that is not the navigation's worker adds a violation"sv);
+    expect(!any_of(titles, [](auto const& title) { return title.starts_with("violation 2"sv); }), "a renderer's report for a navigation the UI process fetches adds no violation"sv);
+    expect(worker->client().is_open(), "a renderer's report for a navigation the UI process fetches terminates no renderer"sv);
 
-    // The frame's container document is the source here, so a report of a violation of the container's policy, from
-    // the navigation's worker, reaches it.
-    auto report_to_container = [&](WebView::WebContentPage& page, WebView::CanonicalNavigable& navigable, Utf16String navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective directive) {
-        auto& stub = static_cast<WebContentClientStub&>(page.client());
-        stub.did_report_container_document_navigation_violation(page.id(), navigable.id(), move(navigation_id), 0, directive, false);
-    };
-    report_to_container(*worker, target, "not-the-navigation"_utf16, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    report_to_container(source_page, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    expect(worker->client().is_open() && source_page.client().is_open(), "a misdirected report for the container terminates no renderer"sv);
-    report_to_container(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    expect(spin_until_or_timeout([&] { return saw_title("violation 4: frame-src"sv); }, 10'000), "the container reports a report for its policy"sv);
-    source_view->run_javascript("setTimeout(() => setTimeout(() => (document.title = 'container reports handled')))"_string);
-    expect(spin_until_or_timeout([&] { return saw_title("container reports handled"sv); }, 10'000), "the container handles every report it was sent"sv);
-    expect(!any_of(titles, [](auto const& title) { return title.starts_with("violation 5"sv); }), "neither a report for the container about another navigation nor one from a page that is not the navigation's worker adds a violation"sv);
-
-    report(*worker, target, held_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction);
-    expect(!worker->client().is_open(), "the worker is terminated for a directive the navigation cannot violate"sv);
-
-    // A source replaced while its navigation runs is no longer reported in, though its document is still alive.
+    // The policy of a source frame's parent governs its sibling's navigations.
     auto frames_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
     Vector<ByteString> frames_titles;
     frames_view->on_title_change = [&](auto const& title) { frames_titles.append(title.to_utf8().to_byte_string()); };
@@ -378,40 +346,5 @@ TEST_CASE(renderer_violation_reports)
     frames_view->run_javascript("sourceFrame.contentWindow.navigateSibling('blocked.test', '/blocked')"_string);
     expect(spin_until_or_timeout([&] { return server.violation_reports() == 1; }, 10'000), "the sibling's container posts its violation's report"sv);
 
-    frames_view->run_javascript("sourceFrame.contentWindow.navigateSibling('target.test', '/held')"_string);
-    RefPtr<WebView::CanonicalNavigation> sibling_navigation;
-    WebView::CanonicalNavigable* sibling = nullptr;
-    expect(spin_until_or_timeout([&] {
-        for (auto& child : frames_view->traversable().children()) {
-            auto navigation = child->uncommitted_navigation();
-            if (navigation && navigation->state.has<WebView::CanonicalNavigation::CreatingNavigationParams>()) {
-                sibling_navigation = navigation;
-                sibling = child.ptr();
-                return true;
-            }
-        }
-        return false;
-    },
-               10'000),
-        "the sibling's navigation is fetching"sv);
-    auto sibling_worker = sibling_navigation->page;
-    expect(sibling_worker && &sibling_worker->client() != &frames_view->page().client(), "another renderer runs the sibling's navigation"sv);
-
-    frames_view->run_javascript("replaceSource()"_string);
-    expect(spin_until_or_timeout([&] { return frames_saw_title("source replaced, new global"sv); }, 10'000), "the source is replaced by a document with an environment of its own"sv);
-
-    // Listeners on a replaced document do not run, but a report its policy sent would reach the report endpoint soon
-    // after a request the parent makes in a later task.
-    report(*sibling_worker, *sibling, sibling_navigation->navigation_id, Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
-    frames_view->run_javascript("setTimeout(() => fetch('/report-barrier', { method: 'POST', keepalive: true }))"_string);
-    expect(spin_until_or_timeout([&] { return server.report_barriers() == 1; }, 10'000), "the parent makes a request in a later task"sv);
-    expect(!spin_until_or_timeout([&] { return server.violation_reports() > 1; }, 500), "a report for a replaced source is dropped"sv);
-    expect(sibling_worker->client().is_open(), "a report for a replaced source is no fault of its worker"sv);
-
-    // A container document's policy has no say over a form submission, so a report of one for the container is a lie.
-    auto& sibling_stub = static_cast<WebContentClientStub&>(sibling_worker->client());
-    sibling_stub.did_report_container_document_navigation_violation(sibling_worker->id(), sibling->id(), sibling_navigation->navigation_id, 0, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, false);
-    expect(!sibling_worker->client().is_open(), "the worker is terminated for a container violation of form-action"sv);
-
-    outln("PASS: violation reports reach the source's page, and a report of a directive the navigation rules out terminates its renderer");
+    outln("PASS: the violations of a navigation the UI process fetches reach its source and container, and a renderer's reports of them are ignored");
 }
