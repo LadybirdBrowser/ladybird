@@ -690,7 +690,7 @@ impl MainEffects {
     /// display:none while what they inherit moves. The render side decided it, and notes the descendants cleared as
     /// the host takes the installation.
     pub(crate) const CLEAR_HIDDEN_DESCENDANTS: Self = Self(1 << 2);
-    /// The element's visibility changes.
+    /// The element's visibility changes, or its opacity becomes or stops being zero.
     pub(crate) const VISIBILITY_FLIP: Self = Self(1 << 3);
     /// The element's custom-property environment moves.
     pub(crate) const CUSTOM_PROPERTIES: Self = Self(1 << 4);

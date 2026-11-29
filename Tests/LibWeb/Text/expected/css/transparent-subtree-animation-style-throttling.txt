@@ -1,9 +1,9 @@
-animation in transparent subtree can skip its style update: false
+animation in transparent subtree can skip its style update: true
 revealed animation can skip its style update: false
 animation that takes pointer events can skip its style update: false
 animation of an observed intersection target can skip its style update: false
 animation that moves an observed slotted element can skip its style update: false
 transform animation whose overflow reaches a scroller can skip its style update: false
-paint-only animation without a clipping ancestor can skip its style update: false
+paint-only animation without a clipping ancestor can skip its style update: true
 animation that affects layout can skip its style update: false
 animation below an opacity animation can skip its style update: false

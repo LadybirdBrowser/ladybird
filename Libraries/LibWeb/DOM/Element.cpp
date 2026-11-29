@@ -5740,6 +5740,12 @@ void Element::register_intersection_observer(Badge<IntersectionObserver::Interse
     registered_intersection_observers->append(observer);
 }
 
+bool Element::is_intersection_observation_target() const
+{
+    auto const* rare_data = element_rare_data();
+    return rare_data && rare_data->registered_intersection_observers && !rare_data->registered_intersection_observers->is_empty();
+}
+
 void Element::unregister_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, GC::Ref<IntersectionObserver::IntersectionObserver> observer)
 {
     auto* rare_data = element_rare_data();
