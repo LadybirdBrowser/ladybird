@@ -388,90 +388,28 @@ pub(crate) fn regexp_builtin_exec_running_no_code(vm: &Vm, value: Value, string:
     regexp_builtin_exec(vm, regexp_object, string).ok()
 }
 
+/// A match RegExpBuiltinExec found, with the compiled pattern whose capture buffer holds its captures.
+struct BuiltinMatch {
+    compiled_regex: Rc<EcmaScriptRegex>,
+    match_index: usize,
+    end_index: usize,
+}
+
 fn regexp_builtin_exec(
     vm: &Vm,
     regexp_object: Gc<RegExpObject>,
     string: Gc<PrimitiveString>,
 ) -> ThrowCompletionOr<Value> {
-    let realm = vm.current_realm().expect("RegExpBuiltinExec runs in a realm");
-    let regexp_as_object: Gc<Object> = regexp_object.upcast();
-
-    let last_index_value = regexp_as_object.get_with_cache(
-        vm,
-        &vm.names.lastIndex,
-        cache(vm, CacheSite::RegExpBuiltinExecGetLastIndex),
-    )?;
-    let mut last_index = last_index_value.to_length(vm)?;
-
-    let flag_bits = regexp_object.flag_bits();
-
-    let global = flag_bits.has(RegExpFlags::GLOBAL);
-    let sticky = flag_bits.has(RegExpFlags::STICKY);
-    let has_indices = flag_bits.has(RegExpFlags::HAS_INDICES);
-    if !global && !sticky {
-        last_index = 0;
-    }
-
-    if last_index > string.length_in_utf16_code_units() as u64 {
-        if sticky || global {
-            regexp_as_object.set_with_cache(
-                vm,
-                &vm.names.lastIndex,
-                Value::from_i32(0),
-                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexPastEnd),
-            )?;
-        }
-        return Ok(Value::NULL);
-    }
-    let last_index = last_index as usize;
-
-    let Some(compiled_regex) = get_or_compile_regex(vm, &regexp_object) else {
+    let Some(BuiltinMatch {
+        compiled_regex,
+        match_index,
+        end_index,
+    }) = regexp_builtin_match(vm, regexp_object, string)?
+    else {
         return Ok(Value::NULL);
     };
-
-    let unicode_mode = flag_bits.has(RegExpFlags::UNICODE) || flag_bits.has(RegExpFlags::UNICODE_SETS);
-    let utf16_view = string.utf16_string_view();
-    let exec_result = exec_with_unicode_last_index(&compiled_regex, utf16_view, last_index, unicode_mode, sticky);
-    if exec_result.result == MatchResult::LimitExceeded {
-        return throw_backtrack_limit_exceeded(vm);
-    }
-    let mut matched = exec_result.result == MatchResult::Match;
-
-    // For sticky mode, the match must start at exactly lastIndex.
-    if matched && sticky {
-        let match_start = compiled_regex.capture_slot(0);
-        if match_start < 0 || match_start as usize != exec_result.effective_last_index {
-            matched = false;
-        }
-    }
-
-    if !matched {
-        if sticky || global {
-            regexp_as_object.set_with_cache(
-                vm,
-                &vm.names.lastIndex,
-                Value::from_i32(0),
-                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexNoMatch),
-            )?;
-        }
-        return Ok(Value::NULL);
-    }
-
-    // Group 0 is the full match -- read directly from internal capture buffer.
-    let match_index = compiled_regex.capture_slot(0) as usize;
-    let end_index = compiled_regex.capture_slot(1) as usize;
-
-    // In Unicode mode, match_index and end_index are already in code unit indices from the VM.
-    // Update lastIndex.
-    if global || sticky {
-        regexp_as_object.set_with_cache(
-            vm,
-            &vm.names.lastIndex,
-            index_value(end_index),
-            cache(vm, CacheSite::RegExpBuiltinExecSetLastIndex),
-        )?;
-    }
-
+    let realm = vm.current_realm().expect("RegExpBuiltinExec runs in a realm");
+    let has_indices = regexp_object.flag_bits().has(RegExpFlags::HAS_INDICES);
     let n_capture_groups = compiled_regex.capture_count();
     let named_groups = compiled_regex.named_groups();
 
@@ -586,22 +524,6 @@ fn regexp_builtin_exec(
             .must();
     }
 
-    // Legacy RegExp static properties (lazy -- defer $1-$9 string creation).
-    let needs_legacy = regexp_object.legacy_features_enabled() && realm == regexp_object.realm();
-    if needs_legacy {
-        let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
-        update_legacy_regexp_static_properties_lazy(
-            vm,
-            realm.intrinsics().regexp_constructor(vm),
-            string,
-            match_index,
-            end_index,
-            &legacy_captures,
-        );
-    } else if realm == regexp_object.realm() {
-        invalidate_legacy_regexp_static_properties(realm.intrinsics().regexp_constructor(vm));
-    }
-
     // hasIndices ("d" flag).
     if has_indices {
         let indices_array = Array::create(vm, realm, 0, None).must();
@@ -677,6 +599,116 @@ fn regexp_builtin_exec(
     }
 
     Ok(Value::from_object(array))
+}
+
+/// The steps of RegExpBuiltinExec up to building the match array: the match, if there is one, with lastIndex and the
+/// legacy static properties updated for it.
+fn regexp_builtin_match(
+    vm: &Vm,
+    regexp_object: Gc<RegExpObject>,
+    string: Gc<PrimitiveString>,
+) -> ThrowCompletionOr<Option<BuiltinMatch>> {
+    let realm = vm.current_realm().expect("RegExpBuiltinExec runs in a realm");
+    let regexp_as_object: Gc<Object> = regexp_object.upcast();
+
+    let last_index_value = regexp_as_object.get_with_cache(
+        vm,
+        &vm.names.lastIndex,
+        cache(vm, CacheSite::RegExpBuiltinExecGetLastIndex),
+    )?;
+    let mut last_index = last_index_value.to_length(vm)?;
+
+    let flag_bits = regexp_object.flag_bits();
+
+    let global = flag_bits.has(RegExpFlags::GLOBAL);
+    let sticky = flag_bits.has(RegExpFlags::STICKY);
+    if !global && !sticky {
+        last_index = 0;
+    }
+
+    if last_index > string.length_in_utf16_code_units() as u64 {
+        if sticky || global {
+            regexp_as_object.set_with_cache(
+                vm,
+                &vm.names.lastIndex,
+                Value::from_i32(0),
+                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexPastEnd),
+            )?;
+        }
+        return Ok(None);
+    }
+    let last_index = last_index as usize;
+
+    let Some(compiled_regex) = get_or_compile_regex(vm, &regexp_object) else {
+        return Ok(None);
+    };
+
+    let unicode_mode = flag_bits.has(RegExpFlags::UNICODE) || flag_bits.has(RegExpFlags::UNICODE_SETS);
+    let utf16_view = string.utf16_string_view();
+    let exec_result = exec_with_unicode_last_index(&compiled_regex, utf16_view, last_index, unicode_mode, sticky);
+    if exec_result.result == MatchResult::LimitExceeded {
+        return throw_backtrack_limit_exceeded(vm);
+    }
+    let mut matched = exec_result.result == MatchResult::Match;
+
+    // For sticky mode, the match must start at exactly lastIndex.
+    if matched && sticky {
+        let match_start = compiled_regex.capture_slot(0);
+        if match_start < 0 || match_start as usize != exec_result.effective_last_index {
+            matched = false;
+        }
+    }
+
+    if !matched {
+        if sticky || global {
+            regexp_as_object.set_with_cache(
+                vm,
+                &vm.names.lastIndex,
+                Value::from_i32(0),
+                cache(vm, CacheSite::RegExpBuiltinExecResetLastIndexNoMatch),
+            )?;
+        }
+        return Ok(None);
+    }
+
+    // Group 0 is the full match -- read directly from internal capture buffer.
+    let match_index = compiled_regex.capture_slot(0) as usize;
+    let end_index = compiled_regex.capture_slot(1) as usize;
+
+    // In Unicode mode, match_index and end_index are already in code unit indices from the VM.
+    // Update lastIndex.
+    if global || sticky {
+        regexp_as_object.set_with_cache(
+            vm,
+            &vm.names.lastIndex,
+            index_value(end_index),
+            cache(vm, CacheSite::RegExpBuiltinExecSetLastIndex),
+        )?;
+    }
+
+    // Legacy RegExp static properties (lazy -- defer $1-$9 string creation).
+    // NB: Nothing that happens between here and the end of RegExpBuiltinExec, which updates them, is observable.
+    let n_capture_groups = compiled_regex.capture_count();
+    let needs_legacy = regexp_object.legacy_features_enabled() && realm == regexp_object.realm();
+    if needs_legacy {
+        let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
+        update_legacy_regexp_static_properties_lazy(
+            vm,
+            realm.intrinsics().regexp_constructor(vm),
+            string,
+            match_index,
+            end_index,
+            &legacy_captures,
+        );
+    } else if realm == regexp_object.realm() {
+        invalidate_legacy_regexp_static_properties(realm.intrinsics().regexp_constructor(vm));
+    }
+
+    Ok(Some(BuiltinMatch {
+        compiled_regex,
+        match_index,
+        end_index,
+    }))
 }
 
 /// The capture slots of the matches RegExpPrototype::find_replace_matches_natively() found, slots_per_match of them for
@@ -2486,6 +2518,11 @@ impl RegExpPrototype {
                 }
                 return Ok(Value::from_bool(matched));
             }
+
+            // OPTIMIZATION: RegExpExec(R, string) is RegExpBuiltinExec here, whose match array nothing sees.
+            return Ok(Value::from_bool(
+                regexp_builtin_match(vm, typed_regexp, string)?.is_some(),
+            ));
         }
 
         // 4. Let match be ? RegExpExec(R, string).
