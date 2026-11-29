@@ -120,7 +120,7 @@ void {interface.name}GlobalMixin::initialize(JS::Realm& realm, [[maybe_unused]] 
     object.set_prototype(&ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string));
 """
     )
-    define_the_regular_attributes(out, includes, interface)
+    define_the_regular_attributes(out, includes, context, interface)
     define_the_regular_operations(out, includes, interface)
     define_the_stringifier(out, includes, interface)
     define_the_constants(out, context, includes, interface)
@@ -133,7 +133,7 @@ void {interface.name}GlobalMixin::define_unforgeable_attributes(JS::Realm& realm
     [[maybe_unused]] u8 default_attributes = JS::Attribute::Enumerable;
 """
     )
-    define_the_unforgeable_attributes(out, includes, interface)
+    define_the_unforgeable_attributes(out, includes, context, interface)
     define_the_regular_operations(out, includes, interface, unforgeable=True)
     define_the_stringifier(out, includes, interface, unforgeable=True)
     out.write(

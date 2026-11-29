@@ -178,39 +178,39 @@ fn set_reflected_attribute(this: &DomNode, attribute: ReflectedAttribute, value:
 #[inline(always)]
 pub(crate) fn id(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
     // The id attribute must reflect the "id" content attribute.
-    reflected_attribute(this, ReflectedAttribute::Id)
+    reflected_attribute(this, ReflectedAttribute::ID)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-id
 #[inline(always)]
 pub(crate) fn set_id(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::Id, value)
+    set_reflected_attribute(this, ReflectedAttribute::ID, value)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-classname
 #[inline(always)]
 pub(crate) fn class_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
     // The className attribute must reflect the "class" content attribute.
-    reflected_attribute(this, ReflectedAttribute::Class)
+    reflected_attribute(this, ReflectedAttribute::CLASS)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-classname
 #[inline(always)]
 pub(crate) fn set_class_name(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::Class, value)
+    set_reflected_attribute(this, ReflectedAttribute::CLASS, value)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-slot
 #[inline(always)]
 pub(crate) fn slot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
     // The slot attribute must reflect the "slot" content attribute.
-    reflected_attribute(this, ReflectedAttribute::Slot)
+    reflected_attribute(this, ReflectedAttribute::SLOT)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-slot
 #[inline(always)]
 pub(crate) fn set_slot(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::Slot, value)
+    set_reflected_attribute(this, ReflectedAttribute::SLOT, value)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattributes

@@ -19,6 +19,9 @@ from Generators.libweb_bindings.extended_attributes import wrap_with_extended_at
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.realms import member_realm_expr
+from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
+from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
+from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.security_checks import implementation_check
@@ -186,6 +189,7 @@ def bindings_static_attribute_getter_call(attribute: Attribute) -> str:
 def define_the_regular_attributes(
     out: TextIO,
     includes: GeneratedIncludes,
+    context: GenerationContext,
     interface: Interface,
 ) -> None:
     # 1. Let attributes be the list of regular attributes that are members of definition.
@@ -195,12 +199,13 @@ def define_the_regular_attributes(
     attributes = [attribute for attribute in attributes if "LegacyUnforgeable" not in attribute.extended_attributes]
 
     # 3. Define the attributes attributes of definition on target given realm.
-    define_the_attributes(out, includes, attributes, interface)
+    define_the_attributes(out, includes, context, attributes, interface)
 
 
 def define_the_unforgeable_attributes(
     out: TextIO,
     includes: GeneratedIncludes,
+    context: GenerationContext,
     interface: Interface,
 ) -> None:
     attributes = [
@@ -208,12 +213,13 @@ def define_the_unforgeable_attributes(
     ]
     if attributes:
         out.write(f"    [[maybe_unused]] {static_utf16_fly_string('interface_name', interface.namespaced_name)}\n")
-    define_the_attributes(out, includes, attributes, interface)
+    define_the_attributes(out, includes, context, attributes, interface)
 
 
 def define_the_attributes(
     out: TextIO,
     includes: GeneratedIncludes,
+    context: GenerationContext,
     attributes: list[Attribute],
     interface: Interface,
 ) -> None:
@@ -234,6 +240,11 @@ def define_the_attributes(
                     f"{interface.name}.{attribute.name}",
                 )
             )
+            continue
+        if is_reflected_in_rust(interface, attribute, context):
+            # NB: The Rust bindings reflect the content attribute, and define the attribute by its number.
+            number = reflected_attribute_number(interface, attribute, context)
+            out.write(f"    {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(&vm, &realm, &object, {number});\n")
             continue
         if "FIXME" in attribute.extended_attributes:
             definition = f'    object.define_unimplemented_property("{attribute.name}"_utf16_fly_string);\n'
@@ -359,6 +370,8 @@ def write_attribute_getters(
 ) -> None:
     for attribute in interface.regular_attributes:
         if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
+            continue
+        if is_reflected_in_rust(interface, attribute, context):
             continue
         write_attribute_getter(out, context, includes, interface, attribute)
 
@@ -697,7 +710,7 @@ def write_attribute_setters(
     for attribute in interface.regular_attributes:
         if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
             continue
-        if not attribute_has_setter(attribute):
+        if is_reflected_in_rust(interface, attribute, context) or not attribute_has_setter(attribute):
             continue
         write_attribute_setter(out, context, includes, interface, attribute)
 

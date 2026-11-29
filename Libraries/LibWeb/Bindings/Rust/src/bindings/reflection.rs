@@ -1,0 +1,627 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The IDL attributes of the HTML element interfaces that reflect a content attribute,
+//! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+//!
+//! The generated bindings describe each in a line of the table REFLECTED_ATTRIBUTES, and its getter and setter are
+//! reflected_getter() and reflected_setter() for its number in the table, which the compiler specializes for the
+//! attribute: the type, the content attribute and the interface are constants of each. The C++ bindings define the
+//! attribute on its interface prototype object through web_rust_define_reflected_attribute(), at its place among the
+//! members of the interface.
+//!
+//! The getters and setters do what LibWeb's C++ bindings do for the same attributes, whose reflection they replace.
+
+use core::ffi::c_void;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
+use libjs_rust::api::{PrimitiveString, RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
+use libweb_rust::dom::node_class::NodeClassId;
+
+use crate::bindings::conversions::{
+    UsvString, to_dom_string, to_dom_string_treating_null_as_empty, to_long, to_unsigned_long, to_usv_string,
+};
+use crate::bindings::dom_node::{DomNode, this_node};
+use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
+use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
+use crate::bindings::with_custom_element_reactions;
+
+/// The type of a reflected IDL attribute, which says how it reflects its content attribute.
+#[derive(Clone, Copy)]
+pub(crate) enum ReflectedType {
+    /// DOMString.
+    String,
+    /// DOMString with [LegacyNullToEmptyString].
+    StringTreatingNullAsEmpty,
+    /// USVString that is not a URL.
+    UsvString,
+    Boolean,
+    Long,
+    UnsignedLong,
+    /// DOMString limited to the keywords of an enumerated attribute, [Enumerated].
+    Enumerated(&'static ReflectedEnumeration),
+}
+
+/// The keywords of an enumerated attribute, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#enumerated-attribute,
+/// with what the getter of a reflected IDL attribute returns for a missing and for an invalid content attribute.
+pub(crate) struct ReflectedEnumeration {
+    keywords: &'static [&'static str],
+    missing_value: &'static str,
+    invalid_value_default: &'static str,
+}
+
+impl ReflectedEnumeration {
+    /// The enumeration of the keywords, with the missing value default and the invalid value default.
+    pub(crate) const fn new(
+        keywords: &'static [&'static str],
+        missing_value_default: &'static str,
+        invalid_value_default: &'static str,
+    ) -> Self {
+        Self {
+            keywords,
+            missing_value: canonical_keyword(keywords, missing_value_default),
+            invalid_value_default,
+        }
+    }
+}
+
+/// The canonical keyword of the keywords that `value` is an ASCII case-insensitive match for, or `value` itself.
+const fn canonical_keyword(keywords: &'static [&'static str], value: &'static str) -> &'static str {
+    let mut index = 0;
+    while index < keywords.len() {
+        if is_const_ascii_case_insensitive_match(keywords[index].as_bytes(), value.as_bytes()) {
+            return keywords[index];
+        }
+        index += 1;
+    }
+    value
+}
+
+const fn is_const_ascii_case_insensitive_match(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < left.len() {
+        if left[index].to_ascii_lowercase() != right[index].to_ascii_lowercase() {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// An IDL attribute of an interface that reflects a content attribute of the element it runs on.
+pub(crate) struct ReflectedAttribute {
+    /// The class of the elements of the interface.
+    class: NodeClassId,
+    /// The name of the interface.
+    interface: &'static str,
+    /// The identifier of the IDL attribute.
+    name: &'static str,
+    /// The local name of the content attribute, whose namespace is null.
+    content_attribute: &'static str,
+    reflected_type: ReflectedType,
+    /// Whether the setter is [CEReactions].
+    custom_element_reactions: bool,
+}
+
+impl ReflectedAttribute {
+    const fn new(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+        reflected_type: ReflectedType,
+    ) -> Self {
+        Self {
+            class,
+            interface,
+            name,
+            content_attribute,
+            reflected_type,
+            custom_element_reactions: true,
+        }
+    }
+
+    pub(crate) const fn string(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::String)
+    }
+
+    pub(crate) const fn string_treating_null_as_empty(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(
+            class,
+            interface,
+            name,
+            content_attribute,
+            ReflectedType::StringTreatingNullAsEmpty,
+        )
+    }
+
+    pub(crate) const fn usv_string(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::UsvString)
+    }
+
+    pub(crate) const fn boolean(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::Boolean)
+    }
+
+    pub(crate) const fn long(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::Long)
+    }
+
+    pub(crate) const fn unsigned_long(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::UnsignedLong)
+    }
+
+    pub(crate) const fn enumerated(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+        enumeration: &'static ReflectedEnumeration,
+    ) -> Self {
+        Self::new(
+            class,
+            interface,
+            name,
+            content_attribute,
+            ReflectedType::Enumerated(enumeration),
+        )
+    }
+
+    /// The attribute, whose setter is not [CEReactions].
+    pub(crate) const fn without_custom_element_reactions(self) -> Self {
+        Self {
+            custom_element_reactions: false,
+            ..self
+        }
+    }
+}
+
+/// Defines the table of the reflected attributes, REFLECTED_ATTRIBUTES, from a line for each that gives its number, and
+/// the getter and the setter of each, REFLECTED_ATTRIBUTE_ACCESSORS.
+macro_rules! reflected_attributes {
+    ($($number:literal => $attribute:expr,)*) => {
+        pub(crate) const REFLECTED_ATTRIBUTES: &[crate::bindings::reflection::ReflectedAttribute] = &[$($attribute),*];
+
+        pub(crate) static REFLECTED_ATTRIBUTE_ACCESSORS: &[[libjs_rust::api::RawNativeFunctionPointer; 2]] = &[$([
+            libjs_rust::api::raw_native!(crate::bindings::reflection::reflected_getter::<$number>),
+            libjs_rust::api::raw_native!(crate::bindings::reflection::reflected_setter::<$number>),
+        ]),*];
+
+        const _: () = {
+            let mut number = 0;
+            $(
+                assert!($number == number, "the reflected attributes are numbered in order");
+                number += 1;
+            )*
+            let _ = number;
+        };
+    };
+}
+pub(crate) use reflected_attributes;
+
+/// The raw words of the interned local names of the content attributes whose names are not short strings, by the
+/// numbers of the attributes, which web_rust_define_reflected_attribute() interns before it defines the attribute.
+static INTERNED_CONTENT_ATTRIBUTES: [AtomicUsize; REFLECTED_ATTRIBUTES.len()] =
+    [const { AtomicUsize::new(0) }; REFLECTED_ATTRIBUTES.len()];
+
+/// The content attribute that the attribute of the number reflects.
+#[inline(always)]
+fn content_attribute<const NUMBER: usize>() -> ContentAttribute {
+    match const { ContentAttribute::short(REFLECTED_ATTRIBUTES[NUMBER].content_attribute) } {
+        Some(content_attribute) => content_attribute,
+        None => {
+            let raw = INTERNED_CONTENT_ATTRIBUTES[NUMBER].load(Ordering::Relaxed);
+            debug_assert_ne!(
+                raw, 0,
+                "the content attribute is interned before the attribute is defined"
+            );
+            // SAFETY: The raw word is that of an interned string that is never released, see
+            //         web_rust_define_reflected_attribute().
+            unsafe { ContentAttribute::from_raw(raw) }
+        }
+    }
+}
+
+/// The element that the getter or the setter of the attribute of the number runs on.
+#[inline(always)]
+fn this_element<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> ThrowCompletionOr<DomNode> {
+    let class = const { REFLECTED_ATTRIBUTES[NUMBER].class };
+    let interface = const { REFLECTED_ATTRIBUTES[NUMBER].interface };
+    let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
+    let (element, _) = this_node(vm, class, interface, name, check_type)?;
+    Ok(element)
+}
+
+/// The getter of the reflected attribute of the number.
+pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let element = this_element::<NUMBER>(vm, SecurityCheckType::Getter)?;
+    let element = element.cell();
+    let content_attribute = content_attribute::<NUMBER>();
+    Ok(match const { REFLECTED_ATTRIBUTES[NUMBER].reflected_type } {
+        // If a reflected IDL attribute has the type DOMString:
+        // 1. Let element be the result of running this's get the element.
+        // 2. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 5. If contentAttributeValue is null, then return the empty string.
+        // 6. Return contentAttributeValue.
+        ReflectedType::String | ReflectedType::StringTreatingNullAsEmpty => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let value = unsafe { dom_bindings::reflected_attribute(element, content_attribute) };
+            Value::from_string(PrimitiveString::create(vm, value))
+        }
+        // If a reflected IDL attribute has the type USVString:
+        // 1. Let element be the result of running this's get the element.
+        // 2. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 5. Return contentAttributeValue, converted to a scalar value string.
+        // NB: The empty string stands for a missing content attribute, as in the C++ bindings.
+        ReflectedType::UsvString => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let value = unsafe { dom_bindings::reflected_attribute(element, content_attribute) };
+            Value::from_string(PrimitiveString::create(vm, UsvString::from_utf16_string(&value).into()))
+        }
+        // If a reflected IDL attribute has the type boolean:
+        // 1. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 2. If contentAttributeValue is null, then return false.
+        // 3. Return true.
+        ReflectedType::Boolean => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            Value::from_bool(unsafe { dom_bindings::has_reflected_attribute(element, content_attribute) })
+        }
+        // If a reflected IDL attribute has the type long:
+        // 1. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 2. If contentAttributeValue is not null:
+        //    1. Let parsedValue be the result of integer parsing contentAttributeValue.
+        //    2. If parsedValue is not an error and is within the long range, then return parsedValue.
+        // 3. FIXME: If the reflected IDL attribute has a default value, then return it.
+        // 4. Return 0.
+        ReflectedType::Long => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let value = unsafe {
+                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                    value
+                        .and_then(parse_integer)
+                        .and_then(|value| i32::try_from(value).ok())
+                })
+            };
+            Value::from_i32(value.unwrap_or(0))
+        }
+        // If a reflected IDL attribute has the type unsigned long:
+        // 1. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 2. Let minimum be 0.
+        // FIXME: 3. If the reflected IDL attribute is limited to only positive numbers or limited to only positive
+        //           numbers with fallback, then set minimum to 1.
+        // FIXME: 4. If the reflected IDL attribute is clamped to the range, then set minimum to clampedMin.
+        // 5. Let maximum be 2147483647 if the reflected IDL attribute is not clamped to the range; otherwise
+        //    clampedMax.
+        // 6. If contentAttributeValue is not null:
+        //    1. Let parsedValue be the result of non-negative integer parsing contentAttributeValue.
+        //    2. If parsedValue is not an error and is in the range minimum to maximum, inclusive, then return
+        //       parsedValue.
+        // NB: A value that integer parsing makes negative is out of the range, which is all that non-negative integer
+        //     parsing adds.
+        // FIXME: 7. If parsedValue is an error, it is less than minimum, or it is greater than maximum, and the
+        //           reflected IDL attribute has a default value, then return it.
+        // 8. Return minimum.
+        ReflectedType::UnsignedLong => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let value = unsafe {
+                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                    value
+                        .and_then(parse_integer)
+                        .and_then(|value| u32::try_from(value).ok())
+                        .filter(|value| *value <= MAXIMUM_UNSIGNED_LONG)
+                })
+            };
+            Value::from_i32(value.unwrap_or(0).cast_signed())
+        }
+        // If a reflected IDL attribute is an enumerated attribute:
+        ReflectedType::Enumerated(enumeration) => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let keyword = unsafe {
+                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                    // 1. Let contentAttributeValue be the result of running this's get the content attribute.
+                    // 2. If contentAttributeValue is null, then set contentAttributeValue to the missing value
+                    //    default.
+                    let Some(value) = value else {
+                        return enumeration.missing_value;
+                    };
+                    // 3. If contentAttributeValue is an ASCII case-insensitive match for one of the keywords, then
+                    //    return that keyword's canonical keyword.
+                    // 4. Return the invalid value default.
+                    enumeration
+                        .keywords
+                        .iter()
+                        .find(|keyword| is_ascii_case_insensitive_match(&value, keyword))
+                        .copied()
+                        .unwrap_or(enumeration.invalid_value_default)
+                })
+            };
+            keyword_to_js(vm, keyword)
+        }
+    })
+}
+
+/// The largest value of a reflected unsigned long, which is not clamped to a range.
+const MAXIMUM_UNSIGNED_LONG: u32 = 2_147_483_647;
+
+/// The setter of the reflected attribute of the number.
+pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let value = vm.argument(0);
+    let element = this_element::<NUMBER>(vm, SecurityCheckType::Setter)?;
+    let element = element.cell();
+    let content_attribute = content_attribute::<NUMBER>();
+    // NB: The C++ bindings convert the value in the steps that [CEReactions] wraps, which the setter does too.
+    let steps = || -> ThrowCompletionOr<()> {
+        let new_value = match const { REFLECTED_ATTRIBUTES[NUMBER].reflected_type } {
+            // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the
+            // content attribute with the given value.
+            ReflectedType::String | ReflectedType::Enumerated(_) => to_dom_string(vm, value)?,
+            ReflectedType::StringTreatingNullAsEmpty => to_dom_string_treating_null_as_empty(vm, value)?,
+            // If a reflected IDL attribute has the type USVString, then its setter steps are to run this's set the
+            // content attribute with the given value.
+            ReflectedType::UsvString => to_usv_string(vm, value)?.into(),
+            // If a reflected IDL attribute has the type boolean, then its setter steps are:
+            // 1. If the given value is false, then run this's delete the content attribute.
+            // 2. If the given value is true, then run this's set the content attribute with the empty string.
+            ReflectedType::Boolean => {
+                if !value.to_boolean() {
+                    // SAFETY: The node is a live element, and the bindings run on the main thread.
+                    unsafe { dom_bindings::remove_reflected_attribute(element, content_attribute) };
+                    return Ok(());
+                }
+                Utf16String::default()
+            }
+            // If a reflected IDL attribute has the type long, then its setter steps are to run this's set the content
+            // attribute with the given value converted to the shortest possible string representing the number as a
+            // valid integer.
+            ReflectedType::Long => integer_string(i64::from(to_long(vm, value)?)),
+            // If a reflected IDL attribute has the type unsigned long, then its setter steps are:
+            // 1. FIXME: If the reflected IDL attribute is limited to only positive numbers and the given value is 0,
+            //           then throw an "IndexSizeError" DOMException.
+            // 2. Let minimum be 0.
+            // 3. FIXME: If the reflected IDL attribute is limited to only positive numbers or limited to only positive
+            //           numbers with fallback, then set minimum to 1.
+            // 4. Let newValue be minimum.
+            // 5. FIXME: If the reflected IDL attribute has a default value, then set newValue to it.
+            // 6. If the given value is in the range minimum to 2147483647, inclusive, then set newValue to it.
+            // 7. Run this's set the content attribute with newValue converted to the shortest possible string
+            //    representing the number as a valid non-negative integer.
+            ReflectedType::UnsignedLong => {
+                let given_value = to_unsigned_long(vm, value)?;
+                let new_value = if given_value <= MAXIMUM_UNSIGNED_LONG {
+                    given_value
+                } else {
+                    0
+                };
+                integer_string(i64::from(new_value))
+            }
+        };
+        // SAFETY: The node is a live element, and the bindings run on the main thread.
+        unsafe { dom_bindings::set_reflected_attribute(element, content_attribute, new_value) };
+        Ok(())
+    };
+    if const { REFLECTED_ATTRIBUTES[NUMBER].custom_element_reactions } {
+        with_custom_element_reactions(steps)?;
+    } else {
+        steps()?;
+    }
+    Ok(Value::UNDEFINED)
+}
+
+/// A keyword of an enumerated attribute, or one of its defaults, converted to a JS string.
+#[inline(always)]
+fn keyword_to_js(vm: &Vm, keyword: &'static str) -> Value {
+    if let Some(raw) = ak::utf16_short_string_raw(keyword) {
+        // NB: A short string is its own fly string, so the VM finds the string it made for it before without building
+        //     the string again.
+        // SAFETY: A short string owns no allocation or reference count.
+        let string = unsafe { Utf16FlyString::from_raw_owned(raw) };
+        return Value::from_string(PrimitiveString::create_from_fly_string(vm, &string));
+    }
+    Value::from_string(PrimitiveString::create_from_ascii(vm, keyword.as_bytes()))
+}
+
+/// Whether the string is an ASCII case-insensitive match for an ASCII keyword,
+/// https://infra.spec.whatwg.org/#ascii-case-insensitive
+fn is_ascii_case_insensitive_match(string: &Utf16StringUnits<'_>, keyword: &str) -> bool {
+    let keyword = keyword.as_bytes();
+    match string {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.eq_ignore_ascii_case(keyword),
+        Utf16StringUnits::Utf16(units) => {
+            units.len() == keyword.len()
+                && units
+                    .iter()
+                    .zip(keyword)
+                    .all(|(&unit, &byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte)))
+        }
+    }
+}
+
+/// The shortest string that represents the integer as a valid integer, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-integer
+fn integer_string(value: i64) -> Utf16String {
+    let mut digits = [0_u8; 20];
+    let mut start = digits.len();
+    let mut magnitude = value.unsigned_abs();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (magnitude % 10) as u8;
+        magnitude /= 10;
+        if magnitude == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        start -= 1;
+        digits[start] = b'-';
+    }
+    Utf16String::from_ascii(&digits[start..])
+}
+
+/// The rules for parsing integers, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
+/// NB: As in LibWeb's C++ (HTML/Numbers.cpp), a value that is not a 64-bit integer is an error.
+fn parse_integer(input: Utf16StringUnits<'_>) -> Option<i64> {
+    match input {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            parse_integer_units(units.iter().map(|&unit| u16::from(unit)))
+        }
+        Utf16StringUnits::Utf16(units) => parse_integer_units(units.iter().copied()),
+    }
+}
+
+fn parse_integer_units(mut input: impl Iterator<Item = u16>) -> Option<i64> {
+    // 1. Let input be the string being parsed.
+    // 2. Let position be a pointer into input, initially pointing at the start of the string.
+    // 3. Let sign have the value "positive".
+    // 4. Skip ASCII whitespace within input given position.
+    // 5. If position is past the end of input, return an error.
+    let mut current = input.find(|&unit| !is_ascii_whitespace(unit))?;
+
+    // 6. If the character indicated by position (the first character) is a U+002D HYPHEN-MINUS character (-):
+    //    1. Let sign be "negative".
+    //    2. Advance position to the next character.
+    //    3. If position is past the end of input, return an error.
+    // 7. Otherwise, if the character indicated by position (the first character) is a U+002B PLUS SIGN character (+):
+    //    1. Advance position to the next character. (The "+" is ignored, but it is not conforming.)
+    //    2. If position is past the end of input, return an error.
+    let is_negative = current == u16::from(b'-');
+    if is_negative || current == u16::from(b'+') {
+        current = input.next()?;
+    }
+
+    // 8. If the character indicated by position is not an ASCII digit, then return an error.
+    if !is_ascii_digit(current) {
+        return None;
+    }
+
+    // 9. Collect a sequence of code points that are ASCII digits from input given position, and interpret the
+    //    resulting sequence as a base-ten integer. Let value be that integer.
+    let mut magnitude = u64::from(current - u16::from(b'0'));
+    for unit in input.take_while(|&unit| is_ascii_digit(unit)) {
+        magnitude = magnitude
+            .checked_mul(10)?
+            .checked_add(u64::from(unit - u16::from(b'0')))?;
+    }
+
+    // 10. If sign is "positive", return value, otherwise return the result of subtracting value from zero.
+    if is_negative && magnitude == i64::MIN.unsigned_abs() {
+        return Some(i64::MIN);
+    }
+    let value = i64::try_from(magnitude).ok()?;
+    Some(if is_negative { -value } else { value })
+}
+
+/// https://infra.spec.whatwg.org/#ascii-whitespace
+fn is_ascii_whitespace(unit: u16) -> bool {
+    matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
+}
+
+/// https://infra.spec.whatwg.org/#ascii-digit
+fn is_ascii_digit(unit: u16) -> bool {
+    (u16::from(b'0')..=u16::from(b'9')).contains(&unit)
+}
+
+/// Defines the reflected attribute of the number on an interface prototype object, as the C++ bindings of its interface
+/// would define the attribute.
+///
+/// # Safety
+///
+/// The pointers must be the VM, a realm and the interface prototype object of the realm, and the number that of a
+/// reflected attribute of the interface.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_define_reflected_attribute(
+    vm: *mut c_void,
+    realm: *mut c_void,
+    prototype: *mut c_void,
+    number: usize,
+) {
+    // SAFETY: The caller passes live pointers.
+    let (vm, realm, prototype) = unsafe { entry_point_arguments(vm, realm, prototype) };
+    let attribute = &REFLECTED_ATTRIBUTES[number];
+    if ContentAttribute::short(attribute.content_attribute).is_none() {
+        let interned = &INTERNED_CONTENT_ATTRIBUTES[number];
+        if interned.load(Ordering::Relaxed) == 0 {
+            // NB: The interned string lives for as long as the program does, as its raw word is never released.
+            interned.store(
+                ContentAttribute::leak(Utf16FlyString::from_utf8(attribute.content_attribute)).raw(),
+                Ordering::Relaxed,
+            );
+        }
+    }
+    let [getter, setter]: [RawNativeFunctionPointer; 2] = REFLECTED_ATTRIBUTE_ACCESSORS[number];
+    define_attribute(vm, realm, prototype, attribute.name, getter, setter);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(string: &str) -> Option<i64> {
+        parse_integer(Utf16String::from_utf8(string).as_units())
+    }
+
+    #[test]
+    fn parses_integers_as_the_cpp_bindings_do() {
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("  "), None);
+        assert_eq!(parse("-"), None);
+        assert_eq!(parse("+"), None);
+        assert_eq!(parse("x1"), None);
+        assert_eq!(parse("\u{a0}1"), None);
+        assert_eq!(parse("0"), Some(0));
+        assert_eq!(parse("-0"), Some(0));
+        assert_eq!(parse("+5"), Some(5));
+        assert_eq!(parse(" \t\n\r\x0c12abc"), Some(12));
+        assert_eq!(parse("-01"), Some(-1));
+        assert_eq!(parse("000000000000000000000000000042"), Some(42));
+        assert_eq!(parse("9223372036854775807"), Some(i64::MAX));
+        assert_eq!(parse("9223372036854775808"), None);
+        assert_eq!(parse("-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(parse("-9223372036854775809"), None);
+        assert_eq!(parse("99999999999999999999"), None);
+        assert_eq!(parse("1.5"), Some(1));
+    }
+
+    #[test]
+    fn writes_integers() {
+        for value in [0, 7, -7, 2_147_483_647, -2_147_483_648, 4_294_967_295] {
+            assert_eq!(integer_string(value), Utf16String::from_utf8(&value.to_string()));
+        }
+    }
+}

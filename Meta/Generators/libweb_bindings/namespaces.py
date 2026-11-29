@@ -118,7 +118,7 @@ def write_namespace_implementation(
     )
 
     # 2. Define the regular attributes of namespace on namespaceObject given realm.
-    define_the_regular_attributes(out, includes, interface)
+    define_the_regular_attributes(out, includes, context, interface)
 
     # 3. Define the regular operations of namespace on namespaceObject given realm.
     define_the_regular_operations(out, includes, interface)
