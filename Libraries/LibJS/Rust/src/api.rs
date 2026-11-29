@@ -15,7 +15,9 @@ pub use crate::console_log_level::ConsoleLogLevel;
 pub use crate::embedding::abi_types::{completion_into_abi, object_from_abi, vm_from_abi};
 pub use crate::embedding::host::host_function::HostFunction;
 pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_module_class_of};
-pub use crate::embedding::host::host_object::{HostObject, host_class_of, host_data_of, is_host_instance_of};
+pub use crate::embedding::host::host_object::{
+    HostObject, host_class_of, host_data_of, is_host_instance_of, wrappable_of,
+};
 pub use crate::gc::class::ExternalMemorySize;
 pub use crate::gc::defer_gc::DeferGc;
 pub use crate::gc::embedder_cell::{EmbedderCell, EmbedderClass, EmbedderValue};
