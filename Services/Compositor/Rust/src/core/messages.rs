@@ -1213,7 +1213,7 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
 
     fn set_ui_overlays(&mut self, message: SetUiOverlays) -> Result<(), Misbehavior> {
         self.core
-            .set_ui_overlays(message.context_id, message.overlays.into(), self.now);
+            .set_ui_overlays(message.context_id, message.overlays, self.now);
         Ok(())
     }
 
