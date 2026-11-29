@@ -1200,25 +1200,27 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
     if (!response) {
         // 1. If makeCORSPreflight is true and one of these conditions is true:
         RefPtr<PendingResponse> pending_preflight_response;
-        auto& preflight_cache = Infrastructure::PreflightCache::the();
+        if (make_cors_preflight == MakeCORSPreflight::Yes) {
+            auto& preflight_cache = Infrastructure::PreflightCache::the();
 
-        // - There is no method cache entry match for request's method using request,
-        //   and either request's method is not a CORS-safelisted method or request's use-CORS-preflight flag is set.
-        bool method_needs_preflight = !preflight_cache.is_a_method_cache_entry_match(*request, request->method())
-            && (!HTTP::is_cors_safelisted_method(request->method()) || request->use_cors_preflight());
+            // - There is no method cache entry match for request's method using request,
+            //   and either request's method is not a CORS-safelisted method or request's use-CORS-preflight flag is set.
+            bool method_needs_preflight = !preflight_cache.is_a_method_cache_entry_match(*request, request->method())
+                && (!HTTP::is_cors_safelisted_method(request->method()) || request->use_cors_preflight());
 
-        // - There is at least one item in the CORS-unsafe request-header names with request's header list for
-        //   which there is no header-name cache entry match using request.
-        bool headers_need_preflight = any_of(Infrastructure::get_cors_unsafe_header_names(request->header_list()),
-            [&](auto const& name) {
-                return !preflight_cache.is_a_header_name_cache_entry_match(*request, name);
-            });
+            // - There is at least one item in the CORS-unsafe request-header names with request's header list for
+            //   which there is no header-name cache entry match using request.
+            bool headers_need_preflight = any_of(Infrastructure::get_cors_unsafe_header_names(request->header_list()),
+                [&](auto const& name) {
+                    return !preflight_cache.is_a_header_name_cache_entry_match(*request, name);
+                });
 
-        if (make_cors_preflight == MakeCORSPreflight::Yes && (method_needs_preflight || headers_need_preflight)) {
-            // 1. Let preflightResponse be the result of running CORS-preflight fetch given request.
-            pending_preflight_response = cors_preflight_fetch(fetch_params);
+            if (method_needs_preflight || headers_need_preflight) {
+                // 1. Let preflightResponse be the result of running CORS-preflight fetch given request.
+                pending_preflight_response = cors_preflight_fetch(fetch_params);
 
-            // NOTE: Step 2 is performed in pending_preflight_response's load callback below.
+                // NOTE: Step 2 is performed in pending_preflight_response's load callback below.
+            }
         }
         // NOTE: This step checks the CORS-preflight cache and if there is no suitable entry it performs a
         //       CORS-preflight fetch which, if successful, populates the cache. The purpose of the CORS-preflight
