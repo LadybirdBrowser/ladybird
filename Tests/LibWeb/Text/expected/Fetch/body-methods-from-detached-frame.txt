@@ -1,0 +1,12 @@
+Request.arrayBuffer(): promise from this realm: true, fulfilled with [object ArrayBuffer] from this realm: true
+Request.blob(): promise from this realm: true, fulfilled with [object Blob] from this realm: true
+Request.bytes(): promise from this realm: true, fulfilled with [object Uint8Array] from this realm: true
+Request.formData(): promise from this realm: true, fulfilled with [object FormData] from this realm: true
+Request.json(): promise from this realm: true, rejected with SyntaxError
+Request.text(): promise from this realm: true, fulfilled with string
+Response.arrayBuffer(): promise from this realm: true, fulfilled with [object ArrayBuffer] from this realm: true
+Response.blob(): promise from this realm: true, fulfilled with [object Blob] from this realm: true
+Response.bytes(): promise from this realm: true, fulfilled with [object Uint8Array] from this realm: true
+Response.formData(): promise from this realm: true, fulfilled with [object FormData] from this realm: true
+Response.json(): promise from this realm: true, rejected with SyntaxError
+Response.text(): promise from this realm: true, fulfilled with string
