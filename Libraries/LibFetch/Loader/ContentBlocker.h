@@ -13,13 +13,13 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/kmalloc.h>
+#include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Export.h>
 
 namespace Web {
 
-class WEB_API ContentBlocker {
+class FETCH_API ContentBlocker {
     AK_MAKE_NONCOPYABLE(ContentBlocker);
     AK_MAKE_NONMOVABLE(ContentBlocker);
 

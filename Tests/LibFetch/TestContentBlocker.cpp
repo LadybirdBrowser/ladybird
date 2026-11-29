@@ -5,10 +5,10 @@
  */
 
 #include <AK/Array.h>
+#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Loader/ContentBlocker.h>
 
 namespace Web {
 
