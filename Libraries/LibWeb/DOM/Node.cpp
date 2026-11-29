@@ -3472,6 +3472,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     },
     .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
     .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
+    .range_collapsed = RustRangeHooks::range_collapsed,
     .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,

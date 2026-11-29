@@ -42,6 +42,7 @@ Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_o
 // The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
 struct RustRangeHooks {
     static void range_boundary_points_set(AbstractRange*);
+    static void range_collapsed(AbstractRange*);
 };
 
 class WEB_API Range final : public AbstractRange {
@@ -57,13 +58,7 @@ public:
 
     WebIDL::ExceptionOr<void> set_start(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
     WebIDL::ExceptionOr<void> set_end(GC::Ref<Node> node, WebIDL::UnsignedLong offset);
-    WebIDL::ExceptionOr<void> set_start_before(GC::Ref<Node> node);
-    WebIDL::ExceptionOr<void> set_start_after(GC::Ref<Node> node);
-    WebIDL::ExceptionOr<void> set_end_before(GC::Ref<Node> node);
-    WebIDL::ExceptionOr<void> set_end_after(GC::Ref<Node> node);
-    WebIDL::ExceptionOr<void> select_node(GC::Ref<Node> node);
     void collapse(bool to_start);
-    WebIDL::ExceptionOr<void> select_node_contents(GC::Ref<Node>);
 
     GC::Ref<Range> clone_range() const;
 
@@ -135,13 +130,12 @@ private:
     void update_associated_selection();
     void update_associated_highlights(GC::Ptr<Document> previous_owner_document);
     void boundary_points_set();
+    void boundary_points_collapsed();
 
     // NB: libweb_rust defines the type, see Rust/src/dom/range.rs.
     using StartOrEnd = RustFFI::StartOrEnd;
 
     WebIDL::ExceptionOr<void> set_start_or_end(GC::Ref<Node> node, u32 offset, StartOrEnd start_or_end);
-    WebIDL::ExceptionOr<void> set_boundary_point_beside_node(GC::Ref<Node>, RustFFI::BoundaryPointBesideNode);
-    WebIDL::ExceptionOr<void> select(GC::Ref<Node> node);
 
     WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> change_contents(RustFFI::RangeContentsMethod, GC::Ptr<Node> = nullptr);
 
