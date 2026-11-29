@@ -92,5 +92,30 @@
         };
         log.push("set");
         println(log.join(", "));
+
+        // NB: HTMLStyleElement.type is not [CEReactions], so the reaction that setting it enqueues goes to the element
+        //     queue of the setter that converts the value, if that setter pushed one before converting it, and to the
+        //     backup element queue otherwise.
+        const styleLog = [];
+        class ObservedStyle extends HTMLStyleElement {
+            static observedAttributes = ["type"];
+            attributeChangedCallback(name, oldValue, newValue) {
+                styleLog.push(`type -> ${show(newValue)}`);
+            }
+        }
+        customElements.define("x-observed-style", ObservedStyle, { extends: "style" });
+        const style = document.createElement("style", { is: "x-observed-style" });
+        const target = document.createElement("div");
+        for (const attribute of ["title", "id", "className", "slot"]) {
+            target[attribute] = {
+                toString() {
+                    style.type = attribute;
+                    styleLog.push(`converted ${attribute}`);
+                    return "value";
+                },
+            };
+            styleLog.push(`set ${attribute}`);
+        }
+        queueMicrotask(() => println(styleLog.join(", ")));
     });
 </script>
