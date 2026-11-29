@@ -17,6 +17,17 @@ use super::attr::AttrCore;
 use super::attr::attr_value as attr_core_value;
 use super::attr::set_an_existing_attribute_value;
 use super::attributes::HTML_NAMESPACE;
+use super::attributes::fly_string_of;
+use super::attributes::get_an_attribute_by_name;
+use super::attributes::get_an_attribute_by_namespace_and_local_name;
+use super::attributes::qualified_name_to_set as attributes_qualified_name_to_set;
+use super::attributes::release_qualified_name;
+use super::attributes::remove_an_attribute_by_name;
+use super::attributes::remove_an_attribute_by_namespace_and_local_name;
+use super::attributes::set_an_attribute_value;
+use super::attributes::set_attribute as attributes_set_attribute;
+use super::attributes::synchronize_attribute;
+use super::attributes::toggle_attribute as attributes_toggle_attribute;
 use super::character_data::normalize as normalize_node;
 use super::character_data::replace_data as character_data_replace_data;
 use super::character_data::split_text_after_checking_offset;
@@ -47,7 +58,10 @@ use super::prefix::AttrPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
+use super::qualified_name::ValidationContext;
 use super::qualified_name::XML_NAMESPACE;
+use super::qualified_name::is_valid_attribute_local_name as qualified_name_is_valid_attribute_local_name;
+use super::qualified_name::validate_and_extract;
 use super::queries::LocatedNamespace;
 use super::queries::LocatedNamespaceKind;
 use super::queries::XMLNS_NAMESPACE;
@@ -540,6 +554,27 @@ fn constant_node_name(_main_thread: &MainThread<'_>, name: ConstantNodeName) -> 
     names[name as usize].clone()
 }
 
+/// https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
+#[inline(always)]
+fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlyString {
+    let name = element
+        .element_core()
+        .expect("an element has an element core")
+        .qualified_name()
+        .parts();
+    // 1. Let qualifiedName be this’s qualified name.
+    // 2. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
+    //    qualifiedName in ASCII uppercase.
+    // 3. Return qualifiedName.
+    let is_in_html_namespace = name
+        .namespace()
+        .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
+    if is_in_html_namespace && element.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+        return name.ascii_uppercased_as_string();
+    }
+    name.as_string().to_fly_string()
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-nodename
 ///
 /// # Safety
@@ -556,25 +591,7 @@ pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
     match node.node_type() {
         // Element
         //     Its HTML-uppercased qualified name.
-        NodeType::ELEMENT_NODE => {
-            let name = node
-                .element_core()
-                .expect("an element has an element core")
-                .qualified_name()
-                .parts();
-            // https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
-            // 1. Let qualifiedName be this’s qualified name.
-            // 2. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
-            //    qualifiedName in ASCII uppercase.
-            // 3. Return qualifiedName.
-            let is_in_html_namespace = name
-                .namespace()
-                .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
-            if is_in_html_namespace && node.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
-                return name.ascii_uppercased_as_string().into();
-            }
-            name.as_string().to_fly_string().into()
-        }
+        NodeType::ELEMENT_NODE => html_uppercased_qualified_name(node).into(),
         // Attr
         //     Its qualified name.
         NodeType::ATTRIBUTE_NODE => node
@@ -1086,4 +1103,452 @@ pub unsafe fn insert_nodes_or_strings(
     unsafe {
         with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
     }
+}
+
+/// A part of the qualified name of an element that an attribute of Element returns.
+#[derive(Clone, Copy)]
+pub enum ElementNamePart {
+    Namespace,
+    Prefix,
+    LocalName,
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-namespaceuri
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn element_name_part(this: &NodeCell, part: ElementNamePart) -> Option<ak::Utf16FlyString> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    let name = node
+        .element_core()
+        .expect("the node is an element")
+        .qualified_name()
+        .parts();
+    match part {
+        // The namespaceURI getter steps are to return this’s namespace.
+        ElementNamePart::Namespace => name.namespace().map(|namespace| namespace.to_fly_string()),
+        // The prefix getter steps are to return this’s namespace prefix.
+        ElementNamePart::Prefix => name.prefix().map(|prefix| prefix.to_fly_string()),
+        // The localName getter steps are to return this’s local name.
+        ElementNamePart::LocalName => Some(name.local_name().to_fly_string()),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-tagname
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn tag_name(this: &NodeCell) -> ak::Utf16FlyString {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The tagName getter steps are to return this’s HTML-uppercased qualified name.
+    html_uppercased_qualified_name(node)
+}
+
+/// The string, borrowed for as long as the caller lends it.
+#[inline(always)]
+fn borrowed(string: &ak::Utf16String) -> BorrowedString {
+    // SAFETY: The caller lends the string for the call.
+    unsafe { BorrowedString::from_raw(string.raw_identity()) }
+}
+
+/// The value of the attribute at `index` in the element's attribute list.
+#[inline(always)]
+fn attribute_value_at(element: NodeRef, index: usize) -> ak::Utf16String {
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()[index]
+        .value()
+        .to_utf16_string()
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. Let attr be the result of getting an attribute given qualifiedName and this.
+    // 2. If attr is null, return null.
+    let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name))?;
+    // 3. Return attr’s value.
+    Some(attribute_value_at(element, index))
+}
+
+/// The index of the attribute that getting an attribute given `namespace` and `local_name` and the element finds, which
+/// interns the strings for the lookup, as the attribute list holds interned names.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
+#[inline(always)]
+fn find_attribute_by_namespace_and_local_name(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) -> Option<usize> {
+    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
+    let local_name = fly_string_of(borrowed(local_name));
+    // SAFETY: The interned strings live for the call.
+    let (namespace_string, local_name_string) = unsafe {
+        (
+            namespace
+                .as_ref()
+                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
+            BorrowedString::from_raw(local_name.raw_identity()),
+        )
+    };
+    get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_string, local_name_string)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributens
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_attribute_ns(
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. Let attr be the result of getting an attribute given namespace, localName, and this.
+    // 2. If attr is null, return null.
+    let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name)?;
+    // 3. Return attr’s value.
+    Some(attribute_value_at(element, index))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-hasattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn has_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
+    //    qualifiedName in ASCII lowercase.
+    // 2. Return true if this has an attribute whose qualified name is qualifiedName; otherwise false.
+    // NB: Getting an attribute by name runs both steps.
+    get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name)).is_some()
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-hasattributens
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn has_attribute_ns(
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. If namespace is the empty string, then set it to null.
+    // 2. Return true if this has an attribute whose namespace is namespace and local name is localName; otherwise
+    //    false.
+    // NB: Getting an attribute by namespace and local name runs both steps.
+    find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name).is_some()
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-hasattributes
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn has_attributes(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // NB: Script may have changed the declarations of the element's inline style since they were last written to its
+    //     style attribute, which may then have to be appended first.
+    synchronize_attribute(&mut main_thread, element, || true);
+    // The hasAttributes() method steps are to return false if this’s attribute list is empty; otherwise true.
+    !element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()
+        .is_empty()
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributenames
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_attribute_names(this: &NodeCell) -> Vec<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // NB: See has_attributes().
+    synchronize_attribute(&mut main_thread, element, || true);
+    // The getAttributeNames() method steps are to return the qualified names of the attributes in this’s attribute
+    // list, in order; otherwise a new list.
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()
+        .iter()
+        .map(|attribute| attribute.name().as_string().to_fly_string().into())
+        .collect()
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-removeattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then
+    // return undefined.
+    remove_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-removeattributens
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_attribute_ns(this: &NodeCell, namespace: Option<&ak::Utf16String>, local_name: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName,
+    // and this, and then return undefined.
+    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
+    let local_name = fly_string_of(borrowed(local_name));
+    // SAFETY: The interned strings live for the call.
+    let (namespace_string, local_name_string) = unsafe {
+        (
+            namespace
+                .as_ref()
+                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
+            BorrowedString::from_raw(local_name.raw_identity()),
+        )
+    };
+    remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_string, local_name_string);
+}
+
+/// https://dom.spec.whatwg.org/#valid-attribute-local-name
+#[inline(always)]
+pub fn is_valid_attribute_local_name(name: &ak::Utf16String) -> bool {
+    qualified_name_is_valid_attribute_local_name(name.as_units())
+}
+
+/// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
+/// https://dom.spec.whatwg.org/#dom-element-toggleattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn toggle_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, force: Option<bool>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    attributes_toggle_attribute(&mut main_thread, element, borrowed(qualified_name), force)
+}
+
+/// `qualified_name`, in ASCII lowercase where step 2 of setAttribute(qualifiedName, value) sets it so.
+/// https://dom.spec.whatwg.org/#dom-element-setattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn qualified_name_to_set(this: &NodeCell, qualified_name: &ak::Utf16String) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { node(this) };
+    attributes_qualified_name_to_set(element, qualified_name)
+}
+
+/// Steps 2 and 4 to 7 of setAttribute(qualifiedName, value), with the verified value. The caller runs steps 1 and 3
+/// before.
+/// https://dom.spec.whatwg.org/#dom-element-setattribute
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, verified_value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    attributes_set_attribute(&mut main_thread, element, borrowed(qualified_name), verified_value);
+}
+
+/// Why setAttributeNS() threw.
+pub enum SetAttributeNsError<E> {
+    /// Validating and extracting the namespace and the qualified name threw the DOMException that this
+    /// VALIDATE_AND_EXTRACT_* value names.
+    ValidateAndExtract(u8),
+    /// Getting the Trusted Types-compliant attribute value threw.
+    Verify(E),
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-setattributens
+///
+/// `verify` gets the Trusted Types-compliant attribute value, given the local name and the namespace.
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread. `verify` may call into C++, which
+/// may run script.
+#[inline(always)]
+pub unsafe fn set_attribute_ns<E>(
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    qualified_name: &ak::Utf16String,
+    verify: impl FnOnce(&ak::Utf16String, Option<&ak::Utf16String>) -> Result<ak::Utf16String, E>,
+) -> Result<(), SetAttributeNsError<E>> {
+    // NB: The parts of a qualified name are interned strings.
+    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
+    let qualified_name = fly_string_of(borrowed(qualified_name));
+
+    // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
+    //    given "attribute".
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The interned strings live for the call.
+    let extracted = unsafe {
+        validate_and_extract(
+            &mut main_thread,
+            namespace.as_ref().map_or(0, ak::Utf16FlyString::raw_identity),
+            qualified_name.raw_identity(),
+            ValidationContext::Attribute,
+        )
+    };
+    let Some(name) = extracted.name else {
+        return Err(SetAttributeNsError::ValidateAndExtract(extracted.error));
+    };
+    // NB: The reference to the name that validating and extracting passes on keeps its strings alive, until the
+    //     strings are taken from it.
+    // SAFETY: The reference is held.
+    let parts = unsafe { name.as_ref() };
+    let local_name = parts.local_name().to_fly_string();
+    let prefix = parts.prefix().map(|prefix| prefix.to_fly_string());
+    let namespace = parts.namespace().map(|namespace| namespace.to_fly_string());
+    release_qualified_name(&mut main_thread, name);
+
+    // 2. Let verifiedValue be the result of calling get Trusted Types-compliant attribute value with localName,
+    //    namespace, this, and value.
+    let verified_value = verify(&local_name.clone().into(), namespace.clone().map(Into::into).as_ref());
+    let verified_value = verified_value.map_err(SetAttributeNsError::Verify)?;
+
+    // 3. Set an attribute value for this using localName, verifiedValue, and also prefix and namespace.
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let raw = |string: &Option<ak::Utf16FlyString>| string.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
+    set_an_attribute_value(
+        &mut main_thread,
+        element,
+        local_name.raw_identity(),
+        verified_value,
+        raw(&prefix),
+        raw(&namespace),
+    );
+    Ok(())
+}
+
+/// A content attribute of an element that an IDL attribute of Element reflects.
+#[derive(Clone, Copy)]
+pub enum ReflectedAttribute {
+    Id,
+    Class,
+    Slot,
+}
+
+impl ReflectedAttribute {
+    /// The raw word of the interned local name of the content attribute.
+    #[inline(always)]
+    const fn local_name(self) -> usize {
+        const fn short(name: &str) -> usize {
+            match ak::utf16_short_string_raw(name) {
+                Some(raw) => raw,
+                None => panic!("the name of a reflected attribute is a short string"),
+            }
+        }
+        const ID: usize = short("id");
+        const CLASS: usize = short("class");
+        const SLOT: usize = short("slot");
+        match self {
+            Self::Id => ID,
+            Self::Class => CLASS,
+            Self::Slot => SLOT,
+        }
+    }
+}
+
+/// The getter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. Let element be the result of running this's get the element.
+    // 2. Let contentAttributeValue be the result of running this's get the content attribute.
+    // SAFETY: A short string owns no storage.
+    let local_name = unsafe { BorrowedString::from_raw(attribute.local_name()) };
+    let index = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, local_name);
+    // 5. If contentAttributeValue is null, then return the empty string.
+    // 6. Return contentAttributeValue.
+    index.map_or_else(ak::Utf16String::default, |index| attribute_value_at(element, index))
+}
+
+/// The setter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`,
+/// which set the content attribute to the given value.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
+    // attribute with the given value.
+    set_an_attribute_value(&mut main_thread, element, attribute.local_name(), value, 0, 0);
 }

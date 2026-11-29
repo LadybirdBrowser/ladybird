@@ -915,12 +915,6 @@ GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(Valida
     VERIFY_NOT_REACHED();
 }
 
-void Element::set_attribute_ns(QualifiedName const& qualified_name, Utf16String const& verified_value)
-{
-    // Set an attribute value for this using localName, verifiedValue, and also prefix and namespace.
-    set_attribute_value(qualified_name.local_name(), verified_value, qualified_name.prefix(), qualified_name.namespace_());
-}
-
 // https://dom.spec.whatwg.org/#concept-element-attributes-append
 void Element::append_attribute(QualifiedName name, Utf16String value)
 {
@@ -993,28 +987,6 @@ bool Element::has_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16
         return find_attribute_index_ns(Optional<Utf16FlyString> {}, name).has_value();
 
     return find_attribute_index_ns(namespace_, name).has_value();
-}
-
-// https://dom.spec.whatwg.org/#dom-element-toggleattribute
-WebIDL::ExceptionOr<bool> Element::toggle_attribute(Utf16FlyString const& name, Optional<bool> force)
-{
-    // 1. If qualifiedName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if (!is_valid_attribute_local_name(name))
-        return WebIDL::InvalidCharacterError::create("Attribute name must not be empty or contain invalid characters"_utf16);
-
-    auto rust_force = !force.has_value() ? RustFFI::ToggleAttributeForce::NotGiven : (*force ? RustFFI::ToggleAttributeForce::True : RustFFI::ToggleAttributeForce::False);
-    return RustFFI::rust_dom_toggle_attribute(this, name.raw_identity(), rust_force);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-getattributenames
-Vector<Utf16FlyString> Element::get_attribute_names() const
-{
-    // The getAttributeNames() method steps are to return the qualified names of the attributes in this’s attribute list, in order; otherwise a new list.
-    synchronize_all_attributes();
-    Vector<Utf16FlyString> names;
-    for (auto const& attribute : m_element_core.attributes.span())
-        names.append(attribute.name.as_string());
-    return names;
 }
 
 // Whether attrElement is a descendant of any of element's shadow-including ancestors.
@@ -6858,46 +6830,6 @@ WebIDL::ExceptionOr<void> insert_adjacent_html(DOM::Element& element, Utf16Strin
     auto const [compliant_string, trusted_options] = TRY(HTML::get_trusted_type_compliant_input_for_legacy_sink(element, text, TrustedTypes::InjectionSink::Element_insertAdjacentHTML));
 
     return element.insert_adjacent_html(position.to_utf8(), compliant_string.to_utf8_but_should_be_ported_to_utf16(), trusted_options);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-setattribute
-WebIDL::ExceptionOr<void> set_attribute(DOM::Element& element, Utf16String const& qualified_name, Variant<GC::Ref<TrustedTypes::TrustedHTML>, GC::Ref<TrustedTypes::TrustedScript>, GC::Ref<TrustedTypes::TrustedScriptURL>, Utf16String> const& value)
-{
-    // 1. If qualifiedName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if (!DOM::is_valid_attribute_local_name(qualified_name.utf16_view()))
-        return WebIDL::InvalidCharacterError::create("Attribute name must not be empty or contain invalid characters"_utf16);
-
-    // NB: libweb_rust runs step 2 and the steps after step 3 (see Rust/src/dom/attributes.rs).
-    // 3. Let verifiedValue be the result of calling get trusted type compliant attribute value with qualifiedName,
-    //    null, this, and value.
-    // OPTIMIZATION: Where Trusted Types do not apply, the verified value is the string given, and the name is not
-    //               needed for it.
-    if (auto const* string = value.get_pointer<Utf16String>(); string && !TrustedTypes::attribute_values_require_trusted_types(element)) {
-        DOM::RustFFI::rust_dom_set_attribute(&element, qualified_name.raw_identity(), Utf16String { *string }.into_raw());
-        return {};
-    }
-    auto lowercase_qualified_name = Utf16FlyString::from_utf16(qualified_name.utf16_view());
-    if (element.namespace_uri() == Namespace::HTML && element.document().is_html_document())
-        lowercase_qualified_name = lowercase_qualified_name.to_ascii_lowercase();
-    auto verified_value = TRY(TrustedTypes::get_trusted_types_compliant_attribute_value(lowercase_qualified_name, {}, element, value));
-    DOM::RustFFI::rust_dom_set_attribute(&element, lowercase_qualified_name.raw_identity(), move(verified_value).into_raw());
-    return {};
-}
-
-WebIDL::ExceptionOr<void> set_attribute_ns(DOM::Element& element, Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& qualified_name, Variant<GC::Ref<TrustedTypes::TrustedHTML>, GC::Ref<TrustedTypes::TrustedScript>, GC::Ref<TrustedTypes::TrustedScriptURL>, Utf16String> const& value)
-{
-    auto extracted_qualified_name_or_error = DOM::validate_and_extract(namespace_, qualified_name, DOM::ValidationContext::Attribute);
-    if (extracted_qualified_name_or_error.is_error())
-        return DOM::validate_and_extract_error_to_dom_exception(extracted_qualified_name_or_error.release_error());
-    auto extracted_qualified_name = extracted_qualified_name_or_error.release_value();
-
-    auto const verified_value = TRY(TrustedTypes::get_trusted_types_compliant_attribute_value(
-        extracted_qualified_name.local_name(),
-        extracted_qualified_name.namespace_().has_value() ? Optional<Utf16FlyString> { extracted_qualified_name.namespace_().value() } : Optional<Utf16FlyString> {},
-        element,
-        value));
-    element.set_attribute_ns(extracted_qualified_name, verified_value);
-    return {};
 }
 
 }

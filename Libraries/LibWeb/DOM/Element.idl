@@ -1,28 +1,28 @@
 // https://dom.spec.whatwg.org/#element
 [Exposed=Window]
 interface Element : Node {
-    readonly attribute DOMString? namespaceURI;
-    readonly attribute DOMString? prefix;
-    readonly attribute DOMString localName;
-    readonly attribute DOMString tagName;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString? namespaceURI;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString? prefix;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString localName;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString tagName;
 
-    [CEReactions, Reflect] attribute DOMString id;
-    [CEReactions, Reflect=class] attribute DOMString className;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString id;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString className;
     [SameObject, PutForwards=value] readonly attribute DOMTokenList classList;
-    [CEReactions, Unscopable, Reflect] attribute DOMString slot;
+    [CEReactions, Unscopable, ImplementedIn=Rust] attribute DOMString slot;
 
-    boolean hasAttributes();
+    [ImplementedIn=Rust] boolean hasAttributes();
     [SameObject] readonly attribute NamedNodeMap attributes;
-    sequence<DOMString> getAttributeNames();
-    DOMString? getAttribute(DOMString qualifiedName);
-    DOMString? getAttributeNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
-    [CEReactions, ImplementedInBindings] undefined setAttribute(DOMString qualifiedName, (TrustedType or DOMString) value);
-    [CEReactions, ImplementedInBindings] undefined setAttributeNS([FlyString] DOMString? namespace, [FlyString] DOMString qualifiedName, (TrustedType or DOMString) value);
-    [CEReactions] undefined removeAttribute([FlyString] DOMString qualifiedName);
-    [CEReactions] undefined removeAttributeNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
-    [CEReactions] boolean toggleAttribute(DOMString qualifiedName, optional boolean force);
-    boolean hasAttribute(DOMString qualifiedName);
-    boolean hasAttributeNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
+    [ImplementedIn=Rust] sequence<DOMString> getAttributeNames();
+    [ImplementedIn=Rust] DOMString? getAttribute(DOMString qualifiedName);
+    [ImplementedIn=Rust] DOMString? getAttributeNS(DOMString? namespace, DOMString localName);
+    [CEReactions, ImplementedIn=Rust] undefined setAttribute(DOMString qualifiedName, (TrustedType or DOMString) value);
+    [CEReactions, ImplementedIn=Rust] undefined setAttributeNS(DOMString? namespace, DOMString qualifiedName, (TrustedType or DOMString) value);
+    [CEReactions, ImplementedIn=Rust] undefined removeAttribute(DOMString qualifiedName);
+    [CEReactions, ImplementedIn=Rust] undefined removeAttributeNS(DOMString? namespace, DOMString localName);
+    [CEReactions, ImplementedIn=Rust] boolean toggleAttribute(DOMString qualifiedName, optional boolean force);
+    [ImplementedIn=Rust] boolean hasAttribute(DOMString qualifiedName);
+    [ImplementedIn=Rust] boolean hasAttributeNS(DOMString? namespace, DOMString localName);
 
     Attr? getAttributeNode([FlyString] DOMString qualifiedName);
     Attr? getAttributeNodeNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);

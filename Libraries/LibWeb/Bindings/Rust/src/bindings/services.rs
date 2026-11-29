@@ -75,6 +75,12 @@ unsafe extern "C" {
     /// finds or creates it.
     pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
+    /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
+    pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;
+
+    /// The relevant global object of the node document of the node.
+    pub(crate) fn web_bindings_relevant_global_object_of_node_document(node: *mut c_void) -> *mut c_void;
+
     /// Throws the exception that a step of a DOM algorithm threw, which `exception` holds and gives up, in the realm,
     /// as the C++ bindings throw a WebIDL::Exception.
     pub(crate) fn web_bindings_throw_hook_exception(

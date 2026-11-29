@@ -15,6 +15,7 @@
 #include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -156,6 +157,8 @@ bool web_bindings_object_is_window_proxy(JSObject* object);
 JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* realm);
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
 void* web_bindings_wrap_wrappable(void* realm, void* cell);
+bool web_bindings_a_require_trusted_types_for_directive_was_made();
+void* web_bindings_relevant_global_object_of_node_document(void* node);
 JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -188,6 +191,17 @@ void* web_bindings_wrap_wrappable(void* realm, void* cell)
     auto& wrappable = *static_cast<GCAllocatedWrappable*>(static_cast<GC::Cell*>(cell));
     auto wrapper = wrap(host_defined_wrapper_world(js_realm), js_realm, GC::Ref<Wrappable> { wrappable });
     return JS::HostABI::object_to_abi(wrapper.ptr());
+}
+
+bool web_bindings_a_require_trusted_types_for_directive_was_made()
+{
+    return ContentSecurityPolicy::Directives::Directive::a_require_trusted_types_for_directive_was_made();
+}
+
+void* web_bindings_relevant_global_object_of_node_document(void* node)
+{
+    auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
+    return JS::HostABI::object_to_abi(&HTML::relevant_global_object(document));
 }
 
 void* web_css_realm_document(void* realm)

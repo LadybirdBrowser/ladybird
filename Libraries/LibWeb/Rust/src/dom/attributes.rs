@@ -782,39 +782,26 @@ pub unsafe extern "C" fn rust_dom_get_an_attribute_by_namespace_and_local_name(
         .map_or(-1, |index| index as isize)
 }
 
-/// Steps 2 and 4 to 7 of setAttribute(qualifiedName, value), with the verified value, whose reference passes to the
-/// call. C++ runs steps 1 and 3 before.
+/// Steps 2 and 4 to 7 of setAttribute(qualifiedName, value), with the verified value. The caller runs steps 1 and 3
+/// before.
 /// https://dom.spec.whatwg.org/#dom-element-setattribute
-///
-/// # Safety
-///
-/// The element must be live, `qualified_name` the raw word of a live string, `value` a reference to a string, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_attribute(element: &NodeCell, qualified_name: usize, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The string is live for the call, and the caller passes its reference to the value.
-    let (qualified_name, verified_value) = unsafe {
-        (
-            BorrowedString::from_raw(qualified_name),
-            ak::Utf16String::from_raw_owned(value),
-        )
-    };
-
+pub(super) fn set_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    qualified_name: BorrowedString,
+    verified_value: ak::Utf16String,
+) {
     // 2. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
     //    qualifiedName in ASCII lowercase.
     let qualified_name = LookupName::new(qualified_name, lowercases_qualified_names(element));
 
     // 4. Let attribute be the first attribute in this's attribute list whose qualified name is qualifiedName, and
     //    null otherwise.
-    let attribute = find_by_qualified_name(&mut main_thread, element, qualified_name);
+    let attribute = find_by_qualified_name(main_thread, element, qualified_name);
 
     // 5. If attribute is non-null, then change attribute to verifiedValue and return.
     if let Some(index) = attribute {
-        change_an_attribute(&mut main_thread, element, index, verified_value);
+        change_an_attribute(main_thread, element, index, verified_value);
         return;
     }
 
@@ -822,14 +809,52 @@ pub unsafe extern "C" fn rust_dom_set_attribute(element: &NodeCell, qualified_na
     //    and verifiedValue.
     // 7. Append attribute to this.
     let local_name = qualified_name.to_utf16_string();
-    append_an_attribute(
-        &mut main_thread,
-        element,
-        local_name.raw_identity(),
-        0,
-        0,
-        verified_value,
-    );
+    append_an_attribute(main_thread, element, local_name.raw_identity(), 0, 0, verified_value);
+}
+
+/// `qualified_name` in ASCII lowercase where the element is in the HTML namespace and its node document is an HTML
+/// document, as step 2 of setAttribute(qualifiedName, value) sets it.
+/// https://dom.spec.whatwg.org/#dom-element-setattribute
+pub(super) fn qualified_name_to_set(element: NodeRef, qualified_name: &ak::Utf16String) -> ak::Utf16String {
+    if !lowercases_qualified_names(element) {
+        return qualified_name.clone();
+    }
+    qualified_name.to_ascii_lowercase()
+}
+
+/// "Set an attribute value". `local_name` is the raw word of a live interned string, `prefix` and `namespace_uri` those
+/// of live interned strings or 0.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
+pub(super) fn set_an_attribute_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    local_name: usize,
+    value: ak::Utf16String,
+    prefix: usize,
+    namespace_uri: usize,
+) {
+    // SAFETY: The caller lends the strings for the call.
+    let (namespace_string, local_name_string) = unsafe {
+        (
+            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
+            BorrowedString::from_raw(local_name),
+        )
+    };
+
+    // 1. Let attribute be the result of getting an attribute given namespace, localName, and element.
+    let attribute =
+        get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_string, local_name_string);
+
+    // 2. If attribute is null, create an attribute whose namespace is namespace, namespace prefix is prefix, local
+    //    name is localName, value is value, and node document is element's node document, then append this attribute
+    //    to element, and then return.
+    let Some(index) = attribute else {
+        append_an_attribute(main_thread, element, local_name, prefix, namespace_uri, value);
+        return;
+    };
+
+    // 3. Change attribute to value.
+    change_an_attribute(main_thread, element, index, value);
 }
 
 /// "Set an attribute value", with the value, whose reference passes to the call.
@@ -851,29 +876,9 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The strings are live for the call, and the caller passes its reference to the value.
-    let (namespace_string, local_name_string, value) = unsafe {
-        (
-            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
-            BorrowedString::from_raw(local_name),
-            ak::Utf16String::from_raw_owned(value),
-        )
-    };
-
-    // 1. Let attribute be the result of getting an attribute given namespace, localName, and element.
-    let attribute =
-        get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_string, local_name_string);
-
-    // 2. If attribute is null, create an attribute whose namespace is namespace, namespace prefix is prefix, local
-    //    name is localName, value is value, and node document is element's node document, then append this attribute
-    //    to element, and then return.
-    let Some(index) = attribute else {
-        append_an_attribute(&mut main_thread, element, local_name, prefix, namespace_uri, value);
-        return;
-    };
-
-    // 3. Change attribute to value.
-    change_an_attribute(&mut main_thread, element, index, value);
+    // SAFETY: The caller passes its reference to the value.
+    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    set_an_attribute_value(&mut main_thread, element, local_name, value, prefix, namespace_uri);
 }
 
 /// "Remove an attribute", for the attribute at `index` in the element's attribute list.
@@ -893,6 +898,25 @@ pub unsafe extern "C" fn rust_dom_remove_an_attribute(element: &NodeCell, index:
 
 /// "Remove an attribute by name", answering whether there was an attribute to remove.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
+pub(super) fn remove_an_attribute_by_name(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    qualified_name: BorrowedString,
+) -> bool {
+    // 1. Let attr be the result of getting an attribute given qualifiedName and element.
+    let attribute = get_an_attribute_by_name(main_thread, element, qualified_name);
+
+    // 2. If attr is non-null, then remove attr.
+    if let Some(index) = attribute {
+        remove_an_attribute(main_thread, element, index);
+    }
+
+    // 3. Return attr.
+    attribute.is_some()
+}
+
+/// "Remove an attribute by name", answering whether there was an attribute to remove.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
 ///
 /// # Safety
 ///
@@ -906,13 +930,24 @@ pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: &NodeCell
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     // SAFETY: The string is live for the call.
     let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
+    remove_an_attribute_by_name(&mut main_thread, element, qualified_name)
+}
 
-    // 1. Let attr be the result of getting an attribute given qualifiedName and element.
-    let attribute = get_an_attribute_by_name(&mut main_thread, element, qualified_name);
+/// "Remove an attribute by namespace and local name", answering whether there was an attribute to remove. The namespace
+/// and the local name are interned strings.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
+pub(super) fn remove_an_attribute_by_namespace_and_local_name(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    namespace_uri: Option<BorrowedString>,
+    local_name: BorrowedString,
+) -> bool {
+    // 1. Let attr be the result of getting an attribute given namespace, localName, and element.
+    let attribute = get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_uri, local_name);
 
     // 2. If attr is non-null, then remove attr.
     if let Some(index) = attribute {
-        remove_an_attribute(&mut main_thread, element, index);
+        remove_an_attribute(main_thread, element, index);
     }
 
     // 3. Return attr.
@@ -943,64 +978,33 @@ pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_namespace_and_local_nam
             BorrowedString::from_raw(local_name),
         )
     };
-
-    // 1. Let attr be the result of getting an attribute given namespace, localName, and element.
-    let attribute = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name);
-
-    // 2. If attr is non-null, then remove attr.
-    if let Some(index) = attribute {
-        remove_an_attribute(&mut main_thread, element, index);
-    }
-
-    // 3. Return attr.
-    attribute.is_some()
+    remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name)
 }
 
-/// What toggleAttribute() is given for force.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ToggleAttributeForce {
-    NotGiven,
-    False,
-    True,
-}
-
-/// Steps 2 to 6 of toggleAttribute(qualifiedName, force). C++ runs step 1 before.
+/// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
 /// https://dom.spec.whatwg.org/#dom-element-toggleattribute
-///
-/// # Safety
-///
-/// The element must be live, `qualified_name` the raw word of a live string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_toggle_attribute(
-    element: &NodeCell,
-    qualified_name: usize,
-    force: ToggleAttributeForce,
+pub(super) fn toggle_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    qualified_name: BorrowedString,
+    force: Option<bool>,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The string is live for the call.
-    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
-
     // 2. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
     //    qualifiedName in ASCII lowercase.
     let qualified_name = LookupName::new(qualified_name, lowercases_qualified_names(element));
 
     // 3. Let attribute be the first attribute in this's attribute list whose qualified name is qualifiedName, and
     //    null otherwise.
-    let attribute = find_by_qualified_name(&mut main_thread, element, qualified_name);
+    let attribute = find_by_qualified_name(main_thread, element, qualified_name);
 
     // 4. If attribute is null:
     let Some(index) = attribute else {
         // 1. If force is not given or is true, then append the result of creating an attribute given this's node
         //    document and qualifiedName to this, and then return true.
-        if force != ToggleAttributeForce::False {
+        if force != Some(false) {
             let local_name = qualified_name.to_utf16_string();
             append_an_attribute(
-                &mut main_thread,
+                main_thread,
                 element,
                 local_name.raw_identity(),
                 0,
@@ -1015,8 +1019,8 @@ pub unsafe extern "C" fn rust_dom_toggle_attribute(
     };
 
     // 5. If force is not given or is false, remove an attribute given qualifiedName and this, and then return false.
-    if force != ToggleAttributeForce::True {
-        remove_an_attribute(&mut main_thread, element, index);
+    if force != Some(true) {
+        remove_an_attribute(main_thread, element, index);
         return false;
     }
 
