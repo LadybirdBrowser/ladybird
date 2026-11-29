@@ -40,7 +40,7 @@ public:
     // Reports a violation of the form-action directive of the policy at the index in the request's CSP list.
     using FormActionViolationReporter = Function<void(u64 policy_index, URL::URL const&)>;
 
-    // A GET of a top-level traversable to an HTTP(S) URL, which is neither a reload nor a traversal.
+    // A navigation of a top-level traversable to an HTTP(S) URL that is not a reload, a traversal or a srcdoc navigation.
     static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
