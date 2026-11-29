@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashMap.h>
+#include <AK/String.h>
 #include <LibWeb/MediaCapture/VideoTrackEncoder.h>
 #include <LibWeb/WebRTC/RTCRtpCapabilities.h>
 
@@ -104,6 +106,69 @@ Optional<RTCRtpCapabilities> capabilities_for_receiving(Utf16View kind)
         return {};
     }
     return RTCRtpCapabilities { .codecs = move(codecs), .header_extensions = header_extensions() };
+}
+
+// Returns no value for lines outside key-value format ("a=1;b=2").
+static Optional<HashMap<String, String>> parse_key_value_fmtp_line(Utf16String const& line)
+{
+    auto utf8_line = line.to_utf8();
+    HashMap<String, String> parameters;
+    for (auto part : utf8_line.bytes_as_string_view().split_view(';')) {
+        part = part.trim_whitespace();
+        auto separator = part.find('=');
+        if (!separator.has_value() || *separator == 0)
+            return {};
+        auto key = part.substring_view(0, *separator).trim_whitespace();
+        auto value = part.substring_view(*separator + 1).trim_whitespace();
+        parameters.set(MUST(String::from_utf8(key)).to_ascii_lowercase(), MUST(String::from_utf8(value)));
+    }
+    if (parameters.is_empty())
+        return {};
+    return parameters;
+}
+
+// https://w3c.github.io/webrtc-pc/#dfn-codec-dictionary-match
+bool codec_dictionary_match(RTCRtpCodec const& first, RTCRtpCodec const& second)
+{
+    // 1. If first.mimeType is not an ASCII case-insensitive match for second.mimeType, return false.
+    if (!first.mime_type.equals_ignoring_ascii_case(second.mime_type))
+        return false;
+    // 2. If first.clockRate is different from second.clockRate, return false.
+    if (first.clock_rate != second.clock_rate)
+        return false;
+    // 3. If either (but not both) of first.channels and second.channels are missing, or if they both exist and
+    //    first.channels is different from second.channels, return false.
+    if (first.channels != second.channels)
+        return false;
+    // 4. If either (but not both) of first.sdpFmtpLine and second.sdpFmtpLine are missing, return false.
+    if (first.sdp_fmtp_line.has_value() != second.sdp_fmtp_line.has_value())
+        return false;
+    // 5. If both first.sdpFmtpLine and second.sdpFmtpLine exist, run the following steps:
+    if (first.sdp_fmtp_line.has_value()) {
+        // 1. If either of first.sdpFmtpLine and second.sdpFmtpLine is not in key-value format, return the result of
+        //    performing an equals comparison between first.sdpFmtpLine and second.sdpFmtpLine.
+        auto first_media_format = parse_key_value_fmtp_line(*first.sdp_fmtp_line);
+        auto second_media_format = parse_key_value_fmtp_line(*second.sdp_fmtp_line);
+        if (!first_media_format.has_value() || !second_media_format.has_value())
+            return *first.sdp_fmtp_line == *second.sdp_fmtp_line;
+        // 2. Let firstMediaFormat be an ordered map of the media formats constructed from first.sdpFmtpLine and
+        //    secondMediaFormat be an ordered map of the media formats constructed from second.sdpFmtpLine.
+        // 3. If the media configurations described by firstMediaFormat and secondMediaFormat are not compatible,
+        //    meaning they contain symmetrical parameters that are not equal, return false.
+        // 4. If ignoreAsymmetricalParameters is false and any parameter is not equal between firstMediaFormat and
+        //    secondMediaFormat, return false. This includes comparing the asymmetrical parameters.
+        // No caller ignores asymmetrical parameters yet, so compare every parameter for steps 3 and 4.
+        // FIXME: Also compare omitted parameters whose values can be inferred.
+        if (first_media_format->size() != second_media_format->size())
+            return false;
+        for (auto const& [key, value] : *first_media_format) {
+            auto other = second_media_format->get(key);
+            if (!other.has_value() || !other->equals_ignoring_ascii_case(value))
+                return false;
+        }
+    }
+    // 6. Return true.
+    return true;
 }
 
 }
