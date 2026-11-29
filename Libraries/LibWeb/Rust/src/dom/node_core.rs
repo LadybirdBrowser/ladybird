@@ -603,6 +603,9 @@ pub const NODE_HAS_REGISTERED_OBSERVERS: u8 = 1 << 2;
 /// changes.
 /// https://dom.spec.whatwg.org/#shadowroot-mode
 pub const NODE_IS_CLOSED_SHADOW_ROOT: u8 = 1 << 3;
+/// Whether the node has joined a connected tree in an insertion that has yet to run the insertion steps or the
+/// post-connection steps with it, see insert.rs. A node that leaves a connected tree loses the flag.
+pub const NODE_AWAITS_CONNECTION_STEPS: u8 = 1 << 4;
 
 /// The type of a node, laid out as C++'s DOM::NodeType, which is what C++ sees it as.
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -702,11 +705,32 @@ impl NodeCore {
         self.has_flag(NODE_IS_CONNECTED)
     }
 
-    /// Sets or clears NODE_IS_CONNECTED.
+    /// Sets or clears NODE_IS_CONNECTED, and clears NODE_AWAITS_CONNECTION_STEPS.
     #[inline(always)]
     pub(super) fn set_is_connected(&self, value: bool) {
-        let flags = self.flags.get() & !NODE_IS_CONNECTED;
+        let flags = self.flags.get() & !(NODE_IS_CONNECTED | NODE_AWAITS_CONNECTION_STEPS);
         self.flags.set(if value { flags | NODE_IS_CONNECTED } else { flags });
+    }
+
+    /// Sets NODE_IS_CONNECTED and NODE_AWAITS_CONNECTION_STEPS, as the node joins a connected tree in an insertion.
+    #[inline(always)]
+    pub(super) fn set_connected_by_insertion(&self) {
+        self.flags
+            .set(self.flags.get() | NODE_IS_CONNECTED | NODE_AWAITS_CONNECTION_STEPS);
+    }
+
+    /// Whether the node awaits the steps of the insertion that connected it, see NODE_AWAITS_CONNECTION_STEPS.
+    #[inline(always)]
+    pub(super) fn awaits_connection_steps(&self) -> bool {
+        self.has_flag(NODE_AWAITS_CONNECTION_STEPS)
+    }
+
+    /// Clears NODE_AWAITS_CONNECTION_STEPS, and answers whether it was set.
+    #[inline(always)]
+    pub(super) fn take_awaits_connection_steps(&self) -> bool {
+        let flags = self.flags.get();
+        self.flags.set(flags & !NODE_AWAITS_CONNECTION_STEPS);
+        flags & NODE_AWAITS_CONNECTION_STEPS != 0
     }
 
     #[inline(always)]
