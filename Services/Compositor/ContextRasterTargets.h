@@ -40,9 +40,7 @@ public:
     explicit ContextRasterTargets(OwnedCanvasSurfaces);
 
     DrawnFonts& fonts() { return m_fonts; }
-    DrawnFonts const& fonts() const { return m_fonts; }
     DrawnImageFrames& image_frames() { return m_image_frames; }
-    DrawnImageFrames const& image_frames() const { return m_image_frames; }
     void retain_only_fonts(ReadonlySpan<u64> font_ids);
     void retain_only_image_frames(ReadonlySpan<u64> image_frame_ids);
     DisplayListRasterCache& raster_cache() { return m_raster_cache; }

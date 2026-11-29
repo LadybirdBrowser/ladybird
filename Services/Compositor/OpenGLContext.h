@@ -66,7 +66,6 @@ public:
     u32 default_framebuffer() const;
     u32 default_renderbuffer() const;
 
-    WebGLVersion webgl_version() const { return m_webgl_version; }
     bool supports_pixel_buffer_objects() const;
     bool supports_pack_subimage_parameters() const;
     bool can_copy_images_into_textures();

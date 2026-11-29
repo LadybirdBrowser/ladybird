@@ -39,8 +39,6 @@ private:
     virtual void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility) override;
     virtual void crash() override;
 
-    ConnectionFromWebContent* web_content_connection(i32 web_content_connection_id);
-
     HashMap<i32, NonnullRefPtr<ConnectionFromWebContent>> m_web_content_connections;
     NonnullRefPtr<CompositorState> m_compositor_state;
     HashMap<u64, NonnullRefPtr<ConnectionFromPresentation>> m_presentation_connections;

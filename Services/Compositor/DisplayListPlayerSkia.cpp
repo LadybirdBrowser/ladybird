@@ -77,11 +77,6 @@ struct DisplayListPlayerSkia::RasterState {
     Vector<VectorImageInProgress, 2> vector_images_in_progress;
 };
 
-DisplayListPlayerSkia::DisplayListPlayerSkia()
-    : DisplayListPlayerSkia(Gfx::SkiaBackendContext::the_main_thread_context())
-{
-}
-
 DisplayListPlayerSkia::DisplayListPlayerSkia(RefPtr<Gfx::SkiaBackendContext> skia_backend_context)
     : m_skia_backend_context(move(skia_backend_context))
     , m_raster_state(make<RasterState>())
@@ -254,7 +249,7 @@ static bool rect_is_pixel_aligned(SkRect const& rect)
     return rect.left() == roundf(rect.left()) && rect.top() == roundf(rect.top()) && rect.right() == roundf(rect.right()) && rect.bottom() == roundf(rect.bottom());
 }
 
-static void paint_scrollbar_into_surface(Gfx::PaintingSurface& surface, PresentedScrollbar const& scrollbar)
+void DisplayListPlayerSkia::paint_scrollbar(PresentedScrollbar const& scrollbar)
 {
     auto opacity = scrollbar.opacity;
     if (opacity <= 0)
@@ -266,7 +261,7 @@ static void paint_scrollbar_into_surface(Gfx::PaintingSurface& surface, Presente
     auto radius = thumb_rect.width() / 2;
     auto thumb_rrect = SkRRect::MakeRectXY(thumb_rect, radius, radius);
 
-    auto& canvas = surface.canvas();
+    auto& canvas = surface().canvas();
 
     SkPaint gutter_fill_paint;
     gutter_fill_paint.setColor(to_skia_color(scrollbar.track_color));
@@ -292,11 +287,6 @@ static void paint_scrollbar_into_surface(Gfx::PaintingSurface& surface, Presente
     stroke_paint.setColor(to_skia_color(scrollbar.thumb_outline_color));
     stroke_paint.setAlphaf(stroke_paint.getAlphaf() * opacity);
     canvas.drawRRect(thumb_rrect, stroke_paint);
-}
-
-void DisplayListPlayerSkia::paint_scrollbar(PresentedScrollbar const& scrollbar)
-{
-    paint_scrollbar_into_surface(surface(), scrollbar);
 }
 
 // The turn that sets a run laid out as horizontal text, from the top-left corner of rect, along a vertical line.
@@ -1171,15 +1161,7 @@ static SkPaint gradient_paint_style_to_skia_paint(
 
     VERIFY(color_stop_colors.size() == color_stop_positions.size());
 
-    Vector<SkColor4f> colors;
-    colors.ensure_capacity(color_stop_colors.size());
-    Vector<SkScalar> positions;
-    positions.ensure_capacity(color_stop_positions.size());
-
-    for (auto color : color_stop_colors)
-        colors.unchecked_append(to_skia_color4f(color));
-    for (auto position : color_stop_positions)
-        positions.unchecked_append(position);
+    auto colors = to_skia_gradient_colors(color_stop_colors);
 
     SkMatrix matrix;
     matrix.setTranslate(bounding_rect.x(), bounding_rect.y());
@@ -1188,7 +1170,7 @@ static SkPaint gradient_paint_style_to_skia_paint(
 
     auto tile_mode = to_skia_tile_mode(paint_style.spread_method);
 
-    paint.setShader(make_shader(colors, positions, tile_mode, matrix));
+    paint.setShader(make_shader(colors, color_stop_positions, tile_mode, matrix));
     if (paint_style.color_space == Gfx::InterpolationColorSpace::LinearRGB) {
         paint.setColorFilter(SkColorFilters::LinearToSRGBGamma());
     }
@@ -1211,7 +1193,7 @@ SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle c
     case DisplayListPaintStyleType::None:
         return {};
     case DisplayListPaintStyleType::LinearGradient:
-        return make_gradient_paint([&](Vector<SkColor4f> const& colors, Vector<SkScalar> const& positions, SkTileMode tile_mode, SkMatrix const& matrix) {
+        return make_gradient_paint([&](Vector<SkColor4f> const& colors, ReadonlySpan<float> positions, SkTileMode tile_mode, SkMatrix const& matrix) {
             Array points {
                 to_skia_point(paint_style.linear_gradient_start_point),
                 to_skia_point(paint_style.linear_gradient_end_point),
@@ -1220,7 +1202,7 @@ SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle c
             return SkShaders::LinearGradient(points.data(), gradient, &matrix);
         });
     case DisplayListPaintStyleType::RadialGradient:
-        return make_gradient_paint([&](Vector<SkColor4f> const& colors, Vector<SkScalar> const& positions, SkTileMode tile_mode, SkMatrix const& matrix) {
+        return make_gradient_paint([&](Vector<SkColor4f> const& colors, ReadonlySpan<float> positions, SkTileMode tile_mode, SkMatrix const& matrix) {
             auto start_center = to_skia_point(paint_style.radial_gradient_start_center);
             auto end_center = to_skia_point(paint_style.radial_gradient_end_center);
             SkGradient gradient { SkGradient::Colors { { colors.data(), colors.size() }, { positions.data(), positions.size() }, tile_mode }, {} };

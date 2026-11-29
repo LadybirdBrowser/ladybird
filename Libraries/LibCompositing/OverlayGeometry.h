@@ -52,13 +52,4 @@ Optional<Action> overlay_action_at(Array<OverlayButton<Action>, button_count> co
     return {};
 }
 
-template<typename Action, size_t button_count>
-Gfx::IntRect overlay_buttons_bounds(Array<OverlayButton<Action>, button_count> const& buttons)
-{
-    Gfx::IntRect bounds;
-    for (auto const& button : buttons)
-        bounds.unite(button.bounds);
-    return bounds;
-}
-
 }

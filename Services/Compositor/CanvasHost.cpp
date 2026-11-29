@@ -111,16 +111,11 @@ OwnPtr<Canvas2DCommandPlayer> CanvasHost::create_2d_command_player(Gfx::IntSize 
     return player;
 }
 
-static void copy_surface_contents(Gfx::PaintingSurface& source, Gfx::PaintingSurface& destination)
-{
-    destination.copy_from_surface(source);
-}
-
 // The pool keeps a surface that the window server shows, or that a frame takes to it, as it is.
 static ErrorOr<NonnullRefPtr<PresentableSurface>> present_into_surface_of_pool(PresentableSurfacePool& pool, Gfx::PaintingSurface& source, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     auto surface = TRY(pool.surface_for_next_content(source.size(), skia_backend_context));
-    copy_surface_contents(source, surface->painting_surface());
+    surface->painting_surface().copy_from_surface(source);
     return surface;
 }
 
