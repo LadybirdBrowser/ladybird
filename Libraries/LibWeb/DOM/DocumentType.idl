@@ -1,9 +1,9 @@
 // https://dom.spec.whatwg.org/#documenttype
 [Exposed=Window]
 interface DocumentType : Node {
-    readonly attribute DOMString name;
-    readonly attribute DOMString publicId;
-    readonly attribute DOMString systemId;
+    [ImplementedIn=Rust] readonly attribute DOMString name;
+    [ImplementedIn=Rust] readonly attribute DOMString publicId;
+    [ImplementedIn=Rust] readonly attribute DOMString systemId;
 };
 
 DocumentType includes ChildNode;

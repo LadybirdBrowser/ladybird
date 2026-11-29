@@ -23,7 +23,6 @@ public:
     void for_each_child(F);
 
     GC::Ptr<Element> first_element_child();
-    GC::Ptr<Element> last_element_child();
     u32 child_element_count() const;
 
     WebIDL::ExceptionOr<GC::Ptr<Element>> query_selector(Utf16String const&);

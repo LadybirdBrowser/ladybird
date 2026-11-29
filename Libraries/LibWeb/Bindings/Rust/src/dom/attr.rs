@@ -6,10 +6,36 @@
 
 //! The members of Attr that are implemented in Rust, https://dom.spec.whatwg.org/#interface-attr
 
-use libweb_rust::dom::bindings as dom_bindings;
+use ak::Utf16String;
+use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart};
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
+
+fn name_part(this: &DomNode, part: AttrNamePart) -> Option<Utf16String> {
+    // SAFETY: The node is a live Attr node, and the bindings run on the main thread.
+    unsafe { dom_bindings::attr_name_part(this.cell(), part) }.map(Utf16String::from)
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-namespaceuri
+pub(crate) fn namespace_uri(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    Ok(name_part(this, AttrNamePart::Namespace))
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-prefix
+pub(crate) fn prefix(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    Ok(name_part(this, AttrNamePart::Prefix))
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-localname
+pub(crate) fn local_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(name_part(this, AttrNamePart::LocalName).expect("an Attr node has a local name"))
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-name
+pub(crate) fn name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(name_part(this, AttrNamePart::QualifiedName).expect("an Attr node has a qualified name"))
+}
 
 /// https://dom.spec.whatwg.org/#dom-attr-ownerelement
 #[inline(always)]
@@ -18,4 +44,10 @@ pub(crate) fn owner_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult
     let element = unsafe { dom_bindings::attr_owner_element(this.cell()) };
     // SAFETY: An Attr node keeps its element alive.
     Ok(element.map(|element| unsafe { DomNode::from_cell(element) }))
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-specified
+pub(crate) fn specified(_: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    // The specified getter steps are to return true.
+    Ok(true)
 }

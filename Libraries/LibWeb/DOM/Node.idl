@@ -19,11 +19,11 @@ interface Node : EventTarget {
     readonly attribute USVString baseURI;
 
     [ImplementedIn=Rust] readonly attribute boolean isConnected;
-    readonly attribute Document? ownerDocument;
-    Node getRootNode(optional GetRootNodeOptions options = {});
+    [ImplementedIn=Rust] readonly attribute Document? ownerDocument;
+    [ImplementedIn=Rust] Node getRootNode(optional GetRootNodeOptions options = {});
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
-    readonly attribute Element? parentElement;
-    boolean hasChildNodes();
+    [ImplementedIn=Rust] readonly attribute Element? parentElement;
+    [ImplementedIn=Rust] boolean hasChildNodes();
     [SameObject] readonly attribute NodeList childNodes;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;
@@ -35,8 +35,8 @@ interface Node : EventTarget {
     [CEReactions] undefined normalize();
 
     [CEReactions] Node cloneNode(optional boolean subtree = false);
-    boolean isEqualNode(Node? otherNode);
-    boolean isSameNode(Node? otherNode); // legacy alias of ===
+    [ImplementedIn=Rust] boolean isEqualNode(Node? otherNode);
+    [ImplementedIn=Rust] boolean isSameNode(Node? otherNode); // legacy alias of ===
 
     const unsigned short DOCUMENT_POSITION_DISCONNECTED = 0x01;
     const unsigned short DOCUMENT_POSITION_PRECEDING = 0x02;
@@ -44,8 +44,8 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_POSITION_CONTAINS = 0x08;
     const unsigned short DOCUMENT_POSITION_CONTAINED_BY = 0x10;
     const unsigned short DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 0x20;
-    unsigned short compareDocumentPosition(Node other);
-    boolean contains(Node? other);
+    [ImplementedIn=Rust] unsigned short compareDocumentPosition(Node other);
+    [ImplementedIn=Rust] boolean contains(Node? other);
 
     DOMString? lookupPrefix(DOMString? namespace);
     DOMString? lookupNamespaceURI(DOMString? prefix);

@@ -131,7 +131,7 @@ fn compare_tree_positions(node1: NodeRef, node2: NodeRef, attr1: bool, attr2: bo
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
+pub(super) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
     // The compareDocumentPosition(other) method steps are:
 
     // 1. If this is other, then return zero.
@@ -764,7 +764,7 @@ pub unsafe extern "C" fn rust_dom_lookup_prefix(node: &NodeCell, namespace_uri: 
 
 /// Whether `a` equals `b`.
 /// https://dom.spec.whatwg.org/#concept-node-equals
-fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
+pub(super) fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
     if a == b {
         return true;
     }
@@ -874,21 +874,6 @@ fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
             _ => return false,
         }
     }
-}
-
-/// Whether the node equals `other`, which isEqualNode() answers for a non-null otherNode.
-/// https://dom.spec.whatwg.org/#dom-node-isequalnode
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_equal_node(node: &NodeCell, other: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [node, other] = [node, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
-    equals(&mut main_thread, node, other)
 }
 
 /// Whether the node is before `other` in tree order: in the same tree, and preceding it.

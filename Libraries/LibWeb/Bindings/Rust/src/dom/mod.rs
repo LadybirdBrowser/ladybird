@@ -13,9 +13,15 @@ pub(crate) mod abort_signal;
 #[cfg(not(test))]
 pub(crate) mod attr;
 #[cfg(not(test))]
+pub(crate) mod character_data;
+#[cfg(not(test))]
 pub(crate) mod custom_event;
 #[cfg(not(test))]
 pub(crate) mod document;
+#[cfg(not(test))]
+pub(crate) mod document_fragment;
+#[cfg(not(test))]
+pub(crate) mod document_type;
 #[cfg(not(test))]
 pub(crate) mod dom_token_list;
 #[cfg(not(test))]
@@ -24,4 +30,8 @@ pub(crate) mod event;
 #[cfg(not(test))]
 pub(crate) mod node;
 #[cfg(not(test))]
+pub(crate) mod processing_instruction;
+#[cfg(not(test))]
 pub(crate) mod shadow_root;
+#[cfg(not(test))]
+pub(crate) mod text;

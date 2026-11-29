@@ -110,13 +110,6 @@ WebIDL::ExceptionOr<GC::Ref<Text>> Text::split_text(size_t offset)
     return GC::Ref { *new_node };
 }
 
-// https://dom.spec.whatwg.org/#dom-text-wholetext
-Utf16String Text::whole_text()
-{
-    // NB: libweb_rust runs these steps, see Rust/src/dom/character_data.rs.
-    return Utf16String::adopt_raw(RustFFI::rust_dom_whole_text(this));
-}
-
 void Text::set_style_node_id(CSS::StyleNodeID style_node_id)
 {
     if (m_core.style_node_id == style_node_id)

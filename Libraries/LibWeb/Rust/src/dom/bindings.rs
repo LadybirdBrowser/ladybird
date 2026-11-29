@@ -13,14 +13,19 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::attr::AttrCore;
+use super::character_data::whole_text as text_whole_text;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeCore;
+use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::prefix::AttrPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
+use super::queries::compare_document_position as node_compare_document_position;
+use super::queries::equals;
+use super::queries::shadow_including_root;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -117,6 +122,40 @@ fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
     unsafe { &*core::ptr::from_ref(node.cell()) }
 }
 
+/// https://dom.spec.whatwg.org/#dom-node-ownerdocument
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn owner_document(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
+    if node.node_type() == NodeType::DOCUMENT_NODE {
+        return None;
+    }
+    Some(cell_of(this, node.document()))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-getrootnode
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_root_node(this: &NodeCell, composed: bool) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The getRootNode(options) method steps are to return this’s shadow-including root if options["composed"] is
+    // true; otherwise this’s root.
+    let root = match composed {
+        true => shadow_including_root(node),
+        false => node.root(),
+    };
+    cell_of(this, root)
+}
+
 /// The behavior of the direct getter of a tree link of the node, which the engine calls only when it does not follow
 /// the link itself, see NODE_PARENT_NODE_OFFSET and the others.
 ///
@@ -155,6 +194,269 @@ pub enum TreeLink {
     LastChild,
     PreviousSibling,
     NextSibling,
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-parentelement
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn parent_element(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The parentElement getter steps are to return this’s parent element.
+    node.parent()
+        .filter(|parent| parent.is_element())
+        .map(|parent| cell_of(this, parent))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-haschildnodes
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn has_child_nodes(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The hasChildNodes() method steps are to return true if this has children; otherwise false.
+    node.first_child().is_some()
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-isequalnode
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn is_equal_node(this: &NodeCell, other_node: Option<&NodeCell>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // The isEqualNode(otherNode) method steps are to return true if otherNode is non-null and this equals otherNode;
+    // otherwise false.
+    let Some(other_node) = other_node else {
+        return false;
+    };
+    // SAFETY: The nodes are live.
+    let [this, other_node] = [this, other_node].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    equals(&mut main_thread, this, other_node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn compare_document_position(this: &NodeCell, other: &NodeCell) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    let [this, other] = [this, other].map(|cell| unsafe { node(cell) });
+    node_compare_document_position(this, other)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-contains
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn contains(this: &NodeCell, other: Option<&NodeCell>) -> bool {
+    // The contains(other) method steps are to return true if other is an inclusive descendant of this; otherwise false
+    // (including when other is null).
+    let Some(other) = other else {
+        return false;
+    };
+    // SAFETY: Guaranteed by the caller.
+    let [this, other] = [this, other].map(|cell| unsafe { node(cell) });
+    core::iter::successors(Some(other), |node| node.parent()).any(|ancestor| ancestor == this)
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn first_element_child(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The firstElementChild getter steps are to return the first child that is an element; otherwise null.
+    core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .find(|child| child.is_element())
+        .map(|child| cell_of(this, child))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-lastelementchild
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn last_element_child(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The lastElementChild getter steps are to return the last child that is an element; otherwise null.
+    core::iter::successors(node.last_child(), |child| child.previous_sibling())
+        .find(|child| child.is_element())
+        .map(|child| cell_of(this, child))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn child_element_count(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The childElementCount getter steps are to return the number of children of this that are elements.
+    let count = core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .filter(|child| child.is_element())
+        .count();
+    // NB: The bindings return the count as an unsigned long, as the C++ ones did.
+    count as u32
+}
+
+/// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn previous_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The previousElementSibling getter steps are to return the first preceding sibling that is an element; otherwise
+    // null.
+    core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling())
+        .find(|sibling| sibling.is_element())
+        .map(|sibling| cell_of(this, sibling))
+}
+
+/// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn next_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The nextElementSibling getter steps are to return the first following sibling that is an element; otherwise
+    // null.
+    core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling())
+        .find(|sibling| sibling.is_element())
+        .map(|sibling| cell_of(this, sibling))
+}
+
+/// https://dom.spec.whatwg.org/#dom-characterdata-length
+///
+/// # Safety
+///
+/// The node must be a live CharacterData node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn character_data_length(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The length getter steps are to return this’s length.
+    // NB: The bindings return the length as an unsigned long, as the C++ ones did.
+    node.read(&main_thread).length() as u32
+}
+
+/// https://dom.spec.whatwg.org/#dom-text-wholetext
+///
+/// # Safety
+///
+/// The node must be a live Text node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    text_whole_text(&main_thread, node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-processinginstruction-target
+///
+/// # Safety
+///
+/// The node must be a live processing instruction, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn processing_instruction_target(this: &NodeCell) -> ak::Utf16FlyString {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // The target getter steps are to return this’s target.
+    node.processing_instruction_core()
+        .expect("the node is a processing instruction")
+        .target()
+        .to_fly_string()
+}
+
+/// A string of a doctype that an attribute of DocumentType returns.
+#[derive(Clone, Copy)]
+pub enum DocumentTypeString {
+    Name,
+    PublicId,
+    SystemId,
+}
+
+/// https://dom.spec.whatwg.org/#dom-documenttype-name
+///
+/// # Safety
+///
+/// The node must be a live doctype, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_type_string(this: &NodeCell, string: DocumentTypeString) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    let core = node.document_type_core().expect("the node is a doctype");
+    match string {
+        // The name, publicId, and systemId getter steps are to return this’s name, public ID, and system ID,
+        // respectively.
+        DocumentTypeString::Name => core.name().to_fly_string().into(),
+        DocumentTypeString::PublicId => core.public_id().to_utf16_string(),
+        DocumentTypeString::SystemId => core.system_id().to_utf16_string(),
+    }
+}
+
+/// A part of the name of an Attr node that an attribute of Attr returns.
+#[derive(Clone, Copy)]
+pub enum AttrNamePart {
+    Namespace,
+    Prefix,
+    LocalName,
+    QualifiedName,
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-namespaceuri
+///
+/// # Safety
+///
+/// The node must be a live Attr node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn attr_name_part(this: &NodeCell, part: AttrNamePart) -> Option<ak::Utf16FlyString> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    let name = node
+        .attr_core()
+        .expect("the node is an Attr node")
+        .qualified_name()
+        .parts();
+    match part {
+        // The namespaceURI getter steps are to return this’s namespace.
+        AttrNamePart::Namespace => name.namespace().map(|namespace| namespace.to_fly_string()),
+        // The prefix getter steps are to return this’s namespace prefix.
+        AttrNamePart::Prefix => name.prefix().map(|prefix| prefix.to_fly_string()),
+        // The localName getter steps are to return this’s local name.
+        AttrNamePart::LocalName => Some(name.local_name().to_fly_string()),
+        // The name getter steps are to return this’s qualified name.
+        AttrNamePart::QualifiedName => Some(name.as_string().to_fly_string()),
+    }
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-ownerelement
