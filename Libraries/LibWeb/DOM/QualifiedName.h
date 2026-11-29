@@ -83,6 +83,14 @@ public:
         ++impl.reference_count;
     }
 
+    // A name whose parts are these, which takes over the reference to them that the caller holds.
+    struct AdoptReferenceTag { };
+    static constexpr AdoptReferenceTag AdoptReference {};
+    QualifiedName(Impl& impl, AdoptReferenceTag)
+        : m_impl(&impl)
+    {
+    }
+
     Impl const* identity() const { return m_impl; }
 
     // A name with no parts, which only the probes of the classes of nodes whose objects libweb_rust defines hold (see

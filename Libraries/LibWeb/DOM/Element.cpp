@@ -872,118 +872,14 @@ GC::Ptr<Attr> Element::get_attribute_node_ns(Optional<Utf16FlyString> const& nam
     return const_cast<Element&>(*this).attributes()->get_attribute_ns(namespace_, name);
 }
 
-// https://dom.spec.whatwg.org/#valid-namespace-prefix
-bool is_valid_namespace_prefix(Utf16View prefix)
-{
-    // A string is a valid namespace prefix if its length is at least 1 and it does not contain ASCII whitespace, U+0000 NULL, U+002F (/), or U+003E (>).
-    constexpr Array<u32, 8> INVALID_NAMESPACE_PREFIX_CHARACTERS { '\t', '\n', '\f', '\r', ' ', '\0', '/', '>' };
-    return !prefix.is_empty() && !prefix.contains_any_of(INVALID_NAMESPACE_PREFIX_CHARACTERS);
-}
-
-// https://dom.spec.whatwg.org/#valid-attribute-local-name
-bool is_valid_attribute_local_name(Utf16View local_name)
-{
-    // A string is a valid attribute local name if its length is at least 1 and it does not contain ASCII whitespace, U+0000 NULL, U+002F (/), U+003D (=), or U+003E (>).
-    constexpr Array<u32, 9> INVALID_ATTRIBUTE_LOCAL_NAME_CHARACTERS { '\t', '\n', '\f', '\r', ' ', '\0', '/', '=', '>' };
-    return !local_name.is_empty() && !local_name.contains_any_of(INVALID_ATTRIBUTE_LOCAL_NAME_CHARACTERS);
-}
-
-bool is_valid_element_local_name(Utf16View const& name)
-{
-    // 1. If name’s length is 0, then return false.
-    if (name.is_empty())
-        return false;
-
-    // 2. If name’s 0th code point is an ASCII alpha, then:
-    auto first_code_point = *name.begin();
-    if (is_ascii_alpha(first_code_point)) {
-        // 1. If name contains ASCII whitespace, U+0000 NULL, U+002F (/), or U+003E (>), then return false.
-        for (auto code_point : name) {
-            if (first_is_one_of(code_point, u'\t', u'\n', u'\f', u'\r', u' ', u'\0', u'/', u'>'))
-                return false;
-        }
-
-        // 2. Return true.
-        return true;
-    }
-
-    // 3. If name’s 0th code point is not U+003A (:), U+005F (_), or in the range U+0080 to U+10FFFF, inclusive, then return false.
-    if (!first_is_one_of(first_code_point, 0x003Au, 0x005Fu) && (first_code_point < 0x0080 || first_code_point > 0x10FFFF))
-        return false;
-
-    // 4. If name’s subsequent code points, if any, are not ASCII alphas, ASCII digits, U+002D (-), U+002E (.), U+003A (:), U+005F (_), or in the range U+0080 to U+10FFFF, inclusive, then return false.
-    for (auto code_point : name.unicode_substring_view(1)) {
-        if (!is_ascii_alpha(code_point) && !is_ascii_digit(code_point) && !first_is_one_of(code_point, 0X002Du, 0X002Eu, 0X003Au, 0X005Fu) && (code_point < 0x0080 || code_point > 0x10FFFF))
-            return false;
-    }
-
-    // 5. Return true.
-    return true;
-}
-
 // https://dom.spec.whatwg.org/#validate-and-extract
 ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context)
 {
-    // To validate and extract a namespace and qualifiedName, run these steps:
-
-    // 1. If namespace is the empty string, then set it to null.
-    if (namespace_.has_value() && namespace_.value().is_empty())
-        namespace_ = {};
-
-    // 2. Let prefix be null.
-    Optional<Utf16View> prefix_view = {};
-
-    // 3. Let localName be qualifiedName.
-    auto qualified_name_view = qualified_name.view();
-    auto local_name_view = qualified_name_view;
-
-    // 4. If qualifiedName contains a U+003A (:):
-    auto colon_position = qualified_name_view.find_code_unit_offset(':');
-    if (colon_position.has_value()) {
-        // 1. Set prefix to the part of qualifiedName before the first U+003A (:).
-        prefix_view = qualified_name_view.substring_view(0, *colon_position);
-
-        // 2. Set localName to the part of qualifiedName after the first U+003A (:).
-        local_name_view = qualified_name_view.substring_view(*colon_position + 1);
-
-        // 3. If prefix is not a valid namespace prefix, then throw an "InvalidCharacterError" DOMException.
-        if (!is_valid_namespace_prefix(*prefix_view))
-            return ValidateAndExtractError::InvalidNamespacePrefix;
-    }
-
-    // 5. Assert: prefix is either null or a valid namespace prefix.
-    ASSERT(!prefix_view.has_value() || is_valid_namespace_prefix(*prefix_view));
-
-    // 6. If context is "attribute" and localName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if (context == ValidationContext::Attribute && !is_valid_attribute_local_name(local_name_view))
-        return ValidateAndExtractError::InvalidAttributeLocalName;
-
-    // 7. If context is "element" and localName is not a valid element local name, then throw an "InvalidCharacterError" DOMException.
-    if (context == ValidationContext::Element && !is_valid_element_local_name(local_name_view))
-        return ValidateAndExtractError::InvalidElementLocalName;
-
-    // 8. If prefix is non-null and namespace is null, then throw a "NamespaceError" DOMException.
-    if (prefix_view.has_value() && !namespace_.has_value())
-        return ValidateAndExtractError::PrefixWithNullNamespace;
-
-    // 9. If prefix is "xml" and namespace is not the XML namespace, then throw a "NamespaceError" DOMException.
-    if (prefix_view.has_value() && *prefix_view == u"xml"sv && namespace_ != Namespace::XML)
-        return ValidateAndExtractError::XMLPrefixWithNonXMLNamespace;
-
-    // 10. If either qualifiedName or prefix is "xmlns" and namespace is not the XMLNS namespace, then throw a "NamespaceError" DOMException.
-    if ((qualified_name_view == u"xmlns"sv || (prefix_view.has_value() && *prefix_view == u"xmlns"sv)) && namespace_ != Namespace::XMLNS)
-        return ValidateAndExtractError::XMLNSPrefixWithNonXMLNSNamespace;
-
-    // 11. If namespace is the XMLNS namespace and neither qualifiedName nor prefix is "xmlns", then throw a "NamespaceError" DOMException.
-    if (namespace_ == Namespace::XMLNS && !(qualified_name_view == u"xmlns"sv || (prefix_view.has_value() && *prefix_view == u"xmlns"sv)))
-        return ValidateAndExtractError::XMLNSNamespaceWithoutXMLNSPrefix;
-
-    // 12. Return (namespace, prefix, localName).
-    auto local_name = colon_position.has_value() ? Utf16FlyString::from_utf16(local_name_view) : qualified_name;
-    Optional<Utf16FlyString> prefix;
-    if (prefix_view.has_value())
-        prefix = Utf16FlyString::from_utf16(*prefix_view);
-    return QualifiedName { local_name, prefix, namespace_ };
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs, and says which exception to throw.
+    auto extracted = RustFFI::rust_dom_validate_and_extract(namespace_.has_value() ? namespace_->raw_identity() : 0, qualified_name.raw_identity(), context);
+    if (extracted.error != 0)
+        return static_cast<ValidateAndExtractError>(extracted.error);
+    return QualifiedName { *extracted.name, QualifiedName::AdoptReference };
 }
 
 GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError error)
@@ -7094,18 +6990,6 @@ WebIDL::ExceptionOr<void> set_attribute_ns(DOM::Element& element, Optional<Utf16
         value));
     element.set_attribute_ns(extracted_qualified_name, verified_value);
     return {};
-}
-
-}
-
-namespace Web::DOM {
-
-extern "C" bool web_dom_is_valid_attribute_local_name(FlatPtr name);
-
-bool web_dom_is_valid_attribute_local_name(FlatPtr name)
-{
-    auto string = Utf16String::from_raw(name);
-    return is_valid_attribute_local_name(string.utf16_view());
 }
 
 }
