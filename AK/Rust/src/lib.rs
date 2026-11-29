@@ -75,6 +75,7 @@ const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, hash) == 12);
 const _: () = assert!(std::mem::offset_of!(Utf16StringDataHeader, flags) == 16);
 
 /// A borrowed view of an `AK::Utf16String` or `AK::Utf16FlyString`.
+#[derive(Clone, Copy)]
 pub enum Utf16StringUnits<'a> {
     /// One byte per code unit, all of them ASCII.
     Ascii(&'a [u8]),
