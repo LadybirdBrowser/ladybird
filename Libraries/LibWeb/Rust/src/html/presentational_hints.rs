@@ -123,8 +123,8 @@ fn counter_style_value(name: &str) -> StyleValueArc {
     })))
 }
 
-/// The value of a 'counter-reset' property that resets the list-item counter.
-fn list_item_counter_reset_value(is_reversed: bool, value: Option<i32>) -> StyleValueArc {
+/// The value of a 'counter-reset' or 'counter-set' property that resets or sets the list-item counter.
+fn list_item_counter_value(is_reversed: bool, value: Option<i32>) -> StyleValueArc {
     let name: Vec<u16> = "list-item".encode_utf16().collect();
     let value = value.map(|value| shared_style_value(StyleValueData::Integer { value }));
     StyleValueArc::new(StyleValueData::CounterDefinitions(StyleValueBox::new(
@@ -487,6 +487,48 @@ fn marquee_presentational_hints(element: Element<'_>, hints: &mut Presentational
     }
 }
 
+pub(crate) const LI: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, &["type", "value"])),
+    presentational_hints: Some(li_presentational_hints),
+    ..ElementSteps::NONE
+};
+
+fn li_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    // https://html.spec.whatwg.org/multipage/rendering.html#lists
+    // "When an li element has a value attribute, and parsing that attribute's value using the rules
+    // for parsing integers doesn't generate an error, the user agent is expected to use the parsed
+    // value value as a presentational hint for the 'counter-set' property of the form
+    // list-item value."
+    if let Some(value) = attribute(element, "value").and_then(|value| parse_integer(&code_units(value.units()))) {
+        hints.set(property_id::COUNTER_SET, list_item_counter_value(false, Some(value)));
+    }
+
+    for (name, value) in attributes(element) {
+        if !units_equal_ascii(name, "type") {
+            continue;
+        }
+        let counter_style = [
+            ("1", "decimal"),
+            ("a", "lower-alpha"),
+            ("A", "upper-alpha"),
+            ("i", "lower-roman"),
+            ("I", "upper-roman"),
+        ]
+        .into_iter()
+        .find(|(candidate, _)| units_equal_ascii(value, candidate));
+        if let Some((_, counter_style)) = counter_style {
+            hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
+        } else if equals_ignoring_case(value, "none") {
+            hints.set(property_id::LIST_STYLE_TYPE, keyword_value(keyword::NONE));
+        } else if let Some(&counter_style) = ["disc", "circle", "square"]
+            .iter()
+            .find(|counter_style| equals_ignoring_case(value, counter_style))
+        {
+            hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
+        }
+    }
+}
+
 pub(crate) const OLIST: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| is_one_of(name, &["type", "start", "reversed"])),
     presentational_hints: Some(olist_presentational_hints),
@@ -511,12 +553,12 @@ fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
     if has_attribute(element, "reversed") {
         hints.set(
             property_id::COUNTER_RESET,
-            list_item_counter_reset_value(true, parsed_start.map(|start| start.saturating_add(1))),
+            list_item_counter_value(true, parsed_start.map(|start| start.saturating_add(1))),
         );
     } else if let Some(start) = parsed_start {
         hints.set(
             property_id::COUNTER_RESET,
-            list_item_counter_reset_value(false, Some(start.saturating_sub(1))),
+            list_item_counter_value(false, Some(start.saturating_sub(1))),
         );
     }
 
