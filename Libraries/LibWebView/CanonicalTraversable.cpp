@@ -1050,10 +1050,8 @@ struct HistoryOperation {
     RefPtr<CanonicalSessionHistoryEntry> target_entry;
     // Jobs resolve their endpoints at dispatch. The requesting page owns the process-local operation state.
     RefPtr<WebContentPage> requesting_page;
-    // The navigable whose active document the initiator's source snapshot named when the operation was accepted, and
-    // the page hosting that document.
-    Optional<Web::HTML::CrossProcessId> source_navigable_id;
-    RefPtr<WebContentPage> source_page;
+    // The document the initiator's source snapshot named when the operation was accepted.
+    Optional<WebContentPage::SourceOfNavigation> source;
     Vector<NonnullRefPtr<WebContentPage>> completion_endpoints;
     u64 sequence_number;
     Optional<Web::HTML::CrossProcessId> beforeunload_check_id;
@@ -1359,17 +1357,6 @@ void CanonicalTraversable::add_history_operation_completion_endpoint(HistoryOper
     operation.completion_endpoints.append(move(endpoint));
 }
 
-// The navigable as the source of a navigation, if the page hosts its active document and the fetch client is that
-// document's environment.
-static Optional<WebContentPage::SourceOfNavigation> source_whose_active_document_has(CanonicalNavigable const& navigable, RefPtr<WebContentPage> const& page, Optional<Web::HTML::SerializedEnvironmentSettingsObject> const& fetch_client)
-{
-    if (!page || !fetch_client.has_value() || !page->hosts_active_document_of(navigable))
-        return {};
-    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client->id)
-        return {};
-    return WebContentPage::SourceOfNavigation { &navigable, *page };
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
 // 12.8. If targetEntry's document is null, or targetEntry's document state's reload pending is true:
 // NB: The process running the job reaches this after step 7, with a snapshot of navigable's active document.
@@ -1395,25 +1382,24 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
 
     // 3. Let potentiallyTargetSpecificSourceSnapshotParams be sourceSnapshotParams.
     auto potentially_target_specific_source_snapshot_params = operation->algorithm->source_snapshot_params();
-    Optional<WebContentPage::SourceOfNavigation> source;
-    if (potentially_target_specific_source_snapshot_params.has_value() && operation->source_navigable_id.has_value()) {
-        if (auto source_navigable = find(*operation->source_navigable_id); source_navigable.has_value())
-            source = source_whose_active_document_has(*source_navigable, operation->source_page, potentially_target_specific_source_snapshot_params->fetch_client);
-    }
+    auto source = potentially_target_specific_source_snapshot_params.has_value() ? operation->source : Optional<WebContentPage::SourceOfNavigation> {};
 
     // 4. If potentiallyTargetSpecificSourceSnapshotParams is null, then set it to the result of snapshotting source snapshot params given navigable's active document.
     // NB: A page standing in for another page's document, or for one a crashed process lost, has no source document.
     if (!potentially_target_specific_source_snapshot_params.has_value()) {
         if (source_page.hosts_active_document_of(navigable)) {
-            source = source_whose_active_document_has(navigable, source_page, active_document_source_snapshot_params.fetch_client);
+            if (auto const& fetch_client = active_document_source_snapshot_params.fetch_client; fetch_client.has_value())
+                source = WebContentPage::source_of_navigation(navigable, source_page, *fetch_client);
             potentially_target_specific_source_snapshot_params = move(active_document_source_snapshot_params);
         } else {
             potentially_target_specific_source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
         }
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
-    if (potentially_target_specific_source_snapshot_params->fetch_client.has_value())
-        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->navigable->active_document().allows_downloading();
+    if (operation->algorithm->source_snapshot_params().has_value())
+        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->allows_downloading;
+    else
+        potentially_target_specific_source_snapshot_params->allows_downloading = navigable.active_document().allows_downloading();
 
     // 5. Set targetEntry's document state's reload pending to false.
     changing_navigable->target_entry->document_state->reload_pending = false;
@@ -2068,7 +2054,7 @@ bool CanonicalTraversable::update_nonchanging_navigable_history_step_state(Apply
     return true;
 }
 
-void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, NonnullRefPtr<Core::Promise<Empty>> promise)
+void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, Optional<WebContentPage::SourceOfNavigation> source, u64 sequence_number, RefPtr<CanonicalSessionHistoryEntry> target_entry, NonnullRefPtr<Core::Promise<Empty>> promise)
 {
     // The traversal queue can outlive an embedded page which appended work to it. Such a page cannot receive
     // completion, so discard its queued operation instead of waiting forever.
@@ -2090,20 +2076,7 @@ void CanonicalTraversable::run_history_operation_at_queue_position(Web::HTML::Cr
     }
     auto owned_operation = make<HistoryOperation>(operation_id, move(request), move(requesting_page), sequence_number, move(target_entry));
     auto* operation = owned_operation.ptr();
-
-    // A traversal's source document is in the process that requested it, which need not host the navigables whose
-    // entries the traversal populates.
-    auto const* source_snapshot_params = operation->parameters.visit(
-        [](Web::TraverseByDeltaHistoryOperationParameters const& parameters) { return parameters.source_snapshot_params.ptr(); },
-        [](Web::NavigationAPITraverseHistoryOperationParameters const& parameters) { return &parameters.source_snapshot_params; },
-        [](auto const&) -> Web::HTML::NavigationSourceSnapshot const* { return nullptr; });
-    if (source_snapshot_params && source_snapshot_params->fetch_client.has_value() && operation->requesting_page) {
-        auto source = WebContentPage::find_source_of_navigation(operation->requesting_page->client(), source_snapshot_params->fetch_client->id);
-        if (source.has_value() && &source->navigable->top_level_traversable() == this) {
-            operation->source_navigable_id = source->navigable->id();
-            operation->source_page = source->page;
-        }
-    }
+    operation->source = move(source);
     m_history_operations.set(operation_id, move(owned_operation));
     operation->queue_promise = promise;
     run_history_operation(*operation);
@@ -2279,13 +2252,26 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
         }
     }
 
+    // A traversal's source document is in the process that requested it, which need not host the navigables whose
+    // entries the traversal populates.
+    Optional<WebContentPage::SourceOfNavigation> source;
+    auto const* source_snapshot_params = request.visit(
+        [](Web::TraverseByDeltaHistoryOperationParameters const& parameters) { return parameters.source_snapshot_params.ptr(); },
+        [](Web::NavigationAPITraverseHistoryOperationParameters const& parameters) { return &parameters.source_snapshot_params; },
+        [](auto const&) -> Web::HTML::NavigationSourceSnapshot const* { return nullptr; });
+    if (source_snapshot_params && source_snapshot_params->fetch_client.has_value() && requesting_page) {
+        source = WebContentPage::find_source_of_navigation(requesting_page->client(), *source_snapshot_params->fetch_client);
+        if (source.has_value() && &source->page->traversable() != this)
+            source.clear();
+    }
+
     // A page that aborts an intercepted traverse before its resumption runs revokes the resumption.
     Optional<SessionHistoryTraversalQueue::RevocableOperation> revocable_operation;
     if (request.has<Web::ResumeTraverseHistoryOperationParameters>())
         revocable_operation = SessionHistoryTraversalQueue::RevocableOperation { requesting_page->id(), operation_id };
 
-    auto steps = [this, operation_id, request = move(request), requesting_page = move(requesting_page), sequence_number, target_entry](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_history_operation_at_queue_position(operation_id, move(request), move(requesting_page), sequence_number, move(target_entry), move(promise));
+    auto steps = [this, operation_id, request = move(request), requesting_page = move(requesting_page), source = move(source), sequence_number, target_entry](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        run_history_operation_at_queue_position(operation_id, move(request), move(requesting_page), move(source), sequence_number, move(target_entry), move(promise));
     };
 
     if (synchronous_navigation_target.has_value())

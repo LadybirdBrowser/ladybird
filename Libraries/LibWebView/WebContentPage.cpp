@@ -37,6 +37,7 @@
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/NavigationLoader.h>
+#include <LibWebView/NavigationRequest.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
@@ -1123,8 +1124,8 @@ static Optional<Web::HTML::PreparedNavigationDescriptor> navigation_from_page(We
     navigation.initiator_origin_snapshot = initiator_origin.release_value();
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value()) {
-        auto source = WebContentPage::find_source_of_navigation(requesting_client, fetch_client->id);
-        navigation.source_snapshot_params.allows_downloading = source.has_value() && source->navigable->active_document().allows_downloading();
+        auto source = WebContentPage::find_source_of_navigation(requesting_client, *fetch_client);
+        navigation.source_snapshot_params.allows_downloading = source.has_value() && source->allows_downloading;
     }
     return navigation;
 }
@@ -3214,23 +3215,26 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     //     "traversal" since.
     auto navigation_is_blocked_by_history_traversal = target_navigable
         && target_navigable->ongoing_navigation().has<CanonicalNavigable::Traversal>();
+    Optional<SourceOfNavigation> source;
     Optional<URL::Origin> initiator_origin;
-    if (start_request.has_value())
+    if (start_request.has_value()) {
         initiator_origin = initiator_origin_snapshot(start_request->initiator_origin, start_request->source_snapshot_params, client());
+        if (auto const& fetch_client = start_request->source_snapshot_params.fetch_client; fetch_client.has_value())
+            source = find_source_of_navigation(client(), *fetch_client);
+    }
     if (!target_navigable
         || target_navigable->id() != navigable_id
         || !traversable().hosts(*target_navigable, *this)
         || (start_request.has_value() && start_request->navigable_id != navigable_id)
         || (start_request.has_value() && !initiator_origin.has_value())
+        || (start_request.has_value() && start_request->source_snapshot_params.fetch_client.has_value() && !source.has_value())
         || navigation_is_blocked_by_history_traversal) {
         async_cancel_navigation_params_creation(navigable_id, navigation_id);
         return;
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
-    if (start_request.has_value() && start_request->source_snapshot_params.fetch_client.has_value()) {
-        auto source = find_source_of_navigation(client(), start_request->source_snapshot_params.fetch_client->id);
-        start_request->source_snapshot_params.allows_downloading = source.has_value() && source->navigable->active_document().allows_downloading();
-    }
+    if (source.has_value())
+        start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
     // NB: Population takes the start request's URL, so it must be the URL this check and the admission record name.
     if (start_request.has_value() && start_request->url != url) {
         client().did_misbehave("did_request_navigation_start"sv, "start request names another URL"sv);
@@ -3258,7 +3262,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         .navigation_id = navigation_id,
         .retry = move(retry),
         .sequence_number = target_navigable->top_level_traversable().next_sequence_number(),
-        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request.release_value() },
+        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request.release_value(), move(source) },
         .page = this,
     });
     begin_navigation_unload_check(*target_navigable, navigation_id);
@@ -3287,17 +3291,26 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
         });
 }
 
-Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const& environment_id)
+Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
+{
+    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
+        return {};
+    return SourceOfNavigation {
+        .page = page,
+        .client_context = navigation_source_client_context(navigable, fetch_client),
+        .allows_downloading = navigable.active_document().allows_downloading(),
+    };
+}
+
+Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navigation(WebContentClient& process, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
     Optional<SourceOfNavigation> source;
     process.for_each_page([&](WebContentPage& page) {
         if (!page.has_traversable())
             return IterationDecision::Continue;
         page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-            if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != environment_id || !page.hosts_active_document_of(navigable))
-                return IterationDecision::Continue;
-            source = SourceOfNavigation { &navigable, page };
-            return IterationDecision::Break;
+            source = source_of_navigation(navigable, page, fetch_client);
+            return source.has_value() ? IterationDecision::Break : IterationDecision::Continue;
         });
         return source.has_value() ? IterationDecision::Break : IterationDecision::Continue;
     });
@@ -3348,7 +3361,8 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
             host->take_text_directive_user_activation(navigable_id, move(steps));
         };
     }
-    return NavigationParamsCreation::start(session, navigable, request, source.has_value() ? source->navigable : nullptr, allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
+    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context = source.has_value() ? source->client_context.ptr() : nullptr;
+    return NavigationParamsCreation::start(session, navigable, request, move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
 void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
@@ -3362,6 +3376,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     if (!checking || ongoing_navigation->worker() != this)
         return;
 
+    auto source = move(checking->source);
     auto population_request = Web::HTML::create_navigation_population_request(
         move(checking->start_request),
         Application::the().allocate_ui_process_cross_process_id());
@@ -3369,17 +3384,14 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
     ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request)) };
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
-    // The source of a navigation another page requested is in the process of that page.
-    auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
-    auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
-    auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
     creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source, AllowPOST::Yes, MayReadLocalFile::Yes,
         [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
             page->did_create_navigation_params(navigable_id, navigation_id, move(result));
         });
 
-    // A navigation that fetches with a source document the UI process cannot find ends without its navigation params.
+    // A navigation that fetches with a source document the UI process found no record of ends without its navigation
+    // params.
     if (!creating.creation) {
         async_cancel_navigation_params_creation(navigable_id, navigation_id);
         did_fail_navigation_population(navigable_id, navigation_id);

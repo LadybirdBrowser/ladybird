@@ -302,6 +302,11 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // NB: The page hosting navigable's active document, or standing in for it, runs the unload check and population's
     //     first steps.
     auto worker = traversable.page_hosting(*this);
+    // NB: The source of a navigation another page requested is in the process of that page. A navigation that fetches
+    //     without a source the UI process found makes no request.
+    Optional<WebContentPage::SourceOfNavigation> source;
+    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && worker)
+        source = WebContentPage::find_source_of_navigation(source_page ? source_page->client() : worker->client(), *fetch_client);
     if (!worker || !worker->is_open()) {
         clear_ongoing_navigation();
         if (auto* webdriver_bidi = WebDriverBiDi::the())
@@ -336,9 +341,8 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .navigation_id = navigation_id,
         .retry = move(retry),
         .sequence_number = traversable.next_sequence_number(),
-        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request) },
+        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), move(source) },
         .page = worker,
-        .source_page = move(source_page),
     });
     worker->async_set_ongoing_navigation(id(), navigation_id);
     worker->begin_navigation_unload_check(*this, navigation_id);

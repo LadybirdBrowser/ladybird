@@ -30,10 +30,10 @@
 
 namespace WebView {
 
-RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
     auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, allow_POST, move(other_process_steps), move(network_loader), move(completion_steps)));
-    if (creation->create_the_navigation_params(source_navigable).is_error())
+    if (creation->create_the_navigation_params(move(source_client_context)).is_error())
         return {};
 
     // NB: The steps run in parallel, so the fetch starts, and the completion steps run, only once the caller holds the
@@ -46,7 +46,7 @@ RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(CanonicalNavigable const* source_navigable)
+ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context)
 {
     auto const& entry = m_population_request.history_entry;
 
@@ -67,7 +67,7 @@ ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(CanonicalNa
     if (Web::Fetch::Infrastructure::is_fetch_scheme(entry.url.scheme())) {
         auto const* post_resource = entry.document_state.resource.get_pointer<Web::HTML::POSTResource>();
         if (!post_resource || (m_allow_POST == AllowPOST::Yes && post_resource->request_body.has_value()))
-            return create_navigation_params_by_fetching(source_navigable);
+            return create_navigation_params_by_fetching(move(source_client_context));
 
         // NB: Otherwise, navigationParams stays null.
         return {};
@@ -98,11 +98,10 @@ ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(CanonicalNa
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-ErrorOr<void> NavigationParamsCreation::create_navigation_params_by_fetching(CanonicalNavigable const* source_navigable)
+ErrorOr<void> NavigationParamsCreation::create_navigation_params_by_fetching(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context)
 {
-    // NB: Steps 1 to 13 create the request while the source navigable is known. Its client is the source navigable's
-    //     active document's environment, which a navigation whose source document is gone has none of.
-    m_request = TRY(create_a_navigation_request(m_navigable, m_population_request, source_navigable));
+    // NB: Steps 1 to 13 create the request.
+    m_request = TRY(create_a_navigation_request(m_navigable, m_population_request, move(source_client_context)));
 
     // 14. Let coopEnforcementResult be a new opener policy enforcement result, with
     //     url: navigable's active document's URL

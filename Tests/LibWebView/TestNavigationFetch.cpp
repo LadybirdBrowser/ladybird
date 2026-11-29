@@ -323,9 +323,15 @@ Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavi
 }
 
 // Creates the navigation's request, with the reserved client of its first hop, as the UI process would.
+// What the UI process records of the source navigable's active document when it admits a navigation.
+RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context(WebView::CanonicalNavigable const& source_navigable, Web::HTML::NavigationSourceSnapshot const& source_snapshot_params)
+{
+    return WebView::navigation_source_client_context(source_navigable, *source_snapshot_params.fetch_client);
+}
+
 NonnullRefPtr<Request> canonical_navigation_request(WebView::CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, WebView::CanonicalNavigable const* source_navigable = nullptr)
 {
-    auto request = MUST(WebView::create_a_navigation_request(navigable, population_request, source_navigable));
+    auto request = MUST(WebView::create_a_navigation_request(navigable, population_request, source_navigable ? source_client_context(*source_navigable, population_request.source_snapshot_params) : nullptr));
     request->set_reserved_client_snapshot(WebView::create_a_navigation_reserved_client(navigable, request->current_url()).context);
     return request;
 }
@@ -920,8 +926,8 @@ TEST_CASE(the_client_of_a_navigation_request_is_made_from_the_source_documents_r
     EXPECT(client->environment.top_level_origin->is_same_origin(origin_of("http://a.test/"sv)));
     EXPECT(request->remote_client_navigation().has_value());
 
-    // A fetch client that is not the source document's environment makes no request.
-    EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), &frame).is_error());
+    // A fetch client that the UI process has no record of makes no request.
+    EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), nullptr).is_error());
 }
 
 TEST_CASE(a_navigation_that_fetches_sends_the_text_directive_user_activation_of_the_navigables_document)
@@ -967,8 +973,7 @@ TEST_CASE(a_navigation_that_fetches_sends_the_text_directive_user_activation_of_
     EXPECT_EQ(takes, 1u);
 }
 
-// Only a navigation that fetches needs its source document, whose environment is the request's client.
-TEST_CASE(a_navigation_whose_source_document_is_gone_fetches_nothing_but_still_creates_srcdoc_params)
+TEST_CASE(a_navigation_without_a_record_of_its_source_document_fetches_nothing_but_still_creates_srcdoc_params)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationLostSource"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
@@ -1134,7 +1139,7 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
     Vector<Web::HTML::NavigationPopulationResult> results;
     Vector<u64> reported_policies;
     auto fetch = WebView::NavigationParamsCreation::start(
-        WebView::Application::default_session(), traversable, request, &traversable, WebView::AllowPOST::Yes,
+        WebView::Application::default_session(), traversable, request, source_client_context(traversable, source_snapshot_params), WebView::AllowPOST::Yes,
         {
             .report_source_violation = [&](auto directive, u64 policy_index, URL::URL const& url) {
                 EXPECT(directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction);
