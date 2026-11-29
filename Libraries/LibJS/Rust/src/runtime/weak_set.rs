@@ -55,9 +55,7 @@ define_cell!(
 
 impl ExternalMemorySize for WeakSet {
     fn external_memory_size(&self) -> usize {
-        self.base
-            .external_memory_size()
-            .saturating_add(self.values.borrow().0.allocation_size())
+        self.values.borrow().0.allocation_size()
     }
 }
 

@@ -37,6 +37,7 @@ define_class_ids! {
     DescriptorArray,
     DictionaryPropertyTable,
     ValueStorage,
+    IndexedDictionary,
     PrivateEnvironment,
     Realm,
     Object,

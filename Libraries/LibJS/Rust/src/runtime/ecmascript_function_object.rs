@@ -119,6 +119,9 @@ define_cell!(
     methods: ECMASCRIPT_FUNCTION_OBJECT_METHODS
 );
 
+// NB: The sweep frees dead functions by their allocated bits alone, without reading them, see Object.
+const _: () = assert!(!core::mem::needs_drop::<EcmascriptFunctionObject>());
+
 // SAFETY: Visits every cell an ECMAScript function object holds, besides those of its FunctionObject.
 unsafe impl Trace for EcmascriptFunctionObject {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
@@ -1062,12 +1065,11 @@ impl EcmascriptFunctionObject {
     }
 
     /// Whether a copy of the function's bytes is a function of its own: it has no name of its own, no class data,
-    /// nothing outside the heap as an object, and no property storage outside its cell.
+    /// and no property storage outside its cell.
     pub fn can_be_copied(&self) -> bool {
         let object = &self.base.base;
         !self.has_flag(ecmascript_function_flags::HAS_CUSTOM_NAME)
             && !self.has_flag(ecmascript_function_flags::HAS_RARE_DATA)
-            && object.owns_nothing_outside_the_heap()
             && object.named_storage_is_inline()
             && object.indexed_storage_kind() == IndexedStorageKind::None
     }

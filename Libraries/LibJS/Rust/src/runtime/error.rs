@@ -129,7 +129,7 @@ define_cell!(
 
 impl ExternalMemorySize for Error {
     fn external_memory_size(&self) -> usize {
-        self.base.external_memory_size() + self.error_data.external_memory_size()
+        self.error_data.external_memory_size()
     }
 }
 

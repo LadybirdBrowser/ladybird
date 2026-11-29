@@ -9,7 +9,7 @@ use core::ops::Deref;
 
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::{FUNCTION_ENVIRONMENT_WORDS, FunctionObject};
@@ -36,13 +36,7 @@ pub struct FunctionEnvironment {
     new_target: NullableMember<Object>,
 }
 
-define_cell!(FunctionEnvironment, Other, extends: [DeclarativeEnvironment, Environment], finalize: finalize);
-
-impl Finalize for FunctionEnvironment {
-    fn finalize(&self) {
-        self.base.finalize();
-    }
-}
+define_cell!(FunctionEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
 
 impl Deref for FunctionEnvironment {
     type Target = DeclarativeEnvironment;

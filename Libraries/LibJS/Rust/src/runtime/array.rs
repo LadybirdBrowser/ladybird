@@ -67,6 +67,9 @@ pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 
 define_cell!(Array, Object, extends: [Object], methods: ARRAY_OBJECT_METHODS);
 
+// NB: The sweep frees dead arrays by their allocated bits alone, without reading them, see Object.
+const _: () = assert!(!core::mem::needs_drop::<Array>());
+
 impl core::ops::Deref for Array {
     type Target = Object;
 
