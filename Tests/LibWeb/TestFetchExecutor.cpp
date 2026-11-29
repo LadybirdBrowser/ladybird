@@ -64,7 +64,11 @@ public:
 
 FetchExecutorServices services_for_current_thread()
 {
-    return { .event_loop = Core::EventLoop::current_weak(), .known_hsts_host_provider = make_ref_counted<UnusedKnownHSTSHostProvider>() };
+    return {
+        .event_loop = Core::EventLoop::current_weak(),
+        .known_hsts_host_provider = make_ref_counted<UnusedKnownHSTSHostProvider>(),
+        .preflight_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>(),
+    };
 }
 
 // Each task the executor posts holds it until the task has run or been dropped.

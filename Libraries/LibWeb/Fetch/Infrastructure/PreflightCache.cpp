@@ -5,18 +5,11 @@
  */
 
 #include <AK/Debug.h>
-#include <AK/NeverDestroyed.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/CORS.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/PreflightCache.h>
 
 namespace Web::Fetch::Infrastructure {
-
-PreflightCache& PreflightCache::the()
-{
-    static NeverDestroyed<PreflightCache> s_cache;
-    return *s_cache;
-}
 
 // https://fetch.spec.whatwg.org/#concept-cache-create-entry
 void PreflightCache::create_a_new_cache_entry(Request const& request, AK::Duration max_age, Optional<ByteString> method, Optional<ByteString> header_name)

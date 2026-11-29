@@ -409,11 +409,11 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
 
         // 2. Let corsWithPreflightResponse be the result of running HTTP fetch given fetchParams and true.
         auto cors_with_preflight_response = http_fetch(fetch_params, MakeCORSPreflight::Yes);
-        cors_with_preflight_response->when_loaded([request, returned_pending_response](NonnullRefPtr<Infrastructure::Response> cors_with_preflight_response) {
+        cors_with_preflight_response->when_loaded([request, returned_pending_response, preflight_cache = NonnullRefPtr { fetch_params.engine_record()->preflight_cache() }](NonnullRefPtr<Infrastructure::Response> cors_with_preflight_response) {
             dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'main fetch' cors_with_preflight_response load callback");
             // 3. If corsWithPreflightResponse is a network error, then clear cache entries using request.
             if (cors_with_preflight_response->is_network_error()) {
-                Infrastructure::PreflightCache::the().clear_cache_entries(request);
+                preflight_cache->clear_cache_entries(request);
             }
 
             // 4. Return corsWithPreflightResponse.
@@ -1201,7 +1201,7 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
         // 1. If makeCORSPreflight is true and one of these conditions is true:
         RefPtr<PendingResponse> pending_preflight_response;
         if (make_cors_preflight == MakeCORSPreflight::Yes) {
-            auto& preflight_cache = Infrastructure::PreflightCache::the();
+            auto& preflight_cache = fetch_params.engine_record()->preflight_cache();
 
             // - There is no method cache entry match for request's method using request,
             //   and either request's method is not a CORS-safelisted method or request's use-CORS-preflight flag is set.
@@ -2717,7 +2717,7 @@ NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams 
             //     to max-age.
             // 13. For each method in methods for which there is no method cache entry match using request, create a new cache entry
             //     with request, max-age, method, and null.
-            auto& preflight_cache = Infrastructure::PreflightCache::the();
+            auto& preflight_cache = preflight_fetch_params->engine_record()->preflight_cache();
             for (auto const& method : methods)
                 preflight_cache.cache_method(request, method, max_age);
 
