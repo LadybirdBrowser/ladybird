@@ -233,8 +233,6 @@ fn connected_id(node: &NodeRef) -> Option<&FlyStringField> {
 }
 
 /// Puts `node`, which has just joined a connected tree, in the tree's map if it is an element with an ID.
-///
-/// NB: The node's connected flag is set by its insertion steps, which come after this.
 #[inline(always)]
 pub(super) fn element_connected(main_thread: &mut MainThread<'_>, node: NodeRef) {
     if let Some(id) = node.element_core().and_then(|core| core.id()) {

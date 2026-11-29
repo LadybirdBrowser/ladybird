@@ -250,11 +250,12 @@ fn run_removing_steps_for_subtree(
     //               nothing to do for, see steps.rs. Neither is such a node custom with a connected parent.
     let steps_may_do_something =
         |node| was_tracked_by_style_engine || !removing_steps_do_nothing(node, parent, parent_root);
-    // NB: The elements with IDs of a subtree that leaves a connected tree leave the tree's map of elements by ID, see
-    //     id_map.rs, all of them before any removing steps run, since those can look up an element by ID, which the
-    //     map must not give from the subtree.
+    // NB: A subtree that leaves a connected tree becomes disconnected as a whole, and the elements with IDs in it
+    //     leave the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any removing
+    //     steps run, since those can ask about nodes that come later in the subtree.
     if parent_root.is_connected() {
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            inclusive_descendant.core().set_is_connected(false);
             id_map::element_disconnected(main_thread, inclusive_descendant, parent_root);
         });
     }

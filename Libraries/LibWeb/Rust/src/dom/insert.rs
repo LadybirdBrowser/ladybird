@@ -331,12 +331,12 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     //       document set.
     //    3. Run the insertion steps with inclusiveDescendant.
     // AD-HOC: The insertion steps run first, and inclusiveDescendant's connectedness is read after them.
-    // NB: A subtree that joins a connected parent becomes connected, which its insertion steps tell its nodes.
-    // NB: The elements with IDs of a subtree that joins a connected tree join the tree's map of elements by ID, see
-    //     id_map.rs, all of them before any insertion steps run, since those can look up an element by ID that comes
-    //     later in the subtree.
+    // NB: A subtree that joins a connected parent becomes connected as a whole, and the elements with IDs in it join
+    //     the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any insertion steps
+    //     run, since those can ask about nodes that come later in the subtree.
     if node.parent().is_some_and(|parent| parent.is_connected()) {
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            inclusive_descendant.core().set_is_connected(true);
             id_map::element_connected(main_thread, inclusive_descendant);
         });
     }

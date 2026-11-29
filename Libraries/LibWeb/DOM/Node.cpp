@@ -1358,14 +1358,8 @@ static void derive_inside_blocking_wheel_event_handler_state_after_tree_change(N
 
 void Node::inserted()
 {
-    // NB: The DOM insertion steps visit shadow-including inclusive descendants in tree order,
-    //     so by the time we get here, our parent (or host, for shadow roots) has already had
-    //     its connected flag updated, and we can just inherit from it.
-    if (auto* shadow_root = as_if<ShadowRoot>(*this))
-        set_is_connected(shadow_root->host() && shadow_root->host()->is_connected());
-    else if (parent())
-        set_is_connected(parent()->is_connected());
-
+    // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
+    //     Rust/src/dom/insert.rs.
     if (is_connected())
         document().page().keyboard_scroll_dom_tree_changed(*this);
     recompute_editable_subtree_flag();
