@@ -582,7 +582,7 @@ public:
 
     void set_browsing_context(GC::Ptr<HTML::BrowsingContext>);
 
-    bool style_engine_tracks_tree() const { return m_style_engine_tracks_tree; }
+    bool style_engine_tracks_tree() const { return m_document_core.style_engine_host; }
     void ensure_style_engine_tracks_tree();
 
     // The document's identity in the style mirror, which only names it as the root of the DOM child sequence.
@@ -2260,13 +2260,13 @@ private:
 
     bool m_has_completed_style_update { false };
     bool m_counter_style_scopes_need_update { true };
-    bool m_style_engine_tracks_tree { false };
+    // NB: Declared beside the flags above, so that they pack without padding.
+    bool m_suppresses_attribute_style_invalidation { false };
     GC::WeakHashSet<Element> m_elements_with_dirty_style_attributes;
     // Elements whose style attribute a style update left out of sync with their inline style, as nothing of the style
     // engine read it then.
     GC::WeakHashSet<Element> m_elements_with_unreported_style_attributes;
     GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
-    bool m_suppresses_attribute_style_invalidation { false };
     CSS::ScrollStateQueryContainers m_scroll_state_query_containers;
 
     bool m_is_decoded_svg { false };

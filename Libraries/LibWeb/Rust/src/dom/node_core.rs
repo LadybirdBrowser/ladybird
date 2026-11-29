@@ -20,10 +20,12 @@ use super::strings::StringField;
 use super::weak_cells::WeakCellRegistryField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 super::trace::member_fields!(NodeMember, DocumentMember, ElementMember, ShadowRootMember);
 super::trace::fields_without_cells!(TreeScopeField, StyleNodeField, CppNodeFlags, NodeType);
+super::trace::fields_without_cells!(StyleEngineHostField);
 
 /// A node, named by its compressed cell pointer: its offset into the GC heap region in units of the 8-byte cell
 /// alignment, as a GC::Member holds it. Two node pointers are equal exactly when they name the same node.
@@ -252,6 +254,19 @@ impl WindowMember {
     }
 }
 
+/// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid out
+/// as the pointer C++ sees it as. C++ sets it as the engine starts tracking the tree, and the host lives as long as the
+/// document.
+#[repr(transparent)]
+pub struct StyleEngineHostField(Cell<*const DocumentHost>);
+
+impl StyleEngineHostField {
+    #[inline(always)]
+    pub(super) const fn null() -> Self {
+        Self(Cell::new(core::ptr::null()))
+    }
+}
+
 /// The state of a Text node beyond that of every CharacterData node, which C++ embeds in DOM::Text as its only storage
 /// of it.
 /// https://dom.spec.whatwg.org/#text
@@ -393,6 +408,10 @@ pub const DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT: u8 
 /// DOM's mutations consume first, see DOM::Document::flush_deferred_style_change_event(). C++ keeps it as the style
 /// engine's state of it changes.
 pub const DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT: u8 = 1 << 0;
+/// Whether the document is in quirks mode, where its IDs and classes match without their ASCII case. C++ keeps it as
+/// the document's mode changes.
+/// https://dom.spec.whatwg.org/#concept-document-quirks
+pub const DOCUMENT_STYLE_IN_QUIRKS_MODE: u8 = 1 << 1;
 
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
@@ -435,6 +454,8 @@ pub struct DocumentCore {
     /// The elements of the document tree by their IDs, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
+    /// The host of the style engine that tracks the document's tree, which the DOM algorithms tell of what they change.
+    style_engine_host: StyleEngineHostField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -461,6 +482,7 @@ impl DocumentCore {
             collection_attribute_versions: Default::default(),
             element_tree_positions_dom_tree_version: Cell::new(0),
             ids: IdMapField::empty(),
+            style_engine_host: StyleEngineHostField::null(),
         }
     }
 
@@ -490,6 +512,19 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn may_have_deferred_style_change_event(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT != 0
+    }
+
+    /// The host of the style engine that tracks the document's tree, or none while none tracks it.
+    #[inline(always)]
+    pub fn style_engine_host(&self) -> Option<&DocumentHost> {
+        // SAFETY: C++ points the field at the host of the document's style engine, which lives as long as the document.
+        unsafe { self.style_engine_host.0.get().as_ref() }
+    }
+
+    /// Whether the document is in quirks mode, see DOCUMENT_STYLE_IN_QUIRKS_MODE.
+    #[inline(always)]
+    pub fn in_quirks_mode(&self) -> bool {
+        self.style_flags.get() & DOCUMENT_STYLE_IN_QUIRKS_MODE != 0
     }
 
     /// Whether the document's custom element registry is a global custom element registry.

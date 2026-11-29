@@ -618,6 +618,10 @@ pub const ELEMENT_IS_CUSTOM: u8 = 1 << 5;
 /// Whether the style of a child of the element read the child's place among its siblings, which C++ sets as it computes
 /// that style, and never clears.
 pub const ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION: u8 = 1 << 6;
+/// Whether the element holds a style node whose initial features its style engine has not been told yet, which C++ keeps
+/// as it defers and publishes them. Until they are published, they say what the element is, so a change to one of the
+/// facts they carry stages nothing.
+pub const ELEMENT_INITIAL_STYLE_FEATURES_PENDING: u8 = 1 << 7;
 
 // The ELEMENT_REFLECTION_* flags, of an element's reflection_flags.
 
