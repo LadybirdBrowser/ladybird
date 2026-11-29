@@ -682,22 +682,6 @@ unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, length: usize)
     }
 }
 
-/// Whether the string C++ passes as a view, see units_of_view(), is a valid attribute local name.
-/// https://dom.spec.whatwg.org/#valid-attribute-local-name
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_valid_attribute_local_name(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    is_valid_attribute_local_name(unsafe { units_of_view(latin1, utf16, length) })
-}
-
 /// Whether the string C++ passes as a view, see units_of_view(), is a valid element local name.
 /// https://dom.spec.whatwg.org/#valid-element-local-name
 ///

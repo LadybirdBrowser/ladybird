@@ -13,6 +13,7 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use super::adopt::adopt;
 use super::attr::AttrCore;
 use super::attr::GetOrRemove;
 use super::attr::attr_value as attr_core_value;
@@ -56,6 +57,7 @@ pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
 pub use super::node_mixins::NodesOrStringsMethod;
 use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
+use super::node_objects::create_attr;
 use super::node_objects::create_cdata_section as node_objects_create_cdata_section;
 use super::node_objects::create_comment as node_objects_create_comment;
 use super::node_objects::create_document_fragment as node_objects_create_document_fragment;
@@ -71,6 +73,7 @@ use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::XML_NAMESPACE;
+use super::qualified_name::ensure as ensure_qualified_name;
 use super::qualified_name::is_valid_attribute_local_name as qualified_name_is_valid_attribute_local_name;
 use super::qualified_name::is_valid_name;
 use super::qualified_name::validate_and_extract;
@@ -1909,6 +1912,122 @@ pub unsafe fn create_processing_instruction<'a>(
     let document = unsafe { NodeRef::from_cell(this, &main_thread) };
     let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
     Ok(cell_of(this, processing_instruction))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createattribute
+///
+/// Answers none where it throws an "InvalidCharacterError" DOMException.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_attribute<'a>(this: &'a NodeCell, local_name: &ak::Utf16String) -> Option<&'a NodeCell> {
+    // 1. If localName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
+    if !qualified_name_is_valid_attribute_local_name(local_name.as_units()) {
+        return None;
+    }
+
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+
+    // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
+    // NB: The parts of a qualified name are interned strings.
+    let local_name = match document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+        true => fly_string_of(borrowed(&local_name.to_ascii_lowercase())),
+        false => fly_string_of(borrowed(local_name)),
+    };
+
+    // 3. Return a new attribute whose local name is localName and node document is this.
+    // SAFETY: The interned string lives for the call.
+    let name = unsafe { ensure_qualified_name(&mut main_thread, local_name.raw_identity(), 0, 0) };
+    let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
+    Some(cell_of(this, attr))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createattributens
+///
+/// Answers the VALIDATE_AND_EXTRACT_* value that names the DOMException it throws, if it throws one.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_attribute_ns<'a>(
+    this: &'a NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    qualified_name: &ak::Utf16String,
+) -> Result<&'a NodeCell, u8> {
+    // NB: The parts of a qualified name are interned strings.
+    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
+    let qualified_name = fly_string_of(borrowed(qualified_name));
+
+    // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
+    //    given "attribute".
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The interned strings live for the call.
+    let extracted = unsafe {
+        validate_and_extract(
+            &mut main_thread,
+            namespace.as_ref().map_or(0, ak::Utf16FlyString::raw_identity),
+            qualified_name.raw_identity(),
+            ValidationContext::Attribute,
+        )
+    };
+    let Some(name) = extracted.name else {
+        return Err(extracted.error);
+    };
+
+    // 2. Return a new attribute whose namespace is namespace, namespace prefix is prefix, local name is localName, and
+    //    node document is this.
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // NB: The reference to the name that validating and extracting passes on passes to the attribute.
+    let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
+    Ok(cell_of(this, attr))
+}
+
+/// Why adoptNode() threw.
+pub enum AdoptNodeError {
+    /// A "NotSupportedError" DOMException: node is a document.
+    IsADocument,
+    /// A "HierarchyRequestError" DOMException: node is a shadow root.
+    IsAShadowRoot,
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-adoptnode
+///
+/// # Safety
+///
+/// The nodes must be live, `this` a document, and the call must be made on the main thread. Adopting the node calls
+/// into C++, which may enqueue custom element reactions.
+#[inline(always)]
+pub unsafe fn adopt_node(this: &NodeCell, node: &NodeCell) -> Result<(), AdoptNodeError> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (document, node) = (reference(this), reference(node));
+
+    // 1. If node is a document, then throw a "NotSupportedError" DOMException.
+    if node.node_type() == NodeType::DOCUMENT_NODE {
+        return Err(AdoptNodeError::IsADocument);
+    }
+
+    // 2. If node is a shadow root, then throw a "HierarchyRequestError" DOMException.
+    if node.is_shadow_root() {
+        return Err(AdoptNodeError::IsAShadowRoot);
+    }
+
+    // 3. Adopt node into this.
+    adopt(&mut main_thread, node, document);
+
+    // 4. Return node.
+    // NB: The caller holds node, which it returns.
+    Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-shadowroot

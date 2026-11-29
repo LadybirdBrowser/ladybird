@@ -27,10 +27,10 @@ interface Document : Node {
     [ImplementedIn=Rust, NewObject] ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
 
     [CEReactions, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
-    [CEReactions] Node adoptNode(Node node);
+    [CEReactions, ImplementedIn=Rust] Node adoptNode(Node node);
 
-    [NewObject] Attr createAttribute([FlyString] DOMString localName);
-    [NewObject] Attr createAttributeNS([FlyString] DOMString? namespace, [FlyString] DOMString qualifiedName);
+    [ImplementedIn=Rust, NewObject] Attr createAttribute(DOMString localName);
+    [ImplementedIn=Rust, NewObject] Attr createAttributeNS(DOMString? namespace, DOMString qualifiedName);
 
     [NewObject] Event createEvent([FlyString] DOMString interface); // legacy
 
