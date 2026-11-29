@@ -174,6 +174,10 @@ def check_interface_is_supported(interface: Interface, module: Module, context: 
         if not is_implemented_in_rust(other):
             fail(f"{other.name}, which is not implemented in Rust, inherits from it")
 
+    for attribute in interface.regular_attributes:
+        if "DirectGetter" in attribute.extended_attributes:
+            fail(f"its attribute {attribute.name} is [DirectGetter], which only a node interface's attribute can be")
+
     rust_members(interface)
 
 
@@ -1216,7 +1220,8 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     };
     use crate::bindings::interface::{
         Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_wrapper, create_dictionary_object,
-        define_attribute, define_cached_attribute, define_constants, define_indexed_properties_iterator,
+        define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
+        define_indexed_properties_iterator,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
         SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
@@ -2832,7 +2837,20 @@ def write_rust_members_of_cpp_interface_with_handles(
     for attribute in members.attributes:
         name = attribute.attribute.name
         getter = f"raw_native!({attribute.getter_function})"
-        if attribute.is_cached:
+        if "DirectGetter" in attribute.attribute.extended_attributes:
+            # NB: The engine follows the compressed pointer at the offset from the node itself, and returns the main world
+            #     wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the offset.
+            if node_class is None or not attribute.attribute.readonly:
+                raise UnsupportedByRustBindings(
+                    f"{interface.path}: {interface.name}.{name} is [DirectGetter], which the Rust bindings only "
+                    "handle on a read only attribute of a node interface"
+                )
+            field = attribute.attribute.extended_attributes.get("DirectGetter") or title_case_to_snake_case(name)
+            offset = (
+                f"libweb_rust::dom::bindings::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}_OFFSET"
+            )
+            definition = f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {offset});'
+        elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:
             has_setter = not attribute.attribute.readonly or attribute.put_forwards is not None

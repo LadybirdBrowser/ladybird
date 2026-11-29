@@ -21,14 +21,14 @@ interface Node : EventTarget {
     [ImplementedIn=Rust] readonly attribute boolean isConnected;
     readonly attribute Document? ownerDocument;
     Node getRootNode(optional GetRootNodeOptions options = {});
-    [DirectGetter] readonly attribute Node? parentNode;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
     readonly attribute Element? parentElement;
     boolean hasChildNodes();
     [SameObject] readonly attribute NodeList childNodes;
-    [DirectGetter] readonly attribute Node? firstChild;
-    [DirectGetter] readonly attribute Node? lastChild;
-    [DirectGetter] readonly attribute Node? previousSibling;
-    [DirectGetter] readonly attribute Node? nextSibling;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? previousSibling;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node? nextSibling;
 
     [CEReactions] attribute DOMString? nodeValue;
     [CEReactions] attribute DOMString? textContent;

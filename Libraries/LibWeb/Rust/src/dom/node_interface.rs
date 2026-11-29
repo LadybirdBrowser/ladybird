@@ -12,6 +12,7 @@ use super::attr::set_an_existing_attribute_value;
 use super::character_data::replace_data;
 use super::hooks::TrustedTypesScope;
 use super::node::NodeCell;
+use super::node::heap_region_base_copy;
 use super::node_core::NodeType;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
@@ -180,6 +181,13 @@ fn node_value(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf
 unsafe fn string_or_empty(raw: usize, empty: &ak::Utf16String) -> BorrowedString {
     // SAFETY: Guaranteed by the caller, and the empty string lives for as long as the caller borrows it.
     unsafe { BorrowedString::from_raw(if raw == 0 { empty.raw_identity() } else { raw }) }
+}
+
+/// The address of libweb_rust's copy of the heap region base, which compressed node pointers are offsets from, for
+/// LibGC to fill in.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_heap_region_base_copy() -> *mut usize {
+    heap_region_base_copy()
 }
 
 /// The raw word of a reference to the result of the textContent getter on the node, which passes to the caller, or 0

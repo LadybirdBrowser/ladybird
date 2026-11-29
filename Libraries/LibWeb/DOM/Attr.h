@@ -39,8 +39,6 @@ public:
 
     Element* owner_element();
     Element const* owner_element() const;
-    static constexpr GC::MemberOffset owner_element_offset() { return GC_FIELD_OFFSET(Attr, m_attr_core.owner_element); }
-
     // Always returns true: https://dom.spec.whatwg.org/#dom-attr-specified
     constexpr bool specified() const { return true; }
 

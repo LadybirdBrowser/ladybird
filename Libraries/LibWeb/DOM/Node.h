@@ -411,10 +411,6 @@ public:
     Node const* parent_node() const { return parent(); }
 
     static constexpr GC::MemberOffset parent_node_offset() { return GC_FIELD_OFFSET(Node, m_core.parent); }
-    static constexpr GC::MemberOffset first_child_offset() { return GC_FIELD_OFFSET(Node, m_core.first_child); }
-    static constexpr GC::MemberOffset last_child_offset() { return GC_FIELD_OFFSET(Node, m_core.last_child); }
-    static constexpr GC::MemberOffset previous_sibling_offset() { return GC_FIELD_OFFSET(Node, m_core.previous_sibling); }
-    static constexpr GC::MemberOffset next_sibling_offset() { return GC_FIELD_OFFSET(Node, m_core.next_sibling); }
 
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
