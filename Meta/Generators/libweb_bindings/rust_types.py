@@ -214,15 +214,29 @@ def node_class_name(interface: Optional[Interface], context: GenerationContext) 
     return None
 
 
-# Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, which they do in the
-# bindings of the members of a node interface that are implemented in Rust (see dom_node_handles()).
+def range_interface_name(interface: Optional[Interface], context: GenerationContext) -> Optional[str]:
+    """The name of the libweb_rust RangeInterface that the ranges of the interface implement, if it is AbstractRange or
+    inherits from it."""
+    ancestor = interface
+    while ancestor is not None:
+        if ancestor.name == "AbstractRange":
+            assert interface is not None
+            return interface.name
+        ancestor = context.interfaces.get(ancestor.parent_name)
+    return None
+
+
+# Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, and the ranges of the
+# range interfaces as DomRange handles, which they do in the bindings of the members of a node or range interface that
+# are implemented in Rust (see dom_node_handles()).
 _holds_dom_node_handles = False
 
 
 @contextmanager
 def dom_node_handles() -> Iterator[None]:
-    """While the bindings of the members of a node interface are written, the values of a node interface are
-    DomNode handles, the nodes themselves, rather than wrappers that only C++ can look behind."""
+    """While the bindings of the members of a node or range interface are written, the values of a node interface are
+    DomNode handles, the nodes themselves, and those of a range interface DomRange handles, the ranges themselves,
+    rather than wrappers that only C++ can look behind."""
     global _holds_dom_node_handles
     previous = _holds_dom_node_handles
     _holds_dom_node_handles = True
@@ -238,6 +252,16 @@ def dom_node_interface(idl_type: IDLType, context: GenerationContext) -> Optiona
         return None
     interface = cpp_interface(idl_type, context)
     if interface is None or node_class_name(interface, context) is None:
+        return None
+    return interface
+
+
+def dom_range_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:
+    """The range interface that the type names, if the bindings being written hold its ranges as DomRange handles."""
+    if not _holds_dom_node_handles:
+        return None
+    interface = cpp_interface(idl_type, context)
+    if interface is None or range_interface_name(interface, context) is None:
         return None
     return interface
 
@@ -585,6 +609,10 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         return f"Ref<{rust_interface_path(interface)}>"
     if dom_node_interface(idl_type, context) is not None:
         return "DomNode"
+    if dom_range_interface(idl_type, context) is not None:
+        if is_result:
+            raise UnsupportedByRustBindings(f"{idl_type} is a range, which the Rust bindings do not return")
+        return "DomRange"
     if (
         is_window_proxy(idl_type)
         or cpp_interface(idl_type, context) is not None

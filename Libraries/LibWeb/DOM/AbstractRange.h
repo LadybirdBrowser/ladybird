@@ -27,8 +27,6 @@ class WEB_API AbstractRange : public Bindings::GCAllocatedWrappable {
     WEB_WRAPPABLE(AbstractRange, Bindings::GCAllocatedWrappable);
 
 public:
-    static constexpr GC::MemberOffset start_container_offset() { return GC_FIELD_OFFSET(AbstractRange, m_range_core.start_container); }
-    static constexpr GC::MemberOffset end_container_offset() { return GC_FIELD_OFFSET(AbstractRange, m_range_core.end_container); }
     virtual ~AbstractRange() override;
 
     BoundaryPoint start() const { return { start_container(), start_offset() }; }
@@ -55,7 +53,9 @@ public:
     }
 
 protected:
-    AbstractRange(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
+    // NB: The type id is RustFFI::RANGE_TYPE_ID or RustFFI::STATIC_RANGE_TYPE_ID, which the Rust bindings read from the
+    //     cell's header to check that an object is a range, see Rust/src/dom/range.rs.
+    AbstractRange(u16 type_id, GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
