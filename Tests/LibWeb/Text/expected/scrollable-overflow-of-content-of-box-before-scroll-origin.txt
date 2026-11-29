@@ -1,0 +1,5 @@
+translated-before-origin-in-both-axes: 290x280
+translated-before-origin-horizontally: 290x350
+offset-before-origin: 250x250
+before-origin-with-content-before-origin: 200x200
+right-to-left-translated-before-origin: 290x280
