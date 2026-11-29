@@ -31,8 +31,7 @@ namespace WebView {
 
 bool NavigationParamsCreation::runs_in_the_ui_process(Web::HTML::NavigationPopulationRequest const& request)
 {
-    return !request.history_entry.document_state.resource.has<Utf16String>()
-        && Web::Fetch::Infrastructure::is_fetch_scheme(request.history_entry.url.scheme());
+    return !request.history_entry.document_state.resource.has<Utf16String>();
 }
 
 NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
@@ -43,9 +42,52 @@ NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(Browsing
     // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
     Core::deferred_invoke([weak_creation = creation->make_weak_ptr()] {
         if (auto creation = weak_creation.strong_ref(); creation && !creation->m_cancelled)
-            creation->fetch_the_next_response();
+            creation->create_the_navigation_params();
     });
     return creation;
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
+void NavigationParamsCreation::create_the_navigation_params()
+{
+    auto const& entry = m_population_request.history_entry;
+
+    // 4. If navigationParams is null:
+    // 2. Otherwise, if all of the following are true:
+    //    - entry's URL's scheme is a fetch scheme; and
+    //    - documentResource is null, or allowPOST is true and documentResource's request body is not failure,
+    //    then set navigationParams to the result of creating navigation params by fetching given entry, navigable,
+    //    sourceSnapshotParams, targetSnapshotParams, cspNavigationType, userInvolvement, navigationId, and
+    //    navTimingType.
+    // NB: The caller starts this only for a navigation whose POST resource it may send.
+    if (Web::Fetch::Infrastructure::is_fetch_scheme(entry.url.scheme())) {
+        fetch_the_next_response();
+        return;
+    }
+
+    // 3. Otherwise, if entry's URL's scheme is not a fetch scheme, then set navigationParams to a new non-fetch scheme
+    //    navigation params, with
+    //    id: navigationId
+    //    navigable: navigable
+    //    URL: entry's URL
+    //    target snapshot sandboxing flags: targetSnapshotParams's sandboxing flags
+    //    source snapshot has transient activation: sourceSnapshotParams's has transient activation
+    //    initiator origin: entry's document state's initiator origin
+    //    navigation timing type: navTimingType
+    //    user involvement: userInvolvement
+    // NB: Only a traversable's first entry has no initiator origin, and an opaque one stands in for it.
+    m_result.navigation_params = Web::HTML::NonFetchSchemeNavigationParamsDescriptor {
+        .id = m_population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_population_request.navigation_id },
+        .navigable_id = m_navigable.id(),
+        .url = entry.url,
+        .target_snapshot_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags,
+        .source_snapshot_has_transient_activation = m_population_request.source_snapshot_params.has_transient_activation,
+        .initiator_origin = entry.document_state.initiator_origin.value_or_lazy_evaluated([] { return URL::Origin::create_opaque(); }),
+        .navigation_timing_type = m_population_request.navigation_timing_type,
+        .user_involvement = m_population_request.user_involvement,
+    };
+    auto completion_steps = move(m_completion_steps);
+    completion_steps(move(m_result));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -398,7 +440,7 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
             // 1. If directive's pre-navigation check returns "Allowed" when executed upon navigation request, type, and
             //    policy skip to the next directive.
             // NB: Of the directives with a pre-navigation check, require-trusted-types-for checks only javascript:
-            //     URLs, which runs_in_the_ui_process() turns away.
+            //     URLs, which are not fetched.
             if (directive.kind() != Web::ContentSecurityPolicy::Directives::Directive::Kind::FormAction
                 || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
                 continue;
@@ -419,7 +461,7 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
     }
 
     // 3. If result is "Allowed", and if navigation request's current URL's scheme is javascript:
-    // NB: runs_in_the_ui_process() turns away a javascript: URL, and the request is never redirected to one.
+    // NB: A javascript: URL is not fetched, and a request is never redirected to one.
 
     // 4. Return result.
     return blocked;
