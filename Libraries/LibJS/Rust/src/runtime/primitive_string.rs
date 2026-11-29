@@ -11,7 +11,6 @@ use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, ExternalMemorySize, GcCell, define_cell};
-use crate::gc::root::MarkedVec;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
 use crate::layout::cell::{CellHeader, Gc};
@@ -886,18 +885,21 @@ impl RopeString {
         concatenate(&views[..piece_count])
     }
 
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "nothing here allocates a cell, and this rope keeps its pieces alive"
+        )
+    )]
     fn concatenate_many_pieces(&self) -> Utf16String {
-        let vm = Vm::of_cell(self);
-
         // This list will hold all the pieces of the rope that need to be assembled
         // into the resolved string.
-        let pieces = MarkedVec::with_capacity(vm, 2);
+        let mut pieces = Vec::new();
 
         // NOTE: We traverse the rope tree without using recursion, since we'd run out of
         //       stack space quickly when handling a long sequence of unresolved concatenations.
-        let stack = MarkedVec::with_capacity(vm, 2);
-        stack.push(self.rhs());
-        stack.push(self.lhs());
+        let mut stack = vec![self.rhs(), self.lhs()];
         while let Some(current) = stack.pop() {
             if current.deferred_kind() == DeferredKind::Rope {
                 let current_rope_string = current.as_rope_string();
@@ -909,7 +911,6 @@ impl RopeString {
             pieces.push(current);
         }
 
-        let pieces = pieces.values();
         let views: Vec<Utf16View<'_>> = pieces.iter().map(|piece| piece.utf16_string_view()).collect();
         concatenate(&views)
     }
