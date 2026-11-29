@@ -3027,6 +3027,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/mutation_observers.rs"),
             manifest_dir.join("src/dom/node_class.rs"),
             manifest_dir.join("src/dom/node_core.rs"),
+            manifest_dir.join("src/dom/node_directory.rs"),
             manifest_dir.join("src/dom/node_interface.rs"),
             manifest_dir.join("src/dom/node_mixins.rs"),
             manifest_dir.join("src/dom/shadow_root.rs"),

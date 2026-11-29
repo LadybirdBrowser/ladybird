@@ -30,6 +30,7 @@ pub mod mutation_observers;
 pub mod node;
 pub mod node_class;
 pub mod node_core;
+pub mod node_directory;
 pub mod node_interface;
 pub mod node_mixins;
 pub mod node_objects;
