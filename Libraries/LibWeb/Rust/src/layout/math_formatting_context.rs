@@ -13,7 +13,7 @@ use libgfx_rust::font::FontHandle;
 use libgfx_rust::math_table::{GlyphMetrics, MathConstant, MathData, MathGlyphPart, StretchAxis};
 
 /// The layout algorithm a MathML element's tag name selects when its computed display is block math or inline math.
-/// Mirrors the C++ `MathMLLayoutKind`, which the element's construction facts carry.
+/// The element's construction facts carry it, see `dom::element_kind_facts`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum MathLayoutKind {

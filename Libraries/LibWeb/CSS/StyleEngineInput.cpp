@@ -502,8 +502,6 @@ enum class ElementOpenFacts : u16 {
 AK_ENUM_BITWISE_OPERATORS(ElementOpenFacts);
 
 static ElementOpenFacts element_open_facts(DOM::Element const&);
-static u32 kind_style_adjustment_facts(DOM::Element const&);
-static u32 kind_construction_facts(DOM::Element const&);
 static u32 open_style_adjustment_facts(DOM::Element const&, ElementOpenFacts);
 static u32 open_construction_facts(DOM::Element const&, ElementOpenFacts, bool is_in_user_agent_shadow_tree);
 
@@ -520,10 +518,11 @@ struct ElementKind {
 
 static ElementKind element_kind_of(DOM::Element const& element)
 {
+    auto kind_facts = DOM::RustFFI::rust_dom_element_kind_facts(&element);
     return ElementKind {
         .name = element.qualified_name_identity(),
-        .adjustment_facts = kind_style_adjustment_facts(element),
-        .construction_facts = kind_construction_facts(element),
+        .adjustment_facts = kind_facts.adjustment_facts,
+        .construction_facts = kind_facts.construction_facts,
         .open_facts = element_open_facts(element),
         .state_questions = SelectorMatching::element_state_questions(element),
         .is_slot = is<HTML::HTMLSlotElement>(element),
@@ -1264,150 +1263,38 @@ static bool element_has_presentational_hints_to_publish(DOM::Element const& elem
 }
 
 // The element facts the style computation's box-type transformation and element style adjustments
-// read of the DOM. Mirrors Rust `element_adjustment_fact`.
+// read of the DOM. Mirrors Rust `element_adjustment_fact`, but for the facts that an element's class
+// decides, which Rust/src/dom/element_kind_facts.rs holds.
 enum ElementStyleAdjustmentFact : u32 {
-    IsBr = 1 << 0,
-    IsWbr = 1 << 1,
     DisallowDisplayContents = 1 << 2,
     RewriteInlineFlow = 1 << 3,
-    IsButton = 1 << 4,
-    ForceLineHeightNormal = 1 << 5,
     CheckInputLineHeight = 1 << 6,
     HideAudioWithoutControls = 1 << 7,
-    IsTable = 1 << 8,
     ForcePositionStatic = 1 << 9,
     ForceSymbolDisplayInline = 1 << 10,
-    IsMathML = 1 << 11,
-    IsMathMLMtable = 1 << 12,
-    IsMathMLMtr = 1 << 13,
-    IsMathMLMtd = 1 << 14,
-    IsTh = 1 << 15,
     IsDocumentElement = 1 << 16,
     HasAnimations = 1 << 17,
-    // An SVG graphics element folds its own transform into its SVG container's layout, which the
-    // style engine's damage for the element's record moves reads.
-    IsSvgGraphicsElement = 1 << 18,
     // The element stands for an element-reference pseudo-element of its shadow host, whose style
     // it takes.
     IsShadowHostPseudoElement = 1 << 19,
-    // An HTML <body>. The first one among an HTML <html> root's children propagates its style to the
-    // viewport, which layout and the style engine's damage for the element's record moves read.
-    IsHtmlBodyElement = 1 << 20,
-    // The element types layout tree construction branches on. An element's type is fixed when it is
-    // created, so the store holds these rather than the tree builder asking the DOM for them.
-    IsSvgElement = 1 << 21,
-    IsSvgSwitchElement = 1 << 22,
-    IsSvgContainer = 1 << 23,
-    RequiresSvgContainer = 1 << 24,
-    IsSvgForeignObjectElement = 1 << 25,
-    IsSvgMaskElement = 1 << 26,
-    IsSvgClipPathElement = 1 << 27,
-    IsSvgPatternElement = 1 << 28,
-    // Whether the element is rendered in the top layer. Unlike the type facts above it moves during
+    // Whether the element is rendered in the top layer. Unlike the facts of its class it moves during
     // the element's lifetime, and every move is recorded where the element's flag is set.
     RenderedInTopLayer = 1 << 29,
-    // An HTML <html>, whose first <body> child propagates its overflow to the viewport when it is
-    // the root.
-    IsHtmlHtmlElement = 1 << 30,
-    // An HTML <frameset>, which is the document's body in place of a <body>.
-    IsHtmlFramesetElement = 1u << 31,
 };
 // What a layout row records about the element it is built for at the moment it is allocated, published so that the
-// tree build can read it out of the mirror rather than off the DOM node. Mirrors Rust `element_construction_fact`.
+// tree build can read it out of the mirror rather than off the DOM node. Mirrors Rust `element_construction_fact`, but
+// for the facts that an element's class decides, which Rust/src/dom/element_kind_facts.rs holds.
 enum ElementConstructionFact : u32 {
-    IsHtmlInputElement = 1 << 0,
-    // This and ConstructedAsDocumentElement are also ElementStyleAdjustmentFact bits. A row is built out of this word
-    // alone, so they are published into both rather than read across two.
-    ConstructedAsHtmlHtmlElement = 1 << 1,
     IsInUserAgentShadowTree = 1 << 2,
     UsesButtonLayout = 1 << 3,
     IsEditingHost = 1 << 4,
     IsBody = 1 << 5,
+    // This is also an ElementStyleAdjustmentFact bit. A row is built out of this word alone, so it is published into
+    // both rather than read across two.
     ConstructedAsDocumentElement = 1 << 6,
     IsSvgResourceElement = 1 << 7,
-    IsSvgGeometryElement = 1 << 8,
-    IsHtmlSelectElement = 1 << 9,
-    IsHtmlProgressOrMeterElement = 1 << 10,
-    // The element's default block-start or block-end margin is one a quirks-mode body or table cell ignores where it
-    // collapses into the cell's or the body's own start or end.
-    HasQuirkyBlockStartMargin = 1 << 11,
-    HasQuirkyBlockEndMargin = 1 << 12,
-    // The layout algorithm a MathML element's tag name selects, as a MathMLLayoutKind in these bits.
-    MathMLLayoutKindShift = 16,
-    MathMLLayoutKindMask = 0x1f << MathMLLayoutKindShift,
 };
 
-// The layout algorithm a MathML element's tag name selects when its display is block math or inline math.
-// Mirrors Rust `MathLayoutKind`.
-enum class MathMLLayoutKind : u32 {
-    NotMathML,
-    Mrow,
-    Math,
-    Token,
-    Mo,
-    Mspace,
-    Mfrac,
-    Msqrt,
-    Mroot,
-    Msub,
-    Msup,
-    Msubsup,
-    Munder,
-    Mover,
-    Munderover,
-    Mmultiscripts,
-    Mprescripts,
-    None,
-    Mpadded,
-    Mtext,
-};
-
-static MathMLLayoutKind mathml_layout_kind(DOM::Element const& element)
-{
-    if (element.namespace_uri() != Namespace::MathML)
-        return MathMLLayoutKind::NotMathML;
-    namespace TagNames = MathML::TagNames;
-    auto const& name = element.local_name();
-    if (name == TagNames::math)
-        return MathMLLayoutKind::Math;
-    if (name == TagNames::mtext)
-        return MathMLLayoutKind::Mtext;
-    if (first_is_one_of(name, TagNames::mi, TagNames::mn, TagNames::ms, TagNames::annotation, TagNames::annotation_xml))
-        return MathMLLayoutKind::Token;
-    if (name == TagNames::mo)
-        return MathMLLayoutKind::Mo;
-    if (name == TagNames::mspace)
-        return MathMLLayoutKind::Mspace;
-    if (name == TagNames::mfrac)
-        return MathMLLayoutKind::Mfrac;
-    if (name == TagNames::msqrt)
-        return MathMLLayoutKind::Msqrt;
-    if (name == TagNames::mroot)
-        return MathMLLayoutKind::Mroot;
-    if (name == TagNames::msub)
-        return MathMLLayoutKind::Msub;
-    if (name == TagNames::msup)
-        return MathMLLayoutKind::Msup;
-    if (name == TagNames::msubsup)
-        return MathMLLayoutKind::Msubsup;
-    if (name == TagNames::munder)
-        return MathMLLayoutKind::Munder;
-    if (name == TagNames::mover)
-        return MathMLLayoutKind::Mover;
-    if (name == TagNames::munderover)
-        return MathMLLayoutKind::Munderover;
-    if (name == TagNames::mmultiscripts)
-        return MathMLLayoutKind::Mmultiscripts;
-    if (name == TagNames::mprescripts)
-        return MathMLLayoutKind::Mprescripts;
-    if (name == "none"sv)
-        return MathMLLayoutKind::None;
-    if (name == TagNames::mpadded)
-        return MathMLLayoutKind::Mpadded;
-    // https://w3c.github.io/mathml-core/#new-display-math-value
-    // Unknown MathML elements behave the same as the <mrow> element.
-    return MathMLLayoutKind::Mrow;
-}
 static ElementOpenFacts element_open_facts(DOM::Element const& element)
 {
     bool is_html_element = element.namespace_uri() == Namespace::HTML;
@@ -1434,52 +1321,6 @@ static ElementOpenFacts element_open_facts(DOM::Element const& element)
     set(is_body || is_input || element.publishes_presentational_hints_on_arrival() || element.supports_dimension_attributes()
             || (is_html_element && first_is_one_of(local_name, HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img)),
         ElementOpenFacts::PresentationalHints);
-    return facts;
-}
-
-// The box-type adjustment facts every element of a name shares.
-static u32 kind_box_type_adjustment_facts(DOM::Element const& element)
-{
-    bool is_html_element = element.namespace_uri() == Namespace::HTML;
-    bool is_svg_element = element.namespace_uri() == Namespace::SVG;
-    bool is_mathml_element = element.namespace_uri() == Namespace::MathML;
-    auto local_name = element.local_name();
-
-    bool display_contents_computes_to_none = false;
-
-    // https://drafts.csswg.org/css-display-3/#unbox-svg
-    // - All other SVG container elements that are also renderable elements
-    // - SVG text content child elements
-    // - <use>
-    //     display: contents strips the element from the formatting tree, and hoists its contents up to display in its
-    //     place. These contents include the shadow-DOM content for use.
-    // - any other SVG elements
-    //     display: contents computes to display: none.
-    display_contents_computes_to_none |= is_svg_element
-        && !first_is_one_of(local_name, "a"sv, "g"sv, "svg"sv, "switch"sv, "textPath"sv, "tspan"sv, "use"sv);
-
-    // https://drafts.csswg.org/css-display-3/#unbox-mathml
-    // For all MathML elements, display: contents computes to display: none.
-    display_contents_computes_to_none |= is_mathml_element;
-
-    u32 facts = 0;
-    auto set = [&](bool condition, ElementStyleAdjustmentFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-    set(is<HTML::HTMLBRElement>(element), ElementStyleAdjustmentFact::IsBr);
-    set(is_html_element && local_name == HTML::TagNames::wbr, ElementStyleAdjustmentFact::IsWbr);
-    set(display_contents_computes_to_none || (is_html_element && first_is_one_of(local_name, HTML::TagNames::textarea, HTML::TagNames::audio, HTML::TagNames::video, HTML::TagNames::canvas, HTML::TagNames::object, HTML::TagNames::iframe, HTML::TagNames::progress, HTML::TagNames::embed, HTML::TagNames::frame, HTML::TagNames::meter, HTML::TagNames::frameset, HTML::TagNames::img)), ElementStyleAdjustmentFact::DisallowDisplayContents);
-    set(is_html_element && first_is_one_of(local_name, HTML::TagNames::textarea, HTML::TagNames::audio, HTML::TagNames::video, HTML::TagNames::select), ElementStyleAdjustmentFact::RewriteInlineFlow);
-    set(is_html_element && local_name == HTML::TagNames::button, ElementStyleAdjustmentFact::IsButton);
-    set(is_html_element && local_name == HTML::TagNames::select, ElementStyleAdjustmentFact::ForceLineHeightNormal);
-    set(is_html_element && local_name == HTML::TagNames::table, ElementStyleAdjustmentFact::IsTable);
-    set(is_svg_element && local_name != "svg"sv, ElementStyleAdjustmentFact::ForcePositionStatic);
-    set(is_mathml_element, ElementStyleAdjustmentFact::IsMathML);
-    set(is_mathml_element && local_name == MathML::TagNames::mtable, ElementStyleAdjustmentFact::IsMathMLMtable);
-    set(local_name.equals_ignoring_ascii_case("mtr"sv), ElementStyleAdjustmentFact::IsMathMLMtr);
-    set(local_name.equals_ignoring_ascii_case("mtd"sv), ElementStyleAdjustmentFact::IsMathMLMtd);
-    set(is_html_element && local_name.equals_ignoring_ascii_case(HTML::TagNames::th), ElementStyleAdjustmentFact::IsTh);
     return facts;
 }
 
@@ -1541,39 +1382,7 @@ static u32 open_box_type_adjustment_facts(DOM::Element const& element, ElementOp
 
 u32 element_box_type_adjustment_facts(DOM::Element const& element)
 {
-    return kind_box_type_adjustment_facts(element) | open_box_type_adjustment_facts(element, element_open_facts(element));
-}
-
-// The construction facts every element of a name shares.
-static u32 kind_construction_facts(DOM::Element const& element)
-{
-    u32 facts = 0;
-    auto set = [&](bool condition, ElementConstructionFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-    auto const* html_element = as_if<HTML::HTMLElement>(element);
-    auto is_input = is<HTML::HTMLInputElement>(element);
-    set(is_input, ElementConstructionFact::IsHtmlInputElement);
-    set(element.is_html_html_element(), ElementConstructionFact::ConstructedAsHtmlHtmlElement);
-    set(!is_input && html_element && html_element->uses_button_layout(), ElementConstructionFact::UsesButtonLayout);
-    set(element.is_svg_geometry_element(), ElementConstructionFact::IsSvgGeometryElement);
-    set(is<HTML::HTMLSelectElement>(element), ElementConstructionFact::IsHtmlSelectElement);
-    set(is<HTML::HTMLProgressElement>(element) || is<HTML::HTMLMeterElement>(element), ElementConstructionFact::IsHtmlProgressOrMeterElement);
-    // https://html.spec.whatwg.org/multipage/rendering.html#concept-rendering-elements-with-margins
-    // The elements with default margins are the following elements: blockquote, dir, dl, h1, h2, h3, h4, h5, h6,
-    // listing, menu, ol, p, plaintext, pre, ul, xmp.
-    // AD-HOC: Only the block-end margins of p, and of the elements laid out as preformatted text, are quirky. See
-    //         https://github.com/whatwg/html/issues/10296.
-    if (html_element) {
-        auto const& local_name = element.local_name();
-        set(first_is_one_of(local_name, HTML::TagNames::blockquote, HTML::TagNames::dir, HTML::TagNames::dl, HTML::TagNames::h1, HTML::TagNames::h2, HTML::TagNames::h3, HTML::TagNames::h4, HTML::TagNames::h5, HTML::TagNames::h6, HTML::TagNames::listing, HTML::TagNames::menu, HTML::TagNames::ol, HTML::TagNames::p, HTML::TagNames::plaintext, HTML::TagNames::pre, HTML::TagNames::ul, HTML::TagNames::xmp),
-            ElementConstructionFact::HasQuirkyBlockStartMargin);
-        set(first_is_one_of(local_name, HTML::TagNames::listing, HTML::TagNames::p, HTML::TagNames::plaintext, HTML::TagNames::pre, HTML::TagNames::xmp),
-            ElementConstructionFact::HasQuirkyBlockEndMargin);
-    }
-    facts |= to_underlying(mathml_layout_kind(element)) << ElementConstructionFact::MathMLLayoutKindShift;
-    return facts;
+    return DOM::RustFFI::rust_dom_element_kind_facts(&element).box_type_adjustment_facts | open_box_type_adjustment_facts(element, element_open_facts(element));
 }
 
 // The construction facts that hang on the element itself or on where it stands.
@@ -1597,34 +1406,7 @@ static u32 open_construction_facts(DOM::Element const& element, ElementOpenFacts
 static u32 element_construction_facts(DOM::Element const& element)
 {
     auto shadow_root = element.containing_shadow_root();
-    return kind_construction_facts(element) | open_construction_facts(element, element_open_facts(element), shadow_root && shadow_root->is_user_agent_internal());
-}
-
-// The style adjustment facts every element of a name shares.
-static u32 kind_style_adjustment_facts(DOM::Element const& element)
-{
-    auto facts = kind_box_type_adjustment_facts(element);
-    auto set = [&](bool condition, ElementStyleAdjustmentFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-    set(element.is_html_html_element(), ElementStyleAdjustmentFact::IsHtmlHtmlElement);
-    set(is<HTML::HTMLBodyElement>(element), ElementStyleAdjustmentFact::IsHtmlBodyElement);
-    if (is<SVG::SVGElement>(element)) {
-        facts |= ElementStyleAdjustmentFact::IsSvgElement;
-        set(is<SVG::SVGGraphicsElement>(element), ElementStyleAdjustmentFact::IsSvgGraphicsElement);
-        set(is<SVG::SVGSwitchElement>(element), ElementStyleAdjustmentFact::IsSvgSwitchElement);
-        // NB: An <svg> element is the container every other SVG element requires.
-        auto is_svg_svg_element = element.is_svg_svg_element();
-        set(is_svg_svg_element, ElementStyleAdjustmentFact::IsSvgContainer);
-        set(!is_svg_svg_element, ElementStyleAdjustmentFact::RequiresSvgContainer);
-        set(element.is_svg_foreign_object_element(), ElementStyleAdjustmentFact::IsSvgForeignObjectElement);
-        set(is<SVG::SVGMaskElement>(element), ElementStyleAdjustmentFact::IsSvgMaskElement);
-        set(is<SVG::SVGClipPathElement>(element), ElementStyleAdjustmentFact::IsSvgClipPathElement);
-        set(is<SVG::SVGPatternElement>(element), ElementStyleAdjustmentFact::IsSvgPatternElement);
-    }
-    set(is<HTML::HTMLFrameSetElement>(element), ElementStyleAdjustmentFact::IsHtmlFramesetElement);
-    return facts;
+    return DOM::RustFFI::rust_dom_element_kind_facts(&element).construction_facts | open_construction_facts(element, element_open_facts(element), shadow_root && shadow_root->is_user_agent_internal());
 }
 
 // The style adjustment facts that hang on the element itself or on where it stands.
@@ -1646,7 +1428,7 @@ static u32 open_style_adjustment_facts(DOM::Element const& element, ElementOpenF
 
 static u32 element_style_adjustment_facts(DOM::Element const& element)
 {
-    return kind_style_adjustment_facts(element) | open_style_adjustment_facts(element, element_open_facts(element));
+    return DOM::RustFFI::rust_dom_element_kind_facts(&element).adjustment_facts | open_style_adjustment_facts(element, element_open_facts(element));
 }
 
 void record_element_adjustment_facts(DOM::Element& element)
