@@ -615,10 +615,10 @@ pub struct FfiElementArrival {
     pub associated_pseudo_kind_plus_one: u8,
     /// The principal box the element asks for.
     pub box_kind: ElementBoxKind,
-    /// The element's `ElementStyleAdjustmentFact` bits: what the box-type transformation and the
-    /// element style adjustments read of the DOM. Mirrors the C++ enum.
+    /// The element's `element_adjustment_fact` bits: what the box-type transformation and the
+    /// element style adjustments read of the DOM.
     pub adjustment_facts: u32,
-    /// The element's `ElementConstructionFact` bits: what a layout row built for it records.
+    /// The element's `element_construction_fact` bits: what a layout row built for it records.
     pub construction_facts: u32,
 }
 
@@ -626,7 +626,8 @@ pub const FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = 11;
 pub const LAST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = 19;
 
 /// The element facts the style computation's box-type transformation and element style
-/// adjustments read. Mirrors C++ `ElementStyleAdjustmentFact`.
+/// adjustments read. C++ `ElementStyleAdjustmentFact` mirrors those it publishes, and
+/// `dom::element_kind_facts` holds those an element's class decides.
 pub mod element_adjustment_fact {
     pub const IS_BR: u32 = 1 << 0;
     pub const IS_WBR: u32 = 1 << 1;
@@ -771,8 +772,9 @@ impl std::ops::BitOrAssign for MainEffects {
 }
 
 /// What a layout row records about the element it is built for at the moment it is allocated, so
-/// that the tree build can read it out of the mirror rather than off the DOM node. Mirrors the C++
-/// `ElementConstructionFact`.
+/// that the tree build can read it out of the mirror rather than off the DOM node. C++
+/// `ElementConstructionFact` mirrors those it publishes, and `dom::element_kind_facts` holds those
+/// an element's class decides.
 pub mod element_construction_fact {
     pub const IS_HTML_INPUT_ELEMENT: u32 = 1 << 0;
     /// This and `IS_DOCUMENT_ELEMENT` are also `element_adjustment_fact`s. A row is built out of
