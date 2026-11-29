@@ -2432,7 +2432,7 @@ void HTMLMediaElement::set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML:
         attach_selected_video_track_sink(video_track->track_in_playback_manager());
         if (auto* video_element = as_if<HTMLVideoElement>(this)) {
             auto const& video_data = video_track->track_in_playback_manager().video_data();
-            // NB: The size of a MediaStream's video is only known from its frames, which report it as they are shown.
+            // NB: If the first frame didn't provide a MediaStream video's size, playback will report it.
             if (video_data.pixel_width != 0 && video_data.pixel_height != 0)
                 video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(video_data.pixel_width, video_data.pixel_height));
         }
