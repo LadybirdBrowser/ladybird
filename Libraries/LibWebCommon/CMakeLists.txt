@@ -43,6 +43,7 @@ set(SOURCES
     HTML/SerializedPolicyContainer.cpp
     HTML/SessionHistoryEntryDescriptor.cpp
     HTML/SessionHistoryEntryIdentity.cpp
+    HTML/URLRewriting.cpp
     HTML/WebViewHints.cpp
     HTML/WorkerAgentTypes.cpp
     Infra/Strings.cpp

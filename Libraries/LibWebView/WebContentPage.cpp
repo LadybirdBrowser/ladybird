@@ -13,6 +13,7 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/HTML/URLRewriting.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebCommon/WebDriver/Error.h>
@@ -978,6 +979,15 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
 
     if (traversable.find(frame_id).has_value()) {
         client().did_misbehave("did_create_child_frame"sv, "frame created with an existing navigable's id"sv);
+        return;
+    }
+
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#initialize-the-navigable
+    // 2. Let entry be a new session history entry, with
+    //      URL: documentState's document's URL
+    // NB: That document is the new browsing context's initial about:blank document, created from about:blank.
+    if (!Web::HTML::url_matches_about_blank(initial_history_entry.url)) {
+        client().did_misbehave("did_create_child_frame"sv, "initial session history entry is not about:blank"sv);
         return;
     }
 
@@ -2361,12 +2371,45 @@ void WebContentPage::did_request_key_event_for_testing(Web::KeyEvent event)
     view().enqueue_input_event(move(event));
 }
 
+// NB: The process hosting a document reports the URL its URL and history update steps gave the document. Only a URL
+//     the document could have been given is accepted: one it can have its URL rewritten to, as history.pushState(),
+//     history.replaceState(), the navigation API and fragment navigations require; one of its origin, as
+//     document.open() gives it the URL of an entry document of its origin; or, for an about:blank document, one that
+//     matches about:blank, as a new child navigable or popup is given. Any other URL could name a document of another
+//     origin, or a local file.
+static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable const& navigable, Web::HTML::CrossProcessId document_id, URL::URL const& url)
+{
+    auto document = navigable.document_with_id(document_id);
+    if (!document || document->host() != &page)
+        return false;
+    if (Web::HTML::url_matches_about_blank(url) && Web::HTML::url_matches_about_blank(document->creation_url()))
+        return true;
+    if (url.origin().is_same_origin(document->origin()))
+        return true;
+
+    // NB: The document's URL is its creation URL, or one it was given since, which is the URL of the navigable's active
+    //     session history entry, or of a same-document entry still queued.
+    if (Web::HTML::can_have_its_url_rewritten(document->creation_url(), url))
+        return true;
+    if (document == &navigable.active_document()) {
+        if (auto const& entry = navigable.active_session_history_entry(); entry && Web::HTML::can_have_its_url_rewritten(entry->url, url))
+            return true;
+    }
+    return any_of(page.traversable().queued_same_document_session_history_entries(navigable), [&](auto const& entry) {
+        return entry->document_state->document == document && Web::HTML::can_have_its_url_rewritten(entry->url, url);
+    });
+}
+
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
-    // Only the process hosting a navigable's active document appends its synchronous navigation steps.
-    if (auto const* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>(); same_document && !hosted_navigable(same_document->navigable_id).has_value()) {
-        async_complete_history_operation(operation_id, {}, traversable().session_history().size());
-        return;
+    // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
+    // URL its document could have.
+    if (auto const* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
+        auto navigable = hosted_navigable(same_document->navigable_id);
+        if (!navigable.has_value() || !document_may_have_url(*this, *navigable, same_document->document_id, same_document->target_entry.url)) {
+            async_complete_history_operation(operation_id, {}, traversable().session_history().size());
+            return;
+        }
     }
     traversable().enqueue_history_operation(operation_id, move(parameters), *this);
 }
