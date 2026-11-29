@@ -13,7 +13,6 @@
 #    include <LibGfx/Font/TypefaceCoreText.h>
 #endif
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
-#include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
@@ -103,7 +102,7 @@ struct FontFaceSize {
 // frozen and laid out on whichever thread resolves it, so the entry reads the snapshot and the typeface the face
 // publishes, and only selecting it for a rendered code point, on the document thread, reaches the face, by its number
 // through the document's registry.
-static RefPtr<Gfx::FontCascadeList const> font_for_face(FontFaceSnapshot::Face const& face, FontFaceKey const& key, FontFaceSize size, Gfx::FontVariationSettings const& requested_variations, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request)
+static RefPtr<Gfx::FontCascadeList> font_for_face(FontFaceSnapshot::Face const& face, FontFaceKey const& key, FontFaceSize size, Gfx::FontVariationSettings const& requested_variations, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request)
 {
     if (face.is_unusable)
         return {};
@@ -121,13 +120,11 @@ static RefPtr<Gfx::FontCascadeList const> font_for_face(FontFaceSnapshot::Face c
     if (face.typeface) {
         font_list->add(face.typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *face.typeface, synthesis_request, variations)), face.unicode_ranges);
     } else if (face.has_urls) {
-        font_list->add_pending_face(face.unicode_ranges, [face_id = face.id] {
-            if (auto face = FontFaceState::with_id(face_id))
-                return face->resolve_for_rendering();
-            return Gfx::PendingFontState::Failed; }, [face, key, rendering_typeface = face.rendering_typeface, point_size, variations, shape_features, synthesis_request]() -> RefPtr<Gfx::Font const> {
+        font_list->add_pending_face(face.unicode_ranges, face.id, face.rendering_state, [face, key, rendering_typeface = face.rendering_typeface, point_size, variations, shape_features, synthesis_request]() -> RefPtr<Gfx::Font const> {
             if (auto typeface = rendering_typeface->get())
                 return typeface->font(point_size, variations, shape_features, synthesis_for_face(face, key, *typeface, synthesis_request, variations));
-            return {}; }, [state = face.rendering_state] { return state; }, face.id);
+            return {};
+        });
     }
     if (font_list->is_empty())
         return {};
@@ -175,7 +172,7 @@ struct MatchingFontCandidate {
     unsigned width { Gfx::FontWidth::Normal };
     Gfx::Typeface const* system_typeface { nullptr };
 
-    [[nodiscard]] RefPtr<Gfx::FontCascadeList const> font_with_point_size(FontFaceSnapshot const& snapshot, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request) const
+    [[nodiscard]] RefPtr<Gfx::FontCascadeList> font_with_point_size(FontFaceSnapshot const& snapshot, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request) const
     {
         if (system_typeface) {
             auto font_list = Gfx::FontCascadeList::create();
@@ -191,18 +188,13 @@ struct MatchingFontCandidate {
         auto font_list = Gfx::FontCascadeList::create();
         for (auto const& face : *faces) {
             if (auto face_fonts = font_for_face(face, key, size, variations_for_face(face, variations, clamped_variations), shape_features, synthesis_request)) {
-                font_list->extend(*face_fonts);
+                font_list->extend(move(*face_fonts));
                 continue;
             }
             // Unloaded subset face: surface it as a pending entry so the fetch only
             // fires once font_for_code_point() sees a codepoint in its unicode-range.
-            if (face.has_urls && face.has_non_default_unicode_range) {
-                font_list->add_pending_face(
-                    face.unicode_ranges, [face_id = face.id] {
-                        if (auto face = FontFaceState::with_id(face_id))
-                            return face->resolve_for_rendering();
-                        return Gfx::PendingFontState::Failed; }, {}, [state = face.rendering_state] { return state; }, face.id);
-            }
+            if (face.has_urls && face.has_non_default_unicode_range)
+                font_list->add_pending_face(face.unicode_ranges, face.id, face.rendering_state);
         }
         if (font_list->is_empty())
             return {};
@@ -218,7 +210,7 @@ enum class FontFamilySource : u8 {
     SystemOnly,
 };
 
-static RefPtr<Gfx::FontCascadeList const> font_matching_algorithm(FontFaceSnapshot const& snapshot, Utf16FlyString const& family_name, int weight, Percentage const& font_width, int slope, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request, FontFamilySource source)
+static RefPtr<Gfx::FontCascadeList> font_matching_algorithm(FontFaceSnapshot const& snapshot, Utf16FlyString const& family_name, int weight, Percentage const& font_width, int slope, FontFaceSize size, Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, Gfx::ShapeFeatures const& shape_features, Gfx::FontSynthesisRequest const& synthesis_request, FontFamilySource source)
 {
     // If a font family match occurs, the user agent assembles the set of font faces in that family and then
     // narrows the set to a single face using other font properties in the order given below.
@@ -413,7 +405,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             return {};
         return adjusted_font_size;
     };
-    auto with_font_size_adjust = [&](auto find) -> RefPtr<Gfx::FontCascadeList const> {
+    auto with_font_size_adjust = [&](auto find) -> RefPtr<Gfx::FontCascadeList> {
         auto found_font_list = find();
         if (!key.font_size_adjust.has_value() || !found_font_list)
             return found_font_list;
@@ -432,7 +424,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     };
 
 #ifdef AK_OS_MACOS
-    auto find_macos_system_ui_font = [&](Gfx::SystemUIFontKind kind, Utf16FlyString const& family) -> RefPtr<Gfx::FontCascadeList const> {
+    auto find_macos_system_ui_font = [&](Gfx::SystemUIFontKind kind, Utf16FlyString const& family) -> RefPtr<Gfx::FontCascadeList> {
         auto shape_features = shape_features_for(key, &font_feature_values_for_family(family));
         auto typeface = Gfx::TypefaceCoreText::system_ui({ kind, static_cast<u16>(weight), static_cast<u16>(font_width_bucket_from_percentage(font_width.value())), static_cast<u8>(slope) });
         if (!typeface)
@@ -444,7 +436,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     };
 #endif
 
-    auto find_font = [&](Utf16FlyString const& family, FontFamilySource source = FontFamilySource::AuthorAndSystem) -> RefPtr<Gfx::FontCascadeList const> {
+    auto find_font = [&](Utf16FlyString const& family, FontFamilySource source = FontFamilySource::AuthorAndSystem) -> RefPtr<Gfx::FontCascadeList> {
         auto const shape_features = shape_features_for(key, &font_feature_values_for_family(family));
 
         // OPTIMIZATION: Look for an exact match in loaded fonts first.
@@ -460,7 +452,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             auto result = Gfx::FontCascadeList::create();
             for (auto const& face : *faces) {
                 if (auto face_fonts = font_for_face(face, lookup_key, face_size, variations_for_face(face, variation, clamped_variations), shape_features, synthesis_request))
-                    result->extend(*face_fonts);
+                    result->extend(move(*face_fonts));
             }
             if (!result->is_empty())
                 return result;
@@ -481,7 +473,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         return {};
     };
 
-    auto find_generic_font = [&](GenericFontFamily family) -> RefPtr<Gfx::FontCascadeList const> {
+    auto find_generic_font = [&](GenericFontFamily family) -> RefPtr<Gfx::FontCascadeList> {
         auto font_id = to_keyword(family);
 #ifdef AK_OS_MACOS
         if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(string_from_keyword(font_id)); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
@@ -542,7 +534,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         });
 
         if (other_font_list)
-            font_list->extend(*other_font_list);
+            font_list->extend(move(*other_font_list));
     }
 
     // NB: @font-feature-values can't apply to the default font since it's not loaded from CSS
@@ -554,7 +546,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     }
     if (font_list->is_empty()) {
         if (auto fallback_font_list = with_font_size_adjust([&] { return find_font(Utf16FlyString::from_fly_string(Platform::FontPlugin::the().generic_font_name(Platform::GenericFont::UiSansSerif)), FontFamilySource::SystemOnly); }))
-            font_list->extend(*fallback_font_list);
+            font_list->extend(move(*fallback_font_list));
     }
     if (font_list->is_empty()) {
         // This is needed to make sure we check default font before reaching to emojis.

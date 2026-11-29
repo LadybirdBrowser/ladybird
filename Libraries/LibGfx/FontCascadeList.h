@@ -41,6 +41,14 @@ enum class PendingFontState : u8 {
 // font-display timer and engages the document's load-event delayer.
 size_t request_wanted_pending_faces();
 
+// Resolves a pending face by the number the document knows it by, or answers nothing for a face that is gone. The
+// document installs it, and live lookups and the loads that render passes want resolve faces through it.
+using PendingFaceResolver = Optional<PendingFontState> (*)(u64 face_id);
+void set_pending_face_resolver(PendingFaceResolver);
+
+// Makes the font of a pending face once the face has loaded, or answers null.
+using PendingFaceFont = Function<RefPtr<Font const>()>;
+
 // NB: The reference count is atomic because the Rust style engine's evaluation step takes and
 //     gives up references to a resolved cascade list while building a font style group, and that
 //     step runs on a style worker. Destruction stays on the main
@@ -75,19 +83,17 @@ public:
             callback(font);
     }
 
-    void add(NonnullRefPtr<Font const> font);
-    void add(NonnullRefPtr<Font const> font, Vector<UnicodeRange> unicode_ranges);
+    void add(NonnullRefPtr<Font const> font, Vector<UnicodeRange> unicode_ranges = {});
 
-    // Resolve a pending face only when it is selected for a rendered code point. `peek_state` answers the same question
-    // as `resolve` without the side effects resolving has, so a frozen snapshot can record the face's display period
-    // without starting its load; when it is absent, the snapshot takes the face as one in its block period.
-    // NB: A nonzero source_face_id names the same source face across independent resolutions.
-    void add_pending_face(Vector<UnicodeRange> unicode_ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font = {}, Function<PendingFontState()> peek_state = {}, u64 source_face_id = 0);
+    // A pending face is resolved by its number only when it is selected for a rendered code point. `state` is the period
+    // of its font-display timeline that a frozen lookup renders it in without resolving it.
+    void add_pending_face(Vector<UnicodeRange> unicode_ranges, u64 face_id, PendingFontState state, PendingFaceFont font = {});
 
-    void extend(FontCascadeList const& other);
+    void extend(FontCascadeList&& other);
 
     void extend_fallback(FontCascadeList const& other);
 
+    // NB: This is a live lookup of the first available font of a frozen cascade, which loads no face.
     Gfx::Font const& first_available_font() const;
 
     // A frozen lookup, which a render pass makes, reads what the cascade recorded when it was frozen, and only records
@@ -106,116 +112,40 @@ public:
     // in makes its frozen list select as that of `resolved` does. Both cascades must have been frozen.
     bool fills_toward(FontCascadeList const& resolved) const;
 
-    // One entry of the cascade, flattened into the order font_for_code_point() visits it.
-    struct SnapshotEntry {
-        // The font to use, or null for a pending face that has not produced one yet.
-        Font const* font { nullptr };
-        // The face's `unicode-range`; empty means the entry covers every code point.
-        ReadonlySpan<UnicodeRange> unicode_ranges;
-        // Zero unless this entry is a pending face waiting on a load.
-        u64 pending_face_id { 0 };
-        PendingFontState pending_state { PendingFontState::Visible };
-        // The source face shared by separately resolved cascades, distinct from the load-request identity.
-        u64 source_face_id { 0 };
-    };
-
-    // The cascade as flat entries, in the order that a lookup visits them.
-    [[nodiscard]] Vector<SnapshotEntry> snapshot_entries() const;
-    [[nodiscard]] Vector<SnapshotEntry> snapshot_fallback_entries() const;
-    [[nodiscard]] Font const* last_resort_font() const { return m_last_resort_font.ptr(); }
-
     // Builds the frozen list this cascade publishes to the render pipeline. Called once, after the cascade is complete
     // and before anything can look a code point up through the frozen list.
-    void freeze() const;
+    void freeze();
     // The frozen list, or null for a cascade that was never published.
     [[nodiscard]] void const* frozen_list() const { return m_frozen_list; }
 
     struct Entry {
         NonnullRefPtr<Font const> font;
-        struct RangeData {
-            // The enclosing range is the union of all Unicode ranges. Used for fast skipping.
-            UnicodeRange enclosing_range;
-
-            Vector<UnicodeRange> unicode_ranges;
-
-            bool operator==(RangeData const&) const = default;
-        };
-        Optional<RangeData> range_data;
+        // Empty means the entry covers every code point.
+        Vector<UnicodeRange> unicode_ranges;
     };
 
-    class PendingFace : public AtomicRefCounted<PendingFace> {
-    public:
-        PendingFace(UnicodeRange enclosing, Vector<UnicodeRange> ranges, Function<PendingFontState()> resolve, Function<RefPtr<Font const>()> resolved_font, Function<PendingFontState()> peek_state, u64 source_face_id);
-        ~PendingFace();
-
-        // The face a frozen cascade names, if it is still alive. A render pass only ever carries the number, which the
-        // document turns back into a face once the pass has ended.
-        [[nodiscard]] static RefPtr<PendingFace> with_id(u64);
-        [[nodiscard]] u64 id() const { return m_id; }
-        [[nodiscard]] u64 source_face_id() const { return m_source_face_id; }
-
-        [[nodiscard]] ReadonlySpan<UnicodeRange> unicode_ranges() const { return m_unicode_ranges; }
-
-        bool covers(u32 code_point) const
-        {
-            if (!m_enclosing_range.contains(code_point))
-                return false;
-            for (auto const& range : m_unicode_ranges) {
-                if (range.contains(code_point))
-                    return true;
-            }
-            return false;
-        }
-
-        PendingFontState resolve() const { return m_resolve(); }
-        // What resolve() would answer, without starting a load or a display-period timer.
-        PendingFontState peek_state() const { return m_peek_state ? m_peek_state() : PendingFontState::Invisible; }
-        Font const* resolved_font() const
-        {
-            if (!m_font && m_resolved_font)
-                m_font = m_resolved_font();
-            return m_font.ptr();
-        }
-
-    private:
-        UnicodeRange m_enclosing_range;
-        Vector<UnicodeRange> m_unicode_ranges;
-        Function<PendingFontState()> m_resolve;
-        Function<RefPtr<Font const>()> m_resolved_font;
-        Function<PendingFontState()> m_peek_state;
-        mutable RefPtr<Font const> m_font;
-        u64 m_id { 0 };
-        u64 m_source_face_id { 0 };
-    };
-
-    void set_last_resort_font(NonnullRefPtr<Font> font)
-    {
-        m_first_available_font_cache = nullptr;
-        m_last_resort_font = move(font);
-    }
+    void set_last_resort_font(NonnullRefPtr<Font> font) { m_last_resort_font = move(font); }
     // Has a lookup ask the system fallback, with this request, for a code point that no font of the cascade has.
     void set_system_fallback_request(SystemFallbackRequest request) { m_system_fallback_request = move(request); }
-    [[nodiscard]] Optional<SystemFallbackRequest> const& system_fallback_request() const { return m_system_fallback_request; }
 
     ~FontCascadeList();
 
 private:
-    Vector<SnapshotEntry> snapshot_entries(Vector<Entry> const& fonts, bool include_pending_faces) const;
-
     RefPtr<Font const> m_last_resort_font;
-    mutable Vector<Entry> m_fonts;
+    Vector<Entry> m_fonts;
     Vector<Entry> m_fallback_fonts;
     struct PendingEntry {
         size_t font_index;
-        NonnullRefPtr<PendingFace> face;
+        Vector<UnicodeRange> unicode_ranges;
+        u64 face_id;
+        PendingFontState state;
+        PendingFaceFont font;
     };
     Vector<PendingEntry> m_pending_faces;
     Optional<SystemFallbackRequest> m_system_fallback_request;
 
-    mutable Font const* m_first_available_font_cache { nullptr };
-
     // An owned `Arc<FrozenFontList>` from libgfx_rust, or null. Written once by freeze().
-    mutable void const* m_frozen_list { nullptr };
+    void const* m_frozen_list { nullptr };
 };
 
 }

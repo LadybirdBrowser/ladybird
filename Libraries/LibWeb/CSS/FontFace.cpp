@@ -432,6 +432,12 @@ FontFaceState::FontFaceState(GC::Ref<HTML::EnvironmentSettingsObject> environmen
     , m_status(FontFaceLoadStatus::Unloaded)
 {
     font_faces_by_id().set(m_id, this);
+    // NB: A cascade names its pending faces by number, and resolves them through this.
+    Gfx::set_pending_face_resolver([](u64 id) -> Optional<Gfx::PendingFontState> {
+        if (auto face = with_id(id))
+            return face->resolve_for_rendering();
+        return {};
+    });
 }
 
 FontFaceState::~FontFaceState()
