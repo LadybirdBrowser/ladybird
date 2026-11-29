@@ -1,13 +1,13 @@
 // https://w3c.github.io/ServiceWorker/#cache-interface
 [SecureContext, Exposed=(Window,Worker)]
 interface Cache {
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<(Response or undefined)> match(RequestInfo request, optional CacheQueryOptions options = {});
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<FrozenArray<Response>> matchAll(optional RequestInfo request, optional CacheQueryOptions options = {});
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<undefined> add(RequestInfo request);
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<undefined> addAll(sequence<RequestInfo> requests);
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<undefined> put(RequestInfo request, Response response);
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<boolean> delete(RequestInfo request, optional CacheQueryOptions options = {});
-    [NeedsCallerRealm, NewObject, CreatesPromise] Promise<FrozenArray<Request>> keys(optional RequestInfo request, optional CacheQueryOptions options = {});
+    [NewObject, CreatesPromise] Promise<(Response or undefined)> match(RequestInfo request, optional CacheQueryOptions options = {});
+    [NewObject, CreatesPromise] Promise<FrozenArray<Response>> matchAll(optional RequestInfo request, optional CacheQueryOptions options = {});
+    [NewObject, CreatesPromise] Promise<undefined> add(RequestInfo request);
+    [NewObject, CreatesPromise] Promise<undefined> addAll(sequence<RequestInfo> requests);
+    [NewObject, CreatesPromise] Promise<undefined> put(RequestInfo request, Response response);
+    [NewObject, CreatesPromise] Promise<boolean> delete(RequestInfo request, optional CacheQueryOptions options = {});
+    [NewObject, CreatesPromise] Promise<FrozenArray<Request>> keys(optional RequestInfo request, optional CacheQueryOptions options = {});
 };
 
 dictionary CacheQueryOptions {
