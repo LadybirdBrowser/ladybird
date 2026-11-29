@@ -250,6 +250,8 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
 
     // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
     auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), Web::current_loader_config());
+    // The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
+    fetch_params->set_has_response_body_transfer_lease(true);
     auto fetch = adopt_ref(*new NavigationFetch(session, fetch_params, move(callbacks)));
 
     // 9. If request's body is a byte sequence, then set request's body to request's body as a body.

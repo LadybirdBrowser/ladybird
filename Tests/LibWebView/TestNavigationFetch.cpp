@@ -30,6 +30,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/NavigationFetch.h>
+#include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
 
 namespace {
@@ -339,6 +340,22 @@ Vector<Optional<NavigationRequestSites>> sites_of_a_redirected_fetch(NonnullRefP
     return clients.sites;
 }
 
+NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView::CanonicalTraversable& traversable, StringView url, Clients& clients, Vector<Web::HTML::NavigationPopulationResult>& results, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {})
+{
+    auto request = population_request(traversable, url);
+    request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
+    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
+    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, clients.loader(), [&results](auto result) {
+        results.append(move(result));
+    });
+}
+
+void redirect(StandInRequestServer& request_server, StringView location, Vector<HTTP::Header> headers = {})
+{
+    headers.append({ "Location"sv, location });
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 302, move(headers));
+}
+
 }
 
 TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
@@ -405,6 +422,38 @@ TEST_CASE(a_known_hsts_host_is_fetched_through_the_client_of_its_secure_site)
     auto request_id = request_server.wait_for_request("GET"sv);
     EXPECT_EQ(request_server.url_of(request_id).scheme(), "https"sv);
     EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("https://hsts.test"sv) }));
+}
+
+TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_environment_id)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsReservedEnvironment"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto creation = fetch_navigation_params(traversable, "http://a.test/"sv, clients, results);
+    auto& request_server = clients.wait_for_request_server(0);
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 200);
+    spin_until([&] { return results.size() == 1; });
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    VERIFY(params->reserved_environment.has_value());
+    auto reserved_environment_id = params->reserved_environment->id;
+
+    auto loader = WebView::NavigationLoader::create(population_request(traversable, "http://a.test/"sv));
+    loader->did_finish_navigation_params_creation(move(results[0]), {});
+    auto response_document = loader->response_document();
+    VERIFY(response_document.has_value());
+    auto document = traversable.create_and_initialize_a_document(*response_document);
+    loader->set_document(*document, traversable);
+
+    EXPECT(document->relevant_global_object().relevant_settings_object().id() == reserved_environment_id);
+    auto const& handed_over = loader->result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(handed_over.reserved_environment.has_value());
+    EXPECT(handed_over.reserved_environment->id == reserved_environment_id);
 }
 
 TEST_CASE(a_blocked_request_gets_no_client)
@@ -505,19 +554,6 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
     EXPECT(outcome->responses.is_empty());
 }
 
-TEST_CASE(a_top_level_navigation_is_bound_to_the_site_of_each_hop)
-{
-    Test::HeadlessTestEnvironment environment { "TestNavigationFetchTopLevelSites"sv };
-    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
-
-    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
-    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
-
-    auto request = canonical_navigation_request(traversable, population_request(traversable, "http://a.test/"sv));
-    auto sites = sites_of_a_redirected_fetch(move(request), "http://b.test/"sv);
-    EXPECT(sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv) }));
-}
-
 TEST_CASE(a_child_navigation_keeps_the_top_level_site_across_a_redirect)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchChildSites"sv };
@@ -569,4 +605,97 @@ TEST_CASE(the_client_of_a_navigation_request_is_made_from_the_source_documents_r
 
     // A fetch client that is not the source document's environment makes no request.
     EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), &frame).is_error());
+}
+
+TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_chain)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationChain"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+    auto request = population_request(traversable, "http://a.test/"sv);
+    request.history_entry.document_state.initiator_origin = origin_of("http://initiator.test/"sv);
+    request.history_entry.document_state.about_base_url = URL::Parser::basic_parse("http://initiator.test/base/"sv);
+    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, clients.loader(), [&results](auto result) {
+        results.append(move(result));
+    });
+    redirect(clients.wait_for_request_server(0), "http://b.test/"sv);
+    redirect(clients.wait_for_request_server(1), "http://c.test/page"sv);
+    auto& c = clients.wait_for_request_server(2);
+    auto c_request = c.wait_for_request("GET"sv);
+    c.send_headers(c_request, 200, { { "Content-Type"sv, "text/html"sv } });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const& result = results[0];
+    auto const* params = result.navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT_EQ(params->response.url_list.last().serialize(), "http://c.test/page"sv);
+    auto const* body = params->response.body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
+    VERIFY(body);
+    EXPECT_EQ(body->request_server_request_id, c_request);
+    EXPECT_EQ(result.redirected_url->serialize(), "http://c.test/page"sv);
+    auto const& replacement = result.replacement_document_state;
+    VERIFY(replacement.has_value());
+    EXPECT(replacement->initiator_origin.has_value() && replacement->initiator_origin->is_same_origin(origin_of("http://initiator.test/"sv)));
+    EXPECT_EQ(replacement->about_base_url.map([](auto const& url) { return url.serialize(); }), Optional<String> { "http://initiator.test/base/"_string });
+    EXPECT(params->origin.is_same_origin(origin_of("http://c.test/"sv)));
+    EXPECT(params->fetch_timing_info->start_time > 0);
+    EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv), sites_of("http://c.test"sv) }));
+    EXPECT_EQ(fetch->response_body_client()->client_id(), 3);
+}
+
+TEST_CASE(the_opener_policy_of_a_redirect_is_enforced)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationCOOP"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto needs_a_browsing_context_group_switch = [](Vector<HTTP::Header> redirect_headers) {
+        WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+        (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+        Clients clients;
+        Vector<Web::HTML::NavigationPopulationResult> results;
+        auto fetch = fetch_navigation_params(traversable, "https://a.test/"sv, clients, results);
+        redirect(clients.wait_for_request_server(0), "https://a.test/final"sv, move(redirect_headers));
+        auto& request_server = clients.wait_for_request_server(0);
+        request_server.send_headers(request_server.wait_for_request("GET"sv), 200);
+        spin_until([&] { return results.size() == 1; });
+
+        auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+        VERIFY(params);
+        EXPECT(params->opener_policy.value == Web::HTML::OpenerPolicyValue::UnsafeNone);
+        return params->coop_enforcement_result.needs_a_browsing_context_group_switch;
+    };
+
+    EXPECT(!needs_a_browsing_context_group_switch({}));
+    EXPECT(needs_a_browsing_context_group_switch({ { "Cross-Origin-Opener-Policy"sv, "same-origin"sv } }));
+}
+
+TEST_CASE(a_sandboxed_navigation_to_a_response_with_an_opener_policy_fails)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationSandbox"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = fetch_navigation_params(traversable, "https://a.test/"sv, clients, results, Web::HTML::SandboxingFlagSet::SandboxedNavigation);
+    auto& request_server = clients.wait_for_request_server(0);
+    auto request_id = request_server.wait_for_request("GET"sv);
+    request_server.send_headers(request_id, 200, { { "Cross-Origin-Opener-Policy"sv, "same-origin"sv } });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* error = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsNullOrError>();
+    VERIFY(error);
+    EXPECT_EQ(*error, Optional<Utf16String> { Utf16String::from_utf8("Opener policy on a sandboxed navigation response"sv) });
+    request_server.wait_for_message(ByteString::formatted("stop {}", request_id));
+    // The stopped request lets go of its callbacks in a later task.
+    settle();
 }

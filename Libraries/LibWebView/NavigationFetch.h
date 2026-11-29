@@ -49,6 +49,9 @@ public:
 
     static ClientProvider client_provider_for(BrowsingSession&);
 
+    // The client of the request it loaded last over the network.
+    RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
+
     virtual bool can_load() const override { return true; }
     virtual RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease) override;
 
@@ -79,6 +82,7 @@ public:
 
     static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
 
+    Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
 
     void follow_redirect();
     void accept_redirect_as_final();

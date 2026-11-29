@@ -62,7 +62,8 @@ public:
         // The embedder policy of navigationParams's policy container.
         Web::HTML::EmbedderPolicy embedder_policy;
         Web::HTML::SandboxingFlagSet final_sandboxing_flag_set {};
-        // The id of the window environment a process created the document with before the UI process heard of it.
+        // The id of the navigation params' reserved environment, or of the window environment a process created the
+        // document with before the UI process heard of it.
         Optional<Web::HTML::EnvironmentId> environment_id;
         Web::HTML::CrossProcessId document_id;
         // The permissions policy created for navigationParams in the UI process, if it handled them.
