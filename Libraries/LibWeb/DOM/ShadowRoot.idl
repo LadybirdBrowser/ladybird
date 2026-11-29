@@ -1,12 +1,12 @@
 // https://dom.spec.whatwg.org/#shadowroot
 [Exposed=Window]
 interface ShadowRoot : DocumentFragment {
-    readonly attribute ShadowRootMode mode;
-    readonly attribute boolean delegatesFocus;
-    readonly attribute boolean serializable;
-    readonly attribute SlotAssignmentMode slotAssignment;
-    readonly attribute boolean clonable;
-    readonly attribute Element host;
+    [ImplementedIn=Rust] readonly attribute ShadowRootMode mode;
+    [ImplementedIn=Rust] readonly attribute boolean delegatesFocus;
+    [ImplementedIn=Rust] readonly attribute boolean serializable;
+    [ImplementedIn=Rust] readonly attribute SlotAssignmentMode slotAssignment;
+    [ImplementedIn=Rust] readonly attribute boolean clonable;
+    [ImplementedIn=Rust] readonly attribute Element host;
 
     attribute EventHandler onslotchange;
 };

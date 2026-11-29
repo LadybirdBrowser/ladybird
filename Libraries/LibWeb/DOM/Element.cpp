@@ -1901,20 +1901,6 @@ WebIDL::ExceptionOr<GC::Ref<ShadowRoot>> Element::attach_shadow(ShadowRootOption
     return GC::Ref { *shadow_root() };
 }
 
-// https://dom.spec.whatwg.org/#dom-element-shadowroot
-GC::Ptr<ShadowRoot> Element::open_shadow_root() const
-{
-    // 1. Let shadow be this’s shadow root.
-    GC::Ptr<ShadowRoot> shadow = m_element_core.shadow_root;
-
-    // 2. If shadow is null or its mode is "closed", then return null.
-    if (shadow == nullptr || shadow->mode() == ShadowRootMode::Closed)
-        return nullptr;
-
-    // 3. Return shadow.
-    return shadow;
-}
-
 // https://dom.spec.whatwg.org/#dom-element-matches
 WebIDL::ExceptionOr<bool> Element::matches(Utf16String const& selectors) const
 {
