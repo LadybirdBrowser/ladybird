@@ -10,6 +10,7 @@
  */
 
 #include <AK/Debug.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/kmalloc.h>
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
@@ -1067,9 +1068,11 @@ public:
 
 NonnullRefPtr<Engine::FetchExecutor> create_inline_fetch_executor(NonnullRefPtr<Engine::NetworkActivityObservers const> network_activity_observers)
 {
+    static NeverDestroyed<NonnullRefPtr<Infrastructure::PreflightCache>> session_preflight_cache { make_ref_counted<Infrastructure::PreflightCache>() };
     Engine::FetchExecutorServices services {
         .event_loop = Core::EventLoop::current_weak(),
         .known_hsts_host_provider = make_ref_counted<ResourceLoaderKnownHSTSHostProvider>(),
+        .preflight_cache = *session_preflight_cache,
     };
     return Engine::InlineFetchExecutor::create(move(services), make<FetchEngine>(move(network_activity_observers), make<Engine::FetchEngineRecords::Agent>()));
 }

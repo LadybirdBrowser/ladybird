@@ -244,7 +244,15 @@ KnownHSTSHostProvider& FetchEngineRecord::known_hsts_host_provider()
     ASSERT(is_on_owner_thread());
     auto* records = m_records.ptr();
     VERIFY(records);
-    return records->known_hsts_host_provider();
+    return records->executor().known_hsts_host_provider();
+}
+
+Infrastructure::PreflightCache& FetchEngineRecord::preflight_cache()
+{
+    ASSERT(is_on_owner_thread());
+    auto* records = m_records.ptr();
+    VERIFY(records);
+    return records->executor().preflight_cache();
 }
 
 void FetchEngineRecord::defer(Function<void()> work)
@@ -388,11 +396,11 @@ void FetchEngineRecords::attach_to_executor(FetchExecutor& executor)
     m_executor = &executor;
 }
 
-KnownHSTSHostProvider& FetchEngineRecords::known_hsts_host_provider()
+FetchExecutor& FetchEngineRecords::executor()
 {
     ASSERT(is_on_owner_thread());
     VERIFY(m_executor);
-    return m_executor->known_hsts_host_provider();
+    return *m_executor;
 }
 
 void FetchEngineRecords::defer(Function<void()> work)

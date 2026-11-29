@@ -6,18 +6,19 @@
 
 #pragma once
 
+#include <AK/AtomicRefCounted.h>
+#include <AK/Mutex.h>
 #include <AK/Time.h>
+#include <AK/Vector.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Fetch/Infrastructure/NetworkPartitionKey.h>
 
 namespace Web::Fetch::Infrastructure {
 
 // https://fetch.spec.whatwg.org/#concept-cache
-class PreflightCache {
+class WEB_API PreflightCache final : public AtomicRefCounted<PreflightCache> {
 public:
     static constexpr AK::Duration MAX_AGE_LIMIT = AK::Duration::from_seconds(7200); // 2 hours.
-
-    static PreflightCache& the();
 
     void cache_method(Request const&, ByteString const& method, AK::Duration max_age);
     void cache_header_name(Request const&, ByteString const& header_name, AK::Duration max_age);
@@ -67,7 +68,7 @@ private:
     Entry* header_name_cache_entry_match(Request const&, ByteString const& header_name);
     static bool is_cache_entry_match(Entry const&, Request const&);
 
-    // The agents of a process share this cache.
+    // Window and worker agents in the same browsing session share this cache.
     Mutex m_mutex;
 
     // A CORS-preflight cache is a list of cache entries.

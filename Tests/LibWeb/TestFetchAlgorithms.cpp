@@ -380,6 +380,7 @@ TEST_CASE(each_stop_of_a_started_fetch_reaches_the_engine_for_its_fetch_id)
     Web::Fetch::Engine::FetchExecutorServices services {
         .event_loop = Core::EventLoop::current_weak(),
         .known_hsts_host_provider = Web::HTML::surrounding_agent().fetch_executor->known_hsts_host_provider(),
+        .preflight_cache = Web::HTML::surrounding_agent().fetch_executor->preflight_cache(),
     };
     auto fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), make<CommandRecordingEngine>(reached));
 
@@ -910,6 +911,7 @@ public:
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .preflight_cache = agent.fetch_executor->preflight_cache(),
         };
         auto recording_engine = make<CommandRecordingEngine>(commands, m_posted_commands);
         agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(recording_engine));
@@ -1420,6 +1422,81 @@ TEST_CASE(a_cors_preflight_runs_under_the_controller_of_the_fetch_it_is_for)
     harness.run_until_step(commands, "end of fetch 1"sv);
     EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 OPTIONS /preflighted", "stop 0", "start 1 GET /preflighted" }));
     EXPECT(!is_rooted(controller->token()));
+}
+
+TEST_CASE(cors_preflight_cache_entries_are_used_and_cleared_only_in_their_session)
+{
+    Core::EventLoop event_loop;
+    install_font_plugin();
+    FetchHarness harness;
+    StandInRequestServer request_server { harness };
+
+    auto origin = URL::Parser::basic_parse("http://127.0.0.1:8001/"sv)->origin();
+    harness.document->set_origin(origin);
+    harness.document->relevant_settings_object().top_level_origin = origin;
+
+    auto& agent = Web::HTML::surrounding_agent();
+    auto executor_for_session = [&](NonnullRefPtr<Web::Fetch::Infrastructure::PreflightCache> cache) {
+        Web::Fetch::Engine::FetchExecutorServices services {
+            .event_loop = Core::EventLoop::current_weak(),
+            .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .preflight_cache = move(cache),
+        };
+        return Web::Fetch::Engine::InlineFetchExecutor::create(move(services), make<Web::Fetch::Fetching::FetchEngine>(agent.network_activity_observers, make<Web::Fetch::Engine::FetchEngineRecords::Agent>()));
+    };
+
+    auto normal_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>();
+    auto normal = executor_for_session(normal_cache);
+    auto another_normal_agent = executor_for_session(normal_cache);
+    auto private_session = executor_for_session(make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>());
+
+    auto start_fetch = [&](Web::Fetch::Engine::FetchExecutor& executor) {
+        agent.fetch_executor = executor;
+        auto request = harness.create_request_for("http://127.0.0.1:8000/session-preflight"sv);
+        request->set_mode(Request::Mode::CORS);
+        request->set_method("PUT");
+        request->set_unsafe_request(true);
+        request->header_list()->set({ "X-Test"sv, "1"sv });
+        auto calls = make_ref_counted<AlgorithmCalls>();
+        (void)harness.fetch(request, recording_responses(harness.realm->heap(), calls));
+        return calls;
+    };
+    auto allow_preflight = [&] {
+        auto id = request_server.wait_for_request("OPTIONS"sv);
+        Vector<HTTP::Header> headers {
+            { "Access-Control-Allow-Origin"sv, "*"sv },
+            { "Access-Control-Allow-Methods"sv, "PUT"sv },
+            { "Access-Control-Allow-Headers"sv, "X-Test"sv },
+            { "Access-Control-Max-Age"sv, "600"sv },
+        };
+        request_server.send_headers(id, 200, move(headers));
+    };
+    auto finish_put = [&](AlgorithmCalls& calls, StringView allowed_origin) {
+        auto id = request_server.wait_for_request("PUT"sv);
+        request_server.send_headers(id, 200, { { "Access-Control-Allow-Origin"sv, allowed_origin } });
+        request_server.send_finished(id);
+        harness.run_until_responses(calls, 1);
+        return !calls.responses[0]->is_network_error();
+    };
+
+    auto first = start_fetch(normal);
+    allow_preflight();
+    EXPECT(finish_put(first, "*"sv));
+
+    auto second = start_fetch(private_session);
+    allow_preflight();
+    EXPECT(finish_put(second, "*"sv));
+
+    // A CORS error on the actual request clears the private session's cached method and header.
+    auto failing = start_fetch(private_session);
+    EXPECT(!finish_put(failing, "https://other.example"sv));
+
+    auto shared = start_fetch(another_normal_agent);
+    EXPECT(finish_put(shared, "*"sv));
+
+    auto retried = start_fetch(private_session);
+    allow_preflight();
+    EXPECT(finish_put(retried, "*"sv));
 }
 
 // A request torn down before its response arrives leaves main fetch nothing to hand over.

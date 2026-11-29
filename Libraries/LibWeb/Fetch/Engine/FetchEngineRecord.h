@@ -31,6 +31,12 @@
 #include <LibWeb/Fetch/Engine/NetworkLoader.h>
 #include <LibWeb/Fetch/Engine/NetworkTransportHandle.h>
 
+namespace Web::Fetch::Infrastructure {
+
+class PreflightCache;
+
+}
+
 namespace Web::Fetch::Engine {
 
 class FetchEngineRecords;
@@ -138,8 +144,8 @@ public:
     // Main fetch can no longer hand a response over. Does nothing once main fetch has ended.
     void main_fetch_cannot_hand_over();
 
-    // The provider of the executor the fetch runs on.
     [[nodiscard]] KnownHSTSHostProvider& known_hsts_host_provider();
+    [[nodiscard]] Infrastructure::PreflightCache& preflight_cache();
 
     // The loader of the fetch's network requests, which its agent gave with its start, kept until the fetch ends.
     void set_network_loader(NonnullRefPtr<NetworkLoader>);
@@ -278,7 +284,7 @@ public:
 
     // The executor that runs the engine, which outlives the records.
     void attach_to_executor(FetchExecutor&);
-    [[nodiscard]] KnownHSTSHostProvider& known_hsts_host_provider();
+    [[nodiscard]] FetchExecutor& executor();
     void defer(Function<void()>);
 
     // Reports to the agent a fetch id no higher than that of an earlier start, and returns null for it.

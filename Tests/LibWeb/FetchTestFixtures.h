@@ -288,6 +288,7 @@ struct FetchHarness {
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .preflight_cache = agent.fetch_executor->preflight_cache(),
         };
         agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(engine));
     }
@@ -301,6 +302,7 @@ struct FetchHarness {
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .preflight_cache = agent.fetch_executor->preflight_cache(),
         };
         auto recording_engine = make<CommandRecordingEngine>(commands, NonnullRefPtr { *agent.fetch_executor }, records_gone, handed_over);
         agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(recording_engine));
@@ -327,6 +329,7 @@ struct FetchHarness {
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = agent.fetch_executor->known_hsts_host_provider(),
+            .preflight_cache = agent.fetch_executor->preflight_cache(),
         };
         agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), make<StartRecordingEngine>(started, move(destination)));
         return started;
