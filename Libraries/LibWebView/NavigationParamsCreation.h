@@ -31,7 +31,7 @@ namespace WebView {
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
 // Creates the navigation params of a navigation in the UI process, by fetching if its URL's scheme is a fetch scheme.
-// The navigation must be one that runs_in_the_ui_process() accepts, and the navigable must outlive it.
+// The navigable must outlive it.
 class WEBVIEW_API NavigationParamsCreation final
     : public RefCounted<NavigationParamsCreation>
     , public Weakable<NavigationParamsCreation> {
@@ -50,9 +50,6 @@ public:
         // navigation with the id.
         Function<void(Utf16String const& navigation_id)> clear_container_pending_resource_timing_start_time;
     };
-
-    // A navigation that is not a srcdoc navigation.
-    static bool runs_in_the_ui_process(Web::HTML::NavigationPopulationRequest const&);
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
     // names one.
@@ -74,6 +71,7 @@ private:
     NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     void create_the_navigation_params();
+    void create_navigation_params_from_a_srcdoc_resource();
     void fetch_the_next_response();
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
