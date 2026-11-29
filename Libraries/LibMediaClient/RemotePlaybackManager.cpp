@@ -189,7 +189,7 @@ RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_audio_source(u
     return live_source;
 }
 
-RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_video_source(Utf16String const& label)
+RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_video_source(Utf16String const& label, Gfx::IntSize size)
 {
     LiveSource live_source { m_next_live_source_id++, AddLiveSourcePromise::construct() };
     if (!can_send()) {
@@ -197,7 +197,7 @@ RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_video_source(U
         return live_source;
     }
     m_pending_live_sources.set(live_source.id, live_source.track);
-    m_client->async_add_live_video_source(m_session_id, live_source.id, label);
+    m_client->async_add_live_video_source(m_session_id, live_source.id, label, size);
     return live_source;
 }
 

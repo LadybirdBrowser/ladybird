@@ -21,9 +21,11 @@ NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_audio(u64 track_identifier, A
     return adopt_ref(*new LiveDemuxer(move(track)));
 }
 
-NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_video(u64 track_identifier, Utf16String const& label)
+NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_video(u64 track_identifier, Utf16String const& label, Gfx::IntSize size)
 {
     Track track { TrackType::Video, track_identifier, Track::Kind::Main, label, {} };
+    if (!size.is_empty())
+        track.set_video_data({ .pixel_width = static_cast<u64>(size.width()), .pixel_height = static_cast<u64>(size.height()), .color_metadata = {} });
     return adopt_ref(*new LiveDemuxer(move(track)));
 }
 

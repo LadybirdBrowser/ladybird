@@ -1,0 +1,2 @@
+not in the document: 64x36
+in a display: none element: 64x36
