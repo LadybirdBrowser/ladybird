@@ -921,14 +921,6 @@ CompositorState::PresentedContext* CompositorState::presented_context_if_present
     return it->value.ptr();
 }
 
-CompositorState::PresentedContext const* CompositorState::presented_context_if_present(Web::CompositorContextId context_id) const
-{
-    auto it = m_presented_contexts.find(context_id);
-    if (it == m_presented_contexts.end())
-        return nullptr;
-    return it->value.ptr();
-}
-
 CompositorState::PresentedContext& CompositorState::presented_context(Web::CompositorContextId context_id)
 {
     auto* context = presented_context_if_present(context_id);

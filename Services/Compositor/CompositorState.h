@@ -58,7 +58,6 @@ public:
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
     CanvasSurfaceRegistry& canvas_surface_registry() { return m_canvas_surface_registry; }
-    CanvasSurfaceRegistry const& canvas_surface_registry() const { return m_canvas_surface_registry; }
 
     void create_context(Web::CompositorContextId, Optional<u64> page_id, ConnectionFromWebContent&);
     void destroy_context(Web::CompositorContextId);
@@ -98,8 +97,6 @@ public:
     Optional<Gfx::ShareableBitmap> take_frame_snapshot(Web::CompositorContextId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
-    // A remote layer shows the frames of one root context at a time, in a view of the presentation it was created
-    // for. Answers how that view finds the layer, whose kind is None where the presentation has no remote layers.
     struct PlaceholderCanvasAllocation {
         Compositing::CanvasId canvas_id;
         u64 secret { 0 };
@@ -133,7 +130,6 @@ private:
     };
 
     PresentedContext* presented_context_if_present(Web::CompositorContextId);
-    PresentedContext const* presented_context_if_present(Web::CompositorContextId) const;
     PresentedContext& presented_context(Web::CompositorContextId);
     ConnectionFromPresentation* presentation_if_present(PresentationId) const;
 

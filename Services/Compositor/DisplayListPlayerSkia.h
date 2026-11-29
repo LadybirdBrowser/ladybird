@@ -45,7 +45,6 @@ class DisplayListPlayerSkia final {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    DisplayListPlayerSkia();
     explicit DisplayListPlayerSkia(RefPtr<Gfx::SkiaBackendContext>);
     ~DisplayListPlayerSkia();
 

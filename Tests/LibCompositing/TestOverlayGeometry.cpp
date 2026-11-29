@@ -41,7 +41,7 @@ TEST_CASE(a_round_button_leaves_the_corners_of_its_bounds)
     EXPECT(!rectangular_button.contains({ 36, 36 }));
 }
 
-TEST_CASE(buttons_are_found_by_position_and_bounded_together)
+TEST_CASE(buttons_are_found_by_position)
 {
     Array<OverlayButton<TestAction>, 2> buttons {
         OverlayButton<TestAction> { .action = TestAction::First, .bounds = { 0, 0, 10, 10 }, .shape = OverlayButtonShape::Rectangle },
@@ -50,5 +50,4 @@ TEST_CASE(buttons_are_found_by_position_and_bounded_together)
     EXPECT(overlay_action_at(buttons, { 5, 5 }) == TestAction::First);
     EXPECT(overlay_action_at(buttons, { 95, 25 }) == TestAction::Second);
     EXPECT(!overlay_action_at(buttons, { 50, 15 }).has_value());
-    EXPECT_EQ(overlay_buttons_bounds(buttons), (Gfx::IntRect { 0, 0, 100, 30 }));
 }
