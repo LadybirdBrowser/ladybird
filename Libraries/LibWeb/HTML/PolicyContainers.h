@@ -11,8 +11,8 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Utf16String.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
 #include <LibWeb/SRI/IntegrityPolicy.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/SerializedPolicyContainer.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>

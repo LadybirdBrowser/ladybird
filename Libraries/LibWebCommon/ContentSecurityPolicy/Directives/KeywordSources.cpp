@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/ContentSecurityPolicy/Directives/KeywordSources.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
 
 namespace Web::ContentSecurityPolicy::Directives::KeywordSources {
 

@@ -7,13 +7,13 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/DirectiveOperations.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/KeywordSources.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Names.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/SourceExpression.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/SRI/SRI.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/SourceExpression.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 
 namespace Web::ContentSecurityPolicy::Directives {

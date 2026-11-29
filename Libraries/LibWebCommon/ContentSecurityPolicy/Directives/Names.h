@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy::Directives::Names {
 
@@ -38,7 +39,7 @@ namespace Web::ContentSecurityPolicy::Directives::Names {
     __ENUMERATE_DIRECTIVE_NAME(WebRTC, "webrtc")                                     \
     __ENUMERATE_DIRECTIVE_NAME(WorkerSrc, "worker-src")
 
-#define __ENUMERATE_DIRECTIVE_NAME(name, value) extern Utf16FlyString const& name;
+#define __ENUMERATE_DIRECTIVE_NAME(name, value) extern WEBCOMMON_API Utf16FlyString const& name;
 ENUMERATE_DIRECTIVE_NAMES
 #undef __ENUMERATE_DIRECTIVE_NAME
 

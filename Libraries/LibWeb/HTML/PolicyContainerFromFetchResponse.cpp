@@ -6,7 +6,7 @@
  */
 
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
+#include <LibWeb/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
@@ -36,7 +36,7 @@ NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(G
     auto result = PolicyContainer::create();
 
     // 3. Set result's CSP list to the result of parsing a response's Content Security Policies given response.
-    result->csp_list = ContentSecurityPolicy::Policy::parse_a_responses_content_security_policies(response->record());
+    result->csp_list = ContentSecurityPolicy::parse_a_responses_content_security_policies(response->record());
 
     // 4. If environment is non-null, then set result's embedder policy to the result of obtaining an embedder policy
     //    given response and environment. Otherwise, set it to "unsafe-none".

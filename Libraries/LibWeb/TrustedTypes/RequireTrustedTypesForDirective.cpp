@@ -9,8 +9,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/KeywordTrustedTypes.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Names.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
 #include <LibWeb/ContentSecurityPolicy/Violation.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -22,6 +20,8 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/TrustedTypes/TrustedScript.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 
 namespace Web::TrustedTypes {
 

@@ -10,8 +10,9 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
+#include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
@@ -19,7 +20,7 @@ namespace Web::ContentSecurityPolicy::Directives {
 // https://w3c.github.io/webappsec-csp/#directives
 // Each policy contains an ordered set of directives (its directive set), each of which controls a specific behavior.
 // The directives defined in this document are described in detail in § 6 Content Security Policy Directives.
-class Directive {
+class WEBCOMMON_API Directive {
 public:
     using NavigationType = Directives::NavigationType;
 

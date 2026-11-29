@@ -7,7 +7,7 @@
 
 #include <AK/Math.h>
 #include <AK/Time.h>
-#include <LibWeb/HighResolutionTime/Clocks.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::HighResolutionTime {
 

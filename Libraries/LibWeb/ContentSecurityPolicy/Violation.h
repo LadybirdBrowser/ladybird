@@ -10,8 +10,8 @@
 #include <LibGC/CellAllocator.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 
 namespace Web::ContentSecurityPolicy {
 

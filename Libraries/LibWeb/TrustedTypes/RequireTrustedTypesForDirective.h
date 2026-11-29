@@ -7,9 +7,9 @@
 #pragma once
 
 #include <LibJS/Runtime/Object.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TrustedTypes/InjectionSink.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
 namespace Web::TrustedTypes {
 

@@ -9,7 +9,7 @@
 
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
 namespace Web::Fetch::Infrastructure {
 
@@ -21,9 +21,13 @@ class Response;
 namespace Web::ContentSecurityPolicy {
 
 class Policy;
+class PolicyList;
 
 // Reports the violation for the request being checked and the given policy.
 using ViolationReporter = Function<void(NonnullRefPtr<Policy const>)>;
+
+// https://w3c.github.io/webappsec-csp/#abstract-opdef-parse-a-responses-content-security-policies
+[[nodiscard]] PolicyList parse_a_responses_content_security_policies(Fetch::Infrastructure::Response const&);
 
 // https://w3c.github.io/webappsec-csp/#report-for-request
 void report_content_security_policy_violations_for_request(Fetch::Infrastructure::Request const&, ViolationReporter const&);

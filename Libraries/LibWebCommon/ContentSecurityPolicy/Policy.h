@@ -10,21 +10,13 @@
 #include <AK/AtomicRefCounted.h>
 #include <AK/NonnullRefPtr.h>
 #include <LibURL/Origin.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
-#include <LibWeb/Export.h>
 #include <LibWebCommon/Bindings/SecurityPolicyViolationEvent.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicySource.h>
+#include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
-namespace Web::Fetch::Infrastructure {
-
-class Response;
-
-}
-
 namespace Web::ContentSecurityPolicy {
-
-class PolicyList;
 
 #define ENUMERATE_DISPOSITION_TYPES                  \
     __ENUMERATE_DISPOSITION_TYPE(Enforce, "enforce") \
@@ -33,7 +25,7 @@ class PolicyList;
 // https://w3c.github.io/webappsec-csp/#content-security-policy-object
 // A policy defines allowed and restricted behaviors, and may be applied to a Document, WorkerGlobalScope,
 // or WorkletGlobalScope.
-class WEB_API Policy final : public AtomicRefCounted<Policy> {
+class WEBCOMMON_API Policy final : public AtomicRefCounted<Policy> {
 public:
     using Disposition = Bindings::SecurityPolicyViolationEventDisposition;
 
@@ -41,7 +33,6 @@ public:
 
     [[nodiscard]] static NonnullRefPtr<Policy> parse_a_serialized_csp(Variant<ByteString, String> serialized, Source source, Disposition disposition);
     [[nodiscard]] static NonnullRefPtr<Policy> parse_a_serialized_csp(Utf16View serialized, Source source, Disposition disposition);
-    [[nodiscard]] static PolicyList parse_a_responses_content_security_policies(Fetch::Infrastructure::Response const&);
     [[nodiscard]] static NonnullRefPtr<Policy> create_from_serialized_policy(SerializedPolicy const&);
 
     [[nodiscard]] Vector<Directives::Directive> const& directives() const { return m_directives; }

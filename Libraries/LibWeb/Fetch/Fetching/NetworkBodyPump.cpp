@@ -14,7 +14,7 @@
 #include <LibWeb/Fetch/Fetching/NetworkObserverHooks.h>
 #include <LibWeb/Fetch/Infrastructure/FetchParams.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/HighResolutionTime/Clocks.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::Fetch::Fetching {
 
