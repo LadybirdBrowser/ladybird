@@ -1,0 +1,2 @@
+getType("text/plain"): promise from this realm: true, fulfilled with [object Blob] from this realm: true
+getType("image/png"): promise from this realm: true, rejected with NotFoundError
