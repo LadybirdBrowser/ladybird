@@ -35,6 +35,13 @@ namespace WebView {
 // The executor that runs the fetches of the browsing session's navigations that the UI process fetches.
 WEBVIEW_API Web::Fetch::Engine::FetchExecutor& navigation_fetch_executor(BrowsingSession&);
 
+// Whether the UI process may read the local file that a request's file: URL names: it admitted a navigation to the
+// URL, or the navigation's entry's document state held local file content.
+enum class MayReadLocalFile : u8 {
+    No,
+    Yes,
+};
+
 // Loads the requests of a navigation the UI process fetches. A request for a network partition key uses a RequestServer
 // client bound to the key's sites, the same one as the request before it while the sites stay the same.
 class WEBVIEW_API NavigationNetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
@@ -44,11 +51,6 @@ public:
     enum class ContentBlocking : u8 {
         Disabled,
         Enabled,
-    };
-
-    enum class MayReadLocalFile : u8 {
-        No,
-        Yes,
     };
 
     static NonnullRefPtr<NavigationNetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);

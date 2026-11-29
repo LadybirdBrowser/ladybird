@@ -1440,12 +1440,12 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     // NB: The UI process reads an entry's file if its document state held local file content, or if the process running
     //     the job may read local files.
     auto may_read_local_file = changing_navigable->target_entry->document_state->held_local_file_content || source_page.client().may_read_local_files()
-        ? NavigationLoader::MayReadLocalFile::Yes
-        : NavigationLoader::MayReadLocalFile::No;
-    auto loader = NavigationLoader::create(move(request), may_read_local_file);
+        ? MayReadLocalFile::Yes
+        : MayReadLocalFile::No;
+    auto loader = NavigationLoader::create(move(request));
     changing_navigable->population = ChangingNavigable::CreatingNavigationParams { loader };
 
-    auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source, allow_POST ? AllowPOST::Yes : AllowPOST::No, [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
+    auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source, allow_POST ? AllowPOST::Yes : AllowPOST::No, may_read_local_file, [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
         did_create_history_navigation_params(operation_id, navigable_id, move(result));
     });
 

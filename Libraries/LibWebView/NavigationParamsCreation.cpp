@@ -830,10 +830,10 @@ void NavigationParamsCreation::finish()
     };
 
     // NB: A response with no body in RequestServer holds its body here, which the process creating the document gets
-    //     with the navigation params. The UI process reads a file: URL's file when it hands the response over.
+    //     with the navigation params.
     auto& descriptor = m_result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
     auto const* delivered_body = m_response_body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
-    if (!descriptor.response.body.has<Empty>() || !delivered_body || m_response->url()->scheme() == "file"sv) {
+    if (!descriptor.response.body.has<Empty>() || !delivered_body) {
         complete();
         return;
     }
