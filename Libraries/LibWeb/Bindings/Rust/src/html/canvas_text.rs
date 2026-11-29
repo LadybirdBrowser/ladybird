@@ -38,7 +38,7 @@ impl ContextState {
         let transform = text_transform(
             &self.drawing_state(),
             is_rtl,
-            &font.cascade.first(),
+            font.cascade.first(),
             x,
             text_width,
             max_width,
@@ -119,7 +119,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         }
         let first_font = font.cascade.first();
         let state = self.drawing_state();
-        let transform = text_transform(&state, self.direction_is_rtl(), &first_font, x, text_width, max_width);
+        let transform = text_transform(&state, self.direction_is_rtl(), first_font, x, text_width, max_width);
         let translation = transform.map_point(FloatPoint { x, y });
         let horizontal_scale = transform.a();
         self.record_draw(&state, |recorder, compositing| {
@@ -211,8 +211,8 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         let descent = first_font.facts().descent;
         let hanging_baseline = ascent * 0.8;
         let text_baseline: CanvasTextBaseline = self.drawing_state().text_baseline;
-        let baseline_offset = baseline_offset(text_baseline, &first_font);
-        let (em_ascent, em_descent) = em_square_ascent_and_descent(&first_font);
+        let baseline_offset = baseline_offset(text_baseline, first_font);
+        let (em_ascent, em_descent) = em_square_ascent_and_descent(first_font);
 
         // NB: The bounding rectangle of the given text is that of the ink of its glyphs, which is relative to the
         //     alphabetic baseline at the start of the inline box. Text without ink has that of the inline box.

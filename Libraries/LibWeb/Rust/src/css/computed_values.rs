@@ -351,7 +351,6 @@ impl Clone for FontValues {
             resolved_font_cap_height: self.resolved_font_cap_height,
             resolved_font_zero_advance: self.resolved_font_zero_advance,
             resolved_first_available_font: self.resolved_first_available_font,
-            font_cascade_list: self.font_cascade_list.clone(),
             frozen_font_list: self.frozen_font_list.clone(),
             font_weight: self.font_weight,
             font_width: self.font_width,
@@ -398,7 +397,6 @@ impl PartialEq for FontValues {
             && self.font_size == other.font_size
             && self.line_height_used() == other.line_height_used()
             && self.font_variant_emoji == other.font_variant_emoji
-            && self.font_cascade_list == other.font_cascade_list
             && self.frozen_font_list == other.frozen_font_list
             && self.font_weight == other.font_weight
             && self.font_width == other.font_width
@@ -6653,7 +6651,6 @@ impl FontValues {
             resolved_font_cap_height: 0.0,
             resolved_font_zero_advance: 0.0,
             resolved_first_available_font: std::ptr::null(),
-            font_cascade_list: libgfx_rust::font::FontCascadeListHandle::null(),
             frozen_font_list: libgfx_rust::font::FrozenFontListRef::null(),
             font_weight: 400.0,
             font_width: 100.0,

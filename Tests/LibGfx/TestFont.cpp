@@ -102,7 +102,7 @@ static NonnullRefPtr<Gfx::Font> load_text_font(float point_size)
 static HashMap<u64, Gfx::PendingFontState> s_face_states;
 static HashMap<u64, u32> s_face_resolves;
 
-static void add_pending_face(Gfx::FontCascadeList& cascade, Vector<Gfx::UnicodeRange> ranges, u64 face_id, Gfx::PendingFontState state, Gfx::PendingFaceFont font = {})
+static void add_pending_face(Gfx::FontCascadeListBuilder& cascade, Vector<Gfx::UnicodeRange> ranges, u64 face_id, Gfx::PendingFontState state, Gfx::PendingFaceFont font = {})
 {
     Gfx::set_pending_face_resolver([](u64 face_id) -> Optional<Gfx::PendingFontState> {
         ++s_face_resolves.ensure(face_id);
@@ -133,11 +133,11 @@ TEST_CASE(linux_system_font_metrics_enclose_the_legacy_ascent_and_descent)
 TEST_CASE(pending_font_only_hides_its_unicode_range)
 {
     auto font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 'a', 'a' } }, 1, Gfx::PendingFontState::Invisible);
-    cascade->add(font);
-    cascade->set_last_resort_font(font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 'a', 'a' } }, 1, Gfx::PendingFontState::Invisible);
+    builder->add(font);
+    builder->set_last_resort_font(font);
+    auto cascade = builder->build();
     EXPECT(cascade->font_for_code_point('a').is_invisible());
     EXPECT(!cascade->font_for_code_point('b').is_invisible());
     EXPECT_EQ(&cascade->font_for_code_point('a'), &cascade->font_for_code_point('a'));
@@ -147,12 +147,12 @@ TEST_CASE(pending_font_only_hides_its_unicode_range)
 TEST_CASE(pending_font_does_not_load_fallback_fonts)
 {
     auto font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 0, 0x10FFFF } }, 2, Gfx::PendingFontState::Visible);
-    add_pending_face(*cascade, { { 0, 0x10FFFF } }, 3, Gfx::PendingFontState::Invisible);
-    cascade->add(font);
-    cascade->set_last_resort_font(font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 0, 0x10FFFF } }, 2, Gfx::PendingFontState::Visible);
+    add_pending_face(*builder, { { 0, 0x10FFFF } }, 3, Gfx::PendingFontState::Invisible);
+    builder->add(font);
+    builder->set_last_resort_font(font);
+    auto cascade = builder->build();
     EXPECT_EQ(&cascade->font_for_code_point('a'), font.ptr());
     EXPECT_EQ(resolves_of(3), 0u);
 }
@@ -161,12 +161,12 @@ TEST_CASE(pending_font_can_resolve_synchronously_without_loading_fallbacks)
 {
     auto local_font = load_text_font(24);
     auto fallback_font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 'a', 'a' } }, 4, Gfx::PendingFontState::Invisible, [local_font] { return local_font; });
-    add_pending_face(*cascade, { { 'a', 'a' } }, 5, Gfx::PendingFontState::Invisible);
-    cascade->add(fallback_font);
-    cascade->set_last_resort_font(fallback_font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 'a', 'a' } }, 4, Gfx::PendingFontState::Invisible, [local_font] { return local_font; });
+    add_pending_face(*builder, { { 'a', 'a' } }, 5, Gfx::PendingFontState::Invisible);
+    builder->add(fallback_font);
+    builder->set_last_resort_font(fallback_font);
+    auto cascade = builder->build();
     EXPECT_EQ(&cascade->font_for_code_point('b'), fallback_font.ptr());
     EXPECT_EQ(resolves_of(4), 0u);
     EXPECT_EQ(&cascade->font_for_code_point('a'), local_font.ptr());
@@ -181,11 +181,11 @@ TEST_CASE(pending_font_becoming_resident_replaces_ascii_fallback)
     auto local_font = load_text_font(24);
     auto fallback_font = load_text_font(16);
     bool resident = false;
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 'a', 'a' } }, 6, Gfx::PendingFontState::Visible, [&]() -> RefPtr<Gfx::Font const> { return resident ? local_font.ptr() : nullptr; });
-    cascade->add(fallback_font);
-    cascade->set_last_resort_font(fallback_font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 'a', 'a' } }, 6, Gfx::PendingFontState::Visible, [&]() -> RefPtr<Gfx::Font const> { return resident ? local_font.ptr() : nullptr; });
+    builder->add(fallback_font);
+    builder->set_last_resort_font(fallback_font);
+    auto cascade = builder->build();
     EXPECT_EQ(&cascade->font_for_code_point('a'), fallback_font.ptr());
     resident = true;
     EXPECT_EQ(&cascade->font_for_code_point('a'), local_font.ptr());
@@ -196,13 +196,13 @@ TEST_CASE(first_available_font_resolves_resident_faces_in_cascade_order)
     auto local_font = load_text_font(24);
     auto fallback_font = load_text_font(16);
     bool resident = false;
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 'a', 'a' } }, 7, Gfx::PendingFontState::Invisible);
-    add_pending_face(*cascade, { { ' ', ' ' } }, 8, Gfx::PendingFontState::Invisible, [&]() -> RefPtr<Gfx::Font const> { return resident ? local_font.ptr() : nullptr; });
-    add_pending_face(*cascade, { { 0, 0x10FFFF } }, 9, Gfx::PendingFontState::Visible);
-    cascade->add(fallback_font);
-    cascade->set_last_resort_font(fallback_font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 'a', 'a' } }, 7, Gfx::PendingFontState::Invisible);
+    add_pending_face(*builder, { { ' ', ' ' } }, 8, Gfx::PendingFontState::Invisible, [&]() -> RefPtr<Gfx::Font const> { return resident ? local_font.ptr() : nullptr; });
+    add_pending_face(*builder, { { 0, 0x10FFFF } }, 9, Gfx::PendingFontState::Visible);
+    builder->add(fallback_font);
+    builder->set_last_resort_font(fallback_font);
+    auto cascade = builder->build();
     EXPECT_EQ(&cascade->first_available_font(), fallback_font.ptr());
     resident = true;
     EXPECT_EQ(&cascade->first_available_font(), local_font.ptr());
@@ -213,13 +213,13 @@ TEST_CASE(first_available_font_resolves_resident_faces_in_cascade_order)
 TEST_CASE(loaded_font_precedes_pending_font_after_extending_cascade)
 {
     auto font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    cascade->add(font);
-    auto later_family = Gfx::FontCascadeList::create();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    builder->add(font);
+    auto later_family = Gfx::FontCascadeListBuilder::create();
     add_pending_face(*later_family, { { 0, 0x10FFFF } }, 10, Gfx::PendingFontState::Invisible);
-    cascade->extend(move(*later_family));
-    cascade->set_last_resort_font(font);
-    cascade->freeze();
+    builder->extend(move(*later_family));
+    builder->set_last_resort_font(font);
+    auto cascade = builder->build();
     EXPECT_EQ(&cascade->font_for_code_point('a'), font.ptr());
     EXPECT_EQ(resolves_of(10), 0u);
 }
@@ -227,11 +227,11 @@ TEST_CASE(loaded_font_precedes_pending_font_after_extending_cascade)
 TEST_CASE(failed_font_allows_loading_the_next_face)
 {
     auto font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 0, 0x10FFFF } }, 11, Gfx::PendingFontState::Failed);
-    add_pending_face(*cascade, { { 0, 0x10FFFF } }, 12, Gfx::PendingFontState::Invisible);
-    cascade->set_last_resort_font(font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 0, 0x10FFFF } }, 11, Gfx::PendingFontState::Failed);
+    add_pending_face(*builder, { { 0, 0x10FFFF } }, 12, Gfx::PendingFontState::Invisible);
+    builder->set_last_resort_font(font);
+    auto cascade = builder->build();
     EXPECT(cascade->font_for_code_point('a').is_invisible());
 }
 
@@ -442,11 +442,11 @@ TEST_CASE(frozen_cascade_asks_the_system_fallback_for_the_requested_features)
     Gfx::clear_system_fallback_font_cache();
     auto last_resort_font = load_text_font(16);
     Gfx::ShapeFeatures features { { { 'l', 'i', 'g', 'a' }, 0 } };
-    auto cascade = Gfx::FontCascadeList::create();
-    cascade->add(last_resort_font, { { 'a', 'a' } });
-    cascade->set_last_resort_font(last_resort_font);
-    cascade->set_system_fallback_request({ .point_size = 12, .weight = 400, .width = Gfx::FontWidth::Normal, .slope = 0, .shape_features = features });
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    builder->add(last_resort_font, { { 'a', 'a' } });
+    builder->set_last_resort_font(last_resort_font);
+    builder->set_system_fallback_request({ .point_size = 12, .weight = 400, .width = Gfx::FontWidth::Normal, .slope = 0, .shape_features = features });
+    auto cascade = builder->build();
 
     // NB: Where no installed font covers the code point, the cascade answers with its last-resort font instead.
     auto const& font = cascade->font_for_code_point('A', {}, Gfx::FontCascadeList::Lookup::Frozen);
@@ -460,13 +460,12 @@ TEST_CASE(frozen_cascade_matches_the_live_lookup)
 {
     auto local_font = load_text_font(24);
     auto fallback_font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    cascade->add(local_font, { { 'a', 'a' } });
-    cascade->add(fallback_font);
-    cascade->set_last_resort_font(fallback_font);
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    builder->add(local_font, { { 'a', 'a' } });
+    builder->add(fallback_font);
+    builder->set_last_resort_font(fallback_font);
 
-    cascade->freeze();
-    EXPECT(cascade->frozen_list());
+    auto cascade = builder->build();
     for (u32 code_point : { 'a', 'b', 'z' })
         EXPECT_EQ(&cascade->font_for_code_point(code_point, {}, Gfx::FontCascadeList::Lookup::Frozen), &cascade->font_for_code_point(code_point));
 }
@@ -478,11 +477,11 @@ TEST_CASE(frozen_cascade_renders_a_pending_face_without_resolving_it)
 {
     auto font = load_text_font(16);
     auto build = [&](u64 face_id, Gfx::PendingFontState state) {
-        auto cascade = Gfx::FontCascadeList::create();
-        add_pending_face(*cascade, { { 'a', 'a' } }, face_id, state);
-        cascade->add(font);
-        cascade->set_last_resort_font(font);
-        cascade->freeze();
+        auto builder = Gfx::FontCascadeListBuilder::create();
+        add_pending_face(*builder, { { 'a', 'a' } }, face_id, state);
+        builder->add(font);
+        builder->set_last_resort_font(font);
+        auto cascade = builder->build();
         return cascade;
     };
 
@@ -510,12 +509,12 @@ TEST_CASE(frozen_cascade_leaves_out_a_failed_pending_face)
 {
     auto local_font = load_text_font(24);
     auto fallback_font = load_text_font(16);
-    auto cascade = Gfx::FontCascadeList::create();
-    add_pending_face(*cascade, { { 'a', 'a' } }, 15, Gfx::PendingFontState::Failed);
-    add_pending_face(*cascade, { { 'a', 'a' } }, 16, Gfx::PendingFontState::Visible, [local_font] { return local_font; });
-    cascade->add(fallback_font);
-    cascade->set_last_resort_font(fallback_font);
-    cascade->freeze();
+    auto builder = Gfx::FontCascadeListBuilder::create();
+    add_pending_face(*builder, { { 'a', 'a' } }, 15, Gfx::PendingFontState::Failed);
+    add_pending_face(*builder, { { 'a', 'a' } }, 16, Gfx::PendingFontState::Visible, [local_font] { return local_font; });
+    builder->add(fallback_font);
+    builder->set_last_resort_font(fallback_font);
+    auto cascade = builder->build();
 
     EXPECT_EQ(&cascade->font_for_code_point('a', {}, Gfx::FontCascadeList::Lookup::Frozen), local_font.ptr());
 }
@@ -525,11 +524,11 @@ TEST_CASE(frozen_cascade_compares_pending_selection_snapshots)
     auto fallback = load_text_font(16);
     auto resident = load_text_font(24);
     auto build = [&](u64 face_id, Gfx::PendingFontState state, Vector<Gfx::UnicodeRange> ranges, RefPtr<Gfx::Font const> font = {}) {
-        auto cascade = Gfx::FontCascadeList::create();
-        add_pending_face(*cascade, move(ranges), face_id, state, [font] { return font; });
-        cascade->add(fallback);
-        cascade->set_last_resort_font(fallback);
-        cascade->freeze();
+        auto builder = Gfx::FontCascadeListBuilder::create();
+        add_pending_face(*builder, move(ranges), face_id, state, [font] { return font; });
+        builder->add(fallback);
+        builder->set_last_resort_font(fallback);
+        auto cascade = builder->build();
         return cascade;
     };
     auto first = build(17, Gfx::PendingFontState::Visible, { { 'a', 'a' } });
@@ -541,11 +540,11 @@ TEST_CASE(frozen_cascade_compares_pending_selection_snapshots)
     EXPECT(!first->equals(*build(17, Gfx::PendingFontState::Visible, { { 'b', 'b' } })));
     EXPECT(!first->equals(*build(17, Gfx::PendingFontState::Visible, { { 'a', 'a' } }, resident)));
 
-    auto loaded = Gfx::FontCascadeList::create();
-    loaded->add(resident, { { 'a', 'a' } });
-    loaded->add(fallback);
-    loaded->set_last_resort_font(fallback);
-    loaded->freeze();
+    auto loaded_builder = Gfx::FontCascadeListBuilder::create();
+    loaded_builder->add(resident, { { 'a', 'a' } });
+    loaded_builder->add(fallback);
+    loaded_builder->set_last_resort_font(fallback);
+    auto loaded = loaded_builder->build();
     EXPECT(loaded->equals(*build(17, Gfx::PendingFontState::Visible, { { 'a', 'a' } }, resident)));
     EXPECT_EQ(resolves_of(17) + resolves_of(18), 0u);
 }
@@ -556,15 +555,15 @@ TEST_CASE(frozen_cascade_comparison_distinguishes_resident_faces_during_fallback
     auto resident = load_text_font(24);
     for (auto state : { Gfx::PendingFontState::Visible, Gfx::PendingFontState::Invisible }) {
         auto build = [&](bool completed) {
-            auto cascade = Gfx::FontCascadeList::create();
-            add_pending_face(*cascade, { { 'a', 'a' } }, 19, state);
+            auto builder = Gfx::FontCascadeListBuilder::create();
+            add_pending_face(*builder, { { 'a', 'a' } }, 19, state);
             if (completed)
-                cascade->add(resident, { { 'a', 'a' } });
+                builder->add(resident, { { 'a', 'a' } });
             else
-                add_pending_face(*cascade, { { 'a', 'a' } }, 20, Gfx::PendingFontState::Visible, [resident] { return resident; });
-            cascade->add(fallback);
-            cascade->set_last_resort_font(fallback);
-            cascade->freeze();
+                add_pending_face(*builder, { { 'a', 'a' } }, 20, Gfx::PendingFontState::Visible, [resident] { return resident; });
+            builder->add(fallback);
+            builder->set_last_resort_font(fallback);
+            auto cascade = builder->build();
             return cascade;
         };
         auto before = build(false);
@@ -584,21 +583,21 @@ TEST_CASE(frozen_cascade_comparison_includes_fallback_fonts)
 {
     auto first_font = load_text_font(16);
     auto second_font = load_text_font(24);
-    auto first = Gfx::FontCascadeList::create();
-    first->set_last_resort_font(first_font);
-    first->freeze();
-    auto second = Gfx::FontCascadeList::create();
-    second->set_last_resort_font(second_font);
-    second->freeze();
+    auto first_builder = Gfx::FontCascadeListBuilder::create();
+    first_builder->set_last_resort_font(first_font);
+    auto first = first_builder->build();
+    auto second_builder = Gfx::FontCascadeListBuilder::create();
+    second_builder->set_last_resort_font(second_font);
+    auto second = second_builder->build();
     EXPECT(!first->equals(*second));
 
     auto build = [&](NonnullRefPtr<Gfx::Font> font) {
-        auto cascade = Gfx::FontCascadeList::create();
-        cascade->set_last_resort_font(first_font);
-        auto fallback = Gfx::FontCascadeList::create();
+        auto builder = Gfx::FontCascadeListBuilder::create();
+        builder->set_last_resort_font(first_font);
+        auto fallback = Gfx::FontCascadeListBuilder::create();
         fallback->add(font);
-        cascade->extend_fallback(*fallback);
-        cascade->freeze();
+        builder->extend_fallback(*fallback);
+        auto cascade = builder->build();
         return cascade;
     };
     EXPECT(!build(first_font)->equals(*build(second_font)));

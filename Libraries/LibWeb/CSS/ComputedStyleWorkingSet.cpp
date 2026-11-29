@@ -437,7 +437,6 @@ ValueComparingNonnullRefPtr<Gfx::FontCascadeList const> ComputedStyleWorkingSet:
                 .font_synthesis = font_synthesis(),
             });
         m_cached_computed_font_list_scope = tree_scope;
-        VERIFY(!m_cached_computed_font_list->is_empty());
     }
 
     return *m_cached_computed_font_list;

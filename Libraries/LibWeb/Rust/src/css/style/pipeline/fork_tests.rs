@@ -11,7 +11,6 @@
 use super::super::*;
 use super::allocation_count::count_live_bytes;
 use super::test_support::*;
-use crate::css::computed_value_types::FontValues;
 use crate::css::computed_values::{BoxValues, StyleGroups};
 use crate::css::table_group_builder::group_index;
 
@@ -47,16 +46,7 @@ fn styled_document(count: usize) -> StyleEngine {
     add_class(&mut engine, container, "c");
     start_live(&mut engine, nodes[0]);
     hold_container_record(&mut engine, container);
-    // NB: Comparing records reads their font cascade lists, which the default font group holds
-    //     none of. The test stubs compare lists by address.
-    let font_cascade_list: *const std::ffi::c_void = (&raw const *Box::leak(Box::new(0_u8))).cast();
-    let mut payloads = engine.default_groups().groups().clone();
-    // SAFETY: The font group holds a `FontValues`.
-    unsafe {
-        payloads.write_group::<FontValues>(group_index::FONT, |font| {
-            font.font_cascade_list = libgfx_rust::font::FontCascadeListHandle::retain(font_cascade_list);
-        });
-    }
+    let payloads = engine.default_groups().groups().clone();
     // NB: Records of equal content are one, so each element moves between records of its own.
     for (index, &node) in nodes.iter().enumerate() {
         let opacity = index as f64 / 1024.0;

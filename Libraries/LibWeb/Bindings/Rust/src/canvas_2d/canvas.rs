@@ -10,12 +10,13 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::sync::Arc;
 
 use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libcompositing_rust::filter_bytes::{FfiFilterFunction, filter_functions_graph};
 use libgfx_rust::filter::Filter;
-use libgfx_rust::font::FontCascadeListHandle;
+use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{Color, IntSize};
 use libjs_rust::api::{Gc, Object, Realm};
@@ -130,7 +131,7 @@ impl FontMetricsSource {
     pub(crate) fn of(font: Option<&ResolvedFont>) -> Self {
         match font {
             Some(font) => Self {
-                cascade: font.cascade.as_raw(),
+                cascade: Arc::as_ptr(&font.cascade).cast(),
                 font_size: font.font_size,
             },
             None => Self {
@@ -178,7 +179,7 @@ impl FontSelection {
 /// what the font attribute returns.
 #[derive(Clone)]
 pub(crate) struct ResolvedFont {
-    pub(crate) cascade: FontCascadeListHandle,
+    pub(crate) cascade: Arc<FrozenFontList>,
     pub(crate) environment_generation: u64,
     /// The computed size of the font in pixels, unrounded, which lengths relative to it scale.
     pub(crate) font_size: f64,
@@ -338,7 +339,7 @@ impl Canvas {
         }
         Some(ResolvedFont {
             // SAFETY: LibWeb hands over a reference to the cascade.
-            cascade: unsafe { FontCascadeListHandle::adopt(resolved.cascade) },
+            cascade: unsafe { Arc::from_raw(resolved.cascade.cast()) },
             environment_generation: resolved.environment_generation,
             font_size: resolved.font_size,
             // SAFETY: LibWeb hands over the string.

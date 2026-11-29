@@ -3456,7 +3456,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "MiscLayoutValues".to_string(),
         "MiscInteractionValues".to_string(),
         "FontValues".to_string(),
-        "FontCascadeListHandle".to_string(),
         "FrozenFontListRef".to_string(),
         "FfiFontGroupBuildInputs".to_string(),
         "TextResetValues".to_string(),

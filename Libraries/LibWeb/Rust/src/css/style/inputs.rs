@@ -1850,7 +1850,7 @@ impl StyleEngine {
             };
             let font = crate::css::computed_value_views::ComputedValuesView::of(payloads).font();
             *answers.entry(std::ptr::from_ref(font)).or_insert_with(|| {
-                font_lists.contains(&(font.font_cascade_list.as_raw() as u64)) || names_changed_family(font)
+                font_lists.contains(&(font.frozen_font_list.as_raw() as u64)) || names_changed_family(font)
             })
         };
         let users: Vec<StyleNodeID> = self
@@ -1895,7 +1895,7 @@ impl StyleEngine {
         let uses_filled_font = |style_record: u64| {
             sets.style_record_payloads(style_record).is_some_and(|payloads| {
                 let font = crate::css::computed_value_views::ComputedValuesView::of(payloads).font();
-                font_lists.contains(&(font.font_cascade_list.as_raw() as u64))
+                font_lists.contains(&(font.frozen_font_list.as_raw() as u64))
             })
         };
         let element_uses_filled_font = |node: StyleNodeID| {
