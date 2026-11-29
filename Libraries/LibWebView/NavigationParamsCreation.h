@@ -67,6 +67,8 @@ public:
 
     // The client of the latest request, which holds the response body once the navigation params name one.
     RefPtr<NavigationRequestServerClient> response_body_client() const { return m_network_loader->client(); }
+    // The RequestServer request the response body arrives through, once the navigation params name one.
+    RefPtr<Requests::Request> response_body_request() const;
 
     // Stops creating the navigation params unless the completion steps have run. They do not run after it.
     void cancel();

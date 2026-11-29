@@ -68,9 +68,9 @@ public:
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
 
     void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult);
-    // Takes the response body of a navigation the UI process fetched through the client, which stays connected while
-    // the loader holds the body.
-    void acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, Function<void(bool)> completion_steps);
+    // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
+    // until a host adopts it. The client stays connected while the loader holds the body.
+    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>);
     void create_the_permissions_policy(CanonicalNavigable const&);
     void check_the_responses_adherence_to_its_embedder_policy(CanonicalNavigable const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
@@ -95,8 +95,6 @@ private:
     }
 
     bool response_may_be_shown_in_the_pdf_viewer() const;
-    bool reported_urls_match_the_response_url(URL::URL const&) const;
-    void adopt_response_body(Web::HTML::NavigationResponseBodyHandle const&);
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter();

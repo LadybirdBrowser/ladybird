@@ -9,7 +9,6 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
-#include <LibURL/Parser.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
@@ -220,75 +219,28 @@ void NavigationLoader::check_the_responses_adherence_to_its_embedder_policy(Cano
     m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { "Blocked by Cross-Origin-Embedder-Policy"_utf16 };
 }
 
-void NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, Function<void(bool)> completion_steps)
+bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request)
 {
     VERIFY(m_result.has_value());
     VERIFY(!m_response_body_request);
     VERIFY(!m_completion_steps);
 
-    m_completion_steps = move(completion_steps);
-
     auto const* body_handle = response_body_handle(*m_result);
-    if (!body_handle) {
-        did_acquire(true);
-        return;
-    }
-    if (!client || body_handle->request_server_client_id != client->client_id()) {
-        did_acquire(false);
-        return;
-    }
-    m_response_body_client = move(client);
-    adopt_response_body(*body_handle);
-}
-
-void NavigationLoader::adopt_response_body(Web::HTML::NavigationResponseBodyHandle const& body_handle)
-{
-    // The response lives in the RequestServer of the client that fetched it.
-    auto owner_client_id = body_handle.request_server_client_id;
-    auto request_server = RequestServerManager::the().instance_for_client(owner_client_id);
-    if (!request_server) {
-        did_acquire(false);
-        return;
-    }
-    auto request = request_server->ui_client().adopt_request(owner_client_id, body_handle.request_server_request_id, Requests::RequestClient::TransferLease::Yes, owner_client_id);
-    if (!request) {
-        did_acquire(false);
-        return;
-    }
-    m_response_body_request_server = request_server;
-    m_response_body_transfer_lease = Requests::RequestTransferLeaseKey { body_handle.request_server_client_id, body_handle.request_server_request_id };
-
-    request->set_body_delivery_paused(true);
-    set_response_body_callbacks(*request);
-    m_response_body_request = request;
-}
-
-// NB: The process that fetched a navigation's response reports the URLs it reached: the history entry's URL, and the
-//     last URLs of the response's and the request's URL lists.
-template<typename Callback>
-static bool any_reported_url(URL::URL const& history_entry_url, Web::HTML::NavigationParamsDescriptor const* navigation_params, Callback const& callback)
-{
-    if (callback(history_entry_url))
+    if (!body_handle)
         return true;
-    if (!navigation_params)
+    Requests::RequestTransferLeaseKey transfer_lease { body_handle->request_server_client_id, body_handle->request_server_request_id };
+    if (!client || !request || body_handle->request_server_client_id != client->client_id() || request->transfer_lease() != transfer_lease)
         return false;
-    if (!navigation_params->response.url_list.is_empty() && callback(navigation_params->response.url_list.last()))
-        return true;
-    return navigation_params->request.has_value() && !navigation_params->request->url_list.is_empty() && callback(navigation_params->request->url_list.last());
-}
 
-// NB: The process that fetched the response reports the URLs it reached, and they name the document, its origin, and
-//     the process that hosts it. RequestServer follows no redirects, so the URL of the request it made for the response
-//     is the response's URL. A navigation that reports another URL is made up: the document it would create could
-//     place another site's response in a process of the fetching process's choosing. Such a navigation is canceled.
-bool NavigationLoader::reported_urls_match_the_response_url(URL::URL const& response_url) const
-{
-    auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    // NB: RequestServer's URL is parsed from its serialization, and a URL the UI process gave a navigation need not be.
-    return !any_reported_url(m_request.history_entry.url, navigation_params, [&](URL::URL const& url) {
-        auto parsed_url = URL::Parser::basic_parse(url.serialize());
-        return !parsed_url.has_value() || !parsed_url->equals(response_url, URL::ExcludeFragment::Yes);
-    });
+    // The response lives in the RequestServer of the client that fetched it, which holds it until a host adopts it.
+    auto request_server = RequestServerManager::the().instance_for_client(transfer_lease.source_client_id);
+    if (!request_server)
+        return false;
+    m_response_body_client = move(client);
+    m_response_body_request = move(request);
+    m_response_body_request_server = request_server;
+    m_response_body_transfer_lease = transfer_lease;
+    return true;
 }
 
 void NavigationLoader::set_response_body_callbacks(Requests::Request& request)
@@ -296,15 +248,9 @@ void NavigationLoader::set_response_body_callbacks(Requests::Request& request)
     auto weak_this = make_weak_ptr();
     request.set_unbuffered_request_callbacks(
         // NB: The request owns its callbacks, so it is alive while they run.
-        [weak_this, &request](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) {
-            auto* loader = weak_this.ptr();
-            if (!loader)
-                return;
-            if (!request.response_url().has_value() || !loader->reported_urls_match_the_response_url(*request.response_url())) {
-                loader->did_acquire(false);
-                return;
-            }
-            loader->did_acquire(true);
+        [weak_this](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) {
+            if (auto* loader = weak_this.ptr())
+                loader->did_acquire(true);
         },
         [](Requests::ResponseData) { },
         [](Core::ImmutableBytes) { },
@@ -350,7 +296,16 @@ void NavigationLoader::move_response_body_to(RequestServerSiteBindings const& ho
         return;
     }
 
-    auto exported = m_response_body_request_server->ui_client().export_request(*m_response_body_request);
+    // NB: The UI process adopts the response from the client that fetched it, to move it to the other RequestServer.
+    auto adopted = m_response_body_request_server->ui_client().adopt_request(m_response_body_transfer_lease->source_client_id, m_response_body_transfer_lease->source_request_id, Requests::RequestClient::TransferLease::Yes, m_response_body_request->request_server_client_id());
+    if (!adopted) {
+        did_acquire(false);
+        return;
+    }
+    adopted->set_body_delivery_paused(true);
+    // NB: The UI process's client holds the lease from here, so it is the one to release it if the move fails.
+    m_response_body_request = adopted;
+    auto exported = m_response_body_request_server->ui_client().export_request(*adopted);
     if (exported.is_error()) {
         warnln("Unable to move a navigation response between RequestServers: {}", exported.error());
         did_acquire(false);

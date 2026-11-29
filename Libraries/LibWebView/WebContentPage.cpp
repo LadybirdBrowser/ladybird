@@ -3384,6 +3384,7 @@ void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navi
     // Steps 1-4 have produced final navigation params. Keep the pending entry in
     // sync with redirects before choosing the process that will run step 5.
     auto response_body_client = creating->creation->response_body_client();
+    auto response_body_request = creating->creation->response_body_request();
     auto loader = move(creating->loader);
     ongoing_navigation->state = CanonicalNavigation::AcquiringResponseBody { move(loader) };
     NonnullRefPtr acquiring_loader = *ongoing_navigation->loader();
@@ -3391,15 +3392,11 @@ void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navi
     MUST(ongoing_navigation->history_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(acquiring_loader->request().history_entry, 0)));
     ongoing_navigation->url = ongoing_navigation->history_entry->url;
 
-    acquiring_loader->acquire_response_body_fetched_through(move(response_body_client), [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id = move(navigation_id)](bool succeeded) {
-        // The page may have closed while the body was fetched; its navigation then has nothing left to finish.
-        if (!page->is_open())
-            return;
-        if (succeeded && page->continue_navigation_population_in_selected_process(navigable_id, navigation_id))
-            return;
-        if (auto navigable = page->population_worker_navigable(navigable_id); navigable.has_value())
-            navigable->did_cancel_navigation(navigation_id);
-    });
+    if (acquiring_loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request))
+        && continue_navigation_population_in_selected_process(navigable_id, navigation_id))
+        return;
+    if (auto navigable = population_worker_navigable(navigable_id); navigable.has_value())
+        navigable->did_cancel_navigation(navigation_id);
 }
 
 void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
