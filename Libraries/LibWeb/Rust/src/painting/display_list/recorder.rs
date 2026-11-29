@@ -326,12 +326,15 @@ pub struct DetachedRecords {
     outer_record_notes: Option<RecordNotes>,
     outer_ambient_inline_clips: Vec<PendingInlineClip>,
     outer_ambient_inline_transform: Option<AffineTransform>,
+    outer_enclosing_group_transform: Option<AffineTransform>,
 }
 
 pub struct OpenRecorderGroup {
     group: OpenGroup,
     context: ContextRef,
     suspended_ambient_inline_clips: Vec<PendingInlineClip>,
+    inline_transform: Option<AffineTransform>,
+    outer_enclosing_group_transform: Option<AffineTransform>,
 }
 
 #[derive(Default)]
@@ -345,6 +348,9 @@ pub struct DisplayListRecorder {
     context: ContextRef,
     ambient_inline_clips: Vec<PendingInlineClip>,
     ambient_inline_transform: Option<AffineTransform>,
+    // The transforms of the open groups recorded under one, from the space their content is drawn in to the space
+    // outside them.
+    enclosing_group_transform: Option<AffineTransform>,
     // Present only while a recording for the display list dump notes where its records come from.
     record_noting: Option<Box<RecordNoting>>,
 }
@@ -435,6 +441,20 @@ impl DisplayListRecorder {
 
     pub fn set_ambient_inline_transform(&mut self, transform: Option<AffineTransform>) -> Option<AffineTransform> {
         std::mem::replace(&mut self.ambient_inline_transform, transform)
+    }
+
+    pub fn enclosing_group_transform(&self) -> Option<AffineTransform> {
+        self.enclosing_group_transform
+    }
+
+    /// The transform from the space the next record is drawn in to the space outside the groups it is recorded in.
+    pub fn accumulated_inline_transform(&self) -> Option<AffineTransform> {
+        match (self.enclosing_group_transform, self.ambient_inline_transform) {
+            (Some(group_transform), Some(ambient_transform)) => {
+                Some(multiply_affine(group_transform, ambient_transform))
+            }
+            (group_transform, ambient_transform) => group_transform.or(ambient_transform),
+        }
     }
 
     pub fn push_ambient_inline_clips(&mut self, inline_clips: &[PendingInlineClip]) {
@@ -869,7 +889,7 @@ impl DisplayListRecorder {
                 scaling_mode,
                 spatial_node_index: self.context.spatial,
                 snap_origin_if_untransformed: self
-                    .ambient_inline_transform
+                    .accumulated_inline_transform()
                     .is_none_or(|transform| transform.is_identity()),
             },
             &[],
@@ -988,6 +1008,16 @@ impl DisplayListRecorder {
         self.begin_group::<DrawIsolatedGroup>()
     }
 
+    pub fn begin_isolated_group_under_transform(&mut self, transform: AffineTransform) -> OpenRecorderGroup {
+        let mut group = self.begin_isolated_group();
+        group.inline_transform = Some(transform);
+        self.enclosing_group_transform = Some(match self.enclosing_group_transform {
+            Some(enclosing_group_transform) => multiply_affine(enclosing_group_transform, transform),
+            None => transform,
+        });
+        group
+    }
+
     pub fn begin_mask_content(&mut self) -> OpenRecorderGroup {
         self.begin_group::<DeclareMaskContent>()
     }
@@ -1009,12 +1039,14 @@ impl DisplayListRecorder {
             outer_record_notes: self.take_record_notes(),
             outer_ambient_inline_clips: std::mem::take(&mut self.ambient_inline_clips),
             outer_ambient_inline_transform: self.ambient_inline_transform.take(),
+            outer_enclosing_group_transform: self.enclosing_group_transform.take(),
         }
     }
 
     pub fn finish_detached_records(&mut self, detached: DetachedRecords) -> Vec<u8> {
         debug_assert!(self.ambient_inline_clips.is_empty());
         self.ambient_inline_transform = detached.outer_ambient_inline_transform;
+        self.enclosing_group_transform = detached.outer_enclosing_group_transform;
         self.ambient_inline_clips = detached.outer_ambient_inline_clips;
         if let (Some(noting), Some(outer_record_notes)) = (&mut self.record_noting, detached.outer_record_notes) {
             noting.notes = outer_record_notes;
@@ -1048,6 +1080,8 @@ impl DisplayListRecorder {
             group: self.builder.begin_group::<C>(suspended_ambient_inline_clips.clone()),
             context: self.context,
             suspended_ambient_inline_clips,
+            inline_transform: None,
+            outer_enclosing_group_transform: self.enclosing_group_transform,
         }
     }
 
@@ -1095,8 +1129,10 @@ impl DisplayListRecorder {
             compositing_and_blending_operator: effects.compositing_and_blending_operator,
             mask_kind: effects.mask_kind,
         };
-        self.builder.finish_group(group.group, &command, group.context);
+        self.builder
+            .finish_group_with_inline_transform(group.group, &command, group.context, group.inline_transform);
         self.ambient_inline_clips = group.suspended_ambient_inline_clips;
+        self.enclosing_group_transform = group.outer_enclosing_group_transform;
     }
 
     #[allow(clippy::too_many_arguments)]

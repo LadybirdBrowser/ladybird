@@ -502,6 +502,16 @@ impl DisplayListBuilder {
     }
 
     pub fn finish_group<C: DisplayListCommand>(&mut self, group: OpenGroup, command: &C, context: ContextRef) {
+        self.finish_group_with_inline_transform(group, command, context, None);
+    }
+
+    pub fn finish_group_with_inline_transform<C: DisplayListCommand>(
+        &mut self,
+        group: OpenGroup,
+        command: &C,
+        context: ContextRef,
+        inline_transform: Option<AffineTransform>,
+    ) {
         debug_assert!(self.open_group_depth > 0);
         debug_assert_eq!(self.bytes.len() % COMMAND_ALIGNMENT, 0);
         assert!(
@@ -515,19 +525,19 @@ impl DisplayListBuilder {
         let inline_clips = group.suspended_inline_clips;
         let (path_spans, unpadded_payload_size) =
             Self::place_inline_clip_paths(&inline_clips, payload_end - payload_start);
-        let entries_size = Self::tail_entries_size(&inline_clips, None);
+        let entries_size = Self::tail_entries_size(&inline_clips, inline_transform);
         let padded_record_size =
             (HEADER_SIZE + unpadded_payload_size + entries_size).next_multiple_of(COMMAND_ALIGNMENT);
         let payload_size = padded_record_size - HEADER_SIZE;
         let entries_offset = payload_size - entries_size;
-        let header = Self::header_for::<C>(&inline_clips, None, payload_size);
-        let bounds = record_bounds(command, &inline_clips, None);
+        let header = Self::header_for::<C>(&inline_clips, inline_transform, payload_size);
+        let bounds = record_bounds(command, &inline_clips, inline_transform);
         self.bytes.resize(group.record_start + padded_record_size, 0);
         header.write_ffi_bytes(&mut self.bytes[group.record_start..group.record_start + HEADER_SIZE]);
         command.write_ffi_bytes(&mut self.bytes[payload_start..payload_start + std::mem::size_of::<C>()]);
         self.write_tail_entries(
             &inline_clips,
-            None,
+            inline_transform,
             &path_spans,
             payload_start,
             entries_offset,
