@@ -39,6 +39,11 @@ use super::character_data::split_text_after_checking_offset;
 use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
+use super::event_listeners::callback_object_identity;
+use super::event_listeners::remove_matching_event_listener;
+use super::event_target::EVENT_TARGET_IS_WINDOW;
+pub use super::event_target::EventTargetCell;
+use super::event_target::EventTargetRef;
 pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
 use super::id_map::get_an_element_by_id;
@@ -174,6 +179,74 @@ pub unsafe fn wrappable_is_range(wrappable: NonNull<c_void>, interface: RangeInt
     // SAFETY: Guaranteed by the caller.
     let type_id = unsafe { node_class_id_of_wrappable(wrappable) }.index();
     u16::try_from(type_id).is_ok_and(|type_id| interface.is_implemented_by(type_id))
+}
+
+/// Whether the C++ object that a wrapper wraps is an event target.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
+/// object.
+#[inline(always)]
+pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
+    // SAFETY: Every wrappable starts with a WrappablePrefix, which Node.h asserts, and it is live.
+    let prefix = unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()) };
+    // SAFETY: As above.
+    prefix.class_id().is_a(NodeClassId::Node) || unsafe { prefix.is_event_target_that_is_no_node() }
+}
+
+/// Whether the event target is a Window object.
+///
+/// # Safety
+///
+/// The event target must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_target_is_window(this: &EventTargetCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let target = unsafe { event_target(this) };
+    target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
+}
+
+/// Step 2 of the removeEventListener() steps: if the event target's event listener list contains an event listener
+/// whose type is `event_type`, whose callback is the JS object `callback`, or null, and whose capture is `capture`,
+/// then removes an event listener with the target and that event listener.
+/// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
+///
+/// # Safety
+///
+/// The event target, and the callback where it is not none, must be live, and the call must be made on the main
+/// thread.
+#[inline(always)]
+pub unsafe fn remove_event_listener(
+    this: &EventTargetCell,
+    event_type: &ak::Utf16FlyString,
+    callback: Option<NonNull<c_void>>,
+    capture: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The event target is live.
+    let target = unsafe { EventTargetRef::from_cell(this, &main_thread) };
+    remove_matching_event_listener(
+        &mut main_thread,
+        target,
+        event_type.raw_identity(),
+        callback.map(callback_object_identity),
+        capture,
+    );
+}
+
+/// The event target, as the steps of a member of EventTarget hold it.
+///
+/// # Safety
+///
+/// The event target must be live, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn event_target(this: &EventTargetCell) -> EventTargetRef {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event target is live.
+    unsafe { EventTargetRef::from_cell(this, &main_thread) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has

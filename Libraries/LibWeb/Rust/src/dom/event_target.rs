@@ -76,6 +76,12 @@ pub const EVENT_TARGET_IS_WINDOW: u8 = 1 << 1;
 /// target's event listener list or removed from it.
 pub const EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS: u8 = 1 << 2;
 
+/// The flag of the embedder flags of the cell of an event target that is no node, which C++ sets as it constructs the
+/// target, so that the bindings can tell an event target from any other wrappable without calling into C++. The
+/// other bits of those flags are the wrapper preservation flags of Bindings::Wrappable. A node is an event target by
+/// its class id.
+pub const WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE: u8 = 1 << 2;
+
 /// The state of an event target that dispatch reads, which C++ embeds in DOM::EventTarget as its only storage of it.
 ///
 /// The listener type summaries say which event types the target may have listeners for: a type whose bit is clear has

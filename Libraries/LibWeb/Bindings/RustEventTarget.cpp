@@ -13,6 +13,8 @@
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
@@ -332,4 +334,18 @@ void web_bindings_initialize_event(RustEvent* event, FlatPtr type, bool bubbles,
 DOM::EventTarget* web_bindings_event_retarget_against_current_target(DOM::Event* event, DOM::EventTarget* object)
 {
     return DOM::retarget(object, event->current_target().ptr());
+}
+
+// Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/dom_event_target.rs.
+extern "C" {
+
+DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object);
+}
+
+DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object)
+{
+    auto* window_proxy = HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
+    if (!window_proxy)
+        return nullptr;
+    return window_proxy->window().ptr();
 }

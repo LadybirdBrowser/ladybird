@@ -24,7 +24,7 @@
 //! |---|---|---|---|
 //! | WrappablePrefix | vtable | GC::Cell's vtable pointer | Rust defining the object, with C++ as a payload |
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
-//! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in | wrapper preservation in Rust |
+//! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
 //! | TextPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Text's SlottableMixin base | SlottableMixin without virtual functions |
 //! | ElementPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Element's SlottableMixin base | SlottableMixin without virtual functions |
@@ -70,6 +70,7 @@ use super::attr::AttrCore;
 use super::element_core::ElementCore;
 use super::event_target::EventTargetCore;
 use super::event_target::EventTargetDataField;
+use super::event_target::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE;
 use super::mutation_observers::RareDataField;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
@@ -128,6 +129,17 @@ impl<T: Copy + PartialEq, const N: usize> OpaqueCxx<T, N> {
         //         leaves in it.
         unsafe { (*self.0.get()).assume_init_read() == units }
     }
+
+    /// What the slot holds, as C++ left it.
+    ///
+    /// # Safety
+    ///
+    /// As for holds().
+    #[inline(always)]
+    pub(super) unsafe fn read(&self) -> [T; N] {
+        // SAFETY: As in holds().
+        unsafe { (*self.0.get()).assume_init_read() }
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +170,18 @@ impl WrappablePrefix {
     #[inline(always)]
     pub fn class_id(&self) -> NodeClassId {
         self.class_id
+    }
+
+    /// Whether the wrappable is an event target that is no node, which DOM::EventTarget says in the embedder flags of
+    /// its cell as it constructs the target. A node says that it is one with its class id.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be one of a live wrappable that C++ constructed, or whose prefix Rust made.
+    #[inline(always)]
+    pub(crate) unsafe fn is_event_target_that_is_no_node(&self) -> bool {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.preservation_flags.read()[0] & WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE != 0 }
     }
 
     /// The start of the wrapper that Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject>, holds, or

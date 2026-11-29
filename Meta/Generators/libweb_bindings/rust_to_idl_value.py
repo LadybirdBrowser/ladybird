@@ -21,6 +21,7 @@ from Generators.libweb_bindings.rust_types import FLOATING_POINT_TYPES
 from Generators.libweb_bindings.rust_types import INTEGER_TYPES
 from Generators.libweb_bindings.rust_types import TYPED_ARRAY_NAMES
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
+from Generators.libweb_bindings.rust_types import callback_interface_rust_type
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_cells
@@ -183,7 +184,7 @@ def rust_to_idl_value(
             return f"PromiseCallbackFunction::from_js(vm, {value})"
         return f"CallbackFunction::from_js(vm, {value})"
     if is_callback_interface(idl_type, context):
-        return f"CallbackInterface::from_js(vm, {value})"
+        return f"{callback_interface_rust_type()}::from_js(vm, {value})"
     interface = rust_interface(idl_type, context)
     if interface is not None:
         if inheriting_interfaces(interface, context):
