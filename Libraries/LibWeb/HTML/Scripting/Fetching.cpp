@@ -79,7 +79,7 @@ static Optional<CompiledScriptCacheKey> compiled_script_cache_key(Fetch::Infrast
     if (!HTTP::is_cacheable(request.method(), request.header_list()) || !HTTP::is_cacheable(status_code, response_headers))
         return {};
 
-    auto partition = Fetch::Fetching::http_cache_partition(request);
+    auto partition = Fetch::Fetching::determine_the_http_cache_partition(request);
     if (!partition.has_value())
         return {};
 
