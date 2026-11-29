@@ -125,6 +125,7 @@ use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::ShadowRootCore;
 use super::strings::BorrowedString;
+use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
@@ -1752,17 +1753,17 @@ pub unsafe fn has_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
     get_the_content_attribute(&mut main_thread, element, attribute).is_some()
 }
 
-/// Calls `callback` with the code units of the value of the element's content attribute `attribute`, if it has one,
-/// for the getter steps of a reflected IDL attribute that parse the value.
+/// Calls `callback` with the value of the element's content attribute `attribute`, if it has one, for the getter steps
+/// of a reflected IDL attribute that parse the value.
 ///
 /// # Safety
 ///
 /// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn with_reflected_attribute_units<R>(
+pub unsafe fn with_reflected_attribute_value<R>(
     this: &NodeCell,
     attribute: ReflectedAttribute,
-    callback: impl FnOnce(Option<ak::Utf16StringUnits<'_>>) -> R,
+    callback: impl FnOnce(Option<&StringField>) -> R,
 ) -> R {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -1772,7 +1773,7 @@ pub unsafe fn with_reflected_attribute_units<R>(
         return callback(None);
     };
     let core = element.element_core().expect("only an element has attributes");
-    callback(Some(core.attributes()[index].value().units()))
+    callback(Some(core.attributes()[index].value()))
 }
 
 /// The setter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`,

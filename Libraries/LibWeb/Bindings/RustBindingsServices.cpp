@@ -160,6 +160,7 @@ void* web_bindings_wrap_wrappable(void* realm, void* cell);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
+size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -208,6 +209,15 @@ void* web_bindings_relevant_global_object_of_node_document(void* node)
 {
     auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
     return JS::HostABI::object_to_abi(&HTML::relevant_global_object(document));
+}
+
+size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url)
+{
+    auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
+    auto url_string = document.encoding_parse_and_serialize_url(Utf16String::from_raw(static_cast<FlatPtr>(url)));
+    if (!url_string.has_value())
+        return 0;
+    return static_cast<size_t>(move(*url_string).into_raw());
 }
 
 void* web_css_realm_document(void* realm)

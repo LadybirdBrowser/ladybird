@@ -84,6 +84,14 @@ unsafe extern "C" {
     /// The relevant global object of the node document of the node.
     pub(crate) fn web_bindings_relevant_global_object_of_node_document(node: *mut c_void) -> *mut c_void;
 
+    /// The raw word of the AK::Utf16String that encoding-parsing-and-serializing the URL `url`, the raw word of an
+    /// AK::Utf16String, relative to the node document of the node results in, whose reference passes to the caller, or
+    /// zero for failure.
+    pub(crate) fn web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(
+        node: *mut c_void,
+        url: usize,
+    ) -> usize;
+
     /// Throws the exception that a step of a DOM algorithm threw, which `exception` holds and gives up, in the realm,
     /// as the C++ bindings throw a WebIDL::Exception.
     pub(crate) fn web_bindings_throw_hook_exception(
