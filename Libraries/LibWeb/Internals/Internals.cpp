@@ -1396,6 +1396,13 @@ void Internals::spoof_current_origin_in_this_process(Utf16String const& url_stri
     window().associated_document().set_origin(url->origin());
 }
 
+void Internals::spoof_current_url_in_this_process(Utf16String const& url_string)
+{
+    auto url = DOMURL::parse(url_string.utf16_view());
+    VERIFY(url.has_value());
+    window().associated_document().set_url(url.release_value());
+}
+
 void Internals::load_url(Utf16String const& url_string)
 {
     auto url = DOMURL::parse(url_string.utf16_view());
