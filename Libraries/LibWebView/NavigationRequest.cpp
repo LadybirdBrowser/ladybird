@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/HTML/NavigationRequest.h>
+#include <LibFetch/HTML/Scripting/RemoteClientNavigation.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
+#include <LibHTTP/Header.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -128,84 +130,186 @@ static NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> cl
     });
 }
 
-// What creating a navigation's request reads of the document state.
-static Web::HTML::NavigationRequestDocumentState navigation_request_document_state(Web::HTML::SessionHistoryDocumentStateDescriptor const& document_state)
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_request(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, CanonicalNavigable const* source_navigable)
 {
-    Optional<Web::HTML::NavigationRequestPOSTResource> post_resource;
-    if (auto const* resource = document_state.resource.get_pointer<Web::HTML::POSTResource>()) {
-        post_resource = Web::HTML::NavigationRequestPOSTResource {
-            .request_body = resource->request_body.value(),
-            .request_content_type = Web::HTML::request_content_type_header_value(*resource),
-        };
-    }
-
-    return {
-        .request_referrer = document_state.request_referrer,
-        .request_referrer_policy = document_state.request_referrer_policy,
-        .initiator_origin = document_state.initiator_origin,
-        .post_resource = move(post_resource),
-        .reload_pending = document_state.reload_pending,
-        .reload_bypasses_cache = document_state.reload_bypasses_cache,
-        .navigation_same_site_status = document_state.navigation_same_site_status,
-        .ever_populated = document_state.ever_populated,
-        .user_agent_initiated = document_state.user_agent_initiated,
-    };
-}
-
-ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_request(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable)
-{
-    auto const& source_snapshot_params = request.source_snapshot_params;
+    auto const& entry = population_request.history_entry;
+    auto const& document_state = entry.document_state;
+    auto const& source_snapshot_params = population_request.source_snapshot_params;
     auto const& fetch_client = source_snapshot_params.fetch_client;
+    auto const& hosted_state = navigable.hosted_state();
+    auto navigation_id = population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { population_request.navigation_id };
+    if (fetch_client.has_value() && (!source_navigable || fetch_client->id != source_navigable->active_document().relevant_global_object().relevant_settings_object().id()))
+        return Error::from_string_literal("The fetch client is not the source document's environment");
 
-    Optional<Web::Fetch::Infrastructure::Request::ClientType> client;
-    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_snapshot;
+    // 3. Let request be a new request, with
+    //    url: entry's URL
+    //    client: sourceSnapshotParams's fetch client
+    //    destination: "document"
+    //    credentials mode: "include"
+    //    use-URL-credentials flag: set
+    //    redirect mode: "manual"
+    //    replaces client id: navigable's active document's relevant settings object's id
+    //    mode: "navigate"
+    //    referrer: entry's document state's request referrer
+    //    referrer policy: entry's document state's request referrer policy
+    //    policy container: sourceSnapshotParams's source policy container
+    //    traversable for user prompts: navigable's top-level traversable
+    auto request = Web::Fetch::Infrastructure::Request::create();
+    request->set_url(entry.url);
     if (fetch_client.has_value()) {
-        if (!source_navigable || fetch_client->id != source_navigable->active_document().relevant_global_object().relevant_settings_object().id())
-            return Error::from_string_literal("The fetch client is not the source document's environment");
-        client = Web::HTML::RemoteEnvironmentSettings::create(*fetch_client);
-        client_snapshot = client_context_of(*source_navigable, *fetch_client);
+        request->set_client(Web::HTML::RemoteEnvironmentSettings::create(*fetch_client));
+        if (navigation_id.has_value())
+            request->set_remote_client_navigation(Web::HTML::RemoteClientNavigation { navigable.id(), *navigation_id });
+    }
+    request->set_destination(Web::Fetch::Infrastructure::Request::Destination::Document);
+    request->set_credentials_mode(Web::Fetch::Infrastructure::Request::CredentialsMode::Include);
+    request->set_use_url_credentials(true);
+    request->set_redirect_mode(Web::Fetch::Infrastructure::Request::RedirectMode::Manual);
+    request->set_replaces_client_id(navigable.active_document().relevant_global_object().relevant_settings_object().id());
+    request->set_mode(Web::Fetch::Infrastructure::Request::Mode::Navigate);
+    request->set_observed_navigation(Web::Fetch::Infrastructure::Request::ObservedNavigation {
+        .navigable_id = navigable.id(),
+        .navigation_id = navigation_id.map([](auto const& id) { return id.to_utf8(); }),
+    });
+    request->set_referrer(document_state.request_referrer);
+    request->set_referrer_policy(document_state.request_referrer_policy);
+    request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(source_snapshot_params.source_policy_container));
+    request->set_traversable_for_user_prompts(navigable.top_level_traversable().id());
+    request->set_text_directive_user_activation(source_snapshot_params.text_directive_user_activation);
+    request->set_browsing_context_group_has_multiple_contexts(source_snapshot_params.browsing_context_group_has_multiple_contexts);
+
+    // 4. If navigable is a top-level traversable, then set request's top-level navigation initiator origin to entry's
+    //    document state's initiator origin.
+    if (navigable.is_top_level_traversable())
+        request->set_top_level_navigation_initiator_origin(document_state.initiator_origin);
+
+    // 5. If request's client is null:
+    if (!request->client().has_value()) {
+        // Note: This only occurs in the case of a browser UI-initiated navigation.
+
+        // 1. Set request's origin to a new opaque origin.
+        request->set_origin(URL::Origin::create_opaque());
+
+        // 2. Set request's service-workers mode to "all".
+        request->set_service_workers_mode(Web::Fetch::Infrastructure::Request::ServiceWorkersMode::All);
+
+        // 3. Set request's referrer to "no-referrer".
+        request->set_referrer(Web::Fetch::Infrastructure::Request::Referrer::NoReferrer);
     }
 
-    Optional<Web::HTML::NavigationRequestContainer> container;
-    if (navigable.parent() && navigable.hosted_state().has_value()) {
-        auto const& container_state = navigable.hosted_state()->container;
-        if (container_state.local_name.has_value()) {
-            auto const* container_document = navigable.container_document();
-            container = Web::HTML::NavigationRequestContainer {
-                .local_name = *container_state.local_name,
-                .fetch_client_is_container_document = container_document && fetch_client.has_value() && fetch_client->id == container_document->relevant_global_object().relevant_settings_object().id(),
-                .container_document_csp_list = Web::ContentSecurityPolicy::PolicyList { container_state.document_policy_container.csp_list },
-            };
+    // AD-HOC: A traversal or reload is fetched with the document that asked for it, or navigable's active document, as
+    //         the request's client, whose origin need not be that of the document whose navigation created the entry.
+    //         Use the entry's initiator origin, so Sec-Fetch-Site and a resubmitted POST's Origin go out as they did
+    //         the first time. See https://github.com/whatwg/html/issues/13003.
+    // NB: For any other navigation, the entry's initiator origin is its source document's. An opaque one, which a
+    //     navigation from the browser's UI or a sandboxed document records, is left to HTML's behavior.
+    if (document_state.initiator_origin.has_value() && !document_state.initiator_origin->is_opaque())
+        request->set_origin(*document_state.initiator_origin);
+
+    // 6. If documentResource is a POST resource:
+    if (auto const* post_resource = document_state.resource.get_pointer<Web::HTML::POSTResource>()) {
+        // 1. Set request's method to `POST`.
+        request->set_method("POST"sv);
+
+        // 2. Set request's body to documentResource's request body.
+        request->set_body(post_resource->request_body.value());
+
+        // 3. Set `Content-Type` to documentResource's request content-type in request's header list.
+        request->header_list()->append(HTTP::Header::isomorphic_encode("Content-Type"sv, Web::HTML::request_content_type_header_value(*post_resource)));
+    }
+
+    // 7. If entry's document state's reload pending is true, then set request's reload-navigation flag.
+    if (document_state.reload_pending) {
+        request->set_reload_navigation(true);
+        if (population_request.user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI)
+            request->set_reloaded_document_same_site_status(document_state.navigation_same_site_status);
+
+        // AD-HOC: The specs don't define HTTP cache behavior for reloads. A reload revalidates the document rather than
+        //         serving it straight from the HTTP cache, as every major engine does.
+        request->set_cache_mode(HTTP::CacheMode::NoCache);
+
+        if (document_state.reload_bypasses_cache)
+            request->set_cache_mode(HTTP::CacheMode::Reload);
+    }
+
+    // 8. Otherwise, if entry's document state's ever populated is true, then set request's history-navigation flag.
+    else if (document_state.ever_populated) {
+        request->set_history_navigation(true);
+
+        // INTEROP: The specs don't define HTTP cache behavior for history traversals. A traversal uses a stored response
+        //          whatever its freshness, as a history mechanism does per RFC 9111, and as every major engine does.
+        //          https://httpwg.org/specs/rfc9111.html#history.lists
+        request->set_cache_mode(HTTP::CacheMode::ForceCache);
+    }
+
+    // AD-HOC: While a document loads bypassing the HTTP cache, or using it without revalidation, so do the documents
+    //         of its child navigables. Bypassing the cache wins over a history traversal of the child navigable too.
+    //         The container state carries the mode when the container document is in another process.
+    if (hosted_state.has_value() && navigable.parent()) {
+        auto container_cache_mode = hosted_state->container.document_cache_mode_while_loading;
+        if (request->cache_mode() == HTTP::CacheMode::Default
+            || (request->cache_mode() == HTTP::CacheMode::ForceCache && container_cache_mode == HTTP::CacheMode::Reload))
+            request->set_cache_mode(container_cache_mode);
+    }
+
+    // 9. If sourceSnapshotParams's has transient activation is true, then set request's user-activation to true.
+    if (source_snapshot_params.has_transient_activation)
+        request->set_user_activation(true);
+
+    // NB: What step 4 of Fetch Metadata's "set site" asks about, which only a top-level navigation can be.
+    // https://w3c.github.io/webappsec-fetch-metadata/#abstract-opdef-set-site
+    // AD-HOC: A traversal or reload replays what its entry recorded, whoever started it.
+    //         See https://github.com/w3c/webappsec-fetch-metadata/issues/100.
+    if (document_state.user_agent_initiated == Web::HTML::UserAgentInitiated::Yes && navigable.is_top_level_traversable())
+        request->set_user_agent_initiated(true);
+
+    // NB: What step 2.1 of Upgrade Insecure Requests' "upgrade request to a potentially trustworthy URL, if
+    //     appropriate" asks about.
+    // https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
+    if (population_request.csp_navigation_type == Web::ContentSecurityPolicy::Directives::NavigationType::FormSubmission)
+        request->set_form_submission(true);
+
+    // 10. If navigable's container is non-null:
+    auto const* container_state = hosted_state.has_value() && navigable.parent() ? &hosted_state->container : nullptr;
+    if (container_state && container_state->local_name.has_value()) {
+        auto const& local_name = *container_state->local_name;
+
+        // 1. If the navigable's container has a browsing context scope origin, then set request's origin to that browsing context scope origin.
+        // FIXME: From "browsing context scope origin": This definition is broken and needs investigation to see what it was intended to express: see issue #4703.
+        //        The referenced issue suggests that it is a no-op to retrieve the browsing context scope origin.
+
+        // 2. Set request's destination to navigable's container's local name.
+        auto container_is_embed = local_name == "embed"sv;
+        auto container_is_frame = local_name == "frame"sv;
+        auto container_is_iframe = local_name == "iframe"sv;
+        request->set_destination(container_is_iframe ? Web::Fetch::Infrastructure::Request::Destination::IFrame
+                : container_is_frame                 ? Web::Fetch::Infrastructure::Request::Destination::Frame
+                : container_is_embed                 ? Web::Fetch::Infrastructure::Request::Destination::Embed
+                                                     : Web::Fetch::Infrastructure::Request::Destination::Object);
+
+        // 3. If sourceSnapshotParams's fetch client is navigable's container document's relevant settings object,
+        //    then set request's initiator type to navigable's container's local name.
+        // NOTE: This ensure that only container-initiated navigations are reported to resource timing.
+        auto const* container_document = navigable.container_document();
+        if (container_document && fetch_client.has_value() && fetch_client->id == container_document->relevant_global_object().relevant_settings_object().id()) {
+            request->set_initiator_type(container_is_iframe ? Web::Fetch::Infrastructure::Request::InitiatorType::IFrame
+                    : container_is_frame                    ? Web::Fetch::Infrastructure::Request::InitiatorType::Frame
+                    : container_is_embed                    ? Web::Fetch::Infrastructure::Request::InitiatorType::Embed
+                                                            : Web::Fetch::Infrastructure::Request::InitiatorType::Object);
         }
+
+        // AD-HOC: The navigable's container's node document's frame-src governs where the navigable can be navigated
+        //         to, rather than that of the source document, which isn't the container document when, e.g., the
+        //         navigable's own document navigates it. See https://github.com/w3c/webappsec-csp/issues/624.
+        request->set_child_navigable_navigation(Web::Fetch::Infrastructure::Request::ChildNavigableNavigation {
+            .container_document_csp_list = Web::ContentSecurityPolicy::PolicyList { container_state->document_policy_container.csp_list },
+        });
     }
 
-    Optional<HTTP::CacheMode> container_document_cache_mode_while_loading;
-    if (navigable.parent() && navigable.hosted_state().has_value())
-        container_document_cache_mode_while_loading = navigable.hosted_state()->container.document_cache_mode_while_loading;
-
-    auto navigation_request = Web::HTML::create_a_navigation_request(
-        request.history_entry.url,
-        navigation_request_document_state(request.history_entry.document_state),
-        Web::HTML::NavigationRequestSource {
-            .fetch_client = move(client),
-            .source_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(source_snapshot_params.source_policy_container),
-            .has_transient_activation = source_snapshot_params.has_transient_activation,
-            .text_directive_user_activation = source_snapshot_params.text_directive_user_activation,
-            .browsing_context_group_has_multiple_contexts = source_snapshot_params.browsing_context_group_has_multiple_contexts,
-        },
-        Web::HTML::NavigationRequestNavigable {
-            .id = navigable.id(),
-            .top_level_traversable_id = navigable.top_level_traversable().id(),
-            .is_top_level_traversable = navigable.is_top_level_traversable(),
-            .active_document_settings_object_id = navigable.active_document().relevant_global_object().relevant_settings_object().id(),
-            .container_document_cache_mode_while_loading = container_document_cache_mode_while_loading,
-            .container = move(container),
-        },
-        request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id },
-        request.csp_navigation_type,
-        request.user_involvement);
-    navigation_request->set_client_snapshot(move(client_snapshot));
-    return navigation_request;
+    if (fetch_client.has_value())
+        request->set_client_snapshot(client_context_of(*source_navigable, *fetch_client));
+    return request;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
