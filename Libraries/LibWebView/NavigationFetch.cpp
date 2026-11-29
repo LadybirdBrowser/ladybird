@@ -458,6 +458,11 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
                 },
                 [](auto const&) { });
         },
+        [&](Web::Fetch::Engine::Event::ViolationReport& report) {
+            // NB: Main fetch's response check reports a violation through the engine.
+            if (m_callbacks.on_violation)
+                m_callbacks.on_violation(move(report.violation));
+        },
         [](auto const&) { });
 }
 
