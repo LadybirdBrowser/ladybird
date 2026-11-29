@@ -270,6 +270,10 @@ public:
     // in GPU memory that the view would have to read back for every frame.
     void set_presents_from_cpu_memory(bool);
     bool presents_from_cpu_memory() const { return m_presents_from_cpu_memory; }
+
+    // Whether a test turned on the disk cache for the navigations the UI process fetches for this view.
+    bool disk_cache_enabled_for_navigations_for_testing() const { return m_disk_cache_enabled_for_navigations_for_testing; }
+    void set_disk_cache_enabled_for_navigations_for_testing(bool enabled) { m_disk_cache_enabled_for_navigations_for_testing = enabled; }
     // Whether the UI shows the view's frames in a remote layer, which the Compositor commits them into itself, rather
     // than in backing stores the view receives.
     void set_hosts_remote_layer(bool);
@@ -1045,6 +1049,7 @@ protected:
     Optional<BrowserUILoad> m_browser_ui_load;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
+    bool m_disk_cache_enabled_for_navigations_for_testing { false };
     Utf16String m_title;
 
     struct CrashState {

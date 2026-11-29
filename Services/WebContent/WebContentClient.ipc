@@ -284,6 +284,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_clipboard_entries_for_paste(Web::PageId page_id, u64 request_id) =|
     did_request_clipboard_entries(Web::PageId page_id, u64 request_id, Web::HTML::CrossProcessId reading_document_id) =|
     did_request_paste_from_clipboard_for_testing(Web::PageId page_id) =|
+    did_set_disk_cache_enabled_for_navigations_for_testing(Web::PageId page_id, bool enabled) =|
     did_request_spell_check(Web::PageId page_id, u64 request_id, Utf16String text) =|
     did_request_writing_suggestion(Web::PageId page_id, u64 request_id, Utf16String text, u32 caret_offset) =|
     did_request_text_replacement(Web::PageId page_id, u64 request_id, Utf16String text) =|

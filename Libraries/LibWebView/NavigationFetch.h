@@ -51,6 +51,8 @@ public:
 
     static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner);
 
+    void set_disk_cache_enabled_for_testing() { m_disk_cache_enabled_for_testing = true; }
+
     // The client of the request it loaded last over the network.
     RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
 
@@ -67,6 +69,7 @@ private:
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
     RefPtr<NavigationRequestServerClient> m_client;
+    bool m_disk_cache_enabled_for_testing { false };
 };
 
 // The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing

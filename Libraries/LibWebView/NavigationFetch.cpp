@@ -23,6 +23,7 @@
 #include <LibFetch/Fetch/Infrastructure/PreflightCache.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
+#include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTSPreloadData.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/Request.h>
@@ -142,6 +143,11 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
 
     auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
     auto headers = request.headers().with_normalized_values();
+    if (m_disk_cache_enabled_for_testing) {
+        auto headers_for_testing = HTTP::HeaderList::create(headers->headers());
+        headers_for_testing->set({ HTTP::TEST_CACHE_ENABLED_HEADER, "1"sv });
+        headers = headers_for_testing;
+    }
     auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key());
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});
