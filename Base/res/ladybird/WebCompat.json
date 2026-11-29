@@ -20,6 +20,12 @@
         ]
     },
     {
+        "origins": [
+            "https://meet.google.com"
+        ],
+        "max_chromium_major_version": 121
+    },
+    {
         "sites": [
             "https://kde.org"
         ],
