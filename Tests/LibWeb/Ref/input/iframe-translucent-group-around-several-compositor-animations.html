@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-translucent-group-around-several-compositor-animations-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-30000">
+<style>
+    iframe { display: block; width: 200px; height: 150px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            @keyframes still-shift { from { transform: translateY(-40px); } to { transform: translateY(-40px); } }
+            body { margin: 0; background: white; }
+            #behind { position: absolute; left: 0; top: 70px; width: 200px; height: 16px; background: black; }
+            #hero { position: absolute; left: 0; top: 10px; width: 200px; height: 130px; overflow: hidden; }
+            #wall { position: absolute; left: 0; top: 0; width: 200px; height: 130px; opacity: 0.5; }
+            #sibling { position: absolute; left: 0; top: 100px; width: 200px; height: 14px; background: orange; }
+            .column { position: absolute; top: 0; width: 50px; height: 300px; animation: still-shift 100s linear infinite; }
+            #over { position: absolute; left: 150px; top: 20px; width: 40px; height: 40px; background: purple; }
+        </style>
+        <div id="behind"></div>
+        <div id="hero">
+            <div id="wall">
+                <div id="sibling"></div>
+                <div class="column" style="left: 10px; background: red"></div>
+                <div class="column" style="left: 45px; background: blue"></div>
+                <div class="column" style="left: 120px; background: green"></div>
+            </div>
+            <div id="over"></div>
+        </div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        // The translucent wall holds three columns that the compositor moves, two of which overlap, and a box that
+        // stays still, so the wall fades all of them as one group.
+        for (let i = 0; i < 8; ++i)
+            await frame();
+        if (window.internals)
+            internals.signalTestIsDone("PASS");
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
