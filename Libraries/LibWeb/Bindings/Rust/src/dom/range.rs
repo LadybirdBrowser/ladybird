@@ -6,11 +6,14 @@
 
 //! The members of Range that are implemented in Rust, https://dom.spec.whatwg.org/#interface-range
 
-use libweb_rust::dom::bindings::{self as dom_bindings, BoundaryPointBesideNode, SetBoundaryPoints};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, BoundaryPointBesideNode, HookException, RangeContentsMethod, RangeException,
+    SetBoundaryPoints,
+};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::dom_range::{DomRange, check_range_exception};
+use crate::bindings::dom_node::{DomNode, hook_exception};
+use crate::bindings::dom_range::{DomRange, check_range_exception, range_outcome_exception};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
@@ -125,6 +128,62 @@ pub(crate) fn compare_boundary_points(
     let comparison = unsafe { dom_bindings::range_compare_boundary_points(this.cell(), how, source_range.cell()) };
     check_range_exception(comparison.exception, u32::from(how))?;
     Ok(comparison.value)
+}
+
+/// Runs `method`, a range method that changes the tree, on `this` with `node` as its argument, and answers the
+/// fragment that it returns, if it returns one.
+#[inline(always)]
+fn change_contents(
+    this: &DomRange,
+    cx: &mut CallContext,
+    method: RangeContentsMethod,
+    node: Option<DomNode>,
+) -> WebIdlResult<Option<DomNode>> {
+    let mut exception = HookException::new();
+    // SAFETY: The range and node are live, the slot holds no exception, and the bindings run on the main thread.
+    let changed = unsafe {
+        dom_bindings::range_change_contents(this.cell(), method, node.as_ref().map(DomNode::cell), &mut exception)
+    };
+    match changed {
+        Ok(fragment) => Ok(fragment.map(node_of)),
+        Err(outcome) if outcome.exception == RangeException::CloneThrew => Err(hook_exception(cx.vm(), &mut exception)),
+        Err(outcome) => Err(range_outcome_exception(outcome)),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-deletecontents
+#[inline(always)]
+pub(crate) fn delete_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<()> {
+    change_contents(this, cx, RangeContentsMethod::DeleteContents, None)?;
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-extractcontents
+#[inline(always)]
+pub(crate) fn extract_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<DomNode> {
+    let fragment = change_contents(this, cx, RangeContentsMethod::ExtractContents, None)?;
+    Ok(fragment.expect("extractContents() returns a fragment"))
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-clonecontents
+#[inline(always)]
+pub(crate) fn clone_contents(this: &DomRange, cx: &mut CallContext) -> WebIdlResult<DomNode> {
+    let fragment = change_contents(this, cx, RangeContentsMethod::CloneContents, None)?;
+    Ok(fragment.expect("cloneContents() returns a fragment"))
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-insertnode
+#[inline(always)]
+pub(crate) fn insert_node(this: &DomRange, cx: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    change_contents(this, cx, RangeContentsMethod::InsertNode, Some(node))?;
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-surroundcontents
+#[inline(always)]
+pub(crate) fn surround_contents(this: &DomRange, cx: &mut CallContext, new_parent: DomNode) -> WebIdlResult<()> {
+    change_contents(this, cx, RangeContentsMethod::SurroundContents, Some(new_parent))?;
+    Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-detach

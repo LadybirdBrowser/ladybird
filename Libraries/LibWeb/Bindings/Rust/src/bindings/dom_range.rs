@@ -12,8 +12,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
-use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeException, RangeInterface};
+use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeException, RangeInterface, RangeOutcome};
 
+use crate::bindings::dom_node::validity_exception;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -157,4 +158,15 @@ pub(crate) fn range_exception(exception: RangeException, argument: u32) -> Excep
         RangeException::CloneThrew => unreachable!("the slot of the clone holds the exception"),
     };
     Exception::Dom(name, Utf16String::from_utf8(&message))
+}
+
+/// The DOMException that libweb_rust's answer `outcome` to a range method that changes the tree says to throw, which is
+/// neither RangeException::None nor RangeException::CloneThrew.
+#[cold]
+#[inline(never)]
+pub(crate) fn range_outcome_exception(outcome: RangeOutcome) -> Exception {
+    match outcome.pre_insert_validity() {
+        Some(validity) => validity_exception(validity),
+        None => range_exception(outcome.exception, outcome.argument),
+    }
 }

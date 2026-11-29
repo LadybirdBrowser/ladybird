@@ -21,11 +21,11 @@ interface Range : AbstractRange {
     const unsigned short END_TO_START = 3;
     [ImplementedIn=Rust] short compareBoundaryPoints(unsigned short how, Range sourceRange);
 
-    [CEReactions] undefined deleteContents();
-    [CEReactions, NewObject] DocumentFragment extractContents();
-    [CEReactions, NewObject] DocumentFragment cloneContents();
-    [CEReactions] undefined insertNode(Node node);
-    [CEReactions] undefined surroundContents(Node newParent);
+    [CEReactions, ImplementedIn=Rust] undefined deleteContents();
+    [CEReactions, ImplementedIn=Rust, NewObject] DocumentFragment extractContents();
+    [CEReactions, ImplementedIn=Rust, NewObject] DocumentFragment cloneContents();
+    [CEReactions, ImplementedIn=Rust] undefined insertNode(Node node);
+    [CEReactions, ImplementedIn=Rust] undefined surroundContents(Node newParent);
 
     [NewObject] Range cloneRange();
     [ImplementedIn=Rust] undefined detach();

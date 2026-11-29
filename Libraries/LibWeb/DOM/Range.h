@@ -69,11 +69,6 @@ public:
     WebIDL::ExceptionOr<WebIDL::Short> compare_point(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;
 
     WebIDL::ExceptionOr<void> delete_contents();
-    WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> extract_contents();
-    WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> clone_contents();
-
-    WebIDL::ExceptionOr<void> insert_node(GC::Ref<Node>);
-    WebIDL::ExceptionOr<void> surround_contents(GC::Ref<Node> new_parent);
 
     Utf16String to_string() const;
 
@@ -136,8 +131,6 @@ private:
     using StartOrEnd = RustFFI::StartOrEnd;
 
     WebIDL::ExceptionOr<void> set_start_or_end(GC::Ref<Node> node, u32 offset, StartOrEnd start_or_end);
-
-    WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> change_contents(RustFFI::RangeContentsMethod, GC::Ptr<Node> = nullptr);
 
     void update_owner_document();
 
