@@ -80,6 +80,35 @@ pub(super) fn lowest_common_ancestor_space(
     candidate
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum SpacesOfRuns {
+    NoRun,
+    All(RasterSpaceIndex),
+    Several,
+}
+
+pub(super) fn spaces_of_runs_by_effect_index(
+    tree: &VisualContextTree,
+    list: &DisplayListStorage,
+    space_of_run: impl Fn(usize) -> RasterSpaceIndex,
+) -> Vec<SpacesOfRuns> {
+    let mut spaces_of_runs_by_effect_index = vec![SpacesOfRuns::NoRun; tree.effect_nodes.len()];
+    for run_index in 0..list.run_count() {
+        let space_of_run = space_of_run(run_index);
+        let mut effect = list.run(run_index).context.effect;
+        while !effect.is_none() {
+            let spaces_of_runs = &mut spaces_of_runs_by_effect_index[effect.0 as usize];
+            *spaces_of_runs = match *spaces_of_runs {
+                SpacesOfRuns::NoRun => SpacesOfRuns::All(space_of_run),
+                SpacesOfRuns::All(space) if space == space_of_run => SpacesOfRuns::All(space),
+                _ => SpacesOfRuns::Several,
+            };
+            effect = tree.effect_nodes[effect.0 as usize].parent;
+        }
+    }
+    spaces_of_runs_by_effect_index
+}
+
 type CompositeClipsOfContextInSpace = Option<Rc<[CompositeClip]>>;
 
 /// Where content is placed among the spaces at a set of anchors: the spaces, the clips that can be left to apply when
@@ -228,27 +257,9 @@ impl PlacementTables {
         tree: &VisualContextTree,
         list: &DisplayListStorage,
     ) {
-        #[derive(Clone, Copy, PartialEq)]
-        enum SpacesOfRuns {
-            NoRun,
-            All(RasterSpaceIndex),
-            Several,
-        }
-        let mut spaces_of_runs_by_effect = vec![SpacesOfRuns::NoRun; tree.effect_nodes.len()];
-        for run_index in 0..list.run_count() {
-            let context = list.run(run_index).context;
-            let space_of_run = self.deepest_space_of(context.spatial);
-            let mut effect = context.effect;
-            while !effect.is_none() {
-                let spaces_of_runs = &mut spaces_of_runs_by_effect[effect.0 as usize];
-                *spaces_of_runs = match *spaces_of_runs {
-                    SpacesOfRuns::NoRun => SpacesOfRuns::All(space_of_run),
-                    SpacesOfRuns::All(space) if space == space_of_run => SpacesOfRuns::All(space),
-                    _ => SpacesOfRuns::Several,
-                };
-                effect = tree.effect_nodes[effect.0 as usize].parent;
-            }
-        }
+        let spaces_of_runs_by_effect = spaces_of_runs_by_effect_index(tree, list, |run_index| {
+            self.deepest_space_of(list.run(run_index).context.spatial)
+        });
         let spaces = self.spaces.spaces();
         self.animated_space_holding_every_run_of_effect = spaces_of_runs_by_effect
             .into_iter()

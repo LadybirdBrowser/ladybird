@@ -11,10 +11,12 @@
 use super::{
     BarrierOfPlan, COORDINATE_LIMIT_IN_DEVICE_PIXELS, LayerStack, LayeredPlan, LayeringObstacles,
     MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, NodeOfPlan,
-    WhyListIsOneLayer, anchors_of_layer_plans,
+    WhyListIsOneLayer,
 };
 use crate::display_list::commands::EffectNodeIndex;
-use crate::display_list::placement::{RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces};
+use crate::display_list::placement::{
+    RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces, raster_space_anchors,
+};
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
 use crate::display_list::summary::{LiveContent, live_content_of};
@@ -156,10 +158,6 @@ fn run_starting_at(list: &DisplayListStorage, position: ListPosition) -> Option<
         .run_starting_at(position.offset)
 }
 
-fn position_starts_run(list: &DisplayListStorage, position: ListPosition) -> bool {
-    run_starting_at(list, position).is_some()
-}
-
 fn position_ends_run(list: &DisplayListStorage, position: ListPosition) -> bool {
     let Some(chunk) = list.chunks().get(position.chunk_index.0 as usize) else {
         return false;
@@ -171,7 +169,7 @@ fn position_ends_run(list: &DisplayListStorage, position: ListPosition) -> bool 
 }
 
 fn span_is_of_whole_runs(list: &DisplayListStorage, span: ListSpan) -> bool {
-    span.begin <= span.end && position_starts_run(list, span.begin) && position_ends_run(list, span.end)
+    span.begin <= span.end && run_starting_at(list, span.begin).is_some() && position_ends_run(list, span.end)
 }
 
 // The span of live content with a layer is one run of the list, which starts with a record that draws that content.
@@ -559,7 +557,7 @@ fn validated_stack(
         }
         StackOnWire::Layered(plan) => LayerStack::of_plan_passing_checks(
             plan,
-            RasterSpaces::spaces_at_anchors(tree, &anchors_of_layer_plans(tree), viewport_rect),
+            RasterSpaces::spaces_at_anchors(tree, &raster_space_anchors(tree), viewport_rect),
             list,
             tree,
             viewport_rect,
@@ -2114,13 +2112,7 @@ mod tests {
                 can_composite_effect_of_node: &|_| true,
             },
         );
-        let presentation = stack.window_server_presentation_of_media(
-            list,
-            frame_tree,
-            &scroll_offsets,
-            VIEWPORT,
-            window_server_compositing,
-        );
+        let presentation = stack.window_server_presentation_of_media(list, frame_tree, &scroll_offsets, VIEWPORT);
         let planned_with_stack = PlannedLayers {
             stack: stack.clone(),
             stack_on_wire: planned.stack_on_wire.clone(),
@@ -2332,7 +2324,7 @@ mod tests {
             .collect();
         tree.set_visual_animations(animations);
 
-        let anchors = anchors_of_layer_plans(&tree);
+        let anchors = raster_space_anchors(&tree);
         let [first, second, third, fourth, fifth, ..] = scrollers_without_wheel[..] else {
             unreachable!();
         };
