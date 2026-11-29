@@ -37,7 +37,7 @@ Ladybird supports user-configured content blocker lists, and we already have ope
 - 2026: alpha release (daily driver for developers and early adopters) for Linux and macOS.
 - 2027: beta release for Linux and macOS.
 - 2028: stable release for general use
-    ![image](https://github.com/user-attachments/assets/dec1ab54-5844-47dc-b365-03983bc00390)
+    ![Release roadmap](Images/release_roadmap.png)
 
 ## Well, how do I run this thing then?
 
