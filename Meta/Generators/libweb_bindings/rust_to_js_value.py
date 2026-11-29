@@ -89,7 +89,7 @@ def write_enumeration_to_js(out: TextIO, context: GenerationContext, enumeration
     """The conversion of the enum of an enumeration, which matches every variant, so that an enum that does not match
     the values of the enumeration does not compile."""
     arms = "".join(
-        f'                Self::{rust_enumeration_variant(value, enumeration)} => "{value}",\n'
+        f'                Self::{rust_enumeration_variant(value, enumeration)} => const {{ EnumerationValue::new("{value}") }},\n'
         for value in enumeration.values
     )
     out.write(
