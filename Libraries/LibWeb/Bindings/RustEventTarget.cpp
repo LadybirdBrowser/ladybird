@@ -9,6 +9,7 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
@@ -340,6 +341,7 @@ DOM::EventTarget* web_bindings_event_retarget_against_current_target(DOM::Event*
 extern "C" {
 
 DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object);
+void web_bindings_append_event_listener(DOM::EventTarget*, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal);
 }
 
 DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object)
@@ -348,4 +350,21 @@ DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object)
     if (!window_proxy)
         return nullptr;
     return window_proxy->window().ptr();
+}
+
+void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal)
+{
+    // NB: This makes the IDL callback interface type value of the callback that the bindings converted the callback
+    //     argument to, with the incumbent realm as its callback context, which is the realm that was incumbent then.
+    //     https://webidl.spec.whatwg.org/#js-callback-interface
+    auto callback_type = GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callback), HTML::incumbent_realm());
+
+    auto listener = GC::Heap::the().allocate<DOM::DOMEventListener>();
+    listener->type = Utf16FlyString::from_raw(static_cast<FlatPtr>(type));
+    listener->callback = DOM::IDLEventListener::create(callback_type);
+    listener->signal = signal;
+    listener->set_capture(capture);
+    listener->set_passive(passive);
+    listener->set_once(once);
+    target->append_event_listener(*listener);
 }

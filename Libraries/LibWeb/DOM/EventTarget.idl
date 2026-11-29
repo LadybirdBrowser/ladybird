@@ -3,7 +3,7 @@
 interface EventTarget {
     constructor();
 
-    [ImplementedInBindings] undefined addEventListener(DOMString type, EventListener? callback, optional (AddEventListenerOptions or boolean) options = {});
+    [ImplementedIn=Rust] undefined addEventListener(DOMString type, EventListener? callback, optional (AddEventListenerOptions or boolean) options = {});
     [ImplementedIn=Rust] undefined removeEventListener(DOMString type, EventListener? callback, optional (EventListenerOptions or boolean) options = {});
     [ImplementedAs=dispatch_event_for_bindings] boolean dispatchEvent(Event event);
 };

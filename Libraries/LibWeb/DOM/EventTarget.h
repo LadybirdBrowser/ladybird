@@ -62,6 +62,7 @@ public:
     virtual EventTarget* get_parent(Event const&) { return nullptr; }
 
     void add_an_event_listener(DOMEventListener&);
+    void append_event_listener(DOMEventListener&);
     void remove_an_event_listener(DOMEventListener&);
     void remove_all_event_listeners();
     void erase_all_event_listeners_and_handlers();
@@ -128,6 +129,7 @@ private:
     };
 
     Data& ensure_data();
+    void add_abort_steps(DOMEventListener&);
     ReadonlySpan<GC::Member<DOMEventListener>> event_listeners() const;
 
     template<typename>
