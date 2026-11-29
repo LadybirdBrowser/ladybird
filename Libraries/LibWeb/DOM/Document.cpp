@@ -5821,58 +5821,6 @@ void Document::detach_parser()
     m_parser = nullptr;
 }
 
-// https://www.w3.org/TR/xml/#NT-NameStartChar
-static bool is_valid_name_start_character(u32 code_point)
-{
-    return code_point == ':'
-        || (code_point >= 'A' && code_point <= 'Z')
-        || code_point == '_'
-        || (code_point >= 'a' && code_point <= 'z')
-        || (code_point >= 0xc0 && code_point <= 0xd6)
-        || (code_point >= 0xd8 && code_point <= 0xf6)
-        || (code_point >= 0xf8 && code_point <= 0x2ff)
-        || (code_point >= 0x370 && code_point <= 0x37d)
-        || (code_point >= 0x37f && code_point <= 0x1fff)
-        || (code_point >= 0x200c && code_point <= 0x200d)
-        || (code_point >= 0x2070 && code_point <= 0x218f)
-        || (code_point >= 0x2c00 && code_point <= 0x2fef)
-        || (code_point >= 0x3001 && code_point <= 0xD7ff)
-        || (code_point >= 0xf900 && code_point <= 0xfdcf)
-        || (code_point >= 0xfdf0 && code_point <= 0xfffd)
-        || (code_point >= 0x10000 && code_point <= 0xeffff);
-}
-
-// https://www.w3.org/TR/xml/#NT-NameChar
-static inline bool is_valid_name_character(u32 code_point)
-{
-    return is_valid_name_start_character(code_point)
-        || code_point == '-'
-        || code_point == '.'
-        || (code_point >= '0' && code_point <= '9')
-        || code_point == 0xb7
-        || (code_point >= 0x300 && code_point <= 0x36f)
-        || (code_point >= 0x203f && code_point <= 0x2040);
-}
-
-// https://www.w3.org/TR/xml/#NT-Name
-bool Document::is_valid_name(Utf16View const& name)
-{
-    if (name.is_empty())
-        return false;
-    auto it = name.begin();
-
-    if (!is_valid_name_start_character(*it))
-        return false;
-    ++it;
-
-    for (; it != name.end(); ++it) {
-        if (!is_valid_name_character(*it))
-            return false;
-    }
-
-    return true;
-}
-
 // https://dom.spec.whatwg.org/#dom-document-createnodeiterator
 GC::Ref<NodeIterator> Document::create_node_iterator(Node& root, unsigned what_to_show, GC::Ptr<NodeFilter> filter)
 {

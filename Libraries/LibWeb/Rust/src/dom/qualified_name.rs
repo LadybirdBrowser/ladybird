@@ -442,6 +442,46 @@ pub fn is_valid_element_local_name(name: Utf16StringUnits<'_>) -> bool {
     })
 }
 
+/// https://www.w3.org/TR/xml/#NT-NameStartChar
+#[inline(always)]
+fn is_name_start_character(code_point: u32) -> bool {
+    matches!(
+        code_point,
+        0x3A | 0x41..=0x5A
+            | 0x5F
+            | 0x61..=0x7A
+            | 0xC0..=0xD6
+            | 0xD8..=0xF6
+            | 0xF8..=0x2FF
+            | 0x370..=0x37D
+            | 0x37F..=0x1FFF
+            | 0x200C..=0x200D
+            | 0x2070..=0x218F
+            | 0x2C00..=0x2FEF
+            | 0x3001..=0xD7FF
+            | 0xF900..=0xFDCF
+            | 0xFDF0..=0xFFFD
+            | 0x10000..=0xEFFFF
+    )
+}
+
+/// https://www.w3.org/TR/xml/#NT-NameChar
+#[inline(always)]
+fn is_name_character(code_point: u32) -> bool {
+    is_name_start_character(code_point)
+        || matches!(code_point, 0x2D | 0x2E | 0x30..=0x39 | 0xB7 | 0x300..=0x36F | 0x203F..=0x2040)
+}
+
+/// Whether `name` matches the Name production of XML. https://www.w3.org/TR/xml/#NT-Name
+pub fn is_valid_name(name: Utf16StringUnits<'_>) -> bool {
+    // NB: A lone surrogate is no character, and matches no production.
+    let mut code_points = char::decode_utf16(code_units(&name)).map(|code_point| code_point.map(u32::from));
+    let Some(Ok(first)) = code_points.next() else {
+        return false;
+    };
+    is_name_start_character(first) && code_points.all(|code_point| code_point.is_ok_and(is_name_character))
+}
+
 /// What validating and extracting a namespace and a qualified name answers is valid for.
 /// https://dom.spec.whatwg.org/#validate-and-extract
 #[repr(u8)]
@@ -672,6 +712,18 @@ pub unsafe extern "C" fn rust_dom_is_valid_element_local_name(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     is_valid_element_local_name(unsafe { units_of_view(latin1, utf16, length) })
+}
+
+/// Whether the string C++ passes as a view, see units_of_view(), matches the Name production of XML.
+/// https://www.w3.org/TR/xml/#NT-Name
+///
+/// # Safety
+///
+/// The code units must be live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_valid_name(latin1: *const u8, utf16: *const u16, length: usize) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    is_valid_name(unsafe { units_of_view(latin1, utf16, length) })
 }
 
 /// A field that holds a qualified name, laid out as C++'s DOM::QualifiedName, which is what C++ sees it as: a reference
