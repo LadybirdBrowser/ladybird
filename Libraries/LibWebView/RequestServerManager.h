@@ -26,6 +26,14 @@
 
 namespace WebView {
 
+// The sites of the network partition key of a request that a navigation the UI process fetches makes.
+struct NavigationRequestSites {
+    Utf16String top_level_site;
+    Optional<Utf16String> frame_site;
+
+    bool operator==(NavigationRequestSites const&) const = default;
+};
+
 // One RequestServer process. The UI process speaks its control endpoint and holds a data client of its own on it, and
 // hands out the data clients of the renderers and workers it serves.
 class WEBVIEW_API RequestServerInstance
@@ -48,6 +56,11 @@ public:
     bool is_retired() const { return m_retired; }
     bool has_client(int client_id) const { return m_client_ids.contains(client_id); }
 
+    // Whether the client is one this RequestServer handed out for a navigation that the UI process fetches.
+    bool has_navigation_client(int client_id) const { return m_navigation_client_top_level_sites.contains(client_id); }
+    // A navigation's client uses the cookies of its own top-level site alone.
+    bool navigation_client_may_use_cookies_under(int client_id, Utf16String const& top_level_site) const;
+
 private:
     friend class RequestServerManager;
 
@@ -61,6 +74,8 @@ private:
     RefPtr<Requests::RequestClient> m_ui_client;
     HashTable<int> m_client_ids;
     HashTable<int> m_client_ids_retiring_without_delay;
+    // The top-level site of each navigation's client, or nothing for one bound to no site.
+    HashMap<int, Optional<Utf16String>> m_navigation_client_top_level_sites;
     RefPtr<Core::Timer> m_idle_timer;
     bool m_retired { false };
 
@@ -93,6 +108,10 @@ public:
     void for_each_instance(Function<IterationDecision(RequestServerInstance&)> const&);
 
     ErrorOr<RequestServerClientConnection> connect_new_client(RequestServerInstance&, BrowsingSession&, RequestServer::SiteBinding);
+
+    // Connects a client for the requests of a navigation the UI process fetches, bound to the given sites, or to none on
+    // the session's RequestServer with no site.
+    ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&);
 
     // The recently rejected certificate for this session, host and port, if unambiguous.
     Optional<BrowsingSession::RejectedCertificate> rejected_certificate(BrowsingSession&, URL::URL const&) const;

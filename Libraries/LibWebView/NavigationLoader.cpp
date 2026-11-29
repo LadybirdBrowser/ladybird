@@ -174,7 +174,8 @@ bool NavigationLoader::response_body_belongs_to_another_process(Web::HTML::Navig
         WorkerAgentManager::the().for_each_request_server_site_bindings([&](RequestServerSiteBindings& bindings) { return check_bindings(bindings); });
     if (!belongs_to_another_process) {
         RequestServerManager::the().for_each_instance([&](RequestServerInstance& instance) {
-            if (instance.ui_client().request_server_client_id() != body_handle->request_server_client_id)
+            auto client_id = body_handle->request_server_client_id;
+            if (instance.ui_client().request_server_client_id() != client_id && !instance.has_navigation_client(client_id))
                 return IterationDecision::Continue;
             belongs_to_another_process = true;
             return IterationDecision::Break;
