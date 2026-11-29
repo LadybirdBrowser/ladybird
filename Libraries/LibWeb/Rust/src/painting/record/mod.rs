@@ -771,7 +771,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         if self.svg_resource_walk.is_some() {
             let transform = self
                 .recorder
-                .ambient_inline_transform()
+                .accumulated_inline_transform()
                 .unwrap_or_else(libgfx_rust::AffineTransform::identity);
             return libgfx_rust::FloatSize {
                 width: transform.x_scale(),
