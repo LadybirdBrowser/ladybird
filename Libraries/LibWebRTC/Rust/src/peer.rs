@@ -44,6 +44,8 @@ fn register_codecs(media_engine: &mut MediaEngine) -> Result<()> {
     use webrtc::rtp_transceiver::RTCPFeedback;
     use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecCapability, RTCRtpCodecParameters};
 
+    const MIME_TYPE_RTX: &str = "video/rtx";
+
     let audio_codecs = [
         (MIME_TYPE_OPUS, 48000, 2, "minptime=10;useinbandfec=1", 111),
         (MIME_TYPE_PCMU, 8000, 0, "", 0),
@@ -74,35 +76,40 @@ fn register_codecs(media_engine: &mut MediaEngine) -> Result<()> {
         })
         .collect();
     let video_codecs = [
-        (MIME_TYPE_VP8, "", 96),
-        (MIME_TYPE_VP9, "profile-id=0", 98),
+        (MIME_TYPE_VP8, "", 96, 97),
+        (MIME_TYPE_VP9, "profile-id=0", 98, 99),
         (
             MIME_TYPE_H264,
             "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
             102,
+            121,
         ),
         (
             MIME_TYPE_H264,
             "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f",
             127,
+            120,
         ),
         (
             MIME_TYPE_H264,
             "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
             125,
+            107,
         ),
         (
             MIME_TYPE_H264,
             "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f",
             108,
+            109,
         ),
         (
             MIME_TYPE_H264,
             "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032",
             123,
+            118,
         ),
     ];
-    for (mime_type, sdp_fmtp_line, payload_type) in video_codecs {
+    for (mime_type, sdp_fmtp_line, payload_type, rtx_payload_type) in video_codecs {
         media_engine.register_codec(
             RTCRtpCodecParameters {
                 capability: RTCRtpCodecCapability {
@@ -113,6 +120,21 @@ fn register_codecs(media_engine: &mut MediaEngine) -> Result<()> {
                     rtcp_feedback: video_rtcp_feedback.clone(),
                 },
                 payload_type,
+                ..Default::default()
+            },
+            RTPCodecType::Video,
+        )?;
+        // Associate each codec with its RFC 4588 retransmission payload type.
+        media_engine.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: MIME_TYPE_RTX.to_owned(),
+                    clock_rate: 90000,
+                    channels: 0,
+                    sdp_fmtp_line: format!("apt={payload_type}"),
+                    rtcp_feedback: vec![],
+                },
+                payload_type: rtx_payload_type,
                 ..Default::default()
             },
             RTPCodecType::Video,
@@ -151,6 +173,8 @@ pub fn build_api(local_network: LocalNetwork) -> Result<API> {
     // doesn't pass through, so any v6 host candidate fails to bind and we end up
     // with no candidate pairs at all.
     setting_engine.set_network_types(vec![NetworkType::Udp4]);
+    // Include a retransmission stream and its SDP grouping for each sender.
+    setting_engine.enable_sender_rtx(true);
     // Remote mDNS candidates are always resolved; local ones only replace the addresses when asked to. Peers that
     // can't resolve them still learn this side's address from its connectivity checks.
     setting_engine.set_ice_multicast_dns_mode(match local_network {
