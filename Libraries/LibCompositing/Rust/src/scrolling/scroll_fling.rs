@@ -141,18 +141,15 @@ impl ScrollFling {
         if speed_of(velocity) < MINIMUM_FLING_START_SPEED {
             return None;
         }
-        Some(Self::new(with_speed_capped(velocity), now))
-    }
-
-    fn new(velocity: FloatPoint, now: MonotonicTime) -> Self {
-        Self {
-            initial_velocity: velocity,
-            initial_speed: speed_of(velocity),
+        let initial_velocity = with_speed_capped(velocity);
+        Some(Self {
+            initial_velocity,
+            initial_speed: speed_of(initial_velocity),
             started_at: now,
             last_step_elapsed_seconds: 0.0,
             last_step_decay: 1.0,
             finished: false,
-        }
+        })
     }
 
     /// The fraction of the initial speed that remains after the given time.

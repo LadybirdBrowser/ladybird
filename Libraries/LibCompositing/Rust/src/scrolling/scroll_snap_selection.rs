@@ -38,11 +38,6 @@ impl SnapAreaIdentity {
     pub fn is_valid(&self) -> bool {
         self.node_id.0 != 0
     }
-
-    // 0 for the element's own box; otherwise the pseudo-element the box is generated for, plus one.
-    pub fn is_pseudo_element(&self) -> bool {
-        self.pseudo_element_type != 0
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -232,10 +227,7 @@ fn restrict_covering_ranges_to_valid_snap_positions(
     candidates: &mut [SnapPositionCandidate],
     snapport_size: CssPixels,
 ) {
-    let mut snap_positions = Vec::with_capacity(candidates.len());
-    for candidate in candidates.iter() {
-        snap_positions.push(candidate.offset);
-    }
+    let mut snap_positions: Vec<CssPixels> = candidates.iter().map(|candidate| candidate.offset).collect();
     snap_positions.sort_unstable();
     for candidate in candidates {
         if candidate.covering_ranges.is_empty() {
@@ -530,16 +522,15 @@ pub fn snap_areas_at_offset(
     offset: CssPixels,
     cross_axis_offset: CssPixels,
 ) -> Vec<SnapAreaIdentity> {
-    let mut areas = Vec::new();
-    for candidate in candidates {
-        if !snap_area_is_visible_at_cross_axis_offset(candidate, cross_axis_offset) {
-            continue;
-        }
-        if candidate_has_snap_position_at(candidate, offset) && candidate.area.is_valid() {
-            areas.push(candidate.area);
-        }
-    }
-    areas
+    candidates
+        .iter()
+        .filter(|candidate| {
+            snap_area_is_visible_at_cross_axis_offset(candidate, cross_axis_offset)
+                && candidate_has_snap_position_at(candidate, offset)
+                && candidate.area.is_valid()
+        })
+        .map(|candidate| candidate.area)
+        .collect()
 }
 
 /// https://drafts.csswg.org/css-scroll-snap-1/#choosing

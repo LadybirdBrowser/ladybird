@@ -38,24 +38,6 @@ pub struct SnapScrollStart {
     pub is_absolute_scroll: bool,
 }
 
-impl Default for SnapScrollStart {
-    fn default() -> Self {
-        Self {
-            stable_node_id: AsyncScrollNodeStableID {
-                node_id: Default::default(),
-                kind: libcompositing_rust::scrolling::AsyncScrollNodeKind::Element,
-                pseudo_element_type: 0,
-            },
-            initial_scroll_offset: Default::default(),
-            unsnapped_scroll_destination: Default::default(),
-            relative_scroll_delta: Default::default(),
-            selection: Default::default(),
-            animation_kind: ScrollAnimationKind::SmoothScroll,
-            is_absolute_scroll: false,
-        }
-    }
-}
-
 // A step that selected the snap position the scrolling box already rests at, or is already scrolling to, is
 // consumed without disturbing where the box is going. Keys can still advance the input for that scroll.
 #[derive(Default)]
@@ -70,7 +52,6 @@ pub enum StepDecision {
     SnapScrollStart(SnapScrollStart),
 }
 
-#[derive(Default)]
 pub struct GestureEndSnap {
     pub scroll_node_index: SpatialNodeIndex,
     pub snap_scroll: SnapScrollStart,
@@ -152,26 +133,18 @@ impl ScrollSnapController {
     // A gesture whose steps this controller chains awaits its next step until its input deadline passes, and ends
     // once that happens without one.
     pub fn boxes_with_gesture_awaiting_input(&self) -> Vec<AsyncScrollNodeStableID> {
-        let mut boxes = Vec::new();
-        for (stable_node_id, state) in &self.nodes {
-            if state.gesture_input_deadline.is_some() {
-                boxes.push(*stable_node_id);
-            }
-        }
-        boxes
+        self.nodes
+            .iter()
+            .filter(|(_, state)| state.gesture_input_deadline.is_some())
+            .map(|(stable_node_id, _)| *stable_node_id)
+            .collect()
     }
 
     pub fn earliest_gesture_input_deadline(&self) -> Option<MonotonicTime> {
-        let mut earliest = None;
-        for state in self.nodes.values() {
-            let Some(deadline) = state.gesture_input_deadline else {
-                continue;
-            };
-            if earliest.is_none_or(|earliest| deadline < earliest) {
-                earliest = Some(deadline);
-            }
-        }
-        earliest
+        self.nodes
+            .values()
+            .filter_map(|state| state.gesture_input_deadline)
+            .min()
     }
 
     // Returns the boxes whose gesture ended.

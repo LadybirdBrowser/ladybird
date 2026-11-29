@@ -59,12 +59,6 @@ pub use visual_context_tree::{
     resolve_sticky_offsets,
 };
 
+use crate::animation_timing::time_value::{max, min};
+
 pub const USER_SCROLL_SETTLE_DELAY: crate::time::Duration = crate::time::Duration::from_milliseconds(500);
-
-fn min<T: PartialOrd>(a: T, b: T) -> T {
-    if b < a { b } else { a }
-}
-
-fn max<T: PartialOrd>(a: T, b: T) -> T {
-    if a < b { b } else { a }
-}

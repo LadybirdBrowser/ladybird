@@ -25,21 +25,6 @@ pub struct KeyStep {
     pub snap_selection_intent: SnapSelectionStrategyType,
 }
 
-impl Default for KeyStep {
-    fn default() -> Self {
-        Self {
-            keyboard_scroll_target: AsyncScrollNodeStableID {
-                node_id: Default::default(),
-                kind: libcompositing_rust::scrolling::AsyncScrollNodeKind::Element,
-                pseudo_element_type: 0,
-            },
-            delta: Default::default(),
-            scrolls_to_extent: false,
-            snap_selection_intent: SnapSelectionStrategyType::EndPositionAndDirection,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyRelease {
     Ignored,
@@ -177,9 +162,5 @@ impl KeyboardScrollController {
         }
         self.held_keys.clear();
         true
-    }
-
-    pub fn has_held_keys(&self) -> bool {
-        !self.held_keys.is_empty()
     }
 }
