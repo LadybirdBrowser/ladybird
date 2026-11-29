@@ -15,7 +15,7 @@ interface NavigateEvent : Event {
     readonly attribute boolean hasUAVisualTransition;
     [DirectGetter] readonly attribute Element? sourceElement;
 
-    [NeedsCallerRealm] undefined intercept(optional NavigationInterceptOptions options = {});
+    undefined intercept(optional NavigationInterceptOptions options = {});
     undefined scroll();
 };
 
