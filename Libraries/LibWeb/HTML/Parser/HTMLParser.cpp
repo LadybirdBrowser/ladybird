@@ -2480,7 +2480,7 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
         input = Utf16String::from_utf16(input.utf16_view().substring_view(0, 128));
 
     // 8. If the first character in input is U+0023 (#), then remove it.
-    if (input.code_unit_at(0) == '#')
+    if (!input.is_empty() && input.code_unit_at(0) == '#')
         input = Utf16String::from_utf16(input.utf16_view().substring_view(1));
 
     // 9. Replace any character in input that is not an ASCII hex digit with U+0030 (0).
