@@ -312,7 +312,10 @@ public:
     GC::Ref<NodeList> child_nodes();
     GC::RootVector<GC::Ref<Node>> children_as_vector() const;
 
-    virtual Utf16FlyString node_name() const = 0;
+    // NB: Not pure, so that Node is not an abstract class: the node objects libweb_rust defines destroy the members of
+    //     Node with a call to its destructor (see DOM/NodeObjects.cpp), and a compiler may leave out the destructor
+    //     that destroys a complete object of an abstract class.
+    virtual Utf16FlyString node_name() const { VERIFY_NOT_REACHED(); }
 
     Utf16String base_uri() const;
 

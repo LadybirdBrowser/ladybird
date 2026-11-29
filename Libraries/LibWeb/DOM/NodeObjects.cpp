@@ -30,6 +30,10 @@ struct RustNodeObjectHooks {
     // NB: The destructors of Node and of the classes it derives from destroy the members in the slots, and leave the
     //     fields Rust defines in their prefixes, which are trivially destructible, as they are.
     static_assert(IsTriviallyDestructible<RustFFI::NodeCore> && IsTriviallyDestructible<RustFFI::EventTargetCore> && IsTriviallyDestructible<NodeClassId>);
+    // NB: This calls the destructor of a complete Node, which only exists for a class that is not abstract. Clang
+    //     emits a trap in its place for an abstract class, and only where it does not make the destructor an alias of
+    //     the one for a base class subobject, as on macOS.
+    static_assert(!__is_abstract(Node));
     static void destroy_slots(Node const* node)
     {
         const_cast<Node&>(*node).Node::~Node();
