@@ -27,7 +27,7 @@ u32 NetworkBodyPump::live_count()
 
 // https://fetch.spec.whatwg.org/#concept-http-network-fetch
 // NB: Step 9 of HTTP-network fetch. Steps 10 to 13 run in create_body_from_channel(), when the body's view is made.
-NonnullRefPtr<NetworkBodyPump> NetworkBodyPump::create(RefPtr<Infrastructure::FetchParams const> fetch_params, Engine::FetchBodyDeliveryGate::NavigationHold navigation_hold, RefPtr<HTTP::MemoryCache> http_cache)
+NonnullRefPtr<NetworkBodyPump> NetworkBodyPump::create(RefPtr<Infrastructure::FetchParams const> fetch_params, Engine::FetchBodyDeliveryGate::NavigationHold navigation_hold)
 {
     // 9. Let buffer be an empty byte sequence.
     // NB: The buffer is the FetchByteChannel; its watermarks are the user-agent-chosen lower and upper limits.
@@ -36,14 +36,13 @@ NonnullRefPtr<NetworkBodyPump> NetworkBodyPump::create(RefPtr<Infrastructure::Fe
     auto channel = Engine::FetchByteChannel::create(network_body_watermarks, delivery_gate->create_channel_sink());
     delivery_gate->grant_credit(channel->initial_credit());
 
-    return adopt_ref(*new NetworkBodyPump(move(fetch_params), move(channel), move(delivery_gate), move(http_cache)));
+    return adopt_ref(*new NetworkBodyPump(move(fetch_params), move(channel), move(delivery_gate)));
 }
 
-NetworkBodyPump::NetworkBodyPump(RefPtr<Infrastructure::FetchParams const> fetch_params, NonnullRefPtr<Engine::FetchByteChannel> channel, NonnullRefPtr<Engine::FetchBodyDeliveryGate> delivery_gate, RefPtr<HTTP::MemoryCache> http_cache)
+NetworkBodyPump::NetworkBodyPump(RefPtr<Infrastructure::FetchParams const> fetch_params, NonnullRefPtr<Engine::FetchByteChannel> channel, NonnullRefPtr<Engine::FetchBodyDeliveryGate> delivery_gate)
     : m_fetch_params(move(fetch_params))
     , m_channel(move(channel))
     , m_delivery_gate(move(delivery_gate))
-    , m_http_cache(move(http_cache))
 {
     ++s_live_count;
 }
@@ -53,9 +52,14 @@ NetworkBodyPump::~NetworkBodyPump()
     --s_live_count;
 }
 
-void NetworkBodyPump::set_response(NonnullRefPtr<Infrastructure::Response> response)
+void NetworkBodyPump::set_response(NonnullRefPtr<Infrastructure::Response> response, RefPtr<HTTP::MemoryCache> http_cache)
 {
     m_response = move(response);
+    m_http_cache = move(http_cache);
+    if (!m_http_cache) {
+        m_cache_buffer.clear();
+        m_cache_body.clear();
+    }
     if (m_network_complete)
         m_response->set_body_sizes(m_encoded_body_size, m_decoded_body_size);
 }
@@ -106,7 +110,7 @@ void NetworkBodyPump::handle_network_data(Requests::ResponseData data)
         m_channel->write_copy(bytes);
     }
 
-    if (m_http_cache && !m_cache_body_replaces_network_buffer && !m_cache_body_too_large_for_memory) {
+    if ((!m_response || m_http_cache) && !m_cache_body_replaces_network_buffer && !m_cache_body_too_large_for_memory) {
         if (file_backed && m_cache_buffer.is_empty()) {
             if (!m_cache_body.has_value())
                 m_cache_body = file_backed->payload;

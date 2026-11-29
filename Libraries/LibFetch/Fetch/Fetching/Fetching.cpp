@@ -82,14 +82,31 @@ class HTTPCache {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    HTTP::MemoryCache& get(Utf16String const& key)
+    RefPtr<HTTP::MemoryCache> find(Utf16String const& http_cache) const
     {
-        return *m_cache.ensure(key, [this] {
+        auto it = m_cache.find(http_cache);
+        if (it == m_cache.end())
+            return nullptr;
+        return it->value;
+    }
+
+    RefPtr<HTTP::MemoryCache> create_entry(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
+    {
+        auto memory_cache = find(http_cache);
+        if (!memory_cache) {
             if (!m_usage)
                 m_usage = adopt_ref(*new HTTP::MemoryCacheUsage);
-            return HTTP::MemoryCache::create(*m_usage);
-        });
+            memory_cache = HTTP::MemoryCache::create(*m_usage);
+        }
+
+        if (!memory_cache->create_entry(request.current_url(), request.method(), request.header_list(), request.request_time(), response.status(), response.status_message(), response.header_list()))
+            return nullptr;
+
+        m_cache.set(http_cache, *memory_cache);
+        return memory_cache;
     }
+
+    size_t partition_count() const { return m_cache.size(); }
 
     // NB: Each agent has one, as a cache entry can only be used on one thread.
     static HTTPCache& the()
@@ -155,30 +172,23 @@ private:
     HashMap<Utf16String, NonnullRefPtr<HTTP::MemoryCache>> m_cache;
 };
 
-Optional<Utf16String> http_cache_partition(Infrastructure::Request const& request)
-{
-    auto key = Infrastructure::determine_the_network_partition_key(request);
-
-    // NB: We partition this cache like RequestServer's disk cache, which a request from a document with an opaque
-    //     origin does not use.
-    return key.has_value() ? key->disk_cache_partition() : OptionalNone {};
-}
-
 // https://fetch.spec.whatwg.org/#determine-the-http-cache-partition
-static RefPtr<HTTP::MemoryCache> determine_the_http_cache_partition(Infrastructure::Request const& request)
+Optional<Utf16String> determine_the_http_cache_partition(Infrastructure::Request const& request)
 {
     // 1. Let key be the result of determining the network partition key given request.
-    auto partition = http_cache_partition(request);
+    auto key = Infrastructure::determine_the_network_partition_key(request);
 
     // 2. If key is null, then return null.
-    if (!partition.has_value())
-        return nullptr;
+    if (!key.has_value())
+        return {};
 
     // 3. Return the unique HTTP cache associated with key. [HTTP-CACHING]
-    return HTTPCache::the().get(*partition);
+    // NB: We partition this cache like RequestServer's disk cache, which a request from a document with an opaque
+    //     origin does not use.
+    return key->disk_cache_partition();
 }
 
-static RefPtr<Infrastructure::Response> select_response_from_cache(HTTP::MemoryCache& http_cache, Infrastructure::Request const& request)
+static RefPtr<Infrastructure::Response> select_response_from_cache(Utf16String const& http_cache, Infrastructure::Request const& request)
 {
     if (!g_http_memory_cache_enabled)
         return {};
@@ -188,7 +198,11 @@ static RefPtr<Infrastructure::Response> select_response_from_cache(HTTP::MemoryC
     if (request.mode() == Infrastructure::Request::Mode::Navigate)
         return {};
 
-    auto cache_entry = http_cache.open_entry(request.current_url(), request.method(), request.header_list(), request.cache_mode());
+    auto memory_cache = HTTPCache::the().find(http_cache);
+    if (!memory_cache)
+        return {};
+
+    auto cache_entry = memory_cache->open_entry(request.current_url(), request.method(), request.header_list(), request.cache_mode());
     if (!cache_entry.has_value())
         return {};
 
@@ -205,14 +219,20 @@ static RefPtr<Infrastructure::Response> select_response_from_cache(HTTP::MemoryC
     return response;
 }
 
-static void store_response_in_cache(HTTP::MemoryCache& http_cache, Infrastructure::Request const& request, Infrastructure::Response& response)
+static RefPtr<HTTP::MemoryCache> store_response_in_cache(Utf16String const& http_cache, Infrastructure::Request const& request, Infrastructure::Response const& response)
 {
     if (!g_http_memory_cache_enabled)
-        return;
+        return nullptr;
     if (request.cache_mode() == HTTP::CacheMode::NoStore)
-        return;
+        return nullptr;
 
-    http_cache.create_entry(request.current_url(), request.method(), request.header_list(), request.request_time(), response.status(), response.status_message(), response.header_list());
+    return HTTPCache::the().create_entry(http_cache, request, response);
+}
+
+static void invalidate_stored_responses(Utf16String const& http_cache, URL::URL const& url)
+{
+    if (auto memory_cache = HTTPCache::the().find(http_cache))
+        memory_cache->invalidate(url);
 }
 
 static ContentSecurityPolicy::ViolationReporter engine_violation_reporter(Engine::FetchEngineRecord& engine_record, NonnullRefPtr<Infrastructure::Request> request)
@@ -1704,7 +1724,7 @@ static void process_http_network_or_cache_response(Infrastructure::FetchParams c
     });
 }
 
-static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infrastructure::FetchParams const&, NonnullRefPtr<Infrastructure::FetchParams const> http_fetch_params, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> stored_response, RefPtr<HTTP::MemoryCache> http_cache, IsAuthenticationFetch, IsNewConnectionFetch, HTTP::Cookie::IncludeCredentials);
+static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infrastructure::FetchParams const&, NonnullRefPtr<Infrastructure::FetchParams const> http_fetch_params, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> stored_response, Optional<Utf16String> http_cache, IsAuthenticationFetch, IsNewConnectionFetch, HTTP::Cookie::IncludeCredentials);
 
 // https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
 NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::FetchParams const& fetch_params, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch)
@@ -1733,7 +1753,7 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
     RefPtr<Infrastructure::Response> stored_response;
 
     // 6. Let httpCache be null.
-    RefPtr<HTTP::MemoryCache> http_cache;
+    Optional<Utf16String> http_cache;
 
     // 7. Let the revalidatingFlag be unset.
 
@@ -1987,7 +2007,7 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
 
 // https://fetch.spec.whatwg.org/#concept-http-network-or-cache-fetch
 // An intercepted request resumes at step 8.24.
-static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::FetchParams const> http_fetch_params, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> stored_response, RefPtr<HTTP::MemoryCache> http_cache, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, HTTP::Cookie::IncludeCredentials include_credentials)
+static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::FetchParams const> http_fetch_params, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> stored_response, Optional<Utf16String> http_cache, IsAuthenticationFetch is_authentication_fetch, IsNewConnectionFetch is_new_connection_fetch, HTTP::Cookie::IncludeCredentials include_credentials)
 {
     auto request = fetch_params.request();
     auto http_request = http_fetch_params->request();
@@ -1999,7 +2019,7 @@ static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infra
         http_cache = determine_the_http_cache_partition(*http_request);
 
         // 25. If httpCache is null, then set httpRequest’s cache mode to "no-store".
-        if (!http_cache)
+        if (!http_cache.has_value())
             http_request->set_cache_mode(HTTP::CacheMode::NoStore);
 
         // 26. If httpRequest’s cache mode is neither "no-store" nor "reload", then:
@@ -2075,8 +2095,8 @@ static NonnullRefPtr<PendingResponse> continue_http_network_or_cache_fetch(Infra
             //    invalidate appropriate stored responses in httpCache, as per the "Invalidation" chapter of HTTP
             //    Caching, and set storedResponse to null.
             if (method_is_unsafe && forward_response->status() >= 200 && forward_response->status() <= 399) {
-                if (http_cache)
-                    http_cache->invalidate(http_request->current_url());
+                if (http_cache.has_value())
+                    invalidate_stored_responses(*http_cache, http_request->current_url());
                 stored_response = nullptr;
             }
 
@@ -2199,7 +2219,7 @@ Utf16String network_request_failed_error_message(Optional<StringView> error_mess
 // https://fetch.spec.whatwg.org/#concept-http-network-fetch
 // Drop-in replacement for 'HTTP-network fetch', but obviously non-standard :^)
 // It also handles file:// URLs since those can also go through ResourceLoader.
-NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_fetch(Infrastructure::FetchParams const& fetch_params, HTTP::Cookie::IncludeCredentials include_credentials, IsNewConnectionFetch is_new_connection_fetch, RefPtr<HTTP::MemoryCache> http_cache)
+NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_fetch(Infrastructure::FetchParams const& fetch_params, HTTP::Cookie::IncludeCredentials include_credentials, IsNewConnectionFetch is_new_connection_fetch, Optional<Utf16String> http_cache)
 {
     dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'non-standard HTTP-network fetch' with: fetch_params @ {}", &fetch_params);
 
@@ -2262,7 +2282,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     auto navigation_hold = fetch_params.has_response_body_transfer_lease()
         ? Engine::FetchBodyDeliveryGate::NavigationHold::Held
         : Engine::FetchBodyDeliveryGate::NavigationHold::None;
-    auto body_pump = NetworkBodyPump::create(&fetch_params, navigation_hold, http_cache);
+    auto body_pump = NetworkBodyPump::create(&fetch_params, navigation_hold);
     auto load = engine_record->start_load();
 
     // A load without a RequestServer request, such as one for a file: URL, hands over its whole body at once.
@@ -2344,16 +2364,17 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
         for (auto const& [name, value] : response_headers.headers())
             response->header_list()->append({ name, value });
 
-        body_pump->set_response(response);
+        // NB: HTTP-network-or-cache fetch's "Store httpRequest and forwardResponse in httpCache" runs here, as the
+        //     headers arrive, so that the entry exists before the end of the body finalizes it.
+        RefPtr<HTTP::MemoryCache> memory_cache;
+        if (http_cache.has_value())
+            memory_cache = store_response_in_cache(*http_cache, *request, *response);
+
+        body_pump->set_response(response, move(memory_cache));
 
         // 14. Set response’s body to a new body whose stream is stream.
         // NB: The stream is made from the channel when the body's view is made.
         response->set_body(Infrastructure::ResponseBody { body_pump->channel(), {} });
-
-        // NB: HTTP-network-or-cache fetch's "Store httpRequest and forwardResponse in httpCache" runs here, as the
-        //     headers arrive, so that the entry exists before the end of the body finalizes it.
-        if (http_cache)
-            store_response_in_cache(*http_cache, *request, *response);
 
         // 17. Return response.
         // NOTE: Typically response’s body’s stream is still being enqueued to after returning.
@@ -2990,6 +3011,11 @@ bool disk_cache_enabled_for_navigations_for_testing()
 bool http_memory_cache_enabled()
 {
     return g_http_memory_cache_enabled;
+}
+
+size_t http_memory_cache_partition_count_for_testing()
+{
+    return HTTPCache::the().partition_count();
 }
 
 bool http_memory_cache_can_hold_body_in_memory(size_t size)

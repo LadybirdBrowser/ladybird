@@ -151,17 +151,17 @@ Optional<MemoryCache::Entry const&> MemoryCache::open_entry(URL::URL const& url,
     VERIFY_NOT_REACHED();
 }
 
-void MemoryCache::create_entry(URL::URL const& url, StringView method, HeaderList const& request_headers, UnixDateTime request_time, u32 status_code, ByteString reason_phrase, HeaderList const& received_response_headers)
+bool MemoryCache::create_entry(URL::URL const& url, StringView method, HeaderList const& request_headers, UnixDateTime request_time, u32 status_code, ByteString reason_phrase, HeaderList const& received_response_headers)
 {
     auto response_headers_without_connection_specific_fields = remove_connection_specific_fields(received_response_headers);
     auto const& response_headers = *response_headers_without_connection_specific_fields;
 
     if (!is_cacheable(method, request_headers))
-        return;
+        return false;
 
     // This 304 answers the client's preconditions, not the cache's validators.
     if (status_code == 304)
-        return;
+        return false;
 
     auto serialized_url = serialize_url_for_cache_storage(url);
     auto cache_key = create_cache_key(serialized_url, method);
@@ -170,7 +170,7 @@ void MemoryCache::create_entry(URL::URL const& url, StringView method, HeaderLis
     if (!vary_key.has_value() || !is_cacheable(status_code, response_headers)) {
         // A non-storable replacement must still retire the old response.
         remove_complete_entries(cache_key, [&](auto const& entry) { return entry_matches_request(request_headers, entry); });
-        return;
+        return false;
     }
 
     auto response_headers_copy = HeaderList::create();
@@ -188,6 +188,7 @@ void MemoryCache::create_entry(URL::URL const& url, StringView method, HeaderLis
 
     dbgln_if(HTTP_MEMORY_CACHE_DEBUG, "\033[37m[memory]\033[0m \033[32;1mCreated cache entry for\033[0m {}", url);
     m_pending_entries.ensure(cache_key).append(move(cache_entry));
+    return true;
 }
 
 // FIXME: It would be nicer if create_entry just returned the cache and vary keys. But the call sites of create_entry and

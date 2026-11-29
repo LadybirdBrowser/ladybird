@@ -33,7 +33,7 @@ class FETCH_API NetworkBodyPump final : public RefCounted<NetworkBodyPump> {
 public:
     GC_HOLDS_NO_CELL_EDGES;
 
-    [[nodiscard]] static NonnullRefPtr<NetworkBodyPump> create(RefPtr<Infrastructure::FetchParams const>, Engine::FetchBodyDeliveryGate::NavigationHold, RefPtr<HTTP::MemoryCache>);
+    [[nodiscard]] static NonnullRefPtr<NetworkBodyPump> create(RefPtr<Infrastructure::FetchParams const>, Engine::FetchBodyDeliveryGate::NavigationHold);
 
     ~NetworkBodyPump();
 
@@ -43,8 +43,9 @@ public:
     [[nodiscard]] NonnullRefPtr<Engine::FetchByteChannel> const& channel() const { return m_channel; }
     [[nodiscard]] NonnullRefPtr<Engine::FetchBodyDeliveryGate> const& delivery_gate() const { return m_delivery_gate; }
 
-    // The pump records the body's sizes in the response once the body completes.
-    void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>);
+    // The pump records the body's sizes in the response once the body completes. The body it keeps for an HTTP cache
+    // includes the bytes that arrived before the response.
+    void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>, RefPtr<HTTP::MemoryCache> = {});
 
     void handle_network_data(Requests::ResponseData);
     void set_cached_response_body(Core::ImmutableBytes);
@@ -55,7 +56,7 @@ public:
     void handle_network_teardown(Requests::Request::TeardownReason);
 
 private:
-    NetworkBodyPump(RefPtr<Infrastructure::FetchParams const>, NonnullRefPtr<Engine::FetchByteChannel>, NonnullRefPtr<Engine::FetchBodyDeliveryGate>, RefPtr<HTTP::MemoryCache>);
+    NetworkBodyPump(RefPtr<Infrastructure::FetchParams const>, NonnullRefPtr<Engine::FetchByteChannel>, NonnullRefPtr<Engine::FetchBodyDeliveryGate>);
 
     // Drops a pending memory-cache entry that matches the response's request, for a body that will not finish arriving.
     void abandon_cache_entry(HTTP::MemoryCache::StoredResponse);
@@ -69,7 +70,8 @@ private:
 
     RefPtr<HTTP::MemoryCache> m_http_cache;
 
-    // Whole-response buffer retained only when m_http_cache is non-null, for finalize_entry().
+    // Whole-response buffer retained until the response arrives, then only when m_http_cache is non-null, for
+    // finalize_entry().
     ByteBuffer m_cache_buffer;
     Optional<Core::ImmutableBytes> m_cache_body;
     bool m_cache_body_replaces_network_buffer { false };

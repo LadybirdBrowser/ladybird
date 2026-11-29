@@ -454,6 +454,7 @@ struct RequestServerMessages : RefCounted<RequestServerMessages> {
                 started_ids.append(start.request_id());
                 started_methods.append(start.method());
                 started_headers.append(start.request_headers());
+                started_cache_modes.append(start.cache_mode());
                 messages.append(ByteString::formatted("start {} {} {}", start.request_id(), start.method(), start.url().serialize_path()));
             } else if (message_id == Messages::RequestServer::StopRequest::static_message_id()) {
                 auto const& stop = static_cast<Messages::RequestServer::StopRequest&>(*message);
@@ -482,6 +483,7 @@ struct RequestServerMessages : RefCounted<RequestServerMessages> {
     Vector<u64> started_ids;
     Vector<ByteString> started_methods;
     Vector<Vector<HTTP::Header>> started_headers;
+    Vector<HTTP::CacheMode> started_cache_modes;
 };
 
 // A RequestServer client of the agent's resource loader, whose RequestServer end of the connection the test holds: it
@@ -575,6 +577,13 @@ public:
                 return header.value;
         }
         return {};
+    }
+
+    HTTP::CacheMode request_cache_mode(u64 request_id) const
+    {
+        auto index = m_received->started_ids.find_first_index(request_id);
+        VERIFY(index.has_value());
+        return m_received->started_cache_modes[*index];
     }
 
     // The messages RequestServer has been sent so far.

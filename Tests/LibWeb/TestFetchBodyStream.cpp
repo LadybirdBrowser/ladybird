@@ -579,7 +579,7 @@ TEST_CASE(a_body_records_its_sizes_in_its_response_before_its_end_reaches_the_ag
     auto record = records.start(Web::Fetch::Engine::FetchId { 1 }, make<BodySizesRecordingEventSink>(response, recorded), Web::Fetch::Engine::NetworkActivityObservers::create());
     fetch_params->set_engine_record(*record);
 
-    auto pump = NetworkBodyPump::create(fetch_params.ptr(), FetchBodyDeliveryGate::NavigationHold::None, nullptr);
+    auto pump = NetworkBodyPump::create(fetch_params.ptr(), FetchBodyDeliveryGate::NavigationHold::None);
     pump->set_response(response);
     record->deliver_body(*pump->channel());
     VERIFY(pump->channel()->delivery_id().has_value());
