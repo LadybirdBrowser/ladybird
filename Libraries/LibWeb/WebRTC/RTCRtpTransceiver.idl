@@ -9,7 +9,7 @@ interface RTCRtpTransceiver {
     attribute RTCRtpTransceiverDirection direction;
     readonly attribute RTCRtpTransceiverDirection? currentDirection;
     [ImplementedAs=stop_method] undefined stop();
-    [FIXME] undefined setCodecPreferences(sequence<RTCRtpCodec> codecs);
+    undefined setCodecPreferences(sequence<RTCRtpCodec> codecs);
 };
 
 dictionary RTCRtpTransceiverInit {

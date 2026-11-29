@@ -8,6 +8,7 @@
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebRTC/RTCPeerConnection.h>
+#include <LibWeb/WebRTC/RTCRtpCapabilities.h>
 #include <LibWeb/WebRTC/RTCRtpReceiver.h>
 #include <LibWeb/WebRTC/RTCRtpSender.h>
 #include <LibWeb/WebRTC/RTCRtpTransceiver.h>
@@ -67,6 +68,70 @@ WebIDL::ExceptionOr<void> RTCRtpTransceiver::stop_method()
     stop_sending_and_receiving();
     // 6. Update the negotiation-needed flag for connection.
     connection.update_negotiation_needed_flag();
+    return {};
+}
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcrtptransceiver-setcodecpreferences
+WebIDL::ExceptionOr<void> RTCRtpTransceiver::set_codec_preferences(Vector<Bindings::RTCRtpCodec> codecs)
+{
+    auto tell_backend = [&] {
+        Vector<WebRTCClient::CodecPreference> preferences;
+        preferences.ensure_capacity(m_preferred_codecs.size());
+        for (auto const& codec : m_preferred_codecs) {
+            preferences.unchecked_append({
+                .mime_type = codec.mime_type.to_well_formed_utf8(),
+                .clock_rate = codec.clock_rate,
+                .channels = codec.channels,
+                .sdp_fmtp_line = codec.sdp_fmtp_line.map([](auto const& line) { return line.to_well_formed_utf8(); }),
+            });
+        }
+        if (auto* client = WebRTCAgent::the().existing_client())
+            client->async_set_codec_preferences(m_connection->pc_id(), m_sender->sender_id(), move(preferences));
+    };
+
+    // 1. Let transceiver be the RTCRtpTransceiver object this method was invoked on.
+    // 2. Let codecs be the first argument.
+    // 3. If codecs is an empty list, set transceiver.[[PreferredCodecs]] to codecs and abort these steps.
+    if (codecs.is_empty()) {
+        m_preferred_codecs = move(codecs);
+        tell_backend();
+        return {};
+    }
+    // 4. Remove any duplicate values in codecs, ensuring that the first occurrence of each value remains in place.
+    Vector<Bindings::RTCRtpCodec> unique_codecs;
+    for (auto& codec : codecs) {
+        if (!unique_codecs.contains([&](auto const& other) { return codec_dictionary_match(codec, other); }))
+            unique_codecs.append(move(codec));
+    }
+    // 5. Let kind be the transceiver's transceiver kind.
+    auto kind = m_kind == Bindings::MediaStreamTrackKind::Audio ? "audio"_utf16 : "video"_utf16;
+    // 6. Let codecCapabilities be the union of RTCRtpSender.getCapabilities(kind).codecs and
+    //    RTCRtpReceiver.getCapabilities(kind).codecs.
+    Vector<Bindings::RTCRtpCodec> codec_capabilities;
+    if (auto capabilities = capabilities_for_sending(kind.utf16_view()); capabilities.has_value())
+        codec_capabilities.extend(move(capabilities->codecs));
+    if (auto capabilities = capabilities_for_receiving(kind.utf16_view()); capabilities.has_value())
+        codec_capabilities.extend(move(capabilities->codecs));
+    // 7. For each codec in codecs,
+    for (auto const& codec : unique_codecs) {
+        // 1. If codec does not match any codec in codecCapabilities, throw InvalidModificationError.
+        if (!codec_capabilities.contains([&](auto const& capability) { return codec_dictionary_match(codec, capability); }))
+            return WebIDL::InvalidModificationError::create("Codec is not one that can be sent or received"_utf16);
+    }
+    // 8. If codecs only contains entries for RTX, RED, FEC or Comfort Noise or is an empty set, throw
+    //    InvalidModificationError. This ensures that we always have something to offer, regardless of
+    //    transceiver.direction.
+    auto carries_media = [](Bindings::RTCRtpCodec const& codec) {
+        auto mime_type = codec.mime_type.to_well_formed_utf8().to_ascii_lowercase();
+        return !mime_type.ends_with_bytes("/rtx"sv) && !mime_type.ends_with_bytes("/red"sv)
+            && !mime_type.ends_with_bytes("/ulpfec"sv) && !mime_type.ends_with_bytes("/flexfec-03"sv)
+            && !mime_type.ends_with_bytes("/cn"sv);
+    };
+    if (!unique_codecs.contains(carries_media))
+        return WebIDL::InvalidModificationError::create("Codec preferences leave nothing to send or receive media with"_utf16);
+    // 9. Set transceiver.[[PreferredCodecs]] to codecs.
+    m_preferred_codecs = move(unique_codecs);
+    tell_backend();
     return {};
 }
 
