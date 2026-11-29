@@ -94,7 +94,7 @@ pub struct CachedWheelHitTestTarget {
     pub paint_order_index: u32,
 }
 
-pub struct CachedMainThreadWheelEventTarget {
+pub struct CachedWheelEventRegion {
     pub context: ContextRef,
     pub rect: FloatRect,
     pub viewport_rect: Option<FloatRect>,
@@ -102,12 +102,6 @@ pub struct CachedMainThreadWheelEventTarget {
 
 pub struct CachedNestedContextWheelRegion {
     pub region: NestedContextWheelRegion,
-    pub viewport_rect: Option<FloatRect>,
-}
-
-pub struct CachedBlockingWheelEventTarget {
-    pub context: ContextRef,
-    pub rect: FloatRect,
     pub viewport_rect: Option<FloatRect>,
 }
 
@@ -122,9 +116,9 @@ pub enum ScrollChaining {
 pub struct AsyncScrollTree {
     state: AsyncScrollingState,
     cached_wheel_hit_test_targets: Vec<CachedWheelHitTestTarget>,
-    cached_main_thread_wheel_event_targets: Vec<CachedMainThreadWheelEventTarget>,
+    cached_main_thread_wheel_event_targets: Vec<CachedWheelEventRegion>,
     cached_nested_context_wheel_regions: Vec<CachedNestedContextWheelRegion>,
-    cached_blocking_wheel_event_targets: Vec<CachedBlockingWheelEventTarget>,
+    cached_blocking_wheel_event_targets: Vec<CachedWheelEventRegion>,
     visual_context_tree_structural_epoch: Option<u64>,
     cached_viewport_rects_are_stale: bool,
 }
@@ -375,12 +369,7 @@ impl AsyncScrollTree {
         None
     }
 
-    fn scroll_offset_of_node_moved_by_delta(
-        node: &AsyncScrollNode,
-        delta: FloatPoint,
-        scroll_state_snapshot: &ScrollStateSnapshot,
-    ) -> FloatPoint {
-        let old_scroll_offset = Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot);
+    fn scroll_offset_of_node_moved_by_delta(node: &AsyncScrollNode, from: FloatPoint, delta: FloatPoint) -> FloatPoint {
         let wheel_scrollable_delta = FloatPoint {
             x: if node.can_be_wheel_scrolled_horizontally {
                 delta.x
@@ -393,7 +382,7 @@ impl AsyncScrollTree {
                 0.0
             },
         };
-        Self::clamp_scroll_offset_to_node(node, old_scroll_offset + wheel_scrollable_delta)
+        Self::clamp_scroll_offset_to_node(node, from + wheel_scrollable_delta)
     }
 
     // The scroller a delta moves, of the given one and those it passes the delta on to, and where it moves it.
@@ -413,8 +402,9 @@ impl AsyncScrollTree {
             let Some(node) = self.scroll_node_for_index(scroll_node_index) else {
                 break;
             };
-            let destination = Self::scroll_offset_of_node_moved_by_delta(node, delta, scroll_state_snapshot);
-            if destination != Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot) {
+            let scroll_offset = Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot);
+            let destination = Self::scroll_offset_of_node_moved_by_delta(node, scroll_offset, delta);
+            if destination != scroll_offset {
                 return Some((scroll_node_index, destination));
             }
             if scroll_chaining == ScrollChaining::None {
@@ -444,19 +434,7 @@ impl AsyncScrollTree {
             let node = self.scroll_node_for_index(scroll_node_index)?;
             let start_offset = in_flight_destination_for(node.stable_node_id)
                 .unwrap_or(Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot));
-            let wheel_scrollable_delta = FloatPoint {
-                x: if node.can_be_wheel_scrolled_horizontally {
-                    delta.x
-                } else {
-                    0.0
-                },
-                y: if node.can_be_wheel_scrolled_vertically {
-                    delta.y
-                } else {
-                    0.0
-                },
-            };
-            let destination_offset = Self::clamp_scroll_offset_to_node(node, start_offset + wheel_scrollable_delta);
+            let destination_offset = Self::scroll_offset_of_node_moved_by_delta(node, start_offset, delta);
             if destination_offset != start_offset {
                 return Some(WheelScrollTarget {
                     stable_node_id: node.stable_node_id,
@@ -535,7 +513,7 @@ impl AsyncScrollTree {
                 continue;
             }
             self.cached_main_thread_wheel_event_targets
-                .push(CachedMainThreadWheelEventTarget {
+                .push(CachedWheelEventRegion {
                     context: region.context,
                     rect: region.rect,
                     viewport_rect: viewport_rect_for_context(region.context, region.rect),
@@ -555,16 +533,15 @@ impl AsyncScrollTree {
         }
         for region in &self.state.blocking_wheel_event_regions {
             // Keep invalid blockers so hit testing fails closed when their extent cannot be determined.
-            self.cached_blocking_wheel_event_targets
-                .push(CachedBlockingWheelEventTarget {
-                    context: region.context,
-                    rect: region.rect,
-                    viewport_rect: if context_is_valid(region.context) {
-                        viewport_rect_for_context(region.context, region.rect)
-                    } else {
-                        None
-                    },
-                });
+            self.cached_blocking_wheel_event_targets.push(CachedWheelEventRegion {
+                context: region.context,
+                rect: region.rect,
+                viewport_rect: if context_is_valid(region.context) {
+                    viewport_rect_for_context(region.context, region.rect)
+                } else {
+                    None
+                },
+            });
         }
     }
 }
@@ -595,10 +572,8 @@ impl AsyncScrollTree {
         scroll_node_index: SpatialNodeIndex,
         scroll_state_snapshot: &ScrollStateSnapshot,
     ) -> Option<FloatPoint> {
-        if let Some(node) = self.scroll_node_for_index(scroll_node_index) {
-            return Some(Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot));
-        }
-        None
+        self.scroll_node_for_index(scroll_node_index)
+            .map(|node| Self::scroll_offset_for_scroll_node(node, scroll_state_snapshot))
     }
 
     pub fn css_pixels_from_device_offset(&self, device_offset: FloatPoint) -> CssPixelPoint {
@@ -633,19 +608,16 @@ impl AsyncScrollTree {
     }
 
     pub fn viewport_scroll_node_index(&self) -> Option<SpatialNodeIndex> {
-        for node in &self.state.scroll_nodes {
-            if node.is_viewport {
-                return Some(node.scroll_node_index);
-            }
-        }
-        None
+        self.state
+            .scroll_nodes
+            .iter()
+            .find(|node| node.is_viewport)
+            .map(|node| node.scroll_node_index)
     }
 
     pub fn scroll_node_index_for_stable_id(&self, stable_node_id: AsyncScrollNodeStableID) -> Option<SpatialNodeIndex> {
-        if let Some(node) = self.scroll_node_for_stable_id(stable_node_id) {
-            return Some(node.scroll_node_index);
-        }
-        None
+        self.scroll_node_for_stable_id(stable_node_id)
+            .map(|node| node.scroll_node_index)
     }
 
     pub fn blocks_wheel_event_at_position(

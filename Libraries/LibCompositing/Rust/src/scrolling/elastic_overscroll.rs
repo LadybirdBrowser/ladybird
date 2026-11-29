@@ -89,17 +89,10 @@ impl ElasticOverscroll {
         if let Some(rebound) = self.rebound.take() {
             self.held_stretch = rebound.current_stretch;
         }
-        let mut held_stretch_x = self.held_stretch.x;
-        let mut held_stretch_y = self.held_stretch.y;
-        let delta_left_to_scroll_with = FloatPoint {
-            x: relax_axis_by(&mut held_stretch_x, delta.x),
-            y: relax_axis_by(&mut held_stretch_y, delta.y),
-        };
-        self.held_stretch = FloatPoint {
-            x: held_stretch_x,
-            y: held_stretch_y,
-        };
-        delta_left_to_scroll_with
+        FloatPoint {
+            x: relax_axis_by(&mut self.held_stretch.x, delta.x),
+            y: relax_axis_by(&mut self.held_stretch.y, delta.y),
+        }
     }
 
     /// The fingers moved by `overscroll_delta` further past an edge the scroller is already at.

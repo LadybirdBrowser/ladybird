@@ -67,12 +67,10 @@ impl ElasticOverscrollController {
     }
 
     pub fn stretch_of(&self, stable_node_id: AsyncScrollNodeStableID) -> FloatPoint {
-        for active in &self.active_overscrolls {
-            if active.stable_node_id == stable_node_id {
-                return active.overscroll.stretch();
-            }
-        }
-        FloatPoint::default()
+        self.active_overscrolls
+            .iter()
+            .find(|active| active.stable_node_id == stable_node_id)
+            .map_or_else(FloatPoint::default, |active| active.overscroll.stretch())
     }
 
     // Uses the part of a finger step that points back to the scroll range to relax the stretch of the scroller, and

@@ -152,12 +152,7 @@ struct StagedOffset {
 impl Encode for ScrollStateSnapshot {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         let device_offsets = self.device_offsets();
-        let mut non_zero_offset_count = 0u64;
-        for offset in device_offsets {
-            if !offset.is_zero() {
-                non_zero_offset_count += 1;
-            }
-        }
+        let non_zero_offset_count = device_offsets.iter().filter(|offset| !offset.is_zero()).count() as u64;
         encoder.encode(&non_zero_offset_count)?;
         for (index, offset) in device_offsets.iter().enumerate() {
             if offset.is_zero() {
