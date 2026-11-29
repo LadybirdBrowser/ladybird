@@ -271,6 +271,8 @@ fn this_element<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> 
 }
 
 /// The getter of the reflected attribute of the number.
+/// NB: It is inlined into the native function that calls it, which is its only caller.
+#[inline(always)]
 pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let element = this_element::<NUMBER>(vm, SecurityCheckType::Getter)?;
     let element = element.cell();
@@ -382,6 +384,8 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
 const MAXIMUM_UNSIGNED_LONG: u32 = 2_147_483_647;
 
 /// The setter of the reflected attribute of the number.
+/// NB: It is inlined into the native function that calls it, which is its only caller.
+#[inline(always)]
 pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let value = vm.argument(0);
     let element = this_element::<NUMBER>(vm, SecurityCheckType::Setter)?;
