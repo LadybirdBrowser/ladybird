@@ -49,6 +49,7 @@ SUPPORTED_TYPE_EXTENDED_ATTRIBUTES = {
     "AllowResizable",
     "Clamp",
     "EnforceRange",
+    "FlyString",
     "LegacyNullToEmptyString",
 }
 
@@ -550,6 +551,12 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
                 raise UnsupportedByRustBindings(f"{what} has a record with keys of the type {key_type}")
             return f"Vec<({rust_type(key_type, context, what)}, {rust_type(value_type, context, what)})>"
         raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the Rust bindings do not convert yet")
+    if "FlyString" in idl_type.extended_attributes:
+        # NB: A [FlyString] string that the implementation returns converts through the VM's cache of JS strings for
+        #     interned strings, as in the C++ bindings.
+        if name != "DOMString" or not is_result:
+            raise UnsupportedByRustBindings(f"{what} is [FlyString], which only a DOMString result may be")
+        return "Utf16FlyString"
     if name in PLAIN_DATA_TYPES:
         return PLAIN_DATA_TYPES[name]
     if name == "any":

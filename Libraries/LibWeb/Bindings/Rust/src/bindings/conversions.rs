@@ -12,7 +12,7 @@ use core::ops::Range;
 use core::ptr::NonNull;
 use std::borrow::Cow;
 
-use ak::{Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
+use ak::{Utf16FlyString, Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataView, ErrorKind, ErrorType, FunctionObject, Gc,
     IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Trace, TypedArrayBase,
@@ -1292,6 +1292,16 @@ impl ToJs for Gc<FunctionObject> {
 impl ToJs for Utf16String {
     fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
         Ok(Value::from_string(PrimitiveString::create(cx.vm(), self)))
+    }
+}
+
+/// An interned string, converted through the VM's cache of JS strings for interned strings.
+impl ToJs for Utf16FlyString {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        Ok(Value::from_string(PrimitiveString::create_from_fly_string(
+            cx.vm(),
+            &self,
+        )))
     }
 }
 
