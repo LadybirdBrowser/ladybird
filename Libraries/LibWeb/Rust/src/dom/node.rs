@@ -30,6 +30,9 @@ use crate::stage::MainThread;
 /// This library's copy of LibGC's heap region base, which compressed cell pointers are offsets from. LibGC fills it in
 /// through the GC::HeapRegionBaseCopyRegistration that Node.cpp makes of it, before any cell exists, and never changes
 /// it after that.
+///
+/// NB: The copy has no C name, as the inlined decodes of the crates that call this one read it as well. C++ finds it
+///     with rust_dom_heap_region_base_copy(), see node_interface.rs.
 #[repr(transparent)]
 struct HeapRegionBaseCopy(UnsafeCell<usize>);
 
@@ -39,8 +42,12 @@ unsafe impl Sync for HeapRegionBaseCopy {}
 
 // OPTIMIZATION: A copy of the base in this library, which a decode reads with one PC-relative load instead of a load of
 //               js_heap_region_base's address from the GOT first.
-#[unsafe(export_name = "rust_dom_heap_region_base")]
 static HEAP_REGION_BASE: HeapRegionBaseCopy = HeapRegionBaseCopy(UnsafeCell::new(0));
+
+/// The address of this library's copy of the heap region base, which LibGC fills in.
+pub(super) fn heap_region_base_copy() -> *mut usize {
+    HEAP_REGION_BASE.0.get()
+}
 
 #[inline(always)]
 pub(super) fn heap_region_base() -> usize {

@@ -22,10 +22,10 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{
-    Attribute, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize,
-    FunctionObject, Gc, HostObject, JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey,
-    RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm, get_function_realm,
-    host_class_of, host_data_of, is_host_instance_of,
+    Attribute, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass, EmbedderValue,
+    ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject, JS_HOST_OBJECT_WRAPPABLE_OFFSET,
+    JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer,
+    Realm, ThrowCompletionOr, Trace, Value, Vm, get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
@@ -693,6 +693,43 @@ pub(crate) fn define_attribute(
         &PropertyKey::from_utf8(name),
         getter,
         setter,
+        PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
+    );
+}
+
+/// Defines a regular attribute that is read only and [DirectGetter] on the interface prototype object of a node
+/// interface: the engine follows the compressed pointer to a node at `node_member_offset` in the node that the wrapper
+/// wraps, and returns that node's wrapper in the main world, calling the getter only where either is missing, as
+/// LibWeb's C++ bindings define such an attribute.
+pub(crate) fn define_direct_getter_attribute(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    prototype: Gc<Object>,
+    name: &str,
+    getter: RawNativeFunctionPointer,
+    node_member_offset: usize,
+) {
+    let property_key = PropertyKey::from_utf8(name);
+    let getter = DirectGetterFunction::create(
+        vm,
+        realm,
+        getter,
+        0,
+        &property_key,
+        DirectGetterConfiguration {
+            wrapper_implementation_offset: JS_HOST_OBJECT_WRAPPABLE_OFFSET,
+            implementation_value_offset: node_member_offset,
+            main_world_wrapper_offset: libweb_rust::dom::bindings::MAIN_WORLD_WRAPPER_OFFSET,
+            weak_impl_value_offset: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET,
+            implementation_value_is_compressed: true,
+        },
+        Some("get"),
+    );
+    prototype.define_direct_accessor(
+        vm,
+        &property_key,
+        Some(getter.upcast()),
+        None,
         PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
 }

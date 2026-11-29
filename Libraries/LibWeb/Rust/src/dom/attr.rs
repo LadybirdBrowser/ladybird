@@ -61,6 +61,10 @@ pub struct AttrCore {
 }
 
 impl AttrCore {
+    /// The offset of the compressed pointer to the attribute's element in the core, which the engine follows itself
+    /// for the direct getter of Attr.ownerElement.
+    pub(super) const OWNER_ELEMENT_OFFSET: usize = offset_of!(AttrCore, owner_element);
+
     /// The core of a new Attr node named `name`, with the value `value` and the element `owner_element`, whose
     /// references pass to it.
     #[inline(always)]

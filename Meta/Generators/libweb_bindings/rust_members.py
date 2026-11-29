@@ -39,6 +39,7 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "AttributeCallbackName",
     "CachedAccessor",
     "CEReactions",
+    "DirectGetter",
     "Experimental",
     "Exposed",
     "FIXME",

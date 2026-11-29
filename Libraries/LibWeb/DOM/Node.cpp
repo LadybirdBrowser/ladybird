@@ -124,8 +124,7 @@ static_assert(sizeof(Node) == 96);
 
 // NB: libweb_rust follows the compressed node pointers of the cores with a copy of the heap region base of its own,
 //     which LibGC fills in before any node exists. See Rust/src/dom/node.rs.
-extern "C" FlatPtr rust_dom_heap_region_base;
-static GC::HeapRegionBaseCopyRegistration s_rust_dom_heap_region_base_registration { rust_dom_heap_region_base };
+static GC::HeapRegionBaseCopyRegistration s_rust_dom_heap_region_base_registration { *reinterpret_cast<FlatPtr*>(RustFFI::rust_dom_heap_region_base_copy()) };
 
 static bool final_direct_list_item_does_not_renumber_existing_content(Element const& list_item)
 {
