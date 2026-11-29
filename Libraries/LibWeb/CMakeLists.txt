@@ -430,7 +430,6 @@ set(SOURCES
     HTML/HTMLFrameSetElement.cpp
     HTML/HTMLHeadElement.cpp
     HTML/HTMLHeadingElement.cpp
-    HTML/HTMLHRElement.cpp
     HTML/HTMLHtmlElement.cpp
     HTML/HTMLHyperlinkElementUtils.cpp
     HTML/HTMLIFrameElement.cpp
@@ -458,10 +457,8 @@ set(SOURCES
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLOrSVGScriptElement.cpp
     HTML/HTMLOutputElement.cpp
-    HTML/HTMLParagraphElement.cpp
     HTML/HTMLParamElement.cpp
     HTML/HTMLPictureElement.cpp
-    HTML/HTMLPreElement.cpp
     HTML/HTMLProgressElement.cpp
     HTML/HTMLQuoteElement.cpp
     HTML/HTMLScriptElement.cpp
@@ -472,7 +469,6 @@ set(SOURCES
     HTML/HTMLSpanElement.cpp
     HTML/HTMLStyleElement.cpp
     HTML/HTMLSummaryElement.cpp
-    HTML/HTMLTableCaptionElement.cpp
     HTML/HTMLTableCellElement.cpp
     HTML/HTMLTableColElement.cpp
     HTML/HTMLTableElement.cpp
@@ -483,7 +479,6 @@ set(SOURCES
     HTML/HTMLTimeElement.cpp
     HTML/HTMLTitleElement.cpp
     HTML/HTMLTrackElement.cpp
-    HTML/HTMLUListElement.cpp
     HTML/HTMLVideoElement.cpp
     HTML/HyperlinkElementUtils.cpp
     HTML/ImageBitmap.cpp

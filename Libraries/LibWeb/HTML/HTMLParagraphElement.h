@@ -16,14 +16,14 @@ class HTMLParagraphElement final : public HTMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
     // https://www.w3.org/TR/html-aria/#el-p
     virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::paragraph; }
 
 private:
-    explicit HTMLParagraphElement(DOM::VtableProbe);
+    explicit HTMLParagraphElement(DOM::VtableProbe probe)
+        : HTMLElement(probe)
+    {
+    }
     virtual ~HTMLParagraphElement() override = default;
 };
 

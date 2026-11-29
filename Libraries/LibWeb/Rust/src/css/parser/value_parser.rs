@@ -6640,6 +6640,58 @@ pub(crate) enum FontDescriptorKind {
     UnicodeRangeList,
 }
 
+/// Parses `source` as a value of the property `property_id`.
+pub(crate) fn parse_css_value_from_source(
+    context: &ParseContext,
+    property_id: u16,
+    source: TokenizerInput<'_>,
+) -> ParseOutcome {
+    let mut source_utf16 = Vec::with_capacity(source.len());
+    source.append_to(&mut source_utf16);
+    match component_values_from_source(source) {
+        Ok(values) => {
+            if property_id == property_id::CUSTOM || contains_arbitrary_substitution_function(&values) {
+                match consume_a_list_of_component_values(tokenize_for_parser(source_utf16.as_slice())) {
+                    Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, &source_utf16),
+                    Err(()) => ParseOutcome::NotHandled,
+                }
+            } else {
+                parse_css_value_after_substitution_scan(context, property_id, &values, &[], Default::default())
+            }
+        }
+        Err(()) => ParseOutcome::NotHandled,
+    }
+}
+
+/// Parses an attribute value as a value of the property `property_id`, as C++'s parse_css_value() does with the parsing
+/// params of a document, which is in quirks mode or not.
+pub(crate) fn parse_attribute_as_css_value(
+    in_quirks_mode: bool,
+    property_id: u16,
+    source: &[u16],
+) -> Option<StyleValueArc> {
+    if source.is_empty() {
+        return None;
+    }
+    let value_contexts = [FfiValueParsingContext {
+        kind: FfiValueParsingContextKind::Property,
+        value: property_id,
+        secondary_value: 0,
+        name: FfiUtf16View::default(),
+    }];
+    let random_function_index = RandomFunctionIndex::new(0);
+    let context = ParseContext {
+        in_quirks_mode,
+        value_contexts: ak::Span::new(&value_contexts),
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    match parse_css_value_from_source(&context, property_id, TokenizerInput::Utf16(source)) {
+        ParseOutcome::Parsed(value) => Some(value),
+        ParseOutcome::Invalid | ParseOutcome::NotHandled => None,
+    }
+}
+
 /// Tries the Rust value parser and returns a strong StyleValueData reference
 /// on success. A null return is disambiguated by `out_status`.
 ///
@@ -6659,22 +6711,7 @@ pub unsafe extern "C" fn rust_parse_css_value(
         *out_status = FfiParseStatus::NotHandled;
         return std::ptr::null();
     };
-    let mut source_utf16 = Vec::with_capacity(source.len());
-    source.append_to(&mut source_utf16);
-    let outcome = match component_values_from_source(source) {
-        Ok(values) => {
-            if property_id == property_id::CUSTOM || contains_arbitrary_substitution_function(&values) {
-                match consume_a_list_of_component_values(tokenize_for_parser(source_utf16.as_slice())) {
-                    Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, &source_utf16),
-                    Err(()) => ParseOutcome::NotHandled,
-                }
-            } else {
-                parse_css_value_after_substitution_scan(context, property_id, &values, &[], Default::default())
-            }
-        }
-        Err(()) => ParseOutcome::NotHandled,
-    };
-    let (status, value) = match outcome {
+    let (status, value) = match parse_css_value_from_source(context, property_id, source) {
         ParseOutcome::Parsed(value) => (FfiParseStatus::Parsed, StyleValueArc::into_raw(value).cast()),
         ParseOutcome::Invalid => (FfiParseStatus::Invalid, std::ptr::null()),
         ParseOutcome::NotHandled => (FfiParseStatus::NotHandled, std::ptr::null()),

@@ -20,11 +20,11 @@ public:
     virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::list; }
 
 private:
-    explicit HTMLUListElement(DOM::VtableProbe);
+    explicit HTMLUListElement(DOM::VtableProbe probe)
+        : HTMLElement(probe)
+    {
+    }
     virtual ~HTMLUListElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }
