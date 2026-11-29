@@ -290,7 +290,7 @@ static void network_auth_required(ObservedRequestSource const& source, Fetch::En
 static void network_response_completed(ObservedRequestSource const& source, Fetch::Engine::Event::ObservedRequest const& request, Fetch::Engine::Event::ObservedResponse const& response, FetchTimingInfo const& timing_info)
 {
     auto state = source.network_request();
-    if (!state || state->completed.contains(request.redirect_count) || state->transferred.contains(request.redirect_count))
+    if (!state || state->completed.contains(request.redirect_count))
         return;
     auto navigable = navigable_of(*state);
     if (!navigable)
@@ -314,7 +314,7 @@ static void network_fetch_error(ObservedRequestSource const& source, Fetch::Engi
     //    before request sent steps with request.
     network_before_request_sent(source, request, timing_info);
     auto state = source.network_request();
-    bool is_first_terminal = state && !state->completed.contains(request.redirect_count) && !state->transferred.contains(request.redirect_count);
+    bool is_first_terminal = state && !state->completed.contains(request.redirect_count);
     if (is_first_terminal)
         state->completed.set(request.redirect_count);
     // NB: An error fails the fetch if the session blocks it.
@@ -454,28 +454,6 @@ WebDriver::Response continue_network_request(StringView method, JsonObject const
     if (result.is_error())
         return result.release_error();
     return result.release_value();
-}
-
-Optional<JsonObject> network_response_for_navigation(Request const& request, FetchTimingInfo const& timing_info,
-    Response const& response)
-{
-    if (!g_network_events_enabled)
-        return {};
-    auto const& observation = request.network_observation();
-    auto state = observation ? static_cast<NetworkRequest*>(observation->observer_state().ptr()) : nullptr;
-    if (!state || state->completed.contains(request.redirect_count()))
-        return {};
-    auto navigable = navigable_of(*state);
-    if (!navigable)
-        return {};
-    state->transferred.set(request.redirect_count());
-    JsonObject result;
-    result.set("parameters"sv, process_a_network_event(*navigable, *state, Fetch::Fetching::observed_request(request, timing_info), timing_info, timing_info.end_time()));
-    result.set("response"sv, get_the_response_data(Fetch::Fetching::observed_response(response), timing_info));
-    result.set("postRedirectStartTime"sv, timing_info.post_redirect_start_time());
-    auto const& client = request.client_snapshot();
-    result.set("timeOrigin"sv, client ? JsonValue(client->time_origin) : JsonValue {});
-    return result;
 }
 
 void network_navigation_response_finished(HTML::Navigable const& navigable, JsonObject const& metadata, Response const& response, FetchTimingInfo const* timing_info, Optional<StringView> error)

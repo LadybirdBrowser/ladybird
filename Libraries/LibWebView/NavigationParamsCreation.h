@@ -50,9 +50,8 @@ public:
         Function<void(Utf16String const& navigation_id)> clear_container_pending_resource_timing_start_time;
     };
 
-    // A navigation to a URL whose scheme is a fetch scheme that is not a srcdoc navigation, of a top-level traversable
-    // or of a child navigable whose container the UI process knows of.
-    static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
+    // A navigation to a URL whose scheme is a fetch scheme that is not a srcdoc navigation.
+    static bool runs_in_the_ui_process(Web::HTML::NavigationPopulationRequest const&);
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
     // names one.

@@ -29,18 +29,15 @@
 
 namespace WebView {
 
-bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& request)
+bool NavigationParamsCreation::runs_in_the_ui_process(Web::HTML::NavigationPopulationRequest const& request)
 {
-    auto const& document_state = request.history_entry.document_state;
-    auto const& hosted_state = navigable.hosted_state();
-    return (navigable.is_top_level_traversable() || (navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value()))
-        && !document_state.resource.has<Utf16String>()
+    return !request.history_entry.document_state.resource.has<Utf16String>()
         && Web::Fetch::Infrastructure::is_fetch_scheme(request.history_entry.url.scheme());
 }
 
 NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
-    VERIFY(runs_in_the_ui_process(navigable, request));
+    VERIFY(runs_in_the_ui_process(request));
     auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(other_process_steps), move(network_loader), move(completion_steps)));
 
     // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.

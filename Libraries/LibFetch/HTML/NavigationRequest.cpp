@@ -203,8 +203,6 @@ NonnullRefPtr<Fetch::Infrastructure::Request> create_a_navigation_request(
         //         to, rather than that of the source document, which isn't the container document when, e.g., the
         //         navigable's own document navigates it. See https://github.com/w3c/webappsec-csp/issues/624.
         request->set_child_navigable_navigation(Fetch::Infrastructure::Request::ChildNavigableNavigation {
-            .navigable_id = navigable.id,
-            .navigation_id = navigation_id,
             .container_document_csp_list = container->container_document_csp_list,
         });
     }

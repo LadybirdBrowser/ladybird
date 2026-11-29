@@ -1448,7 +1448,7 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
 
     // NB: The UI process fetches a POST resource only when the job may send it again.
     auto const& document_state = loader->request().history_entry.document_state;
-    if (NavigationParamsCreation::runs_in_the_ui_process(navigable, loader->request()) && (allow_POST || !document_state.resource.has<Web::HTML::POSTResource>())) {
+    if (NavigationParamsCreation::runs_in_the_ui_process(loader->request()) && (allow_POST || !document_state.resource.has<Web::HTML::POSTResource>())) {
         auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source, [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
             did_create_history_navigation_params(operation_id, navigable_id, move(result));
         });
