@@ -400,7 +400,7 @@ bool WebContentPage::continue_navigation_population_in_selected_process(Web::HTM
 
     navigation->loader()->create_the_permissions_policy(*navigable);
     navigation->loader()->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
-    if (handle_navigation_response_as_a_download(*navigable, *navigation->loader()))
+    if (handle_navigation_response_as_a_download(*navigation->loader()))
         return false;
 
     NonnullRefPtr history_entry = *navigation->history_entry;
@@ -3412,7 +3412,7 @@ void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navi
     auto loader = move(creating->loader);
     ongoing_navigation->state = CanonicalNavigation::AcquiringResponseBody { move(loader) };
     NonnullRefPtr acquiring_loader = *ongoing_navigation->loader();
-    acquiring_loader->did_finish_navigation_params_creation(move(result));
+    acquiring_loader->did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(*navigable));
     MUST(ongoing_navigation->history_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(acquiring_loader->request().history_entry, 0)));
     ongoing_navigation->url = ongoing_navigation->history_entry->url;
 
@@ -3589,7 +3589,7 @@ Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentPag
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // NB: The UI process handles a response that RequestServer holds the body of, whose headers say it is an attachment,
 //     and the document it would create is never created.
-bool WebContentPage::handle_navigation_response_as_a_download(CanonicalNavigable const& navigable, NavigationLoader& loader)
+bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& loader)
 {
     auto const* navigation_params = loader.result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (!navigation_params || !navigation_params->response.body.has<Web::HTML::NavigationResponseBodyHandle>())
@@ -3606,10 +3606,9 @@ bool WebContentPage::handle_navigation_response_as_a_download(CanonicalNavigable
 
     auto response_url = response.url_list.is_empty() ? loader.request().history_entry.url : response.url_list.last();
     auto* bidi = WebDriverBiDi::the();
-    auto network_response = response.webdriver_bidi_network_response.is_object() ? Optional<JsonObject> { response.webdriver_bidi_network_response.as_object() } : Optional<JsonObject> {};
-    auto report_download_finished = [weak_bidi = bidi ? bidi->make_weak_ptr() : WeakPtr<WebDriverBiDi> {}, context = WebDriverBiDi::navigable_id(navigable), network_response](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
-        if (weak_bidi && network_response.has_value())
-            weak_bidi->navigation_response_finished(context, *network_response, decoded_size, timing, error);
+    auto report_download_finished = [weak_bidi = bidi ? bidi->make_weak_ptr() : WeakPtr<WebDriverBiDi> {}, response_end = loader.take_webdriver_bidi_response_end()](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
+        if (weak_bidi && response_end.has_value())
+            weak_bidi->navigation_response_finished(response_end->context, response_end->network_response, decoded_size, timing, error);
     };
 
     //       1. Let sourceAllowsDownloading be sourceSnapshotParams's allows downloading.

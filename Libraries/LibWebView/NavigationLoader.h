@@ -9,10 +9,12 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Error.h>
 #include <AK/Function.h>
+#include <AK/JsonObject.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/String.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/WeakPtr.h>
@@ -73,7 +75,9 @@ public:
     Optional<ResponseDocument> response_document() const;
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
 
-    void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult);
+    // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
+    // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
+    void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult, Optional<String> webdriver_bidi_context);
     // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
     // until a host adopts it. The client stays connected while the loader holds the body.
     [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext);
@@ -85,6 +89,12 @@ public:
     };
     Optional<ResponseBodyForDownload> response_body_for_a_download() const;
     HTTP::Cookie::SameSiteContext same_site_context() const { return m_same_site_context; }
+    // The end of the response's WebDriver BiDi events, which the caller takes over reporting.
+    struct WebDriverBiDiResponseEnd {
+        String context;
+        JsonObject network_response;
+    };
+    Optional<WebDriverBiDiResponseEnd> take_webdriver_bidi_response_end();
     // The download adopted the response body, which the loader no longer stops.
     void did_hand_response_body_to_a_download();
     void create_the_permissions_policy(CanonicalNavigable const&);
@@ -117,9 +127,11 @@ private:
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter();
     void release_response_body();
+    void report_webdriver_bidi_response_end(StringView error);
 
     Web::HTML::NavigationPopulationRequest m_request;
     Optional<Web::HTML::NavigationPopulationResult> m_result;
+    Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;
     RefPtr<NavigationRequestServerClient> m_response_body_client;
     RefPtr<RequestServerInstance> m_response_body_request_server;

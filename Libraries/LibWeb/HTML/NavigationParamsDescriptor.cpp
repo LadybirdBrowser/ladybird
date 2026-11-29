@@ -105,6 +105,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
         auto report_network_activity = devtools_navigation_response_reporter(navigable, handle.devtools_request_id);
         auto body_view = Fetch::Fetching::adopt_navigation_response_body(realm, response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled, report_network_activity);
         if (!body_view) {
+            on_network_settled->function()("Unable to adopt transferred navigation response body"sv);
             if (report_network_activity)
                 report_network_activity->function()(Fetch::Engine::Event::TransportActivity::RequestFinished { .total_size = 0, .timing_info = {}, .network_error = Requests::NetworkError::Unknown });
             return Error::from_string_literal("Unable to adopt transferred navigation response body");
