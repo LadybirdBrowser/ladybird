@@ -70,6 +70,11 @@ impl EventTargetDataField {
 /// Whether the target is no node, and its class overrides get_parent(), which only then can answer anything but null.
 /// https://dom.spec.whatwg.org/#get-the-parent
 pub const EVENT_TARGET_HAS_GET_THE_PARENT: u8 = 1 << 0;
+/// Whether the target is a Window object.
+pub const EVENT_TARGET_IS_WINDOW: u8 = 1 << 1;
+/// Whether the target's class overrides event_listener_list_changed(), which C++ runs as a listener is added to the
+/// target's event listener list or removed from it.
+pub const EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS: u8 = 1 << 2;
 
 /// The state of an event target that dispatch reads, which C++ embeds in DOM::EventTarget as its only storage of it.
 ///

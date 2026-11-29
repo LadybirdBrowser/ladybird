@@ -27,7 +27,11 @@ public:
     static GC::Ref<RustEventTarget> create();
 
     void set_owner(InterfaceName, RustInterfaceCell&, GetTheParent);
-    void set_event_listener_list_changed_steps(EventListenerListChanged steps) { m_event_listener_list_changed = steps; }
+    void set_event_listener_list_changed_steps(EventListenerListChanged steps)
+    {
+        m_event_listener_list_changed = steps;
+        set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS);
+    }
 
 private:
     RustEventTarget() = default;

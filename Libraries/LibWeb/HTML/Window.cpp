@@ -341,6 +341,7 @@ GC::Ref<Window> Window::create()
 Window::Window()
     : DOM::EventTarget()
 {
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WINDOW);
     all_windows().set(*this);
 }
 

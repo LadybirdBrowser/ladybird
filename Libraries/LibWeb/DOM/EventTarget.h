@@ -69,8 +69,9 @@ public:
     using ClonedEventListeners = GC::RootVector<GC::Ref<DOMEventListener>, 4>;
     ClonedEventListeners event_listener_list_matching(Utf16FlyString const& type) const;
 
-    // The steps that follow from removing listener from the event listener list, see remove_an_event_listener().
-    void run_event_listener_removal_steps(DOMEventListener const& listener);
+    // The steps that follow from adding listener to the event listener list, if added, or from removing it, which
+    // libweb_rust runs only where there are any (see Rust/src/dom/event_listeners.rs).
+    void run_event_listener_list_changed_steps(DOMEventListener const& listener, bool added);
 
     virtual bool has_activation_behavior() const;
     virtual void activation_behavior(Event const&);
@@ -100,6 +101,8 @@ protected:
     void set_event_target_core_flag(u8 flag) { m_event_target_core.flags |= flag; }
 
     void element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value);
+    // NB: A class that overrides this sets EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS, without which libweb_rust
+    //     does not run it.
     virtual void event_listener_list_changed() { }
 
     virtual void visit_edges(Cell::Visitor&) override;

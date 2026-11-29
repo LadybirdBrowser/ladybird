@@ -159,9 +159,9 @@ struct RustEventHooks {
         DOM::run_listener(*event, *listener, invocation_target_in_shadow_tree, *legacy_output_did_listeners_throw);
     }
 
-    static void run_event_listener_removal_steps(EventTarget* target, DOMEventListener* listener)
+    static void event_listener_list_changed(EventTarget* target, DOMEventListener* listener, bool added)
     {
-        target->run_event_listener_removal_steps(*listener);
+        target->run_event_listener_list_changed_steps(*listener, added);
     }
 
     static void set_event_type(Event* event, size_t type)
@@ -237,7 +237,7 @@ struct RustEventHooks {
 
 static constexpr RustFFI::EventHooks s_rust_event_hooks {
     .run_listener = RustEventHooks::run_listener,
-    .run_event_listener_removal_steps = RustEventHooks::run_event_listener_removal_steps,
+    .event_listener_list_changed = RustEventHooks::event_listener_list_changed,
     .set_event_type = RustEventHooks::set_event_type,
     .get_the_parent = RustEventHooks::get_the_parent,
     .has_activation_behavior = RustEventHooks::has_activation_behavior,
