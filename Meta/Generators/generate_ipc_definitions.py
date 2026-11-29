@@ -263,6 +263,9 @@ class Declaration:
         # The enum's values are bits, and any combination of them goes, as the number it is.
         return "Flags" in self.attributes
 
+    def is_equatable(self) -> bool:
+        return "Equatable" in self.attributes
+
     def rust_derives(self) -> List[str]:
         derives = ["Clone", "Copy", "Debug", "PartialEq", "Eq"]
         if self.kind != "enum":
@@ -282,12 +285,14 @@ class Declaration:
             if name == "RustDerive":
                 if not re.fullmatch(rf"{IDENTIFIER}(\+{IDENTIFIER})*", argument):
                     raise RuntimeError(f"RustDerive on {self.name} needs traits joined by '+', got '{argument}'")
-            elif attribute not in ("ExistingCpp", "Accessors", "Flags"):
+            elif attribute not in ("ExistingCpp", "Accessors", "Flags", "Equatable"):
                 raise RuntimeError(f"Unknown attribute '{attribute}' on {self.name}")
         if self.has_accessors() and (self.kind != "struct" or not self.is_existing_cpp()):
             raise RuntimeError(f"Only an existing C++ struct can have accessors: {self.name}")
         if self.is_flags() and self.kind != "enum":
             raise RuntimeError(f"Only an enum can be flags: {self.name}")
+        if self.is_equatable() and (self.kind != "struct" or self.is_existing_cpp()):
+            raise RuntimeError(f"Only a struct defined here can be equatable: {self.name}")
 
         names = [member.name for member in self.members]
         for name in names:
@@ -1402,6 +1407,8 @@ def write_cpp_definition(out: TextIO, declaration: Declaration) -> None:
         out.write(f"struct {name} {{\n")
         for member in declaration.members:
             out.write(f"    {member.type} {member.name} {{}};\n")
+        if declaration.is_equatable():
+            out.write(f"\n    bool operator==({name} const&) const = default;\n")
         out.write("};\n")
     else:
         alternatives = ", ".join(member.type for member in declaration.members)
