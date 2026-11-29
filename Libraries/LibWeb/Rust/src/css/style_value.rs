@@ -4181,20 +4181,6 @@ pub extern "C" fn rust_style_value_create_guaranteed_invalid() -> *const StyleVa
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GuaranteedInvalid))
 }
 
-/// Takes ownership of one leaked reference to the name and one strong reference to the value data.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_function(
-    name: usize,
-    value: OwnedStyleValue,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Function(StyleValueBox::new(
-        FunctionPayload {
-            name: unsafe { CssString::from_leaked_raw(name) },
-            value: RetainedStyleValueData::from_arc(value.into_arc()),
-        },
-    ))))
-}
-
 /// Takes ownership of one strong reference to the angle value data if it is non-null.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_value_create_font_style(

@@ -33,6 +33,7 @@ pub(crate) mod css;
 pub mod dom;
 pub(crate) mod html;
 pub(crate) mod layout;
+pub(crate) mod mathml;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
 pub(crate) mod render_state;

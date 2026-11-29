@@ -15,11 +15,11 @@ class MathMLMspaceElement final : public MathMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 private:
-    explicit MathMLMspaceElement(DOM::VtableProbe);
+    explicit MathMLMspaceElement(DOM::VtableProbe probe)
+        : MathMLElement(probe)
+    {
+    }
     virtual ~MathMLMspaceElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }
