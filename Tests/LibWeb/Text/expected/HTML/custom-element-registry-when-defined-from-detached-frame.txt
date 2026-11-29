@@ -1,0 +1,3 @@
+Already defined: promise from this realm: true, fulfilled with function
+Defined later: promise from this realm: true, fulfilled with function
+Invalid name: promise from this realm: true, rejected with SyntaxError
