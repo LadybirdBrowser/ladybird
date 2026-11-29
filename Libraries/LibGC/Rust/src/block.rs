@@ -50,7 +50,9 @@ pub struct BlockDescriptor {
     /// Whether a collection evacuated the block and could not empty it because something pinned some of its cells.
     /// Compaction leaves the block alone until one of the cells it kept dies.
     pub kept_by_pins: bool,
-    pub reserved: u8,
+    /// What the block is: a block of cells, or the first block or a later block of a large cell, see BLOCK_KIND_CELLS. Read
+    /// atomically, since the conservative scan of one heap reads it for blocks that the thread of another heap sets up.
+    pub kind: u8,
     /// How many cells fit in the block, after its header.
     pub cell_count: u16,
     /// The index of the first cell of the block, see cell_index(). Its cells have the indices from this one on.
@@ -72,9 +74,23 @@ pub struct BlockDescriptor {
     pub being_swept: bool,
     /// Whether the block is on its allocator's list of blocks with free cells.
     pub usable: bool,
+    pub reserved: u8,
+    /// For the first block of a large cell, how many blocks the cell takes. Otherwise 1.
+    pub run_blocks: u32,
+    /// For a later block of a large cell, how many blocks after the first one it is. Read atomically, as is the kind.
+    pub head_distance: u32,
     /// Rounds the descriptor up to 256 bytes, four whole cache lines in the table.
-    pub reserved2: [u8; 33],
+    pub reserved2: [u8; 24],
 }
+
+/// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.
+pub const BLOCK_KIND_CELLS: u8 = 0;
+/// The first block of a large cell, which takes several blocks in a row. It is the block of the cell as far as the rest
+/// of the collector knows: the cell starts in it, has its mark bit and its allocated bit, and is its only cell.
+pub const BLOCK_KIND_LARGE_CELL_HEAD: u8 = 1;
+/// A later block of a large cell, which has no heap, and is only there for the conservative scan to find the start of
+/// the cell from an address in the middle of it.
+pub const BLOCK_KIND_LARGE_CELL_TAIL: u8 = 2;
 
 const _: () = assert!(size_of::<BlockDescriptor>() == 256);
 

@@ -155,6 +155,13 @@ unsafe extern "C" {
     pub fn gc_allocator_destroy(allocator: *mut GCAllocator);
     pub fn gc_allocator_set_traced_on_owner_thread_only(allocator: *mut GCAllocator);
     pub fn gc_allocator_set_movable(allocator: *mut GCAllocator);
+    pub fn gc_allocator_set_large(allocator: *mut GCAllocator);
+    pub safe fn gc_large_cell_capacity(size: usize) -> usize;
+    pub fn gc_heap_allocate_large_storage_cell(
+        heap: *mut GCHeap,
+        allocator: *mut GCAllocator,
+        size: usize,
+    ) -> *mut c_void;
     pub fn gc_heap_allocate_cell(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut c_void;
     pub fn gc_heap_allocate_storage_cell(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut c_void;
     pub fn gc_heap_allocator_local_free_list(heap: *mut GCHeap, allocator: *mut GCAllocator) -> *mut *mut c_void;

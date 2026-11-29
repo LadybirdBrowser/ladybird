@@ -83,10 +83,27 @@ ALWAYS_INLINE u32 allocated_cell_count_of(FFI::BlockDescriptor const& descriptor
 // committed part of the heap region, where every block has a descriptor.
 ALWAYS_INLINE void* allocated_cell_containing(void const* heap, FlatPtr address, size_t cells_offset)
 {
-    auto const& descriptor = block_descriptor_for(bit_cast<void const*>(address));
-    if (__atomic_load_n(&descriptor.heap, __ATOMIC_ACQUIRE) != heap)
-        return nullptr;
+    auto const* descriptor_pointer = &block_descriptor_for(bit_cast<void const*>(address));
     auto block = address & ~(HeapBlockBase::BLOCK_SIZE - 1);
+    if (__atomic_load_n(&descriptor_pointer->heap, __ATOMIC_ACQUIRE) != heap) {
+        // NB: An address in a later block of a large cell is in the cell that starts in its first block. The thread of
+        //     another heap may be setting up or letting go of the block, so the distance is only trusted as far as the
+        //     first block is in the region, and then only if that block is a large cell of this heap.
+        if (__atomic_load_n(&descriptor_pointer->kind, __ATOMIC_ACQUIRE) != FFI::BLOCK_KIND_LARGE_CELL_TAIL)
+            return nullptr;
+        auto distance = static_cast<FlatPtr>(__atomic_load_n(&descriptor_pointer->head_distance, __ATOMIC_RELAXED));
+        auto block_index = (block - heap_region_base()) / HeapBlockBase::BLOCK_SIZE;
+        if (distance == 0 || distance > block_index)
+            return nullptr;
+        descriptor_pointer -= distance;
+        block -= distance * HeapBlockBase::BLOCK_SIZE;
+        if (__atomic_load_n(&descriptor_pointer->heap, __ATOMIC_ACQUIRE) != heap)
+            return nullptr;
+        if (descriptor_pointer->kind != FFI::BLOCK_KIND_LARGE_CELL_HEAD)
+            return nullptr;
+        address = block + cells_offset;
+    }
+    auto const& descriptor = *descriptor_pointer;
     if (address - block < cells_offset)
         return nullptr;
     auto offset_in_cells = static_cast<u64>(address - block - cells_offset);

@@ -226,6 +226,8 @@ public:
 
     // How many blocks the heap has, for all types of cells.
     size_t block_count() const;
+    // How many bytes the blocks of the heap take.
+    size_t block_bytes() const;
 
     void did_sweep_blocks_for_allocation(Badge<CellAllocator>, size_t swept_blocks, i64 duration_ns);
 
@@ -316,8 +318,17 @@ private:
     Cell* allocate_cell(CellAllocatorDescriptorBase& descriptor, TriggersCollection triggers_collection = TriggersCollection::Yes)
     {
         VERIFY(!m_collecting_garbage);
+        VERIFY(!descriptor.is_large());
         will_allocate(descriptor.cell_size(), triggers_collection);
         return cell_allocator_for(descriptor).allocate_cell(*this);
+    }
+
+    Cell* allocate_large_cell(CellAllocatorDescriptorBase& descriptor, size_t size, TriggersCollection triggers_collection = TriggersCollection::Yes)
+    {
+        VERIFY(!m_collecting_garbage);
+        VERIFY(descriptor.is_large());
+        will_allocate(size, triggers_collection);
+        return cell_allocator_for(descriptor).allocate_large_cell(*this, size);
     }
 
     // Cells allocated during incremental sweep in a block that the sweep has yet to finish must be marked so that it
