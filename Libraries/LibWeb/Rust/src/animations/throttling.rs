@@ -46,6 +46,12 @@ pub const TARGET_FACT_HEARS_TIME_EVENTS: u32 = 1 << 9;
 pub const TARGET_FACT_HEARS_REPEAT_EVENT: u32 = 1 << 10;
 /// What the host found whether a frame can skip a style update from, for the key it answers.
 pub const TARGET_FACT_SKIP_KEY: u32 = 1 << 11;
+/// The node document of the element has its layout up to date, and the element has a box that an ancestor box with
+/// zero opacity and no animations of its own makes paint nothing, nothing in its box's subtree takes pointer events,
+/// and no SVG element in its subtree can be referenced from elsewhere.
+pub const TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE: u32 = 1 << 12;
+/// The same, and the scrollable overflow of the element's box reaches no scroll container outside that ancestor.
+pub const TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE_WITH_CONTAINED_OVERFLOW: u32 = 1 << 13;
 
 /// What the host answers of an element: the facts it was asked of that hold, and the skip key where it was asked for
 /// one.
@@ -70,6 +76,31 @@ pub(crate) fn target_facts(element: NonNull<c_void>, wanted: u32) -> FfiTargetFa
 /// Whether `fact` holds of `element`.
 pub(crate) fn target_fact_holds(element: NonNull<c_void>, fact: u32) -> bool {
     target_facts(element, fact).facts & fact != 0
+}
+
+/// Whether animating `property` changes only how a box paints, and not its layout, nor what loads.
+fn only_affects_painting(property: u16) -> bool {
+    matches!(
+        property,
+        property_id::BACKGROUND_COLOR
+            // NB: Keyframes containing var() retain the shorthand until substitution.
+            | property_id::BACKGROUND_POSITION
+            | property_id::BACKGROUND_POSITION_X
+            | property_id::BACKGROUND_POSITION_Y
+            | property_id::BACKGROUND_SIZE
+            | property_id::BORDER_TOP_COLOR
+            | property_id::BORDER_RIGHT_COLOR
+            | property_id::BORDER_BOTTOM_COLOR
+            | property_id::BORDER_LEFT_COLOR
+            | property_id::BORDER_RADIUS
+            | property_id::BORDER_TOP_LEFT_RADIUS
+            | property_id::BORDER_TOP_RIGHT_RADIUS
+            | property_id::BORDER_BOTTOM_RIGHT_RADIUS
+            | property_id::BORDER_BOTTOM_LEFT_RADIUS
+            | property_id::BOX_SHADOW
+            | property_id::OPACITY
+            | property_id::OUTLINE_COLOR
+    )
 }
 
 /// Whether a frame can skip the style update of `effect`.
@@ -105,6 +136,32 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
             animation.playback().playback_rate > 0.0 && animation.associated_effect_end().value.is_infinite()
         }
         && target_fact_holds(target, TARGET_FACT_INSIDE_BOXLESS_CONTAINER)
+    {
+        return true;
+    }
+
+    // An animation that only moves or repaints content inside a zero-opacity subtree changes nothing that shows or
+    // that hit testing finds. Check the ancestors before the target-local cache, since a change to their opacity
+    // leaves the target's style and layout box alone. A transform also moves the scrollable overflow of the scroll
+    // container that the target's overflow reaches, so that one has to be hidden with the target too.
+    if timing.iteration_count.is_infinite()
+        && !has_pseudo_element
+        && let Some(keyframes) = &keyframes
+        && keyframes.target_custom_properties().is_empty()
+        && !keyframes.target_properties().is_empty()
+        && keyframes
+            .target_properties()
+            .iter()
+            .copied()
+            .all(|property| is_transform_family(property) || only_affects_painting(property))
+        && target_fact_holds(
+            target,
+            if keyframes.target_properties().iter().copied().any(is_transform_family) {
+                TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE_WITH_CONTAINED_OVERFLOW
+            } else {
+                TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE
+            },
+        )
     {
         return true;
     }

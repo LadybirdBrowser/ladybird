@@ -94,12 +94,10 @@ void web_animation_set_needs_animated_style_update(void const* effect, DOM::Elem
     target->document().set_needs_animated_style_update(EffectRef { *static_cast<RustFFI::AnimationEffectCell const*>(effect) });
 }
 
-// Whether nothing shows the target's style, as a display: none ancestor leaves the target without a box.
-// NB: SVG resources keep their style under display: none, where boxes elsewhere in the document can reference them.
-static bool target_is_unseen_in_display_none_subtree(DOM::Element const& target)
+// Whether an SVG element in the target's inclusive subtree can be referenced from boxes elsewhere in the document,
+// which then show its style however its own ancestors hide it.
+static bool subtree_has_referenceable_svg_element(DOM::Element const& target)
 {
-    if (target.has_layout_box() || !target.has_inclusive_ancestor_with_display_none_ignoring_animations())
-        return false;
     bool has_referenceable_svg_element = false;
     target.for_each_in_inclusive_subtree_of_type<SVG::SVGElement>([&](SVG::SVGElement const& element) {
         if (!element.is_referenceable_in_display_none_subtree())
@@ -107,7 +105,86 @@ static bool target_is_unseen_in_display_none_subtree(DOM::Element const& target)
         has_referenceable_svg_element = true;
         return TraversalDecision::Break;
     });
-    return !has_referenceable_svg_element;
+    return has_referenceable_svg_element;
+}
+
+// Whether nothing shows the target's style, as a display: none ancestor leaves the target without a box.
+// NB: SVG resources keep their style under display: none, where boxes elsewhere in the document can reference them.
+static bool target_is_unseen_in_display_none_subtree(DOM::Element const& target)
+{
+    if (target.has_layout_box() || !target.has_inclusive_ancestor_with_display_none_ignoring_animations())
+        return false;
+    return !subtree_has_referenceable_svg_element(target);
+}
+
+// The ancestor box of the target's box with zero opacity that makes it paint nothing, if nothing in its subtree takes
+// pointer events, so that how its animations move or paint it can neither show nor be hit.
+// NB: A box whose opacity animations run, on the compositor or the main thread, can show its content again at any
+//     frame, so only a box without animations proves anything.
+static Layout::Node const* transparent_ancestor_hiding_target(DOM::Element const& target, Layout::BegunRead const& read)
+{
+    if (!target.document().layout_is_up_to_date())
+        return nullptr;
+    auto const* layout_node = target.unsafe_layout_node(read);
+    if (!layout_node)
+        return nullptr;
+
+    Layout::Node const* transparent_ancestor = nullptr;
+    for (auto const* ancestor = layout_node->parent(); ancestor; ancestor = ancestor->parent()) {
+        if (ancestor->opacity() != 0.0f || ancestor->retains_compositor_animated_content())
+            continue;
+        auto const* element = as_if<DOM::Element>(ancestor->dom_node());
+        if (element && element->has_associated_animations())
+            continue;
+        transparent_ancestor = ancestor;
+        break;
+    }
+    if (!transparent_ancestor)
+        return nullptr;
+
+    // NB: Intersection observation does not consider opacity, and needs the current geometry of what it observes. An
+    //     observer whose root moves with the target can only see a change in a target inside that root, which then
+    //     moves with the target too.
+    bool takes_pointer_events_or_is_observed = false;
+    layout_node->for_each_in_inclusive_subtree_of_type<Layout::NodeWithStyle>([&](auto const& descendant) {
+        auto const* element = as_if<DOM::Element>(descendant.dom_node());
+        if (descendant.pointer_events() == CSS::PointerEvents::None && !(element && element->is_intersection_observation_target()))
+            return TraversalDecision::Continue;
+        takes_pointer_events_or_is_observed = true;
+        return TraversalDecision::Break;
+    });
+    if (takes_pointer_events_or_is_observed || subtree_has_referenceable_svg_element(target))
+        return nullptr;
+    return transparent_ancestor;
+}
+
+// Whether the scrollable overflow of the target's box reaches no scroll container outside the transparent ancestor
+// that hides it, so that a transform of the target moves no scroll range that shows.
+// NB: Overflow propagates up the containing blocks until a box clips it. A box inside the transparent subtree has its
+//     scroll range hidden with it, and a box outside it that clips with overflow: clip is not a scroll container.
+static bool target_overflow_stays_in_transparent_subtree(DOM::Element const& target, Layout::Node const& transparent_ancestor, Layout::BegunRead const& read)
+{
+    auto const* layout_node = target.unsafe_layout_node(read);
+    for (auto const* container = layout_node->containing_block(); container; container = container->containing_block()) {
+        auto overflow_x = container->overflow_x();
+        auto overflow_y = container->overflow_y();
+        if (overflow_x == CSS::Overflow::Visible || overflow_y == CSS::Overflow::Visible)
+            continue;
+        // NB: The overflow of the root element, and of the body where the root's is visible, propagates to the
+        //     viewport. Neither then clips on its own, so keep going to the viewport, which scrolls.
+        if (auto const* element = as_if<DOM::Element>(container->dom_node());
+            element && (element->is_document_element() || element == element->document().body()))
+            continue;
+        for (auto const* ancestor = static_cast<Layout::Node const*>(container); ancestor; ancestor = ancestor->parent()) {
+            if (ancestor == &transparent_ancestor)
+                return true;
+        }
+        if (overflow_x != CSS::Overflow::Clip || overflow_y != CSS::Overflow::Clip)
+            return false;
+        auto const& margin = container->style_group<CSS::ComputedValues::MiscLayoutValues>().overflow_clip_margin;
+        return margin.top.offset == 0 && margin.right.offset == 0 && margin.bottom.offset == 0 && margin.left.offset == 0;
+    }
+    return false;
 }
 
 // Whether a listener on `target`, the nodes its events bubble to or its window hears an event `hears` names.
@@ -162,6 +239,15 @@ static bool target_fact_holds(DOM::Element& target, u32 fact)
             return TraversalDecision::Break;
         });
         return !has_visible_descendant;
+    }
+    case RustFFI::TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE: {
+        Layout::ForcedReadScope read { target.document() };
+        return transparent_ancestor_hiding_target(target, read);
+    }
+    case RustFFI::TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE_WITH_CONTAINED_OVERFLOW: {
+        Layout::ForcedReadScope read { target.document() };
+        auto const* transparent_ancestor = transparent_ancestor_hiding_target(target, read);
+        return transparent_ancestor && target_overflow_stays_in_transparent_subtree(target, *transparent_ancestor, read);
     }
     case RustFFI::TARGET_FACT_HEARS_CSS_ANIMATION_EVENTS:
         return event_is_heard_at(target, [](DOM::EventTarget const& event_target) {

@@ -337,7 +337,10 @@ impl RetainedState {
             )
             .with(
                 MainEffects::VISIBILITY_FLIP,
-                old_values.is_some_and(|old| old.visibility() != new_values.visibility()),
+                old_values.is_some_and(|old| {
+                    old.visibility() != new_values.visibility()
+                        || (old.effects().opacity == 0.0) != (new_values.effects().opacity == 0.0)
+                }),
             )
             // NB: An element's environment is the store its record holds. The host has something to do only where
             //     another lies over that: what animations sample, on the element or a parent it inherits them from.
