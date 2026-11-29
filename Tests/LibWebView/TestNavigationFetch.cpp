@@ -746,6 +746,7 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
                 reported_policies.append(policy_index);
             },
             .report_container_document_violation = {},
+            .clear_container_pending_resource_timing_start_time = {},
         },
         clients.loader(), [&](auto result) { results.append(move(result)); });
 
@@ -902,6 +903,7 @@ TEST_CASE(a_child_navigation_that_its_container_documents_frame_src_blocks_is_re
             EXPECT_EQ(url.serialize(), "http://b.test/"sv);
             reported_policies.append(policy_index);
         },
+        .clear_container_pending_resource_timing_start_time = {},
     };
     auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
     spin_until([&] { return results.size() == 1; });
@@ -909,4 +911,36 @@ TEST_CASE(a_child_navigation_that_its_container_documents_frame_src_blocks_is_re
     EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
     EXPECT(reported_policies == Vector<u64> { 0 });
     EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(an_iframe_navigation_that_passes_the_timing_allow_check_clears_its_containers_pending_resource_timing)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationIFrameTiming"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto clears_after = [](Vector<HTTP::Header> headers) {
+        WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+        auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+        auto& frame = append_iframe(traversable, top_level);
+
+        Clients clients;
+        Vector<Web::HTML::NavigationPopulationResult> results;
+        size_t clears = 0;
+        WebView::NavigationParamsCreation::OtherProcessSteps other_process_steps {
+            .report_source_violation = {},
+            .report_container_document_violation = {},
+            .clear_container_pending_resource_timing_start_time = [&](Utf16String const& navigation_id) {
+                EXPECT_EQ(navigation_id, "navigation"sv);
+                ++clears;
+            },
+        };
+        auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
+        auto& request_server = clients.wait_for_request_server(0);
+        request_server.send_headers(request_server.wait_for_request("GET"sv), 200, move(headers));
+        spin_until([&] { return results.size() == 1; });
+        return clears;
+    };
+
+    EXPECT_EQ(clears_after({ { "Timing-Allow-Origin"sv, "*"sv } }), 1u);
+    EXPECT_EQ(clears_after({}), 0u);
 }

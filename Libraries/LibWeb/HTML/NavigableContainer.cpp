@@ -21,6 +21,7 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/NavigationParams.h>
+#include <LibWeb/HTML/PreparedNavigationDescriptor.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
@@ -275,6 +276,7 @@ void NavigableContainer::navigate_an_iframe_or_frame(URL::URL url, ReferrerPolic
     }
 
     // 3. If element is an iframe:
+    Optional<Utf16String> navigation_id;
     if (auto* iframe = as_if<HTMLIFrameElement>(this)) {
         // 1. Set element's pending resource-timing start time to the current high resolution time given element's node
         //    document's relevant global object.
@@ -286,6 +288,10 @@ void NavigableContainer::navigate_an_iframe_or_frame(URL::URL url, ReferrerPolic
 
         // 2. Set element's pending resource-timing URL to url.
         iframe->set_pending_resource_timing_url(url);
+
+        // NB: The navigation's id tells the pending resource timing apart from a later navigation's.
+        navigation_id = generate_a_navigation_id();
+        iframe->set_pending_resource_timing_navigation_id(navigation_id);
     }
 
     // 4. Navigate element's content navigable to url using element's node document, with historyHandling set to historyHandling,
@@ -302,6 +308,7 @@ void NavigableContainer::navigate_an_iframe_or_frame(URL::URL url, ReferrerPolic
         .history_handling = history_handling,
         .referrer_policy = referrer_policy,
         .initial_insertion = initial_insertion,
+        .navigation_id = move(navigation_id),
     }));
 }
 

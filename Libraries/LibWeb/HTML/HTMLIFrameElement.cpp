@@ -311,6 +311,7 @@ void run_iframe_load_event_steps(HTMLIFrameElement& element)
 
         // 6. Set element's pending resource-timing URL to null.
         element.set_pending_resource_timing_url({});
+        element.set_pending_resource_timing_navigation_id({});
     }
 
     // 5. Set childDocument's iframe load in progress flag.

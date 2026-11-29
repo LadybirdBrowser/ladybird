@@ -209,7 +209,7 @@ WebIDL::ExceptionOr<void> Navigable::navigate(NavigateParams params)
         : ContentSecurityPolicy::Directives::Directive::NavigationType::Other;
 
     // Steps 2 to 4, 6.3, 6.4, and 7.
-    auto snapshots = snapshot_navigation_source(source_document);
+    auto snapshots = snapshot_navigation_source(source_document, params.navigation_id);
 
     // 5. If sourceDocument is null:
     if (!source_document) {

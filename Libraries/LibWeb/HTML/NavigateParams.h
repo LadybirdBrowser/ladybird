@@ -42,6 +42,8 @@ struct NavigateParams {
     GC::Ptr<DOM::Element> source_element = nullptr;
     InitialInsertion initial_insertion = InitialInsertion::No;
     GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = nullptr;
+    // The navigation's id, which navigate generates if none is given.
+    Optional<Utf16String> navigation_id = {};
 
     void visit_edges(GC::Cell::Visitor&);
 };
