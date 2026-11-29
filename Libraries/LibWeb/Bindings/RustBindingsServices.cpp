@@ -101,8 +101,8 @@ JSCompletion web_bindings_invoke_callback_function(void* callback, bool has_this
 void web_bindings_invoke_callback_function_and_report(void* callback, ReadonlySpan<JSValue> arguments);
 JSObject* web_bindings_callback_function_callback(void* callback);
 void* web_bindings_invoke_promise_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
-void web_bindings_push_element_queue();
-void web_bindings_pop_element_queue_and_invoke_reactions();
+HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
+void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 bool web_bindings_realm_is_window(void* realm);
 bool web_bindings_realm_is_secure_context(void* realm);
 bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name);
@@ -210,14 +210,22 @@ void web_bindings_report_an_exception(void* realm, JSValue exception)
     HTML::report_exception(JS::throw_completion(JS::HostABI::value_from_abi(exception)), *static_cast<JS::Realm*>(realm));
 }
 
-void web_bindings_push_element_queue()
+HTML::CustomElementReactionsStack* web_bindings_push_element_queue()
 {
-    main_thread_similar_origin_window_agent().custom_element_reactions_stack.element_queue_stack.append({});
+    auto& reactions_stack = main_thread_similar_origin_window_agent().custom_element_reactions_stack;
+    reactions_stack.element_queue_stack.append({});
+    return &reactions_stack;
 }
 
-void web_bindings_pop_element_queue_and_invoke_reactions()
+void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack* reactions_stack)
 {
-    auto queue = main_thread_similar_origin_window_agent().custom_element_reactions_stack.element_queue_stack.take_last();
+    auto& element_queue_stack = reactions_stack->element_queue_stack;
+    // OPTIMIZATION: Invoking the custom element reactions in an empty queue does nothing.
+    if (element_queue_stack.last().is_empty()) {
+        element_queue_stack.take_last();
+        return;
+    }
+    auto queue = element_queue_stack.take_last();
     HTML::invoke_custom_element_reactions(queue);
 }
 
