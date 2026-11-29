@@ -32,9 +32,9 @@ pub enum MaskLayerSet {
 pub(crate) struct SvgResourceWalk {
     pub enclosing_context: ContextRef,
     pub draws_clip_path_geometry: bool,
-    // The rect of the walk's recorded space that whatever consumes the resource clips it to: the mask
-    // region or the pattern tile. Clipping the resource's groups to it bounds their ink, filters
-    // included, without changing what they draw.
+    // The rect of the recording's space, outside any group recorded under a transform, that whatever consumes the
+    // resource clips it to: the mask region or the pattern tile. Clipping the resource's groups to it bounds their
+    // ink, filters included, without changing what they draw.
     pub consumer_clip_rect: FloatRect,
 }
 
@@ -400,9 +400,22 @@ impl<O: Observer> PaintRecorder<'_, O> {
                     *winding_rule,
                 )]);
         }
-        let effects_group = facts
-            .effects_data()
-            .map(|effects| (self.recorder.begin_isolated_group(), effects));
+        let effects_group = facts.effects_data().map(|effects| {
+            // A filter's lengths are in the box's own coordinate system, so its group runs under the box's transform.
+            if effects.filter.is_some() && !to_enclosing_space.is_identity() {
+                let group = self.recorder.begin_isolated_group_under_transform(to_enclosing_space);
+                to_enclosing_space = AffineTransform::identity();
+                return (group, effects);
+            }
+            (self.recorder.begin_isolated_group(), effects)
+        });
+        let consumer_clip_rect = self
+            .recorder
+            .enclosing_group_transform()
+            .and_then(AffineTransform::inverse)
+            .map_or(walk.consumer_clip_rect, |to_group_space| {
+                to_group_space.map_rect(walk.consumer_clip_rect)
+            });
 
         let mut mask_groups: Vec<(OpenRecorderGroup, MaskData, usize)> = Vec::new();
         for mask in facts
@@ -478,7 +491,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             self.recorder.finish_group_with_effects(
                 group,
                 IsolatedGroupEffects {
-                    clip_rect: walk.consumer_clip_rect,
+                    clip_rect: consumer_clip_rect,
                     opacity: 1.0,
                     filter: None,
                     compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
@@ -491,7 +504,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             self.recorder.finish_group_with_effects(
                 group,
                 IsolatedGroupEffects {
-                    clip_rect: walk.consumer_clip_rect,
+                    clip_rect: consumer_clip_rect,
                     opacity: effects.opacity,
                     filter: effects.filter,
                     compositing_and_blending_operator: effects.blend_mode,
