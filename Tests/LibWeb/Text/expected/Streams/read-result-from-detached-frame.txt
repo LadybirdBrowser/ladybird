@@ -1,0 +1,5 @@
+Default reader, queued chunk: promise from this realm: true, result from this realm: true, done: false
+Default reader, later chunk: promise from this realm: true, result from this realm: true, done: false
+Default reader, close: promise from this realm: true, result from this realm: true, done: true
+BYOB reader, queued chunk: promise from this realm: true, result from this realm: true, done: false
+BYOB reader, close: promise from this realm: true, result from this realm: true, done: true

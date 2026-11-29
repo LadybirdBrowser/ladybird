@@ -11,7 +11,7 @@ use core::cell::Cell;
 
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_rejected_promise, create_rejected_promise_from_exception,
     create_resolved_promise, exception_value, mark_promise_as_handled, promise_realm, reject_promise,
@@ -63,6 +63,19 @@ impl ReadableStreamGenericReader {
     /// The context of the realm of the reader's [[closedPromise]].
     pub(crate) fn context<'vm>(&self, vm: &'vm Vm) -> CallContext<'vm> {
         CallContext::new(vm, self.closed_promise_realm())
+    }
+
+    /// Runs the steps of a read() method of the reader with the realm of its [[closedPromise]] as the current realm.
+    /// That is the realm that the reader's other steps use as its realm, see context().
+    /// INTEROP: When a chunk is already queued, the steps resolve the read promise right away, with a result object
+    ///          that is created in the current realm. When read() comes from another realm, other engines create that
+    ///          object in the reader's realm, as they run the method in the realm of its receiver.
+    pub(crate) fn run_read_steps_in_reader_realm<R>(&self, vm: &Vm, steps: impl FnOnce() -> R) -> R {
+        let realm = self.closed_promise_realm();
+        if vm.current_realm() == Some(realm) {
+            return steps();
+        }
+        with_temporary_execution_context(realm, steps)
     }
 
     // https://streams.spec.whatwg.org/#generic-reader-closed
