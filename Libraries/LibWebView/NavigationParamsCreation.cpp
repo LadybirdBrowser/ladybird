@@ -458,7 +458,7 @@ static void hold_body(Web::HTML::NavigationResponseDescriptor& descriptor, ByteB
     descriptor.decoded_body_size = response.body_info().decoded_size;
 }
 
-static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response)
+static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response, JsonValue webdriver_bidi_network_response)
 {
     Vector<HTTP::Header> headers;
     headers.ensure_capacity(response.header_list()->headers().size());
@@ -476,7 +476,6 @@ static Web::HTML::NavigationResponseDescriptor create_navigation_response_descri
         }
     }
 
-    // FIXME: Report the response to WebDriver BiDi.
     return {
         .url_list = response.url_list(),
         .status = response.status(),
@@ -490,7 +489,7 @@ static Web::HTML::NavigationResponseDescriptor create_navigation_response_descri
         .body = move(body),
         .encoded_body_size = 0,
         .decoded_body_size = 0,
-        .webdriver_bidi_network_response = {},
+        .webdriver_bidi_network_response = move(webdriver_bidi_network_response),
     };
 }
 
@@ -604,7 +603,7 @@ void NavigationParamsCreation::finish()
         .id = navigation_id,
         .navigable_id = m_navigable.id(),
         .request = create_navigation_request_descriptor(*m_request),
-        .response = create_navigation_response_descriptor(*m_response),
+        .response = create_navigation_response_descriptor(*m_response, m_fetch->webdriver_bidi_network_response(*m_response)),
         .fetch_timing_info = Web::Fetch::Infrastructure::create_navigation_fetch_timing_info_descriptor(m_fetch->timing_info()),
         .coop_enforcement_result = m_coop_enforcement_result,
         .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
