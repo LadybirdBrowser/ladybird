@@ -206,15 +206,13 @@ struct Clients {
 };
 
 struct Outcome : RefCounted<Outcome> {
-    Vector<NonnullRefPtr<Response const>> redirects;
     Vector<NonnullRefPtr<Response const>> responses;
 };
 
 NavigationFetch::Callbacks recording(NonnullRefPtr<Outcome> const& outcome)
 {
     return {
-        .on_redirect = [outcome](auto response) { outcome->redirects.append(move(response)); },
-        .on_response = [outcome](auto response, auto) { outcome->responses.append(move(response)); },
+        .process_response = [outcome](auto response, auto) { outcome->responses.append(move(response)); },
         .on_violation = {},
     };
 }
@@ -325,7 +323,7 @@ Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavi
 NonnullRefPtr<Request> canonical_navigation_request(WebView::CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, WebView::CanonicalNavigable const* source_navigable = nullptr)
 {
     auto request = MUST(WebView::create_a_navigation_request(navigable, population_request, source_navigable));
-    request->set_reserved_client_snapshot(WebView::create_a_navigation_reserved_client(navigable, request->current_url()));
+    request->set_reserved_client_snapshot(WebView::create_a_navigation_reserved_client(navigable, request->current_url()).context);
     return request;
 }
 
@@ -337,23 +335,23 @@ Vector<Optional<NavigationRequestSites>> sites_of_a_redirected_fetch(NonnullRefP
 
     auto& first = clients.wait_for_request_server(0);
     first.send_headers(first.wait_for_request("GET"sv), 302, { { "Location"sv, redirect_url } });
-    spin_until([&] { return outcome->redirects.size() == 1; });
+    spin_until([&] { return outcome->responses.size() == 1; });
 
-    fetch->follow_redirect();
+    fetch->process_the_next_manual_redirect();
     auto second_request = first.wait_for_request("GET"sv);
     first.send_headers(second_request, 200);
     first.send_finished(second_request);
-    spin_until([&] { return outcome->responses.size() == 1; });
+    spin_until([&] { return outcome->responses.size() == 2; });
     return clients.sites;
 }
 
-NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView::CanonicalNavigable& traversable, StringView url, Clients& clients, Vector<Web::HTML::NavigationPopulationResult>& results, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {}, Web::HTML::DocumentResource resource = {}, WebView::NavigationParamsCreation::ViolationReporters report_violation = {})
+NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView::CanonicalNavigable& traversable, StringView url, Clients& clients, Vector<Web::HTML::NavigationPopulationResult>& results, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {}, Web::HTML::DocumentResource resource = {}, WebView::NavigationParamsCreation::OtherProcessSteps other_process_steps = {})
 {
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
     request.history_entry.document_state.resource = move(resource);
     VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
-    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, move(report_violation), clients.loader(), [&results](auto result) { results.append(move(result)); });
+    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, move(other_process_steps), clients.loader(), [&results](auto result) { results.append(move(result)); });
 }
 
 void redirect(StandInRequestServer& request_server, StringView location, Vector<HTTP::Header> headers = {})
@@ -378,17 +376,18 @@ TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
     EXPECT_EQ(a.header_of(a_request, "Accept"sv), Optional<ByteString> { "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"sv });
     EXPECT(a.header_of(a_request, "Accept-Language"sv).has_value());
     a.send_headers(a_request, 302, { { "Location"sv, "http://b.test/next"sv } });
-    spin_until([&] { return outcome->redirects.size() == 1; });
+    spin_until([&] { return outcome->responses.size() == 1; });
+    EXPECT_EQ(outcome->responses[0]->status(), 302);
 
-    fetch->follow_redirect();
+    fetch->process_the_next_manual_redirect();
     auto& b = clients.wait_for_request_server(1);
     auto b_request = b.wait_for_request("GET"sv);
     EXPECT_EQ(b.url_of(b_request).serialize_path(), "/next"sv);
     b.send_headers(b_request, 200);
     b.send_finished(b_request);
-    spin_until([&] { return outcome->responses.size() == 1; });
+    spin_until([&] { return outcome->responses.size() == 2; });
 
-    EXPECT_EQ(outcome->responses[0]->status(), 200);
+    EXPECT_EQ(outcome->responses[1]->status(), 200);
     EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv) }));
 }
 
@@ -432,11 +431,11 @@ TEST_CASE(a_redirect_that_http_redirect_fetch_turns_down_ends_the_fetch_with_its
     auto& request_server = clients.wait_for_request_server(0);
     for (size_t redirect_count = 1; redirect_count <= 21; ++redirect_count) {
         request_server.send_headers(request_server.wait_for_request("GET"sv), 302, { { "Location"sv, "http://a.test/"sv } });
-        spin_until([&] { return outcome->redirects.size() == redirect_count; });
-        fetch->follow_redirect();
+        spin_until([&] { return outcome->responses.size() == redirect_count; });
+        fetch->process_the_next_manual_redirect();
     }
-    spin_until([&] { return outcome->responses.size() == 1; });
-    EXPECT(outcome->responses[0]->is_network_error());
+    spin_until([&] { return outcome->responses.size() == 22; });
+    EXPECT(outcome->responses[21]->is_network_error());
 }
 
 TEST_CASE(a_known_hsts_host_is_fetched_through_the_client_of_its_secure_site)
@@ -575,16 +574,16 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
     auto& a = clients.wait_for_request_server(0);
     auto request_id = a.wait_for_request("GET"sv);
     a.send_headers(request_id, 302, { { "Location"sv, "http://b.test/"sv } });
-    spin_until([&] { return outcome->redirects.size() == 1; });
+    spin_until([&] { return outcome->responses.size() == 1; });
 
     fetch->cancel();
     a.wait_for_message(ByteString::formatted("stop {}", request_id));
 
     // The navigation's answer to the redirect comes too late to run a hop, and the fetch tells it nothing more.
-    fetch->follow_redirect();
+    fetch->process_the_next_manual_redirect();
     settle();
     EXPECT_EQ(clients.sites.size(), 1u);
-    EXPECT(outcome->responses.is_empty());
+    EXPECT_EQ(outcome->responses.size(), 1u);
 }
 
 TEST_CASE(a_child_navigation_under_an_opaque_top_level_origin_has_no_network_partition_key)
@@ -640,7 +639,7 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
     Clients clients;
     Vector<Web::HTML::NavigationPopulationResult> results;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, move(report_violation), clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     redirect(clients.wait_for_request_server(0), "http://b.test/"sv);
     redirect(clients.wait_for_request_server(1), "http://c.test/page"sv);
     auto& c = clients.wait_for_request_server(2);
@@ -741,12 +740,12 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
     auto fetch = WebView::NavigationParamsCreation::start(
         WebView::Application::default_session(), traversable, request, &traversable,
         {
-            .source = [&](auto directive, u64 policy_index, URL::URL const& url) {
+            .report_source_violation = [&](auto directive, u64 policy_index, URL::URL const& url) {
                 EXPECT(directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction);
                 EXPECT_EQ(url.serialize(), "http://b.test/"sv);
                 reported_policies.append(policy_index);
             },
-            .container_document = {},
+            .report_container_document_violation = {},
         },
         clients.loader(), [&](auto result) { results.append(move(result)); });
 
@@ -896,15 +895,15 @@ TEST_CASE(a_child_navigation_that_its_container_documents_frame_src_blocks_is_re
     Clients clients;
     Vector<Web::HTML::NavigationPopulationResult> results;
     Vector<u64> reported_policies;
-    WebView::NavigationParamsCreation::ViolationReporters report_violation {
-        .source = {},
-        .container_document = [&](auto directive, u64 policy_index, URL::URL const& url) {
+    WebView::NavigationParamsCreation::OtherProcessSteps other_process_steps {
+        .report_source_violation = {},
+        .report_container_document_violation = [&](auto directive, u64 policy_index, URL::URL const& url) {
             EXPECT(directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
             EXPECT_EQ(url.serialize(), "http://b.test/"sv);
             reported_policies.append(policy_index);
         },
     };
-    auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(report_violation));
+    auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
     spin_until([&] { return results.size() == 1; });
 
     EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());

@@ -209,7 +209,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-NonnullRefPtr<Web::Fetch::Infrastructure::ReservedClientContextSnapshot const> create_a_navigation_reserved_client(CanonicalNavigable const& navigable, URL::URL const& current_url)
+NavigationReservedClient create_a_navigation_reserved_client(CanonicalNavigable const& navigable, URL::URL const& current_url)
 {
     using Context = Web::Fetch::Infrastructure::ReservedClientContext;
 
@@ -247,15 +247,18 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ReservedClientContextSnapshot const> c
         };
     }
     auto is_secure = is_secure_context(*top_level_creation_url);
-    return make_ref_counted<Web::Fetch::Infrastructure::ReservedClientContextSnapshot>(Context {
-        .environment = {
-            .creation_url = current_url,
-            .top_level_creation_url = move(top_level_creation_url),
-            .top_level_origin = move(top_level_origin),
-        },
-        .is_secure_context = is_secure,
-        .kind = move(environment),
-    });
+    return NavigationReservedClient {
+        .id = Web::HTML::EnvironmentId::generate(),
+        .context = make_ref_counted<Web::Fetch::Infrastructure::ReservedClientContextSnapshot>(Context {
+            .environment = {
+                .creation_url = current_url,
+                .top_level_creation_url = move(top_level_creation_url),
+                .top_level_origin = move(top_level_origin),
+            },
+            .is_secure_context = is_secure,
+            .kind = move(environment),
+        }),
+    };
 }
 
 }

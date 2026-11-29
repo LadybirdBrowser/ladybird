@@ -3368,16 +3368,16 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
     if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
         network_loader->set_disk_cache_enabled_for_testing();
-    NavigationParamsCreation::ViolationReporters report_violation;
+    NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
-        report_violation.source = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
+        other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
             if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
                 return;
             source_page->async_report_violation_of_environment(environment_id, policy_index, directive, url);
         };
     }
     if (RefPtr container_document = navigable.container_document()) {
-        report_violation.container_document = [container_document = container_document.release_nonnull()](auto directive, u64 policy_index, URL::URL const& url) {
+        other_process_steps.report_container_document_violation = [container_document](auto directive, u64 policy_index, URL::URL const& url) {
             auto const& host = container_document->host();
             if (!host || !host->is_open())
                 return;
@@ -3385,7 +3385,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
             host->async_report_violation_of_environment(environment_id, policy_index, directive, url);
         };
     }
-    return NavigationParamsCreation::start(session, navigable, request, source.has_value() ? source->navigable : nullptr, move(report_violation), move(network_loader), move(completion_steps));
+    return NavigationParamsCreation::start(session, navigable, request, source.has_value() ? source->navigable : nullptr, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
 void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)

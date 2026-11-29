@@ -236,6 +236,15 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
     (void)request->ensure_network_observation();
 
     // https://fetch.spec.whatwg.org/#concept-fetch
+    // 1. Assert: request's mode is "navigate" or processEarlyHintsResponse is null.
+    VERIFY(request->mode() == Web::Fetch::Infrastructure::Request::Mode::Navigate);
+
+    // 2. Let taskDestination be null.
+    // NB: The fetch's tasks run on the UI process's event loop.
+
+    // 3. Let crossOriginIsolatedCapability be false.
+    auto cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No;
+
     // 4. Populate request from client given request.
     // NB: The request names its traversable for user prompts and policy container, and holds its client's snapshot, so
     //     only its origin can be "client".
@@ -244,19 +253,35 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
         request->set_origin(request->client_snapshot()->origin);
     }
 
+    // 5. If request's client is non-null, then:
+    if (auto const& client = request->client_snapshot()) {
+        // 1. Set taskDestination to request's client's global object.
+        // NB: See step 2.
+
+        // 2. Set crossOriginIsolatedCapability to request's client's cross-origin isolated capability.
+        cross_origin_isolated_capability = client->cross_origin_isolated_capability;
+    }
+
+    // 6. If useParallelQueue is true, then set taskDestination to the result of starting a new parallel queue.
+
     // 7. Let timingInfo be a new fetch timing info whose start time and post-redirect start time are the coarsened
     //    shared current time given crossOriginIsolatedCapability, and render-blocking is set to request's
     //    render-blocking.
-    auto cross_origin_isolated_capability = request->client_snapshot() ? request->client_snapshot()->cross_origin_isolated_capability : Web::HTML::CanUseCrossOriginIsolatedAPIs::No;
     auto timing_info = Web::Fetch::Infrastructure::FetchTimingInfo::create();
     auto now = Web::HighResolutionTime::coarsened_shared_current_time(cross_origin_isolated_capability);
     timing_info->set_start_time(now);
     timing_info->set_post_redirect_start_time(now);
     timing_info->set_render_blocking(request->render_blocking());
 
+    // 8. Let fetchParams be a new fetch params whose request is request, timing info is timingInfo, process request
+    //    body chunk length is processRequestBodyChunkLength, process request end-of-body is processRequestEndOfBody,
+    //    process early hints response is processEarlyHintsResponse, process response is processResponse, process
+    //    response consume body is processResponseConsumeBody, process response end-of-body is processResponseEndOfBody,
+    //    task destination is taskDestination, and cross-origin isolated capability is crossOriginIsolatedCapability.
     // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
     auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), Web::current_loader_config());
-    // The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
+    fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
+    // NB: The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
     fetch_params->set_has_response_body_transfer_lease(true);
     auto fetch = adopt_ref(*new NavigationFetch(session, fetch_params, move(callbacks)));
 
@@ -264,11 +289,31 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
     if (auto* buffer = request->body().get_pointer<ByteBuffer>())
         request->set_body(Web::Fetch::Infrastructure::FetchBody::from_bytes(Core::ImmutableBytes::adopt(move(*buffer))));
 
-    // 11. If request's header list does not contain `Accept`, then append one.
+    // 10. Run the WebDriver BiDi clone network request body steps with request.
+    // FIXME: Run the WebDriver BiDi clone network request body steps.
+
+    // 11. If all of the following conditions are true:
+    //     - request's URL's scheme is an HTTP(S) scheme
+    //     - request's mode is "same-origin", "cors", or "no-cors"
+    //     - ...
+    // NB: The request's mode is "navigate", so they are not.
+
+    // 12. If request's header list does not contain `Accept`, then:
     Web::Fetch::Fetching::append_accept_header_if_missing(*request);
 
-    // 12. If request's header list does not contain `Accept-Language`, then append one.
+    // 13. If request's header list does not contain `Accept-Language` and request's client is non-null:
+    // FIXME: Append the WebDriver BiDi emulated language for request's client.
+
+    // 14. If request's header list does not contain `Accept-Language`, then user agents should append
+    //     (`Accept-Language, an appropriate header value) to request's header list.
     Web::Fetch::Fetching::append_accept_language_header_if_missing(*request, fetch_params->loader_config());
+
+    // 15. If request's internal priority is null, then use request's priority, initiator, destination, and
+    //     render-blocking in an implementation-defined manner to set request's internal priority to an
+    //     implementation-defined object.
+
+    // 16. If request is a subresource request:
+    // NB: A navigation request is not.
 
     // AD-HOC: The blob URL entry of request's URL is resolved when the fetch starts, from the session's store.
     if (auto const& url = request->url(); url.scheme() == "blob"sv && session.blob_url_store) {
@@ -281,6 +326,7 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
         fetch_params->set_blob_url_entry(session.blob_url_store->resolve(url_string, token));
     }
 
+    // 17. Run main fetch given fetchParams.
     // https://fetch.spec.whatwg.org/#concept-main-fetch
     // NB: This is main fetch given recursive false, which the UI process runs for its navigation.
     auto& executor = navigation_fetch_executor(session);
@@ -307,14 +353,12 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
     NonnullRefPtr protect = *this;
     event.visit(
         [&](Web::Fetch::Engine::Event::ResponseDelivery& delivery) {
-            if (auto& manual_redirect = delivery.manual_redirect; manual_redirect.has_value()) {
+            // NB: A manual redirect's response is processed like any other, and its HTTP-redirect fetch waits until the
+            //     navigation processes the next manual redirect.
+            if (auto& manual_redirect = delivery.manual_redirect; manual_redirect.has_value())
                 m_pending_redirect = manual_redirect;
-                if (m_callbacks.on_redirect)
-                    m_callbacks.on_redirect(manual_redirect->response);
-                return;
-            }
-            if (m_callbacks.on_response)
-                m_callbacks.on_response(delivery.response, move(delivery.body));
+            if (m_callbacks.process_response)
+                m_callbacks.process_response(delivery.response, move(delivery.body));
         },
         [](auto const&) { });
 }
@@ -329,7 +373,8 @@ Web::ContentSecurityPolicy::ViolationReporter NavigationFetch::violation_reporte
     };
 }
 
-void NavigationFetch::follow_redirect()
+// https://fetch.spec.whatwg.org/#fetch-controller-process-the-next-manual-redirect
+void NavigationFetch::process_the_next_manual_redirect()
 {
     if (m_cancelled || !m_pending_redirect.has_value())
         return;
@@ -348,8 +393,8 @@ void NavigationFetch::follow_redirect()
         auto early_response = *response;
         m_pending_redirect = move(redirect);
         resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Abandon {});
-        if (!m_cancelled && m_callbacks.on_response)
-            m_callbacks.on_response(move(early_response), Web::Fetch::Engine::NullBody {});
+        if (!m_cancelled && m_callbacks.process_response)
+            m_callbacks.process_response(move(early_response), Web::Fetch::Engine::NullBody {});
         return;
     }
     VERIFY(steps.get<Web::Fetch::Fetching::Recursive>() == Web::Fetch::Fetching::Recursive::No);
