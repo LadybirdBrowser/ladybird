@@ -5812,20 +5812,12 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         if (is_connected())
             document().element_name_changed({}, *this);
     } else if (local_name == HTML::AttributeNames::class_) {
-        // Elements without a StyleEngine identity have no feature state to update. Avoid moving
-        // their class list out just for record_element_class_list_changed() to reject the update.
-        Optional<ClassNames> old_style_engine_classes;
-        if (style_node_id().value() != 0)
-            old_style_engine_classes = move(m_element_core.classes);
-
-        // NB: libweb_rust parses the classes, see Rust/src/dom/attributes.rs.
-        RustFFI::rust_dom_set_classes(this, value.has_value() ? value->raw_identity() : 0, !value.has_value());
+        // NB: libweb_rust has already parsed the classes, and staged those that joined or left with the style engine,
+        //     see Rust/src/dom/attributes.rs.
         if (auto* rare_data = element_rare_data(); rare_data && rare_data->class_list)
             rare_data->class_list->associated_attribute_changed(value);
 
-        if (old_style_engine_classes.has_value())
-            CSS::record_element_class_list_changed(*this, old_style_engine_classes->span());
-        else if (is_connected())
+        if (style_node_id().value() == 0 && is_connected())
             CSS::record_waiting_element_classes_changed(*this);
     } else if (local_name == HTML::AttributeNames::style) {
         // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag

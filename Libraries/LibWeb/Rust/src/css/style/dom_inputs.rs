@@ -528,28 +528,17 @@ pub(crate) fn record_element_id_change(element: Element<'_>) -> bool {
     first
 }
 
-/// Stages the element `element`, whose identity is `node`, taking the classes its core holds now in place of
-/// `old_classes`: one fact per class that joined or left, folded where `fold_ids_and_classes`, where `is_published`
-/// says its initial features are. Answers whether this staged the host's first input since its last barrier.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `element` a live element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_class_change(
-    host: &DocumentHost,
-    element: &NodeCell,
-    node: u32,
-    is_published: bool,
-    fold_ids_and_classes: bool,
-    old_classes: ak::Span<'_, FlyStringField>,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { Node::from_cell(element, &main_thread) }
-        .as_element()
-        .expect("an element changes its classes");
+/// Stages the element `element` taking the classes its core holds now in place of `old_classes`, where the style engine
+/// of its document has identified it: one fact per class that joined or left, folded where its document is in quirks
+/// mode, where its initial features are published. Answers whether this staged the host's first input since its last
+/// barrier.
+pub(crate) fn record_element_class_change(element: Element<'_>, old_classes: &[FlyStringField]) -> bool {
+    let Some((host, node)) = identified(element.node()) else {
+        return false;
+    };
+    let node = node.raw();
+    let is_published = initial_features_are_published(element);
+    let fold_ids_and_classes = element.node().document_core().in_quirks_mode();
     let mut first = false;
     let record_membership = |class: usize, is_present: bool| {
         // SAFETY: The class, or its folding, lives for the call.
@@ -569,7 +558,6 @@ pub unsafe extern "C" fn style_engine_stage_element_class_change(
             },
         );
     };
-    let old_classes = old_classes.as_slice();
     if !fold_ids_and_classes {
         for_each_class_membership_change(
             old_classes,

@@ -444,10 +444,33 @@ pub(super) fn handle_attribute_changes(
         // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
         let new_id = element.element_core().expect("only an element has an ID").id();
         if old_id.as_ref().map(ak::Utf16FlyString::raw_identity) != new_id.map(FlyStringField::raw_identity) {
-            let element_read = element.read(main_thread).as_element().expect("only an element has an ID");
+            let element_read = element
+                .read(main_thread)
+                .as_element()
+                .expect("only an element has an ID");
             if dom_inputs::record_element_id_change(element_read) {
                 hooks::style_engine_staged_first_input(main_thread, element.document());
             }
+        }
+    }
+    // NB: So do those that keep the element's classes, see set_classes(), after which the style engine hears of each
+    //     class that joined or left them.
+    if value_changed
+        && parts.namespace().is_none()
+        && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"class"))
+    {
+        let core = element.element_core().expect("only an element has classes");
+        // SAFETY: Nothing borrows the element's classes across the change.
+        let old_classes = unsafe { core.class_names().take() };
+        set_classes(element, new_value);
+        let element_read = element
+            .read(main_thread)
+            .as_element()
+            .expect("only an element has classes");
+        let staged_first_input = dom_inputs::record_element_class_change(element_read, old_classes.as_slice());
+        drop(old_classes);
+        if staged_first_input {
+            hooks::style_engine_staged_first_input(main_thread, element.document());
         }
     }
     // NB: The style engine hears of a change to an attribute of an element that is connected or that it styles, which
@@ -457,7 +480,7 @@ pub(super) fn handle_attribute_changes(
     if !style_engine_hears
         && !has_own_steps
         && parts.namespace().is_none()
-        && run_core_attribute_change_steps(element, parts.local_name().units(), new_value, value_changed)
+        && run_core_attribute_change_steps(element, parts.local_name().units())
     {
         // NB: These were all the attribute change steps for the change.
     } else if has_attribute_change_steps(
@@ -508,29 +531,18 @@ pub(super) fn handle_attribute_changes(
     }
 }
 
-/// Runs the attribute change steps of every element for a change to its attribute without a namespace whose local name
-/// is `local_name` to the value `new_value`, which changes the value where `value_changed` says so, where they change
-/// only the element's core, and answers whether they do. They do for the element's id, which handle_attribute_changes()
-/// has already kept, and for its classes where no DOMTokenList reflects them.
+/// Answers whether the attribute change steps of every element for a change to its attribute without a namespace whose
+/// local name is `local_name` change only the element's core, which handle_attribute_changes() has already kept. They do
+/// for the element's id, and for its classes where no DOMTokenList reflects them.
 #[inline(always)]
-fn run_core_attribute_change_steps(
-    element: NodeRef,
-    local_name: Utf16StringUnits<'_>,
-    new_value: Option<usize>,
-    value_changed: bool,
-) -> bool {
+fn run_core_attribute_change_steps(element: NodeRef, local_name: Utf16StringUnits<'_>) -> bool {
     let Utf16StringUnits::Ascii(ascii) = local_name else {
         return false;
     };
     let core = element.element_core().expect("only an element has attributes");
     match ascii {
         b"id" => true,
-        b"class" if core.reflection_flags() & ELEMENT_REFLECTION_HAS_CLASS_LIST == 0 => {
-            if value_changed {
-                set_classes(element, new_value);
-            }
-            true
-        }
+        b"class" => core.reflection_flags() & ELEMENT_REFLECTION_HAS_CLASS_LIST == 0,
         _ => false,
     }
 }
@@ -1104,22 +1116,6 @@ pub unsafe extern "C" fn rust_dom_write_attribute_value_without_change_steps(
             append_to_attribute_list(element, name, value);
         }
     }
-}
-
-/// Sets the element's classes to the tokens of the value of its class attribute, `value` or null where `value_is_null`
-/// says so, for the attribute change steps that C++ runs.
-///
-/// # Safety
-///
-/// The element must be live, nothing may borrow its classes, `value` must be the raw word of a live string unless
-/// `value_is_null`, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_classes(element: &NodeCell, value: usize, value_is_null: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    set_classes(element, (!value_is_null).then_some(value));
 }
 
 /// Bumps the DOM tree version for a change to an attribute of the element that C++ makes itself.
