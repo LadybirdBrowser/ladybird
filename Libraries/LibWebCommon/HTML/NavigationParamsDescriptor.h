@@ -84,7 +84,6 @@ struct NavigationResponseDescriptor {
     u16 status { 200 };
     ByteString status_message;
     Vector<HTTP::Header> headers;
-    Optional<String> network_error_message;
     bool timing_allow_passed { false };
 
     // https://fetch.spec.whatwg.org/#concept-response-cache-state
@@ -139,6 +138,8 @@ struct NavigationParamsDescriptor {
     Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
     OpenerPolicyEnforcementResult coop_enforcement_result;
     Optional<NavigationEnvironmentDescriptor> reserved_environment;
+    // The id of the new Document's window, if there is no reserved environment.
+    Optional<EnvironmentId> environment_id {};
     URL::Origin origin;
     SerializedPolicyContainer policy_container;
     SandboxingFlagSet final_sandboxing_flag_set {};

@@ -392,19 +392,9 @@ void PageClient::report_violation_of_environment(Web::HTML::EnvironmentId const&
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
-void PageClient::navigation_params_creation_finished(Web::HTML::LocalNavigable& navigable, Web::HTML::NavigationPopulationRequest request, Web::HTML::NavigationPopulationResult result)
-{
-    client().async_did_finish_navigation_params_creation(m_id, navigable.id(), request.navigation_id, move(result));
-}
-
 void PageClient::changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationSourceSnapshot active_document_source_snapshot_params)
 {
     client().async_changing_navigable_history_job_reached_population(m_id, operation_id, navigable_id, move(active_document_source_snapshot_params));
-}
-
-void PageClient::history_navigation_params_creation_finished(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult result)
-{
-    client().async_did_finish_history_navigation_params_creation(m_id, operation_id, navigable_id, move(result));
 }
 
 void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
@@ -422,25 +412,16 @@ void PageClient::populate_navigation(Web::HTML::NavigationPopulationRequest requ
     navigable->continue_navigation_at_population(move(request), move(result));
 }
 
-void PageClient::create_navigation_params(Web::HTML::NavigationPopulationRequest request)
-{
-    auto navigable_id = request.navigable_id;
-    auto navigation_id = request.navigation_id;
-    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
-    if (!navigable || !navigable->resume_navigation_params_creation(navigation_id, move(request)))
-        client().async_did_finish_navigation_params_creation(m_id, navigable_id, navigation_id, {});
-}
-
 void PageClient::cancel_navigation_params_creation(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
 {
     if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
-        navigable->resume_navigation_params_creation(navigation_id, {});
+        navigable->cancel_navigation_parked_for_population(navigation_id);
 }
 
-void PageClient::ui_process_creates_navigation_params(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+void PageClient::navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
 {
     if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
-        navigable->let_ui_process_create_navigation_params(navigation_id);
+        navigable->navigation_params_creation_started(navigation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -490,7 +471,7 @@ void PageClient::run_navigation_unload_check(Web::HTML::CrossProcessId navigable
     navigable->run_navigation_unload_check(navigation_id, unload_prompt_shown, GC::create_function(navigable->heap(), GC::captures(*this, GC::Ref { *navigable }, navigable_id, navigation_id), [](auto& self, auto& navigable, auto& navigable_id, auto& navigation_id, bool should_continue) {
         // The UI process retained the pending entry at admission; a passed check only needs the signal.
         if (!should_continue) {
-            navigable->resume_navigation_params_creation(navigation_id, {});
+            navigable->cancel_navigation_parked_for_population(navigation_id);
             self.client().async_did_fail_navigation_population(self.m_id, navigable_id, navigation_id);
             return;
         }

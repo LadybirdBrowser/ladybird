@@ -16,6 +16,7 @@
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
+#include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
@@ -29,20 +30,23 @@
 
 namespace WebView {
 
-NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
-    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(other_process_steps), move(network_loader), move(completion_steps)));
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, allow_POST, move(other_process_steps), move(network_loader), move(completion_steps)));
+    if (creation->create_the_navigation_params(source_navigable).is_error())
+        return {};
 
-    // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
+    // NB: The steps run in parallel, so the fetch starts, and the completion steps run, only once the caller holds the
+    //     creation.
     Core::deferred_invoke([weak_creation = creation->make_weak_ptr()] {
         if (auto creation = weak_creation.strong_ref(); creation && !creation->m_cancelled)
-            creation->create_the_navigation_params();
+            creation->continue_in_parallel();
     });
     return creation;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-void NavigationParamsCreation::create_the_navigation_params()
+ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(CanonicalNavigable const* source_navigable)
 {
     auto const& entry = m_population_request.history_entry;
 
@@ -51,7 +55,7 @@ void NavigationParamsCreation::create_the_navigation_params()
     //    srcdoc resource given entry, navigable, targetSnapshotParams, userInvolvement, navigationId, and navTimingType.
     if (entry.document_state.resource.has<Utf16String>()) {
         create_navigation_params_from_a_srcdoc_resource();
-        return;
+        return {};
     }
 
     // 2. Otherwise, if all of the following are true:
@@ -60,10 +64,13 @@ void NavigationParamsCreation::create_the_navigation_params()
     //    then set navigationParams to the result of creating navigation params by fetching given entry, navigable,
     //    sourceSnapshotParams, targetSnapshotParams, cspNavigationType, userInvolvement, navigationId, and
     //    navTimingType.
-    // NB: The caller starts this only for a navigation whose POST resource it may send.
     if (Web::Fetch::Infrastructure::is_fetch_scheme(entry.url.scheme())) {
-        fetch_the_next_response();
-        return;
+        auto const* post_resource = entry.document_state.resource.get_pointer<Web::HTML::POSTResource>();
+        if (!post_resource || (m_allow_POST == AllowPOST::Yes && post_resource->request_body.has_value()))
+            return create_navigation_params_by_fetching(source_navigable);
+
+        // NB: Otherwise, navigationParams stays null.
+        return {};
     }
 
     // 3. Otherwise, if entry's URL's scheme is not a fetch scheme, then set navigationParams to a new non-fetch scheme
@@ -87,26 +94,47 @@ void NavigationParamsCreation::create_the_navigation_params()
         .navigation_timing_type = m_population_request.navigation_timing_type,
         .user_involvement = m_population_request.user_involvement,
     };
-    auto completion_steps = move(m_completion_steps);
-    completion_steps(move(m_result));
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-static Web::HTML::OpenerPolicyEnforcementResult initial_coop_enforcement_result(CanonicalNavigable const& navigable, Optional<URL::Origin> const& initiator_origin)
+ErrorOr<void> NavigationParamsCreation::create_navigation_params_by_fetching(CanonicalNavigable const* source_navigable)
 {
+    // NB: Steps 1 to 13 create the request while the source navigable is known. Its client is the source navigable's
+    //     active document's environment, which a navigation whose source document is gone has none of.
+    m_request = TRY(create_a_navigation_request(m_navigable, m_population_request, source_navigable));
+
     // 14. Let coopEnforcementResult be a new opener policy enforcement result, with
     //     url: navigable's active document's URL
     //     origin: navigable's active document's origin
     //     opener policy: navigable's active document's opener policy
     //     current context is navigation source: true if navigable's active document's origin is same origin with
     //                                           entry's document state's initiator origin otherwise false
-    auto const& active_document = navigable.active_document();
-    return {
-        .url = navigable.active_document_url(),
+    auto const& active_document = m_navigable.active_document();
+    auto const& initiator_origin = m_population_request.history_entry.document_state.initiator_origin;
+    m_coop_enforcement_result = Web::HTML::OpenerPolicyEnforcementResult {
+        .url = m_navigable.active_document_url(),
         .origin = active_document.origin(),
         .opener_policy = active_document.opener_policy(),
         .current_context_is_navigation_source = initiator_origin.has_value() && active_document.origin().is_same_origin(*initiator_origin),
     };
+
+    // 19. Let currentURL be request's current URL.
+    m_current_url = m_request->current_url();
+
+    // NB: Step 21's loop starts once the caller holds the creation.
+    return {};
+}
+
+void NavigationParamsCreation::continue_in_parallel()
+{
+    // A fetch creates the navigation params from its response. Otherwise, step 4 has created them.
+    if (m_request) {
+        fetch_the_next_response();
+        return;
+    }
+    auto completion_steps = move(m_completion_steps);
+    completion_steps(move(m_result));
 }
 
 static Web::HTML::NavigationPopulationResult null_navigation_population_result()
@@ -125,16 +153,14 @@ static Web::HTML::NavigationPopulationResult null_navigation_population_result()
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
     , m_network_loader(move(network_loader))
     , m_other_process_steps(move(other_process_steps))
+    , m_allow_POST(allow_POST)
     , m_completion_steps(move(completion_steps))
-    , m_request(MUST(create_a_navigation_request(navigable, request, source_navigable)))
-    , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
-    , m_current_url(m_request->current_url())
     , m_result(null_navigation_population_result())
 {
 }
@@ -194,7 +220,6 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
         .status = 200,
         .status_message = {},
         .headers = { { "Content-Type"sv, "text/html;charset=utf-8"sv } },
-        .network_error_message = {},
         .timing_allow_passed = false,
         .cache_state = {},
         .navigation_timing_allow_values_list = {},
@@ -281,8 +306,6 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
         .new_browsing_context_group_id = {},
         .permissions_policy = {},
     };
-    auto completion_steps = move(m_completion_steps);
-    completion_steps(move(m_result));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -329,7 +352,7 @@ void NavigationParamsCreation::fetch_the_next_response()
 
         // Let processResponse be the following algorithm given a response fetchedResponse:
         auto weak_this = make_weak_ptr();
-        m_fetch = NavigationFetch::start(m_session, m_request, m_network_loader,
+        m_fetch = NavigationFetch::start(m_session, *m_request, m_network_loader,
             {
                 .process_response = [weak_this](auto fetched_response, auto body) {
                     if (auto self = weak_this.strong_ref())
@@ -365,6 +388,14 @@ void NavigationParamsCreation::continue_after_response()
     if (m_request->current_url() != m_current_url) {
         m_current_url = m_request->current_url();
         m_result.redirected_url = m_current_url;
+
+        // NB: As steps 1 and 2 do for a redirect, a reserved client of another origin than currentURL's is replaced,
+        //     so the response's policies are obtained for the environment its document is created in.
+        if (auto const& reserved_client = m_request->reserved_client_snapshot(); reserved_client && !m_current_url.origin().is_same_origin(reserved_client->environment.creation_url.origin())) {
+            auto new_reserved_client = create_a_navigation_reserved_client(m_navigable, m_current_url);
+            m_request->set_reserved_client_snapshot(move(new_reserved_client.context));
+            m_reserved_client_id = new_reserved_client.id;
+        }
     }
 
     // 8. If request's body is null, then set entry's document state's resource to null.
@@ -396,7 +427,7 @@ void NavigationParamsCreation::continue_after_response()
         // 2. Set coopEnforcementResult to the result of enforcing the response's opener policy given navigable's
         //    active browsing context, response's URL, responseOrigin, responseCOOP, coopEnforcementResult, and
         //    request's referrer.
-        m_coop_enforcement_result = Web::HTML::enforce_a_responses_opener_policy(m_navigable.active_document().is_initial_about_blank(), response->url().value(), *m_response_origin, m_response_coop, m_coop_enforcement_result);
+        m_coop_enforcement_result = Web::HTML::enforce_a_responses_opener_policy(m_navigable.active_document().is_initial_about_blank(), response->url().value(), *m_response_origin, m_response_coop, *m_coop_enforcement_result);
 
         // 3. If finalSandboxFlags is not empty and responseCOOP's value is not "unsafe-none", then set response to an
         //    appropriate network error and break.
@@ -556,7 +587,7 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
             // NB: Of the directives with a pre-navigation check, require-trusted-types-for checks only javascript:
             //     URLs, which are not fetched.
             if (directive.kind() != Web::ContentSecurityPolicy::Directives::Directive::Kind::FormAction
-                || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
+                || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, *m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
                 continue;
             }
 
@@ -653,7 +684,6 @@ static Web::HTML::NavigationResponseDescriptor create_navigation_response_descri
         .status = response.status(),
         .status_message = response.status_message(),
         .headers = move(headers),
-        .network_error_message = response.network_error_message(),
         .timing_allow_passed = response.timing_allow_passed(),
         .cache_state = response.cache_state(),
         .navigation_timing_allow_values_list = response.navigation_timing_allow_values_list(),
@@ -777,7 +807,7 @@ void NavigationParamsCreation::finish()
         .request = create_navigation_request_descriptor(*m_request),
         .response = create_navigation_response_descriptor(*m_response, m_fetch->webdriver_bidi_network_response(*m_response), m_devtools_request_ids),
         .fetch_timing_info = Web::Fetch::Infrastructure::create_navigation_fetch_timing_info_descriptor(m_fetch->timing_info()),
-        .coop_enforcement_result = m_coop_enforcement_result,
+        .coop_enforcement_result = *m_coop_enforcement_result,
         .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
             .id = *m_reserved_client_id,
             .creation_url = reserved_client.environment.creation_url,

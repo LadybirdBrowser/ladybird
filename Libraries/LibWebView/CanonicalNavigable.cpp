@@ -431,7 +431,6 @@ NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_doc
         auto requests_oac = navigation_params.requests_oac;
 
         // 3. If navigationParams's reserved environment is a non-secure context, then set requestsOAC to false.
-        // NB: Derive this from canonical navigation state, since WebContent supplies the reserved environment.
         auto reserved_top_level_creation_url = m_parent ? m_parent->active_document().relevant_global_object().relevant_settings_object().top_level_creation_url().value() : creation_url;
         if (reserved_top_level_creation_url.scheme() == "data"sv
             || Web::SecureContexts::is_url_potentially_trustworthy(reserved_top_level_creation_url) == Web::SecureContexts::Trustworthiness::NotTrustworthy)
@@ -1086,11 +1085,11 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     return page;
 }
 
-ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_page_to_populate_document(CanonicalSessionHistoryEntry& entry, NavigationLoader& loader, WebContentPage& page_that_created_navigation_params)
+ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_page_to_populate_document(CanonicalSessionHistoryEntry& entry, NavigationLoader& loader, WebContentPage& population_page)
 {
     auto response_document = loader.response_document();
     if (!response_document.has_value())
-        return PageToPopulateDocument { page_that_created_navigation_params, nullptr };
+        return PageToPopulateDocument { population_page, nullptr };
 
     NonnullRefPtr document_state = entry.document_state;
     response_document->document_id = Application::the().allocate_ui_process_cross_process_id();
@@ -1098,9 +1097,8 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
     loader.set_document(*document, *this);
     populate_document(document_state, document, loader.result().inline_content_origin, loader.result().pdf_viewer_origin);
 
-    // A document created for inline content stands in for the resource the process that fetched it could not load; that
-    // process hosts it.
-    NonnullRefPtr<WebContentPage> host = page_that_created_navigation_params;
+    // The population page hosts a child navigable's document for inline content.
+    NonnullRefPtr<WebContentPage> host = population_page;
     if (!response_document->is_inline_content || is_top_level_traversable()) {
         auto host_or_error = obtain_page_to_host(*document, document_state->initiator_origin);
         if (host_or_error.is_error()) {

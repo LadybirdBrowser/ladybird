@@ -4,16 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParamsDescriptor.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -22,78 +18,6 @@
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::HTML {
-
-static SerializedPolicyContainer serialize_request_policy_container(Fetch::Infrastructure::Request const& request)
-{
-    return request.policy_container().visit(
-        [&request](Fetch::Infrastructure::Request::PolicyContainer) {
-            auto client = Fetch::Fetching::resolve_fetch_client(request);
-            VERIFY(client.has_value());
-            return client->visit(
-                [](GC::Ref<EnvironmentSettingsObject> const& settings_object) { return settings_object->policy_container()->serialize(); },
-                [](NonnullRefPtr<RemoteEnvironmentSettings const> const& settings) { return settings->settings.policy_container; });
-        },
-        [](NonnullRefPtr<PolicyContainer const> const& policy_container) {
-            return policy_container->serialize();
-        });
-}
-
-static NavigationRequestDescriptor create_navigation_request_descriptor(Fetch::Infrastructure::Request const& request)
-{
-    return {
-        .url_list = request.url_list(),
-        .method = request.method(),
-        .client_is_null = !request.client().has_value(),
-        .referrer = request.referrer(),
-        .referrer_policy = request.referrer_policy(),
-        .policy_container = serialize_request_policy_container(request),
-        .redirect_count = request.redirect_count(),
-        .text_directive_user_activation = request.text_directive_user_activation(),
-        .browsing_context_group_has_multiple_contexts = request.browsing_context_group_has_multiple_contexts(),
-        .cache_mode = request.cache_mode(),
-    };
-}
-
-static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch::Infrastructure::ResponseView const& response)
-{
-    Vector<HTTP::Header> headers;
-    headers.ensure_capacity(response.header_list()->headers().size());
-    for (auto const& header : *response.header_list())
-        headers.unchecked_append(header);
-
-    NavigationResponseBody body;
-    if (auto const& network_transport = response.network_transport(); network_transport.has_value()) {
-        auto const& lease = network_transport->handle->transfer_lease();
-        VERIFY(lease.has_value());
-        body = NavigationResponseBodyHandle {
-            .request_server_client_id = lease->source_client_id,
-            .request_server_request_id = lease->source_request_id,
-            .request_server_top_level_site = {},
-            .devtools_request_id = {},
-        };
-    }
-
-    if (body.has<Empty>()) {
-        if (auto source = response.body_source(); source.has_value())
-            body = MUST(source->copy_to_byte_buffer());
-    }
-
-    return {
-        .url_list = response.url_list(),
-        .status = response.status(),
-        .status_message = response.status_message(),
-        .headers = move(headers),
-        .network_error_message = response.network_error_message(),
-        .timing_allow_passed = response.timing_allow_passed(),
-        .cache_state = response.cache_state(),
-        .navigation_timing_allow_values_list = response.navigation_timing_allow_values_list(),
-        .redirect_taint = response.redirect_taint(),
-        .body = move(body),
-        .encoded_body_size = response.body_info().encoded_size,
-        .decoded_body_size = response.body_info().decoded_size,
-        .webdriver_bidi_network_response = {},
-    };
-}
 
 static NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> create_navigation_fetch_timing_info_from_descriptor(NavigationFetchTimingInfoDescriptor const& descriptor)
 {
@@ -112,109 +36,6 @@ static NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> create_navigation_f
     timing_info->set_server_timing_headers(descriptor.server_timing_headers);
     timing_info->set_render_blocking(descriptor.render_blocking);
     return timing_info;
-}
-
-static NavigationParamsDescriptor create_navigation_params_descriptor(NavigationParams const& params)
-{
-    Optional<NavigationRequestDescriptor> request;
-    if (params.request)
-        request = create_navigation_request_descriptor(*params.request);
-
-    Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
-    if (params.fetch_controller && params.fetch_controller->full_timing_info())
-        fetch_timing_info = create_navigation_fetch_timing_info_descriptor(*params.fetch_controller->full_timing_info());
-    else if (params.fetch_timing_info)
-        fetch_timing_info = create_navigation_fetch_timing_info_descriptor(*params.fetch_timing_info);
-
-    Optional<NavigationEnvironmentDescriptor> reserved_environment;
-    if (params.reserved_environment) {
-        reserved_environment = NavigationEnvironmentDescriptor {
-            .id = params.reserved_environment->id,
-            .creation_url = params.reserved_environment->creation_url,
-            .top_level_creation_url = params.reserved_environment->top_level_creation_url,
-            .top_level_origin = params.reserved_environment->top_level_origin,
-        };
-    }
-
-    VERIFY(params.navigable);
-    VERIFY(params.response);
-    VERIFY(params.policy_container);
-    return {
-        .id = params.id,
-        .navigable_id = params.navigable->id(),
-        .request = move(request),
-        .response = create_navigation_response_descriptor(*params.response),
-        .fetch_timing_info = move(fetch_timing_info),
-        .coop_enforcement_result = params.coop_enforcement_result,
-        .reserved_environment = move(reserved_environment),
-        .origin = params.origin,
-        .policy_container = params.policy_container->serialize(),
-        .final_sandboxing_flag_set = params.final_sandboxing_flag_set,
-        .iframe_element_referrer_policy = params.iframe_element_referrer_policy,
-        .opener_policy = params.opener_policy,
-        .navigation_timing_type = params.navigation_timing_type,
-        .about_base_url = params.about_base_url,
-        .user_involvement = params.user_involvement,
-        .agent_cluster_id = params.agent_cluster_id,
-        .agent_cluster_is_origin_keyed = params.agent_cluster_is_origin_keyed,
-        .agent_cluster_cross_origin_isolation_mode = params.agent_cluster_cross_origin_isolation_mode,
-        .new_browsing_context_group_id = params.new_browsing_context_group_id,
-        .permissions_policy = params.permissions_policy,
-    };
-}
-
-void create_navigation_params_descriptor(JS::Realm& realm, NavigationParamsVariant params, GC::Ref<NavigationParamsDescriptorCompletion> completion_steps)
-{
-    if (params.has<NavigationParamsNullOrError>()) {
-        completion_steps->function()(params.get<NavigationParamsNullOrError>());
-        return;
-    }
-
-    if (params.has<GC::Ref<NonFetchSchemeNavigationParams>>()) {
-        auto const& non_fetch_params = params.get<GC::Ref<NonFetchSchemeNavigationParams>>();
-        VERIFY(non_fetch_params->navigable);
-        completion_steps->function()(NonFetchSchemeNavigationParamsDescriptor {
-            .id = non_fetch_params->id,
-            .navigable_id = non_fetch_params->navigable->id(),
-            .url = non_fetch_params->url,
-            .target_snapshot_sandboxing_flags = non_fetch_params->target_snapshot_sandboxing_flags,
-            .source_snapshot_has_transient_activation = non_fetch_params->source_snapshot_has_transient_activation,
-            .initiator_origin = non_fetch_params->initiator_origin,
-            .navigation_timing_type = non_fetch_params->navigation_timing_type,
-            .user_involvement = non_fetch_params->user_involvement,
-        });
-        return;
-    }
-
-    auto navigation_params = params.get<GC::Ref<NavigationParams>>();
-
-    // A request that another client adopted has no lease to hand over.
-    auto const& network_transport = navigation_params->response->network_transport();
-    if (network_transport.has_value() && !network_transport->handle->transfer_lease().has_value()) {
-        stop_body_delivery(navigation_params->body_delivery());
-        completion_steps->function()(NavigationParamsNullOrError { "Unable to transfer response body"_utf16 });
-        return;
-    }
-
-    auto descriptor = create_navigation_params_descriptor(navigation_params);
-    auto body = navigation_params->response->body();
-    if (!body || !descriptor.response.body.has<Empty>()) {
-        completion_steps->function()(move(descriptor));
-        return;
-    }
-
-    body->fully_read(
-        realm,
-        GC::create_function(realm.heap(), GC::captures(move(descriptor), completion_steps, navigation_params->response), [](auto& descriptor, auto& completion_steps, auto& response, ByteBuffer bytes) {
-            descriptor.response.body = move(bytes);
-            descriptor.response.encoded_body_size = response->body_info().encoded_size;
-            descriptor.response.decoded_body_size = response->body_info().decoded_size;
-            completion_steps->function()(move(descriptor));
-        }),
-        GC::create_function(realm.heap(), GC::captures(completion_steps), [](auto& completion_steps, JS::Value) {
-            completion_steps->function()(NavigationParamsNullOrError { "Unable to transfer response body"_utf16 });
-        }),
-        GC::Ref { realm.global_object() });
 }
 
 static RefPtr<Fetch::Infrastructure::Request> create_navigation_request_from_descriptor(LocalNavigable& navigable, Optional<NavigationRequestDescriptor> const& descriptor)
@@ -266,9 +87,7 @@ static GC::Ptr<GC::Function<void(Fetch::Engine::Event::TransportActivity::Activi
 
 static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_response_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationResponseDescriptor descriptor, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, RefPtr<NavigationResponseNetworkEventState> network_response_state)
 {
-    auto response = descriptor.network_error_message.has_value()
-        ? Fetch::Infrastructure::Response::network_error(move(*descriptor.network_error_message))
-        : Fetch::Infrastructure::Response::create();
+    auto response = Fetch::Infrastructure::Response::create();
     response->set_url_list(move(descriptor.url_list));
     response->set_status(descriptor.status);
     response->set_status_message(move(descriptor.status_message));
@@ -358,6 +177,7 @@ ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Re
         move(params.about_base_url),
         params.user_involvement);
     navigation_params->fetch_timing_info = fetch_timing_info;
+    navigation_params->environment_id = move(params.environment_id);
     navigation_params->webdriver_bidi_network_response = move(network_response);
     navigation_params->webdriver_bidi_network_response_state = move(network_response_state);
     navigation_params->agent_cluster_id = params.agent_cluster_id;

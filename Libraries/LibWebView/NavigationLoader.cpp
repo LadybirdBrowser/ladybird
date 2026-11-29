@@ -17,12 +17,9 @@
 #include <LibURL/Site.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
-#include <LibWebCommon/HTML/BrowsingContext.h>
-#include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/Loader/FileResponseHeaders.h>
-#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -93,7 +90,7 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 7.1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
     //      from navigationParams's response's header list.
-    auto header_list = m_response_header_list ? NonnullRefPtr { *m_response_header_list } : HTTP::HeaderList::create(fetched_navigation_params.response.headers);
+    auto header_list = HTTP::HeaderList::create(fetched_navigation_params.response.headers);
     auto oac_header = header_list->get_structured_field_value<HTTP::StructuredFields::Item>("Origin-Agent-Cluster"sv);
 
     // 7.2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
@@ -126,17 +123,9 @@ bool NavigationLoader::response_may_be_shown_in_the_pdf_viewer() const
     auto const* navigation_params = result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (!navigation_params)
         return false;
-    auto header_list = m_response_header_list ? NonnullRefPtr { *m_response_header_list } : HTTP::HeaderList::create(navigation_params->response.headers);
+    auto header_list = HTTP::HeaderList::create(navigation_params->response.headers);
     auto supplied_type = Web::Fetch::Infrastructure::extract_mime_type(header_list);
     return !supplied_type.has_value() || supplied_type->essence().is_one_of("application/pdf"sv, "text/pdf"sv, "unknown/unknown"sv, "application/unknown"sv);
-}
-
-static Web::HTML::NavigationResponseBodyHandle const* response_body_handle(Web::HTML::NavigationPopulationResult const& result)
-{
-    if (!result.navigation_params.has<Web::HTML::NavigationParamsDescriptor>())
-        return nullptr;
-    auto const& response = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
-    return response.body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
 }
 
 static Web::HTML::NavigationResponseBodyHandle* response_body_handle(Web::HTML::NavigationPopulationResult& result)
@@ -147,70 +136,9 @@ static Web::HTML::NavigationResponseBodyHandle* response_body_handle(Web::HTML::
     return response.body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
 }
 
-static bool response_body_was_fetched_by(Web::HTML::NavigationResponseBodyHandle const& body_handle, WebContentClient const& population_worker)
-{
-    return population_worker.request_server_site_bindings().has_connected_client(body_handle.request_server_client_id);
-}
-
-bool NavigationLoader::response_body_belongs_to_another_process(Web::HTML::NavigationPopulationResult const& result, WebContentClient const& process)
-{
-    auto const* body_handle = response_body_handle(result);
-    if (!body_handle)
-        return false;
-
-    bool belongs_to_another_process = false;
-    auto check_bindings = [&](RequestServerSiteBindings const& bindings) {
-        if (!bindings.has_connected_client(body_handle->request_server_client_id))
-            return IterationDecision::Continue;
-        belongs_to_another_process = true;
-        return IterationDecision::Break;
-    };
-    WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (&client == &process)
-            return IterationDecision::Continue;
-        return check_bindings(client.request_server_site_bindings());
-    });
-    if (!belongs_to_another_process)
-        WorkerAgentManager::the().for_each_request_server_site_bindings([&](RequestServerSiteBindings& bindings) { return check_bindings(bindings); });
-    if (!belongs_to_another_process) {
-        RequestServerManager::the().for_each_instance([&](RequestServerInstance& instance) {
-            auto client_id = body_handle->request_server_client_id;
-            if (instance.ui_client().request_server_client_id() != client_id && !instance.has_navigation_client(client_id))
-                return IterationDecision::Continue;
-            belongs_to_another_process = true;
-            return IterationDecision::Break;
-        });
-    }
-    return belongs_to_another_process;
-}
-
 NavigationLoader::~NavigationLoader()
 {
     release_response_body();
-}
-
-// NB: The process that fetched the response reports the URLs it reached. Fetching never redirects a request to a
-//     file: URL, so one among them other than the file: URL of a navigation the UI process admitted is made up: the
-//     document it would create could read local files, and the UI process would read the file it names. Such a
-//     navigation creates an error document instead.
-void NavigationLoader::refuse_made_up_local_file_urls(WebContentClient const& population_worker, Web::HTML::NavigationPopulationResult& result) const
-{
-    auto is_made_up_file_url = [&](URL::URL const& url) {
-        if (url.scheme() != "file"sv)
-            return false;
-        return m_requested_url.scheme() != "file"sv || !url.equals(m_requested_url, URL::ExcludeFragment::Yes);
-    };
-    auto names_a_made_up_local_file = result.redirected_url.has_value() && is_made_up_file_url(*result.redirected_url);
-    if (auto const* navigation_params = result.navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>()) {
-        names_a_made_up_local_file |= any_of(navigation_params->response.url_list, is_made_up_file_url);
-        if (navigation_params->request.has_value())
-            names_a_made_up_local_file |= any_of(navigation_params->request->url_list, is_made_up_file_url);
-    }
-    if (names_a_made_up_local_file) {
-        discard(population_worker, result);
-        result.navigation_params = Web::HTML::NavigationParamsNullOrError {};
-        result.redirected_url.clear();
-    }
 }
 
 void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult result)
@@ -222,125 +150,20 @@ void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::Navigati
     Web::HTML::apply_navigation_population_result(m_request, result);
     m_result = move(result);
     m_result->inline_content_origin = URL::Origin::create_opaque();
-    determine_the_origin_of_the_response();
 }
 
-// NB: The process that created the navigation params determined responseOrigin for its own checks. The UI process
-//     runs the step again with what it holds, and the process creating the document takes the origin from here.
-void NavigationLoader::determine_the_origin_of_the_response()
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
+void NavigationLoader::create_the_permissions_policy(CanonicalNavigable const& navigable)
 {
     auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (!navigation_params)
         return;
 
-    auto const& entry = m_request.history_entry;
-    auto const& target_snapshot_params = m_request.target_snapshot_params;
-    auto response_url = navigation_params->response.url_list.is_empty() ? entry.url : navigation_params->response.url_list.last();
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-from-a-srcdoc-resource
-    if (Web::HTML::url_matches_about_srcdoc(response_url)) {
-        // 3. Let responseOrigin be the result of determining the origin given response's URL, targetSnapshotParams's
-        //    sandboxing flags, and entry's document state's origin.
-        // AD-HOC: Determining the origin asserts that sourceOrigin is non-null for about:srcdoc, which the process that
-        //         gave entry need not uphold. Such a document gets a new opaque origin.
-        if (!entry.document_state.origin.has_value()) {
-            navigation_params->origin = URL::Origin::create_opaque();
-            return;
-        }
-        navigation_params->origin = Web::HTML::determine_the_origin(response_url, target_snapshot_params.sandboxing_flags, entry.document_state.origin);
-        return;
-    }
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-    // 10. Set finalSandboxFlags to the union of targetSnapshotParams's sandboxing flags and responsePolicyContainer's CSP
-    //     list's CSP-derived sandboxing flags.
-    // NB: The process that fetched the response created responsePolicyContainer, and its finalSandboxFlags hold the
-    //     CSP-derived sandboxing flags. Sandboxing flags only ever make an origin opaque, so the UI process takes them.
-    navigation_params->final_sandboxing_flag_set |= target_snapshot_params.sandboxing_flags;
-
-    // 11. Set responseOrigin to the result of determining the origin given response's URL, finalSandboxFlags, and
-    //     entry's document state's initiator origin.
-    navigation_params->origin = Web::HTML::determine_the_origin(response_url, navigation_params->final_sandboxing_flag_set, entry.document_state.initiator_origin);
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-// NB: The process that fetched the response can host another site, so the UI process obtains the response's opener and
-//     embedder policies itself, from the headers that RequestServer gave it with the response.
-void NavigationLoader::obtain_the_response_policies(CanonicalNavigable const& navigable)
-{
-    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params)
-        return;
-
-    auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
-
-    // NB: A response without a RequestServer request, such as one for a non-HTTP(S) URL or one that WebDriver BiDi
-    //     provided, has the headers that the fetching process reported.
-    auto header_list = m_response_header_list ? NonnullRefPtr { *m_response_header_list } : HTTP::HeaderList::create(navigation_params->response.headers);
-
-    // 17. Let responseCOOP be a new opener policy.
-    Web::HTML::OpenerPolicy response_coop;
-
-    // 21. While true:
-    //     2. If request's reserved client is null:
-    //        1. Let topLevelCreationURL be currentURL.
-    //        3. If navigable is not a top-level traversable:
-    //           1. Let parentEnvironment be navigable's parent's active document's relevant settings object.
-    //           2. Set topLevelCreationURL to parentEnvironment's top-level creation URL.
-    // NB: The UI process runs these steps for the final response only.
-    auto top_level_creation_url = response_url;
-    if (!navigable.is_top_level_traversable())
-        top_level_creation_url = navigable.parent()->active_document().relevant_global_object().relevant_settings_object().top_level_creation_url().value();
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#secure-context
-    // 2. If environment's top-level creation URL's scheme is "data", then return false.
-    // 3. If the result of Is url potentially trustworthy? given environment's top-level creation URL is "Potentially
-    //    Trustworthy", then return true.
-    auto reserved_environment_is_a_non_secure_context = top_level_creation_url.scheme() == "data"sv
-        || Web::SecureContexts::is_url_potentially_trustworthy(top_level_creation_url) == Web::SecureContexts::Trustworthiness::NotTrustworthy;
-
-    //     9. Set responsePolicyContainer to the result of creating a policy container from a fetch response given
-    //        response and request's reserved client.
-    // NB: The document takes responsePolicyContainer unless the response's URL is local, when it inherits a policy
-    //     container instead.
-    if (!Web::Fetch::Infrastructure::is_local_url(response_url))
-        navigation_params->policy_container.embedder_policy = Web::HTML::obtain_an_embedder_policy(header_list, reserved_environment_is_a_non_secure_context);
-
-    //     12. If navigable is a top-level traversable:
-    if (navigable.is_top_level_traversable()) {
-        // 1. Set responseCOOP to the result of obtaining an opener policy given response and request's reserved client.
-        response_coop = Web::HTML::obtain_an_opener_policy(header_list, reserved_environment_is_a_non_secure_context);
-
-        // 2. Set coopEnforcementResult to the result of enforcing the response's opener policy given navigable's active
-        //    browsing context, response's URL, responseOrigin, responseCOOP, coopEnforcementResult, and request's
-        //    referrer.
-        // NB: The fetching process enforced the opener policy of each response along the redirects, which the UI
-        //     process does not see. Enforcing the final response's opener policy again, against navigable's active
-        //     document, lets that process add a browsing context group switch but not withhold one. Only the switch
-        //     flags are taken from this result.
-        auto const& active_document = navigable.active_document();
-        Web::HTML::OpenerPolicyEnforcementResult active_document_coop_enforcement_result {
-            .needs_a_browsing_context_group_switch = false,
-            .would_need_a_browsing_context_group_switch_due_to_report_only = false,
-            .url = active_document.creation_url(),
-            .origin = active_document.origin(),
-            .opener_policy = active_document.opener_policy(),
-            .current_context_is_navigation_source = false,
-        };
-        auto coop_enforcement_result = Web::HTML::enforce_a_responses_opener_policy(active_document.is_initial_about_blank(), response_url, navigation_params->origin, response_coop, active_document_coop_enforcement_result);
-        navigation_params->coop_enforcement_result.opener_policy = response_coop;
-        navigation_params->coop_enforcement_result.needs_a_browsing_context_group_switch |= coop_enforcement_result.needs_a_browsing_context_group_switch;
-        navigation_params->coop_enforcement_result.would_need_a_browsing_context_group_switch_due_to_report_only |= coop_enforcement_result.would_need_a_browsing_context_group_switch_due_to_report_only;
-    }
-
-    navigation_params->opener_policy = response_coop;
-
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 2. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
     //    navigable's container, navigationParams's origin, and navigationParams's response.
     // NB: The UI process creates it here, from the response's headers, so that the process creating the document
     //     takes it with navigationParams.
-    navigation_params->permissions_policy = navigable.create_a_permissions_policy_from_a_response(navigation_params->origin, header_list);
+    navigation_params->permissions_policy = navigable.create_a_permissions_policy_from_a_response(navigation_params->origin, HTTP::HeaderList::create(navigation_params->response.headers));
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#check-a-navigation-response's-adherence-to-its-embedder-policy
@@ -401,38 +224,6 @@ void NavigationLoader::check_the_responses_adherence_to_its_embedder_policy(Cano
     }
     release_response_body();
     m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { "Blocked by Cross-Origin-Embedder-Policy"_utf16 };
-}
-
-void NavigationLoader::acquire_response_body(WebContentClient const& population_worker, Function<void(bool)> completion_steps)
-{
-    VERIFY(m_result.has_value());
-    VERIFY(!m_response_body_request);
-    VERIFY(!m_completion_steps);
-
-    m_completion_steps = move(completion_steps);
-
-    auto const* body_handle = response_body_handle(*m_result);
-    if (auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>()) {
-        auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
-        if (response_url.scheme() == "file"sv) {
-            // NB: Only the UI process reads the file, so a response for it that names a body is made up.
-            if (body_handle) {
-                did_acquire(false);
-                return;
-            }
-            read_local_file_for_response();
-            return;
-        }
-    }
-    if (!body_handle) {
-        did_acquire(!reports_an_http_response_of_its_own());
-        return;
-    }
-    if (!response_body_was_fetched_by(*body_handle, population_worker)) {
-        did_acquire(false);
-        return;
-    }
-    adopt_response_body(*body_handle);
 }
 
 void NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, Function<void(bool)> completion_steps)
@@ -557,44 +348,12 @@ bool NavigationLoader::reported_urls_match_the_response_url(URL::URL const& resp
     });
 }
 
-// NB: A navigation's response to a request with an HTTP(S) URL comes from RequestServer, from which the UI process
-//     takes it. One the process that fetched it reports with a response of its own is made up: the document it would
-//     create could run what that process chose with the origin of another site, in a process of that site. Such a
-//     navigation is canceled.
-bool NavigationLoader::reports_an_http_response_of_its_own() const
-{
-    auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params)
-        return false;
-
-    auto reports_an_http_url = any_reported_url(m_request.history_entry.url, navigation_params, [](URL::URL const& url) {
-        return Web::Fetch::Infrastructure::is_http_or_https_scheme(url.scheme());
-    });
-    if (!reports_an_http_url)
-        return false;
-
-    // AD-HOC: WebDriver BiDi provides the responses of the requests it intercepts, which the process running a request
-    //         reports with the body that WebDriver gave it. The Hub saw that body when it routed the command, so the
-    //         process must report exactly those bytes.
-    if (!m_response_provided_by_webdriver.has_value())
-        return true;
-    auto const& provided = *m_response_provided_by_webdriver;
-    auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
-    if (!provided.url.equals(response_url, URL::ExcludeFragment::Yes))
-        return true;
-    auto const* reported_body = navigation_params->response.body.get_pointer<ByteBuffer>();
-    auto reported_bytes = reported_body ? reported_body->bytes() : ReadonlyBytes {};
-    if (reported_bytes != provided.body.bytes())
-        return true;
-    return !reported_urls_match_the_response_url(response_url);
-}
-
 void NavigationLoader::set_response_body_callbacks(Requests::Request& request)
 {
     auto weak_this = make_weak_ptr();
     request.set_unbuffered_request_callbacks(
         // NB: The request owns its callbacks, so it is alive while they run.
-        [weak_this, &request](NonnullRefPtr<HTTP::HeaderList> response_header_list, Optional<u32>, Optional<String> const&, Requests::CacheState) {
+        [weak_this, &request](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) {
             auto* loader = weak_this.ptr();
             if (!loader)
                 return;
@@ -602,7 +361,6 @@ void NavigationLoader::set_response_body_callbacks(Requests::Request& request)
                 loader->did_acquire(false);
                 return;
             }
-            loader->m_response_header_list = move(response_header_list);
             loader->did_acquire(true);
         },
         [](Requests::ResponseData) { },
@@ -743,9 +501,8 @@ Web::HTML::NavigationPopulationResult const& NavigationLoader::result() const
     return *m_result;
 }
 
-// The document the result creates takes the UI process's id for it. Its window takes over the navigation params'
-// reserved environment's id, which the UI process generates, and is in the agent cluster of the agent the UI process
-// obtained for it. A navigation without a reserved environment gets one with the id.
+// The document the result creates takes the UI process's id for it. The navigation params name its window's id, in
+// their reserved environment if they have one, and the agent cluster of the agent the UI process obtained for it.
 void NavigationLoader::set_document(CanonicalDocument const& document, CanonicalNavigable const& navigable)
 {
     VERIFY(m_result.has_value());
@@ -759,36 +516,16 @@ void NavigationLoader::set_document(CanonicalDocument const& document, Canonical
     if (!navigation_params)
         return;
     auto const& window = document.relevant_global_object();
-    if (!navigation_params->reserved_environment.has_value()) {
-        navigation_params->reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
-            .id = {},
-            .creation_url = m_request.history_entry.url,
-            .top_level_creation_url = {},
-            .top_level_origin = {},
-        };
-    }
-    navigation_params->reserved_environment->id = window.relevant_settings_object().id();
+    if (navigation_params->reserved_environment.has_value())
+        navigation_params->reserved_environment->id = window.relevant_settings_object().id();
+    else
+        navigation_params->environment_id = window.relevant_settings_object().id();
     navigation_params->agent_cluster_id = window.agent().agent_cluster_id();
     navigation_params->agent_cluster_is_origin_keyed = window.agent().agent_cluster_is_origin_keyed();
     navigation_params->agent_cluster_cross_origin_isolation_mode = window.agent().agent_cluster_cross_origin_isolation_mode();
 
     if (&document.browsing_context() != &navigable.active_browsing_context())
         navigation_params->new_browsing_context_group_id = document.browsing_context().group()->id();
-}
-
-void NavigationLoader::discard(WebContentClient const& population_worker, Web::HTML::NavigationPopulationResult& result)
-{
-    auto const* body_handle = response_body_handle(result);
-    if (!body_handle || !response_body_was_fetched_by(*body_handle, population_worker))
-        return;
-
-    auto owner_client_id = body_handle->request_server_client_id;
-    auto request_server = RequestServerManager::the().instance_for_client(owner_client_id);
-    if (!request_server)
-        return;
-    auto request = request_server->ui_client().adopt_request(owner_client_id, body_handle->request_server_request_id, Requests::RequestClient::TransferLease::No, owner_client_id);
-    if (request)
-        request->stop();
 }
 
 void NavigationLoader::did_acquire(bool succeeded)

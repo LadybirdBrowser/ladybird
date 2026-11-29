@@ -1088,11 +1088,6 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
             if (!view.has_traversable())
                 return IterationDecision::Continue;
             auto& traversable = view.traversable();
-            auto navigation = traversable.uncommitted_navigation();
-            if (navigation && navigation->worker_creates_navigation_params()
-                && navigation->worker() && &navigation->worker()->client() == this
-                && URL::Site::serialize_for_partitioning(navigation->url.origin()) == *top_level_site)
-                navigation_authorized = true;
             if (traversable.client_populates_a_history_entry_for_site(*this, *top_level_site))
                 navigation_authorized = true;
             return navigation_authorized ? IterationDecision::Break : IterationDecision::Continue;

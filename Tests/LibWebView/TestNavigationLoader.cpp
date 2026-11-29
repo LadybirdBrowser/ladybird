@@ -67,3 +67,27 @@ TEST_CASE(response_document_uses_last_response_url_after_redirects)
     if (document.has_value())
         EXPECT_EQ(document->response_url, final_url);
 }
+
+TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_created_with)
+{
+    auto url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
+    Web::HTML::NavigationPopulationRequest request {};
+    request.history_entry.url = url;
+    request.target_snapshot_params.sandboxing_flags = Web::HTML::SandboxingFlagSet::SandboxedOrigin;
+    auto loader = WebView::NavigationLoader::create(move(request));
+    auto origin = URL::Origin::create_opaque();
+    auto params = navigation_params_for(url);
+    params.origin = origin;
+    params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedOrigin;
+    loader->did_finish_navigation_params_creation({
+        .navigation_params = move(params),
+        .redirected_url = {},
+        .classic_history_api_state = {},
+        .replacement_document_state = {},
+    });
+
+    auto document = loader->response_document();
+    EXPECT(document.has_value());
+    if (document.has_value())
+        EXPECT(document->origin.is_same_origin(origin));
+}

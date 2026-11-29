@@ -180,9 +180,6 @@ private:
         RefPtr<WebContentPage> page;
         Web::HTML::CrossProcessId navigable_id;
         u64 generation;
-        Optional<URL::URL> url;
-        // The id of the navigation the request fetches the response of, if it does.
-        Optional<Utf16String> navigation_id;
         // The network interception that blocks the request, as the process that holds it names it.
         Optional<u64> interception;
 
