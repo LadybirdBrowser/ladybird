@@ -21,7 +21,9 @@ endpoint WebRTCClientServer
     create_offer(u64 pc_id, u64 request_id, bool ice_restart) =|
     create_answer(u64 pc_id, u64 request_id) =|
 
-    set_local_description(u64 pc_id, u64 request_id, String sdp_type, String sdp) =|
+    // An offer or answer without SDP stands for the one that was created last, as does one that the page modified,
+    // whose SDP only has to be well-formed.
+    set_local_description(u64 pc_id, u64 request_id, String sdp_type, String sdp, bool is_modified) =|
     set_remote_description(u64 pc_id, u64 request_id, String sdp_type, String sdp) =|
 
     add_ice_candidate(u64 pc_id, u64 request_id, String candidate, Optional<String> sdp_mid, Optional<u32> sdp_mline_index, Optional<String> ufrag) =|
