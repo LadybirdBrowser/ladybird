@@ -28,7 +28,7 @@ bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& 
 {
     auto const& document_state = request.history_entry.document_state;
     return navigable.is_top_level_traversable()
-        && document_state.resource.has<Empty>()
+        && !document_state.resource.has<Utf16String>()
         && !document_state.reload_pending
         && !document_state.ever_populated
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());

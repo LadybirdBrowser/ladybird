@@ -117,6 +117,15 @@ public:
         return header.map([](auto const& header) { return header.value; });
     }
 
+    ByteBuffer const& body_of(u64 request_id) const
+    {
+        auto started = m_started.first_matching([&](auto const& started) { return started.request_id == request_id; });
+        VERIFY(started.has_value());
+        return started->body;
+    }
+
+    void disconnect() { m_request_server = nullptr; }
+
     URL::URL const& url_of(u64 request_id) const
     {
         auto started = m_started.first_matching([&](auto const& started) { return started.request_id == request_id; });
@@ -140,6 +149,7 @@ private:
         ByteString method;
         URL::URL url;
         Vector<HTTP::Header> headers;
+        ByteBuffer body;
     };
 
     void read()
@@ -148,7 +158,7 @@ private:
             auto message = MUST(RequestServerEndpoint::decode_message(raw_message.bytes.bytes(), raw_message.attachments));
             if (message->message_id() == Messages::RequestServer::StartRequest::static_message_id()) {
                 auto const& start = static_cast<Messages::RequestServer::StartRequest&>(*message);
-                m_started.append({ start.request_id(), start.method(), start.url(), start.request_headers() });
+                m_started.append({ start.request_id(), start.method(), start.url(), start.request_headers(), start.request_body() });
                 m_messages.append(ByteString::formatted("start {}", start.request_id()));
             } else if (message->message_id() == Messages::RequestServer::StopRequest::static_message_id()) {
                 auto const& stop = static_cast<Messages::RequestServer::StopRequest&>(*message);
@@ -341,10 +351,11 @@ Vector<Optional<NavigationRequestSites>> sites_of_a_redirected_fetch(NonnullRefP
     return clients.sites;
 }
 
-NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView::CanonicalTraversable& traversable, StringView url, Clients& clients, Vector<Web::HTML::NavigationPopulationResult>& results, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {})
+NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView::CanonicalTraversable& traversable, StringView url, Clients& clients, Vector<Web::HTML::NavigationPopulationResult>& results, Web::HTML::SandboxingFlagSet target_sandboxing_flags = {}, Web::HTML::DocumentResource resource = {})
 {
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
+    request.history_entry.document_state.resource = move(resource);
     VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
     return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, [](u64, URL::URL const&) { }, clients.loader(), [&results](auto result) { results.append(move(result)); });
 }
@@ -383,6 +394,33 @@ TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
 
     EXPECT_EQ(outcome->responses[0]->status(), 200);
     EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://a.test"sv), sites_of("http://b.test"sv) }));
+}
+
+TEST_CASE(a_redirect_after_its_request_server_dies_gets_another_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchRedirectAfterDisconnect"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+
+    auto& a = clients.wait_for_request_server(0);
+    auto a_request = a.wait_for_request("GET"sv);
+    a.send_headers(a_request, 302, { { "Location"sv, "http://a.test/next"sv } });
+    a.send_finished(a_request);
+    spin_until([&] { return outcome->responses.size() == 1; });
+    a.disconnect();
+    settle();
+
+    fetch->process_the_next_manual_redirect();
+    auto& replacement = clients.wait_for_request_server(1);
+    auto next_request = replacement.wait_for_request("GET"sv);
+    EXPECT_EQ(replacement.url_of(next_request).serialize_path(), "/next"sv);
+    replacement.send_headers(next_request, 200);
+    replacement.send_finished(next_request);
+    spin_until([&] { return outcome->responses.size() == 2; });
+    EXPECT_EQ(outcome->responses[1]->status(), 200);
 }
 
 TEST_CASE(a_redirect_that_http_redirect_fetch_turns_down_ends_the_fetch_with_its_response)
@@ -735,4 +773,73 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
     EXPECT_EQ(*error, Optional<Utf16String> { Utf16String::from_utf8("Blocked by Content Security Policy"sv) });
     EXPECT(reported_policies == Vector<u64> { 0 });
     EXPECT(clients.sites.is_empty());
+}
+
+static Web::HTML::POSTResource form_data(StringView body)
+{
+    return {
+        .request_body = MUST(ByteBuffer::copy(body.bytes())),
+        .request_content_type = Web::HTML::POSTResource::RequestContentType::ApplicationXWWWFormUrlencoded,
+        .request_content_type_directives = {},
+    };
+}
+
+TEST_CASE(a_post_navigation_follows_the_redirect_rules_of_fetch)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationPOST"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    struct Hop {
+        ByteString method;
+        ByteBuffer body;
+        bool resource_cleared { false };
+    };
+    auto second_hop_after = [](u32 status) {
+        WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+        (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+        Clients clients;
+        Vector<Web::HTML::NavigationPopulationResult> results;
+        auto fetch = fetch_navigation_params(traversable, "http://a.test/form"sv, clients, results, {}, form_data("a=1"sv));
+        auto& request_server = clients.wait_for_request_server(0);
+        auto first = request_server.wait_for_request("POST"sv);
+        EXPECT_EQ(request_server.body_of(first).bytes(), "a=1"sv.bytes());
+        EXPECT_EQ(request_server.header_of(first, "Content-Type"sv), Optional<ByteString> { "application/x-www-form-urlencoded"sv });
+        request_server.send_headers(first, status, { { "Location"sv, "http://a.test/next"sv } });
+
+        auto method = status == 303 ? "GET"sv : "POST"sv;
+        auto second = request_server.wait_for_request(method);
+        request_server.send_headers(second, 200);
+        spin_until([&] { return results.size() == 1; });
+        return Hop { method, request_server.body_of(second), results[0].resource_cleared };
+    };
+
+    auto after_303 = second_hop_after(303);
+    EXPECT(after_303.body.is_empty());
+    EXPECT(after_303.resource_cleared);
+
+    auto after_307 = second_hop_after(307);
+    EXPECT_EQ(after_307.body.bytes(), "a=1"sv.bytes());
+    EXPECT(!after_307.resource_cleared);
+}
+
+TEST_CASE(a_post_navigation_whose_request_server_dies_is_not_sent_again)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationPOSTDisconnect"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = fetch_navigation_params(traversable, "http://a.test/form"sv, clients, results, {}, form_data("a=1"sv));
+    auto& request_server = clients.wait_for_request_server(0);
+    (void)request_server.wait_for_request("POST"sv);
+    request_server.disconnect();
+    spin_until([&] { return results.size() == 1; });
+    settle();
+
+    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
+    EXPECT_EQ(clients.sites.size(), 1u);
 }
