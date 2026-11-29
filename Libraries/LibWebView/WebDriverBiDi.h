@@ -23,6 +23,7 @@
 #include <LibWebCommon/WebDriver/BiDi.h>
 #include <LibWebCommon/WebDriver/Response.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/WebDriverBiDiNetworkEvents.h>
 
 namespace WebView {
 
@@ -57,6 +58,16 @@ public:
 
     // https://w3c.github.io/webdriver-bidi/#navigable-id
     static String navigable_id(CanonicalNavigable const&);
+
+    // Reports the network activity of a fetch the UI process makes, blocking its request at a phase an intercept
+    // matches.
+    void receive_network_activity(BiDiObservedFetch&, Web::Fetch::Engine::Event::FetchNetworkActivity const&);
+
+    // Releases the interceptions of a stopped fetch, and reports an error for its request unless the request was done.
+    void network_fetch_stopped(BiDiObservedFetch&, Optional<Web::Fetch::Engine::Event::ObservedRequest> const&, bool request_is_done, StringView error_text);
+
+    // What the process populating a navigation's document reports the completion of the navigation's response with.
+    Optional<JsonObject> network_response_for_navigation(BiDiObservedFetch&, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Engine::Event::ObservedResponse const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, Optional<double> time_origin);
 
     // https://w3c.github.io/webdriver-bidi/#webdriver-bidi-navigable-created
     void navigable_created(CanonicalNavigable const&, Optional<CanonicalNavigable const&> opener_navigable = {});
@@ -174,7 +185,28 @@ private:
         Optional<Utf16String> navigation_id;
         // The network interception that blocks the request, as the process that holds it names it.
         Optional<u64> interception;
+
+        // A fetch of the UI process that holds the request, and the interception that blocks it.
+        struct HeldFetch {
+            WeakPtr<BiDiObservedFetch> fetch;
+            Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id;
+            Web::Fetch::Engine::ContinuationId interception;
+            Web::Fetch::Engine::NetworkPhase phase;
+        };
+        Optional<HeldFetch> held_fetch {};
     };
+
+    bool network_events_enabled() const;
+    RefPtr<BiDiNetworkRequest> network_request_of(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>) const;
+    RefPtr<BiDiNetworkRequest> ensure_network_request(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&);
+    JsonArray get_network_intercepts(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, StringView phase);
+    JsonArray block_network_request_if_intercepted(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Engine::NetworkPhase, Web::Fetch::Engine::ContinuationId);
+    JsonObject process_a_network_event(CanonicalNavigable const&, BiDiNetworkRequest const&, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, double end_time, JsonArray const& intercepts = {}) const;
+    void network_before_request_sent(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, JsonArray const& intercepts = {});
+    void network_response_started(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Engine::Event::ObservedResponse const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, JsonArray const& intercepts);
+    void network_auth_required(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Engine::Event::ObservedResponse const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, JsonArray const& intercepts);
+    void network_response_completed(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Engine::Event::ObservedResponse const&, Web::Fetch::Infrastructure::FetchTimingInfo const&);
+    void network_fetch_error(BiDiObservedFetch&, Optional<Web::Fetch::Engine::CorsPreflightId>, Web::Fetch::Engine::Event::ObservedRequest const&, Web::Fetch::Infrastructure::FetchTimingInfo const&, StringView error_text);
     u64 m_next_network_interception_generation { 0 };
     HashMap<String, BlockedNetworkRequest> m_blocked_network_requests;
 

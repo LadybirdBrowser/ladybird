@@ -13,6 +13,7 @@
 #include <AK/Time.h>
 #include <AK/WeakPtr.h>
 #include <LibCore/EventLoop.h>
+#include <LibFetch/WebDriver/BiDiNetwork.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -120,6 +121,18 @@ WebDriverBiDi::~WebDriverBiDi()
 {
     s_the = nullptr;
 
+    // https://w3c.github.io/webdriver-bidi/#cleanup-the-session
+    // 3. For each request id → (request, phase, response) in session's blocked request map:
+    //    1. Resume with "continue request", request id and (response, "incomplete").
+    // NB: The processes hosting web content resume the requests they hold once their session state is cleared.
+    for (auto& [id, blocked] : m_blocked_network_requests) {
+        if (!blocked.held_fetch.has_value())
+            continue;
+        if (auto fetch = blocked.held_fetch->fetch.strong_ref())
+            fetch->owner().resolve_network_interception(blocked.held_fetch->interception, Web::Fetch::Engine::ContinueFetch {});
+    }
+    update_ui_process_network_activity_observers({});
+
     // NB: Web content runs no WebDriver BiDi steps once the session is gone.
     if (m_session_state.is_active) {
         WebContentClient::for_each_client([&](WebContentClient& client) {
@@ -197,6 +210,7 @@ void WebDriverBiDi::push_session_state()
         push_session_state_for_client(client);
         return IterationDecision::Continue;
     });
+    update_ui_process_network_activity_observers(m_session_state);
 }
 
 void WebDriverBiDi::set_enabled_events(Vector<String> const& event_names, HashMap<String, Optional<Vector<String>>> event_contexts)
@@ -492,7 +506,7 @@ void WebDriverBiDi::remove_state_of_removed_navigables()
 {
     fail_navigations_of([](auto navigable_id) { return !navigable_exists(navigable_id); });
 
-    m_blocked_network_requests.remove_all_matching([](auto const&, auto const& request) { return !request.page->is_open() || !navigable_exists(request.navigable_id); });
+    m_blocked_network_requests.remove_all_matching([](auto const&, auto const& request) { return (request.page && !request.page->is_open()) || !navigable_exists(request.navigable_id); });
     m_destroyed_navigables.remove_all_matching([](auto navigable_id) { return !navigable_exists(navigable_id); });
     m_closing_traversable_infos.remove_all_matching([](auto navigable_id, auto const&) { return !navigable_exists(navigable_id); });
 }
@@ -1116,7 +1130,23 @@ void WebDriverBiDi::run_command(u64 command_id, String const& method, JsonValue 
                 return;
             }
             auto id = params.get_string("request"sv).release_value();
-            if (auto blocked = m_blocked_network_requests.get(id); blocked.has_value() && blocked->page->routed_connection()) {
+
+            // NB: A fetch of the UI process that holds the request answers at once.
+            if (auto blocked = m_blocked_network_requests.get(id); blocked.has_value() && blocked->held_fetch.has_value()) {
+                auto decision = Web::WebDriver::BiDi::network_decision_for_command(method, params, blocked->held_fetch->phase);
+                if (decision.is_error()) {
+                    on_complete(decision.release_error());
+                    return;
+                }
+                auto held_fetch = blocked->held_fetch.release_value();
+                m_blocked_network_requests.remove(id);
+                if (auto fetch = held_fetch.fetch.strong_ref())
+                    fetch->owner().resolve_network_interception(held_fetch.interception, decision.release_value());
+                on_complete(JsonValue {});
+                return;
+            }
+
+            if (auto blocked = m_blocked_network_requests.get(id); blocked.has_value() && blocked->page && blocked->page->routed_connection()) {
                 auto content_command_id = m_next_content_command_id++;
                 // NB: The process running a navigation's request reports the response that WebDriver provides for it with
                 //     a body of its own. The process also reports which navigation the request belongs to, so the
