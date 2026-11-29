@@ -179,22 +179,6 @@ fn raster_to_frame_through_visual_viewport(
         .then_some(Some(raster_to_frame))
 }
 
-fn update_visual_animation_sampling_state(
-    visual_context_tree: &AccumulatedVisualContextTree,
-    sample_time_ns: &mut Option<i64>,
-    has_active_animations: &mut bool,
-    now: MonotonicTime,
-) {
-    *has_active_animations = visual_context_tree.has_active_visual_animation_at(now.nanoseconds());
-    // A replacement tree can be presented before the next vsync. Keep the most recent sample so that presentation
-    // remains continuous, but sample dormant and completed descriptors at the current boundary when necessary.
-    if !visual_context_tree.has_visual_animations() {
-        *sample_time_ns = None;
-    } else if !*has_active_animations {
-        *sample_time_ns = Some(now.nanoseconds());
-    }
-}
-
 impl ContextScene {
     pub fn install(
         &mut self,
@@ -203,14 +187,21 @@ impl ContextScene {
         now: MonotonicTime,
     ) {
         self.display_list = Some(display_list);
+        self.take_visual_context_tree(visual_context_tree, now);
+    }
+
+    fn take_visual_context_tree(&mut self, visual_context_tree: AccumulatedVisualContextTree, now: MonotonicTime) {
         self.set_aside_layer_plan();
         self.take_visual_context_tree_unless_content_is_unchanged(visual_context_tree);
-        update_visual_animation_sampling_state(
-            self.visual_context_tree.as_ref().unwrap(),
-            &mut self.visual_animation_sample_time_ns,
-            &mut self.has_active_visual_animations,
-            now,
-        );
+        let visual_context_tree = self.visual_context_tree.as_ref().unwrap();
+        self.has_active_visual_animations = visual_context_tree.has_active_visual_animation_at(now.nanoseconds());
+        // A replacement tree can be presented before the next vsync. Keep the most recent sample so that presentation
+        // remains continuous, but sample dormant and completed descriptors at the current boundary when necessary.
+        if !visual_context_tree.has_visual_animations() {
+            self.visual_animation_sample_time_ns = None;
+        } else if !self.has_active_visual_animations {
+            self.visual_animation_sample_time_ns = Some(now.nanoseconds());
+        }
     }
 
     // Keeping the held tree keeps what frames cached under the number of its copy, and the main thread publishes most
@@ -275,14 +266,7 @@ impl ContextScene {
             );
             return false;
         }
-        self.set_aside_layer_plan();
-        self.take_visual_context_tree_unless_content_is_unchanged(visual_context_tree);
-        update_visual_animation_sampling_state(
-            self.visual_context_tree.as_ref().unwrap(),
-            &mut self.visual_animation_sample_time_ns,
-            &mut self.has_active_visual_animations,
-            now,
-        );
+        self.take_visual_context_tree(visual_context_tree, now);
         true
     }
 

@@ -53,6 +53,15 @@ impl PacedTickRequest {
         elapsed + display_interval / 2.0 >= interval
     }
 
+    pub fn deliver_if_due(&mut self, frame_time: MonotonicTime, display_refresh_rate: f64) -> Option<f64> {
+        if !self.is_due(frame_time, display_refresh_rate) {
+            return None;
+        }
+        let frame_interval = self.frame_interval(display_refresh_rate);
+        self.did_deliver(frame_time);
+        Some(frame_interval)
+    }
+
     pub fn did_deliver(&mut self, frame_time: MonotonicTime) {
         assert!(self.requested);
         self.requested = false;
