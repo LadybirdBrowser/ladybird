@@ -1,0 +1,5 @@
+policy from this realm: true
+TrustedHTML from this realm: true, value: <b>
+TrustedScript from this realm: true, value: 1
+TrustedScriptURL from this realm: true, value: https://example.com/
+isHTML: true
