@@ -1127,6 +1127,10 @@ inline bool is_valid_attribute_local_name(Utf16View const& local_name) { return 
 // https://dom.spec.whatwg.org/#valid-element-local-name
 inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
 
+// https://www.w3.org/TR/xml/#NT-Name
+// NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
+inline bool is_valid_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_name>(name); }
+
 using ValidationContext = RustFFI::ValidationContext;
 
 enum class ValidateAndExtractError : u8 {

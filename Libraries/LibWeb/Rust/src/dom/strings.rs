@@ -295,6 +295,20 @@ pub fn units_equal_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
     units_equal(string, Utf16StringUnits::Ascii(ascii.as_bytes()))
 }
 
+/// Whether `string` contains the code units of `ascii`.
+#[inline]
+pub fn units_contain_ascii_string(string: Utf16StringUnits<'_>, ascii: &str) -> bool {
+    let ascii = ascii.as_bytes();
+    match string {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            units.windows(ascii.len()).any(|window| window == ascii)
+        }
+        Utf16StringUnits::Utf16(units) => units
+            .windows(ascii.len())
+            .any(|window| window.iter().zip(ascii).all(|(&unit, &byte)| unit == u16::from(byte))),
+    }
+}
+
 /// Whether `string` starts with the code units of `ascii`.
 #[inline]
 pub fn units_start_with_ascii(string: Utf16StringUnits<'_>, ascii: &str) -> bool {

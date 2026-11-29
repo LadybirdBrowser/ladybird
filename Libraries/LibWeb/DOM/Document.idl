@@ -20,11 +20,11 @@ interface Document : Node {
 
     [CEReactions, NewObject] Element createElement([FlyString] DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
     [CEReactions, NewObject] Element createElementNS([FlyString] DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
-    [NewObject] DocumentFragment createDocumentFragment();
-    [NewObject] Text createTextNode(DOMString data);
-    [NewObject] CDATASection createCDATASection(DOMString data);
-    [NewObject] Comment createComment(DOMString data);
-    [NewObject] ProcessingInstruction createProcessingInstruction([FlyString] DOMString target, DOMString data);
+    [ImplementedIn=Rust, NewObject] DocumentFragment createDocumentFragment();
+    [ImplementedIn=Rust, NewObject] Text createTextNode(DOMString data);
+    [ImplementedIn=Rust, NewObject] CDATASection createCDATASection(DOMString data);
+    [ImplementedIn=Rust, NewObject] Comment createComment(DOMString data);
+    [ImplementedIn=Rust, NewObject] ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
 
     [CEReactions, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
     [CEReactions] Node adoptNode(Node node);

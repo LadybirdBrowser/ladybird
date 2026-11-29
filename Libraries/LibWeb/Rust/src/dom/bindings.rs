@@ -56,6 +56,11 @@ pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
 pub use super::node_mixins::NodesOrStringsMethod;
 use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
+use super::node_objects::create_cdata_section as node_objects_create_cdata_section;
+use super::node_objects::create_comment as node_objects_create_comment;
+use super::node_objects::create_document_fragment as node_objects_create_document_fragment;
+use super::node_objects::create_processing_instruction as node_objects_create_processing_instruction;
+use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
@@ -67,6 +72,7 @@ use super::prefix::prefix_of;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::XML_NAMESPACE;
 use super::qualified_name::is_valid_attribute_local_name as qualified_name_is_valid_attribute_local_name;
+use super::qualified_name::is_valid_name;
 use super::qualified_name::validate_and_extract;
 use super::queries::LocatedNamespace;
 use super::queries::LocatedNamespaceKind;
@@ -109,6 +115,7 @@ use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::ShadowRootCore;
 use super::strings::BorrowedString;
+use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
@@ -1772,6 +1779,136 @@ pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
     core::iter::successors(node.first_child(), |child| child.next_sibling())
         .find(|child| child.is_element())
         .map(|child| cell_of(this, child))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_document_fragment(this: &NodeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The createDocumentFragment() method steps are to return a new DocumentFragment node whose node document is
+    // this.
+    let fragment = node_objects_create_document_fragment(&mut main_thread, document);
+    cell_of(this, fragment)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createtextnode
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_text_node(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The createTextNode(data) method steps are to return a new Text node whose data is data and node document is
+    // this.
+    let text = create_text(&mut main_thread, document, data);
+    cell_of(this, text)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createcomment
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_comment(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The createComment(data) method steps are to return a new Comment node whose data is data and node document is
+    // this.
+    let comment = node_objects_create_comment(&mut main_thread, document, data);
+    cell_of(this, comment)
+}
+
+/// Why createCDATASection() threw.
+pub enum CreateCDATASectionError {
+    /// A "NotSupportedError" DOMException: this is an HTML document.
+    IsAnHTMLDocument,
+    /// An "InvalidCharacterError" DOMException: data contains "]]>".
+    InvalidData,
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createcdatasection
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_cdata_section(
+    this: &NodeCell,
+    data: ak::Utf16String,
+) -> Result<&NodeCell, CreateCDATASectionError> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+
+    // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
+    if document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+        return Err(CreateCDATASectionError::IsAnHTMLDocument);
+    }
+
+    // 2. If data contains the string "]]>", then throw an "InvalidCharacterError" DOMException.
+    if units_contain_ascii_string(data.as_units(), "]]>") {
+        return Err(CreateCDATASectionError::InvalidData);
+    }
+
+    // 3. Return a new CDATASection node with its data set to data and node document set to this.
+    let section = node_objects_create_cdata_section(&mut main_thread, document, data);
+    Ok(cell_of(this, section))
+}
+
+/// Why createProcessingInstruction() threw.
+pub enum CreateProcessingInstructionError {
+    /// An "InvalidCharacterError" DOMException: target does not match the Name production.
+    InvalidTarget,
+    /// An "InvalidCharacterError" DOMException: data contains "?>".
+    InvalidData,
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_processing_instruction<'a>(
+    this: &'a NodeCell,
+    target: &ak::Utf16String,
+    data: ak::Utf16String,
+) -> Result<&'a NodeCell, CreateProcessingInstructionError> {
+    // 1. If target does not match the Name production, then throw an "InvalidCharacterError" DOMException.
+    if !is_valid_name(target.as_units()) {
+        return Err(CreateProcessingInstructionError::InvalidTarget);
+    }
+
+    // 2. If data contains the string "?>", then throw an "InvalidCharacterError" DOMException.
+    if units_contain_ascii_string(data.as_units(), "?>") {
+        return Err(CreateProcessingInstructionError::InvalidData);
+    }
+
+    // 3. Return a new ProcessingInstruction node, with target set to target, data set to data, and node document set
+    //    to this.
+    // NB: A processing instruction keeps its target as an interned string.
+    let target = fly_string_of(borrowed(target));
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
+    Ok(cell_of(this, processing_instruction))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-shadowroot
