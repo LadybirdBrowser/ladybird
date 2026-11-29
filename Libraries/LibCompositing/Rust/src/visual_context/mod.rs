@@ -396,10 +396,10 @@ impl EffectNodeData {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Encode)]
 pub struct SpatialNode {
-    pub data: SpatialData,
     pub parent: SpatialNodeIndex,
+    pub data: SpatialData,
 }
 
 #[derive(Clone, PartialEq)]
@@ -424,12 +424,12 @@ impl ClipNode {
 
 /// `local_clip` is the clip in force where the effect begins. Replay widens this boundary to accommodate the recorded
 /// descendants' clip chains.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Encode)]
 pub struct EffectNode {
-    pub data: EffectNodeData,
     pub parent: EffectNodeIndex,
     pub spatial: SpatialNodeIndex,
     pub local_clip: ClipNodeIndex,
+    pub data: EffectNodeData,
 }
 
 impl EffectNode {
@@ -1235,10 +1235,6 @@ impl VisualContextTree {
         EffectNodeIndex((self.effect_nodes.len() - 1) as u32)
     }
 
-    pub fn clip_is_ancestor_or_self(&self, ancestor: ClipNodeIndex, node: ClipNodeIndex) -> bool {
-        VisualContextNodeSink::clip_is_ancestor_or_self(self, ancestor, node)
-    }
-
     pub fn append_effect_node_under(&mut self, context: ContextRef, data: EffectNodeData) -> ContextRef {
         let effect = self.append_effect(data, context.effect, context.spatial, context.clip);
         ContextRef { effect, ..context }
@@ -1479,17 +1475,6 @@ impl VisualContextTree {
         dependency_order.order
     }
 
-    pub fn clip_dependency_order(&self) -> Vec<u32> {
-        let dependency_order = self.clip_dependency_order_with_back_edges();
-        debug_assert!(
-            dependency_order.back_edges.is_empty() && dependency_order.dangling_references.is_empty(),
-            "clip node parents form a cycle or dangle: {:?} {:?}",
-            dependency_order.back_edges,
-            dependency_order.dangling_references
-        );
-        dependency_order.order
-    }
-
     pub fn effect_dependency_order(&self) -> Vec<u32> {
         let dependency_order = self.effect_dependency_order_with_back_edges();
         debug_assert!(
@@ -1596,22 +1581,6 @@ impl VisualContextTree {
     }
 }
 
-pub fn clip_is_ancestor_or_self(
-    parent_of: impl Fn(ClipNodeIndex) -> ClipNodeIndex,
-    ancestor: ClipNodeIndex,
-    mut node: ClipNodeIndex,
-) -> bool {
-    loop {
-        if node == ancestor {
-            return true;
-        }
-        if node.is_none() {
-            return false;
-        }
-        node = parent_of(node);
-    }
-}
-
 /// The deepest clip on both root paths, or the absent clip when the paths only share the root.
 pub fn clip_lowest_common_ancestor_with_depths(
     parent_of: impl Fn(ClipNodeIndex) -> ClipNodeIndex,
@@ -1662,8 +1631,16 @@ pub trait VisualContextNodeSink {
         ContextRef { clip, ..context }
     }
 
-    fn clip_is_ancestor_or_self(&self, ancestor: ClipNodeIndex, node: ClipNodeIndex) -> bool {
-        clip_is_ancestor_or_self(|index| self.clip_node_at(index).parent, ancestor, node)
+    fn clip_is_ancestor_or_self(&self, ancestor: ClipNodeIndex, mut node: ClipNodeIndex) -> bool {
+        loop {
+            if node == ancestor {
+                return true;
+            }
+            if node.is_none() {
+                return false;
+            }
+            node = self.clip_node_at(node).parent;
+        }
     }
 }
 
@@ -1874,7 +1851,10 @@ mod tests {
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         tree.clip_nodes[inner_child.0 as usize].parent = inner;
-        assert_eq!(tree.clip_dependency_order(), vec![outer.0, inner.0, inner_child.0]);
+        assert_eq!(
+            tree.clip_dependency_order_with_back_edges().order,
+            vec![outer.0, inner.0, inner_child.0]
+        );
     }
 
     #[test]
@@ -2148,7 +2128,7 @@ mod tests {
         assert!(order.back_edges.is_empty());
         assert!(order.dangling_references.is_empty());
         assert!(tree.effect_dependency_order().is_empty());
-        assert!(tree.clip_dependency_order().is_empty());
+        assert!(tree.clip_dependency_order_with_back_edges().order.is_empty());
     }
 
     #[test]

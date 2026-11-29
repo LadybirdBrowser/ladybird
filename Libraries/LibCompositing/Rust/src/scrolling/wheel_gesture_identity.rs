@@ -39,17 +39,6 @@ pub struct WheelGestureIdentity {
 }
 
 impl WheelGestureIdentity {
-    fn new(kind: Kind, first_position: FloatPoint, modifiers: u32, now: MonotonicTime) -> Self {
-        Self {
-            kind,
-            first_position,
-            modifiers,
-            last_event_time: now,
-            ended_at: None,
-            momentum_has_started: false,
-        }
-    }
-
     fn kind_for(phase: ScrollGesturePhase) -> Kind {
         if phase == ScrollGesturePhase::None {
             Kind::PhaseLess
@@ -59,7 +48,14 @@ impl WheelGestureIdentity {
     }
 
     pub fn started_by(position: FloatPoint, phase: ScrollGesturePhase, modifiers: u32, now: MonotonicTime) -> Self {
-        let mut gesture = Self::new(Self::kind_for(phase), position, modifiers, now);
+        let mut gesture = Self {
+            kind: Self::kind_for(phase),
+            first_position: position,
+            modifiers,
+            last_event_time: now,
+            ended_at: None,
+            momentum_has_started: false,
+        };
         gesture.advance_to(phase, now);
         gesture
     }

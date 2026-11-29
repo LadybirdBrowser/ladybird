@@ -33,13 +33,6 @@ fn decode_nodes_reserving_their_count<T: Decode>(
     Ok(nodes)
 }
 
-impl Encode for SpatialNode {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.parent)?;
-        encoder.encode(&self.data)
-    }
-}
-
 impl Decode for SpatialNode {
     const MIN_ENCODED_SIZE: usize = SpatialNodeIndex::MIN_ENCODED_SIZE + SpatialData::MIN_ENCODED_SIZE;
 
@@ -97,15 +90,6 @@ impl Decode for ClipNode {
 
     fn decode_vec(decoder: &mut Decoder<'_>, size: usize) -> Result<Vec<Self>, DecodeError> {
         decode_nodes_reserving_their_count(decoder, size)
-    }
-}
-
-impl Encode for EffectNode {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.parent)?;
-        encoder.encode(&self.spatial)?;
-        encoder.encode(&self.local_clip)?;
-        encoder.encode(&self.data)
     }
 }
 
@@ -1452,7 +1436,7 @@ mod tests {
         let decoded = VisualContextTree::from_bytes(&encode_tree(&child_stored_below_its_parent))
             .expect("acyclic forward references decode");
         assert_eq!(decoded.spatial_dependency_order(), vec![0, 2, 1]);
-        assert_eq!(decoded.clip_dependency_order(), vec![1, 0]);
+        assert_eq!(decoded.clip_dependency_order_with_back_edges().order, vec![1, 0]);
         assert_eq!(decoded.effect_dependency_order(), vec![1, 0]);
         assert_eq!(
             super::super::WorldTransforms::new(&decoded, &[], None).transform_rect_to_viewport(

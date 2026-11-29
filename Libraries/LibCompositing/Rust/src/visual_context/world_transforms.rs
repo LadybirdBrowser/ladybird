@@ -84,22 +84,13 @@ impl WorldTransforms {
         scroll_offsets: &[FloatPoint],
         root_parent_matrix: Option<FloatMatrix4x4>,
     ) -> Self {
-        Self::with_raster_root(tree, scroll_offsets, root_parent_matrix, None)
-    }
-
-    pub fn with_raster_root(
-        tree: &VisualContextTree,
-        scroll_offsets: &[FloatPoint],
-        root_parent_matrix: Option<FloatMatrix4x4>,
-        raster_root: Option<RasterRoot>,
-    ) -> Self {
         let mut world = Self::default();
         world.fill(
             tree,
             &tree.spatial_dependency_order(),
             scroll_offsets,
             root_parent_matrix,
-            raster_root,
+            None,
         );
         world
     }
