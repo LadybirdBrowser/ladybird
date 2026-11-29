@@ -17,6 +17,7 @@
 #include <LibAudio/Audibility.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/SharedImage.h>
@@ -100,12 +101,17 @@ public:
     // The navigable, if the page hosts it or populates a document for it to host.
     Optional<CanonicalNavigable&> hosted_or_populating_navigable(Web::HTML::CrossProcessId) const;
 
-    // The navigable whose active document has the environment, and the page hosting that document, in the process.
+    // A navigation's source document as the UI process found it when it admitted the navigation: the page hosting it,
+    // and what the UI process records of it.
     struct SourceOfNavigation {
-        CanonicalNavigable const* navigable { nullptr };
         NonnullRefPtr<WebContentPage> page;
+        NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
+        bool allows_downloading;
     };
-    static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::EnvironmentId const&);
+    // The source whose active document is the navigable's, if the page hosts it and the fetch client is its environment.
+    static Optional<SourceOfNavigation> source_of_navigation(CanonicalNavigable const&, WebContentPage&, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
+    // The source in the process whose active document's environment the fetch client is.
+    static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& process, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client);
 
     // Takes the text directive user activation of the active document of the navigable, which this page hosts. The
     // steps get false if the page closes first.

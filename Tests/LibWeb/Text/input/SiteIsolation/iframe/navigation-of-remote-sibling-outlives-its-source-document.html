@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    // A frame navigates its sibling, which another process hosts, then removes itself while the sibling's beforeunload
+    // handler runs. The navigation keeps the source snapshot params it took at its start, so the sibling still loads
+    // its new document.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const hostname = uniqueLocalhostHostname("sibling-source-removed");
+
+        const firstUrl = new URL(
+            await httpServer.createEcho("GET", "/sibling-source-removed-first", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    addEventListener("beforeunload", () => {
+                        const end = performance.now() + 500;
+                        while (performance.now() < end) { }
+                    });
+                    parent.postMessage("first", "*");
+                <\/script>`,
+            })
+        );
+        firstUrl.hostname = hostname;
+
+        const secondUrl = new URL(
+            await httpServer.createEcho("GET", "/sibling-source-removed-second", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>parent.postMessage("second", "*");<\/script>`,
+            })
+        );
+        secondUrl.hostname = hostname;
+
+        const messages = [];
+        addEventListener("message", event => messages.push(event.data));
+
+        const target = document.createElement("iframe");
+        target.src = firstUrl;
+        document.body.appendChild(target);
+        if (!(await waitForCondition(() => messages.includes("first") && remoteFrameCount() === 1))) {
+            println("target did not load out of process");
+            return;
+        }
+
+        const source = document.createElement("iframe");
+        source.srcdoc = `<script>
+            parent.frames[0].location = "${secondUrl}";
+            frameElement.remove();
+        <\/script>`;
+        document.body.appendChild(source);
+
+        println(`target loaded its new document: ${await waitForCondition(() => messages.includes("second"))}`);
+    });
+</script>

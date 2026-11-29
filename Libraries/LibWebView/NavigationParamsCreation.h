@@ -59,11 +59,9 @@ public:
         Function<void(Function<void(bool)>)> take_text_directive_user_activation;
     };
 
-    // The source navigable is the one whose active document's environment the request's fetch client names, if it
-    // names one.
-    // Returns null for a navigation that fetches whose fetch client is not the source navigable's active document's
-    // environment.
-    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    // The source client context is what the UI process recorded of the environment the request's fetch client names,
+    // if it names one. Returns null for a navigation that fetches whose fetch client has no such record.
+    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
@@ -84,10 +82,10 @@ public:
 private:
     NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
-    ErrorOr<void> create_the_navigation_params(CanonicalNavigable const* source_navigable);
+    ErrorOr<void> create_the_navigation_params(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void continue_in_parallel();
     void create_navigation_params_from_a_srcdoc_resource();
-    ErrorOr<void> create_navigation_params_by_fetching(CanonicalNavigable const* source_navigable);
+    ErrorOr<void> create_navigation_params_by_fetching(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void fetch_the_next_response();
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();

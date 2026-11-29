@@ -91,9 +91,8 @@ static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_
     return Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
 }
 
-// The context of the environment of the source navigable's active document. Values the UI process does not record
-// come from the source snapshot params.
-static NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context_of(CanonicalNavigable const& source_navigable, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
+// NB: Values the UI process does not record come from the source snapshot params.
+NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigation_source_client_context(CanonicalNavigable const& source_navigable, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
     auto const& document = source_navigable.active_document();
     auto const& settings_object = document.relevant_global_object().relevant_settings_object();
@@ -131,7 +130,7 @@ static NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> cl
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_request(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, CanonicalNavigable const* source_navigable)
+ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_request(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& population_request, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context)
 {
     auto const& entry = population_request.history_entry;
     auto const& document_state = entry.document_state;
@@ -139,8 +138,8 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     auto const& fetch_client = source_snapshot_params.fetch_client;
     auto const& hosted_state = navigable.hosted_state();
     auto navigation_id = population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { population_request.navigation_id };
-    if (fetch_client.has_value() && (!source_navigable || fetch_client->id != source_navigable->active_document().relevant_global_object().relevant_settings_object().id()))
-        return Error::from_string_literal("The fetch client is not the source document's environment");
+    if (fetch_client.has_value() && !source_client_context)
+        return Error::from_string_literal("The UI process has no record of the fetch client");
 
     // 3. Let request be a new request, with
     //    url: entry's URL
@@ -307,7 +306,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     }
 
     if (fetch_client.has_value())
-        request->set_client_snapshot(client_context_of(*source_navigable, *fetch_client));
+        request->set_client_snapshot(source_client_context.release_nonnull());
     return request;
 }
 
