@@ -22,6 +22,7 @@
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationRequestServerClient.h>
@@ -56,6 +57,10 @@ public:
 
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
 
+    // The settings its fetches read: the UI process's, with the site compatibility data a test gave, if any.
+    NonnullRefPtr<Web::LoaderConfigSnapshot const> loader_config() const;
+    void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
+
     // The client of the request it loaded last over the network.
     RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
 
@@ -75,6 +80,7 @@ private:
     RefPtr<NavigationRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };
+    RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
 };
 
 // The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing
@@ -94,7 +100,7 @@ public:
 
     ~NavigationFetch();
 
-    static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
+    static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NavigationNetworkLoader>, Callbacks);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
     Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }

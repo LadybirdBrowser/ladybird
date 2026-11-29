@@ -2451,6 +2451,11 @@ void PageClient::page_did_set_disk_cache_enabled_for_navigations_for_testing(boo
     client().async_did_set_disk_cache_enabled_for_navigations_for_testing(m_id, enabled);
 }
 
+void PageClient::page_did_set_site_compatibility_data_for_testing(JsonValue const& data)
+{
+    client().async_did_set_site_compatibility_data_for_testing(m_id, data);
+}
+
 void PageClient::page_did_request_spell_check(u64 request_id, Utf16String const& text)
 {
     client().async_did_request_spell_check(m_id, request_id, text);

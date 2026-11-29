@@ -54,6 +54,7 @@
 #include <LibWebCommon/HTML/VisibilityState.h>
 #include <LibWebCommon/HTML/WebViewHints.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
+#include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 #include <LibWebCommon/Page/EventResult.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
@@ -139,6 +140,11 @@ public:
     HTTPCookieAccess http_cookie_access_for(URL::URL const&) const;
     static bool renderers_may_synthesize_input_for_testing();
     bool may_read_local_files() const;
+
+    // The site compatibility data a test gave the process, which the navigations the UI process fetches for its pages
+    // read too.
+    RefPtr<Web::SharedSiteCompatibilityData const> const& site_compatibility_data_for_testing() const { return m_site_compatibility_data_for_testing; }
+    void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
     // Documents with no site, such as those of an opaque origin, come with whatever made them, so they do not count.
     void did_host_document_of_site(Utf16String site);
 
@@ -293,6 +299,7 @@ private:
     RequestServerSiteBindings m_request_server_site_bindings;
     bool m_requested_close { false };
     bool m_rejected_ipc { false };
+    RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     bool m_exceeded_memory_limit { false };
     // The site of the documents this process hosts, if it has only hosted those of one.
     Optional<Utf16String> m_site_of_hosted_documents;

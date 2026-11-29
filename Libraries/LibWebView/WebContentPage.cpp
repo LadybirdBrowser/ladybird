@@ -3179,6 +3179,20 @@ void WebContentPage::did_set_disk_cache_enabled_for_navigations_for_testing(bool
         view->set_disk_cache_enabled_for_navigations_for_testing(enabled);
 }
 
+void WebContentPage::did_set_site_compatibility_data_for_testing(JsonValue data)
+{
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
+        client().did_misbehave("did_set_site_compatibility_data_for_testing"sv, "not a test"sv);
+        return;
+    }
+    auto parsed_data = Web::SiteCompatibilityData::from_json(data);
+    if (parsed_data.is_error()) {
+        client().did_misbehave("did_set_site_compatibility_data_for_testing"sv, "invalid site compatibility data"sv);
+        return;
+    }
+    client().set_site_compatibility_data_for_testing(make_ref_counted<Web::SharedSiteCompatibilityData>(parsed_data.release_value()));
+}
+
 void WebContentPage::did_request_paste_from_clipboard_for_testing()
 {
     // NB: This stands in for the browser's Paste command, which hands the page the system clipboard data.
@@ -3370,6 +3384,8 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
         network_loader->set_uses_proxy_autoconfig();
     if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
         network_loader->set_disk_cache_enabled_for_testing();
+    if (auto const& data = client().site_compatibility_data_for_testing())
+        network_loader->set_site_compatibility_data_for_testing(*data);
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {

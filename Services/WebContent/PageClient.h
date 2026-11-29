@@ -425,6 +425,7 @@ private:
     virtual void page_did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id) override;
     virtual void page_did_request_paste_from_clipboard_for_testing() override;
     virtual void page_did_set_disk_cache_enabled_for_navigations_for_testing(bool) override;
+    virtual void page_did_set_site_compatibility_data_for_testing(JsonValue const&) override;
     virtual void page_did_request_spell_check(u64 request_id, Utf16String const& text) override;
     virtual void page_did_request_translation(Web::TranslationUnit const&) override;
     virtual void page_did_request_page_translation_for_testing(String const& target_language) override;
