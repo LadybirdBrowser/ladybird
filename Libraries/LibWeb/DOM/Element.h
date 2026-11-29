@@ -1127,23 +1127,32 @@ struct RustAttributeHooks {
     static void synchronize_style_attribute(Node*);
 };
 
-bool is_valid_namespace_prefix(Utf16View);
-bool is_valid_attribute_local_name(Utf16View);
-bool is_valid_element_local_name(Utf16View const&);
+// Calls the libweb_rust predicate `predicate` with the code units of `string`.
+template<bool (*predicate)(u8 const*, u16 const*, size_t)>
+bool call_with_code_units(Utf16View const& string)
+{
+    if (string.has_latin1_storage())
+        return predicate(string.latin1_span().data(), nullptr, string.length_in_code_units());
+    return predicate(nullptr, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units());
+}
 
-enum class ValidationContext {
-    Attribute,
-    Element,
-};
+// https://dom.spec.whatwg.org/#valid-attribute-local-name
+// NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs, as for the one below.
+inline bool is_valid_attribute_local_name(Utf16View const& local_name) { return call_with_code_units<RustFFI::rust_dom_is_valid_attribute_local_name>(local_name); }
+
+// https://dom.spec.whatwg.org/#valid-element-local-name
+inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
+
+using ValidationContext = RustFFI::ValidationContext;
 
 enum class ValidateAndExtractError : u8 {
-    InvalidNamespacePrefix,
-    InvalidAttributeLocalName,
-    InvalidElementLocalName,
-    PrefixWithNullNamespace,
-    XMLPrefixWithNonXMLNamespace,
-    XMLNSPrefixWithNonXMLNSNamespace,
-    XMLNSNamespaceWithoutXMLNSPrefix,
+    InvalidNamespacePrefix = RustFFI::VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX,
+    InvalidAttributeLocalName = RustFFI::VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME,
+    InvalidElementLocalName = RustFFI::VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME,
+    PrefixWithNullNamespace = RustFFI::VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE,
+    XMLPrefixWithNonXMLNamespace = RustFFI::VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE,
+    XMLNSPrefixWithNonXMLNSNamespace = RustFFI::VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE,
+    XMLNSNamespaceWithoutXMLNSPrefix = RustFFI::VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX,
 };
 
 ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context);

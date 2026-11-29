@@ -18,10 +18,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::{CallContext, WebIdlResult};
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::node::NodeCell;
-
-unsafe extern "C" {
-    fn web_dom_is_valid_attribute_local_name(name: usize) -> bool;
-}
+use libweb_rust::dom::qualified_name;
 
 /// https://dom.spec.whatwg.org/#concept-element
 #[derive(Clone, Trace)]
@@ -86,10 +83,9 @@ impl CppElement {
     }
 }
 
-// https://dom.spec.whatwg.org/#valid-attribute-local-name
+/// https://dom.spec.whatwg.org/#valid-attribute-local-name
 pub(crate) fn is_valid_attribute_local_name(name: &Utf16String) -> bool {
-    // SAFETY: The name is live for the call.
-    unsafe { web_dom_is_valid_attribute_local_name(name.raw_identity()) }
+    qualified_name::is_valid_attribute_local_name(name.as_units())
 }
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-getanimations

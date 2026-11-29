@@ -18,10 +18,14 @@ use core::ptr::NonNull;
 
 use hashbrown::HashTable;
 
+use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
+use super::strings::units_are_empty;
 use super::strings::units_contain_ascii_uppercase;
+use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
+use ak::Utf16StringUnits;
 
 super::trace::fields_without_cells!(QualifiedNameField);
 
@@ -339,6 +343,306 @@ pub unsafe extern "C" fn rust_dom_qualified_name_free(parts: NonNull<QualifiedNa
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     unsafe { free(&mut main_thread, parts) }
+}
+
+/// Whether the code unit is ASCII whitespace.
+/// https://infra.spec.whatwg.org/#ascii-whitespace
+#[inline(always)]
+fn is_ascii_whitespace(unit: u16) -> bool {
+    matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
+}
+
+/// The code units of a string.
+#[inline(always)]
+fn code_units<'a>(units: &'a Utf16StringUnits<'a>) -> impl Iterator<Item = u16> + 'a {
+    let (narrow, wide): (&[u8], &[u16]) = match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (units, &[]),
+        Utf16StringUnits::Utf16(units) => (&[], units),
+    };
+    narrow.iter().copied().map(u16::from).chain(wide.iter().copied())
+}
+
+/// https://dom.spec.whatwg.org/#valid-namespace-prefix
+pub fn is_valid_namespace_prefix(prefix: Utf16StringUnits<'_>) -> bool {
+    // A string is a valid namespace prefix if its length is at least 1 and it does not contain ASCII whitespace, U+0000
+    // NULL, U+002F (/), or U+003E (>).
+    let mut units = code_units(&prefix).peekable();
+    units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3E))
+}
+
+/// https://dom.spec.whatwg.org/#valid-attribute-local-name
+pub fn is_valid_attribute_local_name(local_name: Utf16StringUnits<'_>) -> bool {
+    // A string is a valid attribute local name if its length is at least 1 and it does not contain ASCII whitespace,
+    // U+0000 NULL, U+002F (/), U+003D (=), or U+003E (>).
+    let mut units = code_units(&local_name).peekable();
+    units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3D | 0x3E))
+}
+
+/// https://dom.spec.whatwg.org/#valid-element-local-name
+pub fn is_valid_element_local_name(name: Utf16StringUnits<'_>) -> bool {
+    // NB: The steps check code points, which the walk reads as code units: each unit of a surrogate pair, like a lone
+    //     surrogate, is in the range U+0080 to U+10FFFF, inclusive, as is the code point it is part of, and none is an
+    //     ASCII code point any step looks for.
+    let is_ascii_alpha = |unit: u16| matches!(unit, 0x41..=0x5A | 0x61..=0x7A);
+    let is_ascii_digit = |unit: u16| matches!(unit, 0x30..=0x39);
+    let mut units = code_units(&name);
+
+    // 1. If name’s length is 0, then return false.
+    let Some(first) = units.next() else {
+        return false;
+    };
+
+    // 2. If name’s 0th code point is an ASCII alpha, then:
+    if is_ascii_alpha(first) {
+        // 1. If name contains ASCII whitespace, U+0000 NULL, U+002F (/), or U+003E (>), then return false.
+        // 2. Return true.
+        return units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3E));
+    }
+
+    // 3. If name’s 0th code point is not U+003A (:), U+005F (_), or in the range U+0080 to U+10FFFF, inclusive, then
+    //    return false.
+    if !matches!(first, 0x3A | 0x5F) && first < 0x80 {
+        return false;
+    }
+
+    // 4. If name’s subsequent code points, if any, are not ASCII alphas, ASCII digits, U+002D (-), U+002E (.), U+003A
+    //    (:), U+005F (_), or in the range U+0080 to U+10FFFF, inclusive, then return false.
+    // 5. Return true.
+    units.all(|unit| {
+        is_ascii_alpha(unit) || is_ascii_digit(unit) || matches!(unit, 0x2D | 0x2E | 0x3A | 0x5F) || unit >= 0x80
+    })
+}
+
+/// What validating and extracting a namespace and a qualified name answers is valid for.
+/// https://dom.spec.whatwg.org/#validate-and-extract
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValidationContext {
+    Attribute,
+    Element,
+}
+
+// Why validating and extracting a namespace and a qualified name throws, as the error byte of an ExtractedName says.
+
+/// An "InvalidCharacterError" DOMException: the prefix is not a valid namespace prefix.
+pub const VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX: u8 = 1;
+/// An "InvalidCharacterError" DOMException: the local name is not a valid attribute local name.
+pub const VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME: u8 = 2;
+/// An "InvalidCharacterError" DOMException: the local name is not a valid element local name.
+pub const VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME: u8 = 3;
+/// A "NamespaceError" DOMException: the prefix is non-null and the namespace is null.
+pub const VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE: u8 = 4;
+/// A "NamespaceError" DOMException: the prefix is "xml" and the namespace is not the XML namespace.
+pub const VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE: u8 = 5;
+/// A "NamespaceError" DOMException: the qualified name or the prefix is "xmlns" and the namespace is not the XMLNS
+/// namespace.
+pub const VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE: u8 = 6;
+/// A "NamespaceError" DOMException: the namespace is the XMLNS namespace and neither the qualified name nor the prefix is
+/// "xmlns".
+pub const VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX: u8 = 7;
+
+/// What validating and extracting a namespace and a qualified name answers: the error that it throws, one of
+/// VALIDATE_AND_EXTRACT_*, or 0 and the parts of the name it extracts, with a reference to them that passes to the
+/// caller.
+#[repr(C)]
+pub struct ExtractedName {
+    pub error: u8,
+    pub name: Option<NonNull<QualifiedNameImpl>>,
+}
+
+impl ExtractedName {
+    const fn error(error: u8) -> Self {
+        Self { error, name: None }
+    }
+}
+
+/// https://infra.spec.whatwg.org/#xml-namespace
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+/// https://infra.spec.whatwg.org/#xmlns-namespace
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
+/// The interned string of the code units at `range` of `units`.
+fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) -> ak::Utf16FlyString {
+    let code_units: Vec<u16> = code_units(units).skip(range.start).take(range.len()).collect();
+    ak::Utf16FlyString::from_utf16(&code_units)
+}
+
+/// https://dom.spec.whatwg.org/#validate-and-extract
+///
+/// `namespace` and `qualified_name` are the raw words of interned strings, `namespace` 0 for null.
+///
+/// # Safety
+///
+/// The strings must be live for the call.
+pub(super) unsafe fn validate_and_extract(
+    main_thread: &mut MainThread<'_>,
+    namespace: usize,
+    qualified_name: usize,
+    context: ValidationContext,
+) -> ExtractedName {
+    // SAFETY: Guaranteed by the caller.
+    let (namespace_string, qualified_name_string) = unsafe {
+        (
+            (namespace != 0).then(|| BorrowedString::from_raw(namespace)),
+            BorrowedString::from_raw(qualified_name),
+        )
+    };
+    let qualified_name_units = || qualified_name_string.units();
+    let is = |units: Utf16StringUnits<'_>, ascii: &str| units_equal_ascii(units, ascii);
+
+    // To validate and extract a namespace and qualifiedName given a context:
+
+    // 1. If namespace is the empty string, then set it to null.
+    let namespace_string = namespace_string.filter(|namespace| !units_are_empty(namespace.units()));
+    let namespace = namespace_string.map_or(0, BorrowedString::raw);
+    let namespace_is = |ascii: &str| namespace_string.is_some_and(|namespace| is(namespace.units(), ascii));
+
+    // 2. Let prefix be null.
+    let mut prefix = None;
+
+    // 3. Let localName be qualifiedName.
+    let mut local_name_range = 0..code_units(&qualified_name_units()).count();
+
+    // 4. If qualifiedName contains a U+003A (:):
+    if let Some(colon) = code_units(&qualified_name_units()).position(|unit| unit == 0x3A) {
+        // 1. Set prefix to the part of qualifiedName before the first U+003A (:).
+        let prefix_string = interned_substring(&qualified_name_units(), 0..colon);
+
+        // 2. Set localName to the part of qualifiedName after the first U+003A (:).
+        local_name_range = colon + 1..local_name_range.end;
+
+        // 3. If prefix is not a valid namespace prefix, then throw an "InvalidCharacterError" DOMException.
+        if !is_valid_namespace_prefix(prefix_string.as_units()) {
+            return ExtractedName::error(VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX);
+        }
+        prefix = Some(prefix_string);
+    }
+    let local_name = prefix
+        .as_ref()
+        .map(|_| interned_substring(&qualified_name_units(), local_name_range));
+    let local_name_units = || {
+        local_name
+            .as_ref()
+            .map_or_else(qualified_name_units, ak::Utf16FlyString::as_units)
+    };
+
+    // 5. Assert: prefix is either null or a valid namespace prefix.
+
+    // 6. If context is "attribute" and localName is not a valid attribute local name, then throw an
+    //    "InvalidCharacterError" DOMException.
+    if context == ValidationContext::Attribute && !is_valid_attribute_local_name(local_name_units()) {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME);
+    }
+
+    // 7. If context is "element" and localName is not a valid element local name, then throw an
+    //    "InvalidCharacterError" DOMException.
+    if context == ValidationContext::Element && !is_valid_element_local_name(local_name_units()) {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME);
+    }
+
+    // 8. If prefix is non-null and namespace is null, then throw a "NamespaceError" DOMException.
+    if prefix.is_some() && namespace == 0 {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE);
+    }
+
+    // 9. If prefix is "xml" and namespace is not the XML namespace, then throw a "NamespaceError" DOMException.
+    let prefix_is = |ascii: &str| prefix.as_ref().is_some_and(|prefix| is(prefix.as_units(), ascii));
+    if prefix_is("xml") && !namespace_is(XML_NAMESPACE) {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE);
+    }
+
+    // 10. If either qualifiedName or prefix is "xmlns" and namespace is not the XMLNS namespace, then throw a
+    //     "NamespaceError" DOMException.
+    let qualified_name_or_prefix_is_xmlns = is(qualified_name_units(), "xmlns") || prefix_is("xmlns");
+    if qualified_name_or_prefix_is_xmlns && !namespace_is(XMLNS_NAMESPACE) {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE);
+    }
+
+    // 11. If namespace is the XMLNS namespace and neither qualifiedName nor prefix is "xmlns", then throw a
+    //     "NamespaceError" DOMException.
+    if namespace_is(XMLNS_NAMESPACE) && !qualified_name_or_prefix_is_xmlns {
+        return ExtractedName::error(VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX);
+    }
+
+    // 12. Return (namespace, prefix, localName).
+    let local_name = local_name
+        .as_ref()
+        .map_or(qualified_name, ak::Utf16FlyString::raw_identity);
+    let prefix = prefix.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
+    // SAFETY: The strings are live for the call.
+    let name = unsafe { ensure(main_thread, local_name, prefix, namespace) };
+    ExtractedName {
+        error: 0,
+        name: Some(name),
+    }
+}
+
+/// Validates and extracts the namespace whose raw word is `namespace`, 0 for null, and the qualified name whose raw
+/// word is `qualified_name`, given `context`, for C++, which throws the DOMException the answer names.
+/// https://dom.spec.whatwg.org/#validate-and-extract
+///
+/// # Safety
+///
+/// The strings must be live interned strings, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_validate_and_extract(
+    namespace: usize,
+    qualified_name: usize,
+    context: ValidationContext,
+) -> ExtractedName {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { validate_and_extract(&mut main_thread, namespace, qualified_name, context) }
+}
+
+/// The code units C++ passes as a view of `length` Latin-1 code units at `latin1`, where it is not null, or UTF-16 code
+/// units at `utf16`.
+///
+/// # Safety
+///
+/// The code units must be live for the lifetime the caller picks.
+#[inline(always)]
+unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, length: usize) -> Utf16StringUnits<'a> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        match latin1.is_null() {
+            false => Utf16StringUnits::Latin1(ak::slice_from_raw_parts(latin1, length)),
+            true => Utf16StringUnits::Utf16(ak::slice_from_raw_parts(utf16, length)),
+        }
+    }
+}
+
+/// Whether the string C++ passes as a view, see units_of_view(), is a valid attribute local name.
+/// https://dom.spec.whatwg.org/#valid-attribute-local-name
+///
+/// # Safety
+///
+/// The code units must be live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_valid_attribute_local_name(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    is_valid_attribute_local_name(unsafe { units_of_view(latin1, utf16, length) })
+}
+
+/// Whether the string C++ passes as a view, see units_of_view(), is a valid element local name.
+/// https://dom.spec.whatwg.org/#valid-element-local-name
+///
+/// # Safety
+///
+/// The code units must be live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_is_valid_element_local_name(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    is_valid_element_local_name(unsafe { units_of_view(latin1, utf16, length) })
 }
 
 /// A field that holds a qualified name, laid out as C++'s DOM::QualifiedName, which is what C++ sees it as: a reference
