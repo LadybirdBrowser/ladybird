@@ -100,14 +100,14 @@ asyncTest(async done => {
         videos.push(video);
         video.srcObject = new MediaStream([event.track]);
         await within(video.play(), "the video didn't start playing");
-        return { video, receiver: event.receiver };
+        return { video, receiver: event.receiver, transceiver: event.transceiver, answeringPeer: b };
     };
 
     try {
         // Use numeric host candidates so this loopback test does not depend on mDNS multicast.
         await internals.setPermission("microphone", "granted");
         fill("rgb(255, 0, 0)");
-        const { video, receiver } = await connect(null);
+        const { video, receiver, transceiver, answeringPeer } = await connect(null);
         await shows(video, "red");
         println(`size: ${video.videoWidth}x${video.videoHeight}`);
         println("the other end shows the canvas");
@@ -115,6 +115,12 @@ asyncTest(async done => {
         fill("rgb(0, 0, 255)");
         await shows(video, "blue");
         println("the other end shows what was drawn since");
+
+        const vp8 = RTCRtpReceiver.getCapabilities("video").codecs.find(codec => codec.mimeType === "video/VP8");
+        transceiver.setCodecPreferences([vp8]);
+        const offer = await answeringPeer.createOffer();
+        const formats = [...offer.sdp.matchAll(/^a=rtpmap:\d+ ([^/]+)\//gm)].map(match => match[1]);
+        println(`incoming transceiver offers: ${formats.join(" ")}`);
 
         const worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" })));
         workers.push(worker);

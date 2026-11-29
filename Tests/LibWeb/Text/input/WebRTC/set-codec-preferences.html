@@ -19,7 +19,8 @@ asyncTest(async done => {
         const audioCodecs = RTCRtpReceiver.getCapabilities("audio").codecs;
         const videoCodecs = RTCRtpReceiver.getCapabilities("video").codecs;
         const named = (codecs, mimeType) => codecs.filter(codec => codec.mimeType === mimeType);
-        audio.setCodecPreferences(named(audioCodecs, "audio/opus"));
+        const opus = named(audioCodecs, "audio/opus")[0];
+        audio.setCodecPreferences([{ ...opus, sdpFmtpLine: opus.sdpFmtpLine.split(";").reverse().join(";") }]);
         video.setCodecPreferences([
             ...named(videoCodecs, "video/VP9"),
             ...named(videoCodecs, "video/VP8"),
@@ -39,6 +40,7 @@ asyncTest(async done => {
         const refused = {
             "an unknown codec": [{ mimeType: "video/AV1", clockRate: 90000 }],
             "another clock rate": [{ mimeType: "video/VP8", clockRate: 8000 }],
+            "spaces around the equals sign": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id = 0" }],
             "other parameters": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id=2" }],
             "a codec of the other kind": named(audioCodecs, "audio/opus"),
         };

@@ -86,7 +86,7 @@ WebIDL::ExceptionOr<void> RTCRtpTransceiver::set_codec_preferences(Vector<Bindin
             });
         }
         if (auto* client = WebRTCAgent::the().existing_client())
-            client->async_set_codec_preferences(m_connection->pc_id(), m_sender->sender_id(), move(preferences));
+            client->async_set_codec_preferences(m_connection->pc_id(), m_transceiver_id, move(preferences));
     };
 
     // 1. Let transceiver be the RTCRtpTransceiver object this method was invoked on.
@@ -113,10 +113,12 @@ WebIDL::ExceptionOr<void> RTCRtpTransceiver::set_codec_preferences(Vector<Bindin
     if (auto capabilities = capabilities_for_receiving(kind.utf16_view()); capabilities.has_value())
         codec_capabilities.extend(move(capabilities->codecs));
     // 7. For each codec in codecs,
-    for (auto const& codec : unique_codecs) {
+    for (auto& codec : unique_codecs) {
         // 1. If codec does not match any codec in codecCapabilities, throw InvalidModificationError.
-        if (!codec_capabilities.contains([&](auto const& capability) { return codec_dictionary_match(codec, capability); }))
+        auto match = codec_capabilities.find_if([&](auto const& capability) { return codec_dictionary_match(codec, capability); });
+        if (match.is_end())
             return WebIDL::InvalidModificationError::create("Codec is not one that can be sent or received"_utf16);
+        codec = *match;
     }
     // 8. If codecs only contains entries for RTX, RED, FEC or Comfort Noise or is an empty set, throw
     //    InvalidModificationError. This ensures that we always have something to offer, regardless of

@@ -118,8 +118,8 @@ static Optional<HashMap<String, String>> parse_key_value_fmtp_line(Utf16String c
         auto separator = part.find('=');
         if (!separator.has_value() || *separator == 0)
             return {};
-        auto key = part.substring_view(0, *separator).trim_whitespace();
-        auto value = part.substring_view(*separator + 1).trim_whitespace();
+        auto key = part.substring_view(0, *separator);
+        auto value = part.substring_view(*separator + 1);
         parameters.set(MUST(String::from_utf8(key)).to_ascii_lowercase(), MUST(String::from_utf8(value)));
     }
     if (parameters.is_empty())
