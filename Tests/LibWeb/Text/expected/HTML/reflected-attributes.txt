@@ -1,0 +1,79 @@
+img.hspace for null: 0
+img.hspace for "": 0
+img.hspace for "7": 7
+img.hspace for "  +7": 7
+img.hspace for "-0": 0
+img.hspace for "-01": 0
+img.hspace for "-7": 0
+img.hspace for "007x": 7
+img.hspace for "2147483647": 2147483647
+img.hspace for "2147483648": 0
+img.hspace for "4294967296": 0
+img.hspace for "99999999999999999999": 0
+img.hspace for "1e3": 1
+img.hspace for " 7": 0
+pre.width for null: 0
+pre.width for "": 0
+pre.width for "7": 7
+pre.width for "  +7": 7
+pre.width for "-0": 0
+pre.width for "-01": -1
+pre.width for "-7": -7
+pre.width for "007x": 7
+pre.width for "2147483647": 2147483647
+pre.width for "2147483648": 0
+pre.width for "4294967296": 0
+pre.width for "99999999999999999999": 0
+pre.width for "1e3": 1
+pre.width for " 7": 0
+img.hspace = 0: "0", reads 0
+img.hspace = 7.9: "7", reads 7
+img.hspace = -1: "0", reads 0
+img.hspace = 2147483647: "2147483647", reads 2147483647
+img.hspace = 2147483648: "0", reads 0
+img.hspace = 4294967295: "0", reads 0
+img.hspace = NaN: "0", reads 0
+pre.width = 0: "0", reads 0
+pre.width = -7.9: "-7", reads -7
+pre.width = 2147483648: "-2147483648", reads -2147483648
+pre.width = -2147483649: "2147483647", reads 2147483647
+pre.width = Infinity: "0", reads 0
+pre.width = 10: TypeError
+th.scope for null: ""
+th.scope for "": ""
+th.scope for "ROW": "row"
+th.scope for "colgroup": "colgroup"
+th.scope for "Col ": ""
+th.scope for "rowſ": ""
+th.scope for "bogus": ""
+form.method for null: "get"
+form.method for "": "get"
+form.method for "POST": "post"
+form.method for "Dialog": "dialog"
+form.method for "bogus": "get"
+track.kind for null: "subtitles"
+track.kind for "": "metadata"
+track.kind for "CAPTIONS": "captions"
+track.kind for "bogus": "metadata"
+th.scope = "ROW": "ROW", reads "row"
+th.scope = "bogus": "bogus", reads ""
+th.scope = null: "null", reads ""
+div.hidden = true: "", reads true
+div.hidden = false: null, reads false
+div.hidden = 0: null, reads false
+div.hidden = "x": "", reads true
+div.title = null: "null", reads "null"
+div.title = undefined: "undefined", reads "undefined"
+div.title = 7: "7", reads "7"
+div.title = "\ud800": "\ud800", reads "\ud800"
+body.bgColor = null: "", reads ""
+body.bgColor = undefined: "undefined", reads "undefined"
+body.bgColor = "red": "red", reads "red"
+img.srcset for null: ""
+img.srcset for "a\ud800b": "a�b"
+img.srcset = "a\ud800b": "a�b", reads "a�b"
+meta.httpEquiv = "refresh": "refresh", reads "refresh"
+title on Object: TypeError: Not an object of type HTMLElement
+title on Text: TypeError: Not an object of type HTMLElement
+target on HTMLDivElement: TypeError: Not an object of type HTMLAnchorElement
+second: hidden null -> "", converted, first: title null -> "value", set

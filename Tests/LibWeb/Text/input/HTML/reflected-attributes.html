@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function show(value) {
+        return typeof value === "string" ? JSON.stringify(value) : String(value);
+    }
+
+    function contentAttributes(element, attribute, idlAttribute, values) {
+        for (const value of values) {
+            const copy = element.cloneNode();
+            if (value === null)
+                copy.removeAttribute(attribute);
+            else
+                copy.setAttribute(attribute, value);
+            println(`${element.localName}.${idlAttribute} for ${show(value)}: ${show(copy[idlAttribute])}`);
+        }
+    }
+
+    function idlValues(element, attribute, idlAttribute, values) {
+        for (const value of values) {
+            const copy = element.cloneNode();
+            try {
+                copy[idlAttribute] = value;
+                println(`${element.localName}.${idlAttribute} = ${show(value)}: ${show(copy.getAttribute(attribute))}, reads ${show(copy[idlAttribute])}`);
+            } catch (error) {
+                println(`${element.localName}.${idlAttribute} = ${show(value)}: ${error.name}`);
+            }
+        }
+    }
+
+    test(() => {
+        const numbers = [null, "", "7", "  +7", "-0", "-01", "-7", "007x", "2147483647", "2147483648", "4294967296", "99999999999999999999", "1e3", " 7"];
+        contentAttributes(document.createElement("img"), "hspace", "hspace", numbers);
+        contentAttributes(document.createElement("pre"), "width", "width", numbers);
+        idlValues(document.createElement("img"), "hspace", "hspace", [0, 7.9, -1, 2147483647, 2147483648, 4294967295, NaN]);
+        idlValues(document.createElement("pre"), "width", "width", [0, -7.9, 2147483648, -2147483649, Infinity]);
+        idlValues(document.createElement("pre"), "width", "width", [10n]);
+
+        const keywords = [null, "", "ROW", "colgroup", "Col ", "rowſ", "bogus"];
+        contentAttributes(document.createElement("th"), "scope", "scope", keywords);
+        contentAttributes(document.createElement("form"), "method", "method", [null, "", "POST", "Dialog", "bogus"]);
+        contentAttributes(document.createElement("track"), "kind", "kind", [null, "", "CAPTIONS", "bogus"]);
+        idlValues(document.createElement("th"), "scope", "scope", ["ROW", "bogus", null]);
+
+        const div = document.createElement("div");
+        idlValues(div, "hidden", "hidden", [true, false, 0, "x"]);
+        idlValues(div, "title", "title", [null, undefined, 7, "\ud800"]);
+        idlValues(document.createElement("body"), "bgcolor", "bgColor", [null, undefined, "red"]);
+        contentAttributes(document.createElement("img"), "srcset", "srcset", [null, "a\ud800b"]);
+        idlValues(document.createElement("img"), "srcset", "srcset", ["a\ud800b"]);
+        idlValues(document.createElement("meta"), "http-equiv", "httpEquiv", ["refresh"]);
+
+        for (const [object, attribute] of [[{}, "title"], [document.createTextNode(""), "title"], [document.createElement("div"), "target"]]) {
+            const descriptor = Object.getOwnPropertyDescriptor(attribute === "target" ? HTMLAnchorElement.prototype : HTMLElement.prototype, attribute);
+            try {
+                descriptor.get.call(object);
+            } catch (error) {
+                println(`${attribute} on ${object.constructor.name}: ${error.name}: ${error.message}`);
+            }
+        }
+
+        const log = [];
+        class Observed extends HTMLElement {
+            static observedAttributes = ["title", "hidden"];
+            attributeChangedCallback(name, oldValue, newValue) {
+                log.push(`${this.id}: ${name} ${show(oldValue)} -> ${show(newValue)}`);
+            }
+        }
+        customElements.define("x-observed", Observed);
+        const first = document.createElement("x-observed");
+        first.id = "first";
+        const second = document.createElement("x-observed");
+        second.id = "second";
+        first.title = {
+            toString() {
+                second.hidden = true;
+                log.push("converted");
+                return "value";
+            },
+        };
+        log.push("set");
+        println(log.join(", "));
+    });
+</script>
