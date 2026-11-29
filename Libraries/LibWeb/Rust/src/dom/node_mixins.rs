@@ -64,7 +64,7 @@ impl NodeOrString {
     }
 }
 
-/// The method of the ParentNode or ChildNode mixin that rust_dom_insert_nodes_or_strings() runs.
+/// The method of the ParentNode or ChildNode mixin that insert_nodes_or_strings() runs.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodesOrStringsMethod {
@@ -370,30 +370,15 @@ fn replace_with(
     ))
 }
 
-/// Runs `method` on `this` with the `count` arguments at `arguments`, for DOM::Node, and answers which DOMException to
-/// throw if it throws one. `list` holds the nodes the method collects.
-///
-/// # Safety
-///
-/// The node must be live, `arguments` must point to `count` arguments whose nodes and strings are live and rooted for
-/// the call, in memory nothing else writes for the call, `list` the core of an empty DOM::RootedNodeList that lives for
-/// the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_insert_nodes_or_strings(
-    this: &NodeCell,
+/// Runs `method` on `this` with `nodes`, and answers which DOMException to throw if it throws one. `list` holds the
+/// nodes the method collects.
+pub(super) fn insert_nodes_or_strings(
+    main_thread: &mut MainThread<'_>,
+    this: NodeRef,
     method: NodesOrStringsMethod,
-    arguments: *const NodeOrString,
-    count: usize,
-    list: &RootedNodeListCore,
+    nodes: &[NodeOrString],
+    list: &mut RootedNodes<'_>,
 ) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let this = unsafe { NodeRef::from_cell(this, &main_thread) };
-    // SAFETY: The arguments are live for the call, and nothing writes them.
-    let nodes = unsafe { ak::slice_from_raw_parts(arguments, count) };
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
     let steps = match method {
         NodesOrStringsMethod::Prepend => prepend,
         NodesOrStringsMethod::Append => append,
@@ -402,7 +387,7 @@ pub unsafe extern "C" fn rust_dom_insert_nodes_or_strings(
         NodesOrStringsMethod::After => after,
         NodesOrStringsMethod::ReplaceWith => replace_with,
     };
-    validity_of(steps(&mut main_thread, this, nodes, &mut list))
+    validity_of(steps(main_thread, this, nodes, list))
 }
 
 /// https://dom.spec.whatwg.org/#insert-adjacent

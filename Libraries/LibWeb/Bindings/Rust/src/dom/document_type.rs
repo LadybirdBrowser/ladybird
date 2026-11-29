@@ -9,6 +9,7 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, DocumentTypeString};
 
+pub(crate) use super::node::{after, before, remove, replace_with};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 

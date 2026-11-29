@@ -34,7 +34,7 @@ interface Node : EventTarget {
     [CEReactions, ImplementedIn=Rust] attribute DOMString? textContent;
     [CEReactions, ImplementedIn=Rust] undefined normalize();
 
-    [CEReactions] Node cloneNode(optional boolean subtree = false);
+    [CEReactions, ImplementedIn=Rust] Node cloneNode(optional boolean subtree = false);
     [ImplementedIn=Rust] boolean isEqualNode(Node? otherNode);
     [ImplementedIn=Rust] boolean isSameNode(Node? otherNode); // legacy alias of ===
 
@@ -51,10 +51,10 @@ interface Node : EventTarget {
     [ImplementedIn=Rust] DOMString? lookupNamespaceURI(DOMString? prefix);
     [ImplementedIn=Rust] boolean isDefaultNamespace(DOMString? namespace);
 
-    [CEReactions, ImplementedAs=pre_insert] Node insertBefore(Node node, Node? child);
-    [CEReactions] Node appendChild(Node node);
-    [CEReactions] Node replaceChild(Node node, Node child);
-    [CEReactions, ImplementedAs=pre_remove] Node removeChild(Node child);
+    [CEReactions, ImplementedIn=Rust] Node insertBefore(Node node, Node? child);
+    [CEReactions, ImplementedIn=Rust] Node appendChild(Node node);
+    [CEReactions, ImplementedIn=Rust] Node replaceChild(Node node, Node child);
+    [CEReactions, ImplementedIn=Rust] Node removeChild(Node child);
 };
 
 dictionary GetRootNodeOptions {

@@ -495,20 +495,6 @@ WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity
     VERIFY_NOT_REACHED();
 }
 
-WebIDL::ExceptionOr<void> Node::insert_nodes_or_strings(RustFFI::NodesOrStringsMethod method, ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes)
-{
-    // NB: The nodes and strings stay alive and rooted in `nodes`, which the bindings hold, for as long as the call.
-    Vector<RustFFI::NodeOrString, 8> arguments;
-    arguments.ensure_capacity(nodes.size());
-    for (auto const& node_or_string : nodes) {
-        node_or_string.visit(
-            [&](GC::Ref<Node> const& node) { arguments.unchecked_append({ RustFFI::NodeOrStringKind::Node, bit_cast<size_t>(node.ptr()) }); },
-            [&](Utf16String const& string) { arguments.unchecked_append({ RustFFI::NodeOrStringKind::String, string.raw_identity() }); });
-    }
-    RootedNodeList list;
-    return throw_if_not_valid(RustFFI::rust_dom_insert_nodes_or_strings(this, method, arguments.data(), arguments.size(), &list.core()));
-}
-
 // https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
 WebIDL::ExceptionOr<void> Node::ensure_pre_insertion_validity(GC::Ref<Node> node, GC::Ptr<Node> child, ChildrenToExclude children_to_exclude) const
 {
@@ -997,17 +983,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, G
 
     // 7. Return copy.
     return GC::Ref { *copy };
-}
-
-// https://dom.spec.whatwg.org/#dom-node-clonenode
-WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(bool subtree)
-{
-    // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
-    if (is<ShadowRoot>(*this))
-        return WebIDL::NotSupportedError::create("Cannot clone shadow root"_utf16);
-
-    // 2. Return the result of cloning a node given this with subtree set to subtree.
-    return clone_node(nullptr, subtree);
 }
 
 void Node::set_document(Badge<Document, NamedNodeMap>, Document& document)

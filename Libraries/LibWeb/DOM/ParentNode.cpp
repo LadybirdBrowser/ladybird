@@ -185,24 +185,6 @@ GC::Ref<HTMLCollection> ParentNode::get_elements_by_tag_name_ns(Optional<Utf16Fl
         });
 }
 
-// https://dom.spec.whatwg.org/#dom-parentnode-prepend
-WebIDL::ExceptionOr<void> ParentNode::prepend(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
-{
-    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::Prepend, nodes);
-}
-
-// https://dom.spec.whatwg.org/#dom-parentnode-append
-WebIDL::ExceptionOr<void> ParentNode::append(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
-{
-    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::Append, nodes);
-}
-
-// https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
-WebIDL::ExceptionOr<void> ParentNode::replace_children(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
-{
-    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::ReplaceChildren, nodes);
-}
-
 // NB: ParentNode::move_before() is defined in Node.cpp.
 
 // https://dom.spec.whatwg.org/#dom-document-getelementsbyclassname

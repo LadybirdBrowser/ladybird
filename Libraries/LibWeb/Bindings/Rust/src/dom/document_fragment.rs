@@ -7,4 +7,6 @@
 //! The members of DocumentFragment that are implemented in Rust,
 //! https://dom.spec.whatwg.org/#interface-documentfragment
 
-pub(crate) use super::node::{child_element_count, first_element_child, last_element_child};
+pub(crate) use super::node::{
+    append, child_element_count, first_element_child, last_element_child, prepend, replace_children,
+};

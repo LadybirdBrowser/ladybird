@@ -12,7 +12,8 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
 pub(crate) use super::node::{
-    child_element_count, first_element_child, last_element_child, next_element_sibling, previous_element_sibling,
+    after, append, before, child_element_count, first_element_child, last_element_child, next_element_sibling, prepend,
+    previous_element_sibling, remove, replace_children, replace_with,
 };
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;

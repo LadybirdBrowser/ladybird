@@ -15,7 +15,9 @@ use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::web_animations::TimelineRecordRef;
 
-pub(crate) use super::node::{child_element_count, first_element_child, last_element_child};
+pub(crate) use super::node::{
+    append, child_element_count, first_element_child, last_element_child, prepend, replace_children,
+};
 use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::animations::document_or_shadow_root;

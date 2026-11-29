@@ -7,10 +7,13 @@
 //! The members of Node that are implemented in Rust, https://dom.spec.whatwg.org/#interface-node
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings::{self as dom_bindings, HookException, TreeLink};
+use libweb_rust::dom::bindings::{self as dom_bindings, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::dom_node::{DomNode, hook_exception};
+use crate::bindings::dom_node::{
+    DomNode, NodeOrDOMString, check_validity, dom_exception, hook_exception, insert_nodes_or_strings,
+    validity_exception,
+};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -219,6 +222,19 @@ pub(crate) fn normalize(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()>
     Ok(())
 }
 
+/// https://dom.spec.whatwg.org/#dom-node-clonenode
+#[inline(always)]
+pub(crate) fn clone_node(this: &DomNode, cx: &mut CallContext, subtree: bool) -> WebIdlResult<DomNode> {
+    let mut exception = HookException::new();
+    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
+    match unsafe { dom_bindings::clone_node(this.cell(), subtree, &mut exception) } {
+        Ok(copy) => Ok(node_of(copy)),
+        Err(CloneNodeError::IsAShadowRoot) => Err(dom_exception("NotSupportedError", "Cannot clone shadow root")),
+        Err(CloneNodeError::Append(validity)) => Err(validity_exception(validity)),
+        Err(CloneNodeError::Threw) => Err(hook_exception(cx.vm(), &mut exception)),
+    }
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-lookupprefix
 #[inline(always)]
 pub(crate) fn lookup_prefix(
@@ -250,4 +266,93 @@ pub(crate) fn is_default_namespace(
 ) -> WebIdlResult<bool> {
     // SAFETY: The node is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::is_default_namespace(this.cell(), namespace.as_ref()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-insertbefore
+#[inline(always)]
+pub(crate) fn insert_before(
+    this: &DomNode,
+    _: &mut CallContext,
+    node: DomNode,
+    child: Option<DomNode>,
+) -> WebIdlResult<DomNode> {
+    // The insertBefore(node, child) method steps are to return the result of pre-inserting node into this before
+    // child.
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    check_validity(unsafe { dom_bindings::pre_insert(this.cell(), node.cell(), child.as_ref().map(DomNode::cell)) })?;
+    Ok(node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-appendchild
+#[inline(always)]
+pub(crate) fn append_child(this: &DomNode, _: &mut CallContext, node: DomNode) -> WebIdlResult<DomNode> {
+    // The appendChild(node) method steps are to return the result of appending node to this.
+    // https://dom.spec.whatwg.org/#concept-node-append
+    // To append a node to a parent, pre-insert node into parent before null.
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    check_validity(unsafe { dom_bindings::pre_insert(this.cell(), node.cell(), None) })?;
+    Ok(node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-replacechild
+#[inline(always)]
+pub(crate) fn replace_child(
+    this: &DomNode,
+    _: &mut CallContext,
+    node: DomNode,
+    child: DomNode,
+) -> WebIdlResult<DomNode> {
+    // The replaceChild(node, child) method steps are to return the result of replacing child with node within this.
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    check_validity(unsafe { dom_bindings::replace_child(this.cell(), node.cell(), child.cell()) })?;
+    Ok(child)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-removechild
+#[inline(always)]
+pub(crate) fn remove_child(this: &DomNode, _: &mut CallContext, child: DomNode) -> WebIdlResult<DomNode> {
+    // The removeChild(child) method steps are to return the result of pre-removing child from this.
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::pre_remove(this.cell(), child.cell()) } {
+        return Err(dom_exception("NotFoundError", "Child does not belong to this node"));
+    }
+    Ok(child)
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-prepend
+pub(crate) fn prepend(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::Prepend, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-append
+pub(crate) fn append(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::Append, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
+pub(crate) fn replace_children(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceChildren, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-childnode-before
+pub(crate) fn before(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::Before, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-childnode-after
+pub(crate) fn after(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::After, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-childnode-replacewith
+pub(crate) fn replace_with(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceWith, &nodes)
+}
+
+/// https://dom.spec.whatwg.org/#dom-childnode-remove
+#[inline(always)]
+pub(crate) fn remove(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::remove_from_parent(this.cell()) };
+    Ok(())
 }

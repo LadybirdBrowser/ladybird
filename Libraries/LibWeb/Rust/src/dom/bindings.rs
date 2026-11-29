@@ -22,7 +22,10 @@ use super::character_data::replace_data as character_data_replace_data;
 use super::character_data::split_text_after_checking_offset;
 use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
+use super::clone::{CloneError, Cloning, clone_a_node};
+pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
+use super::insert::with_nodes_to_insert;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
@@ -33,7 +36,13 @@ use super::node_interface::set_node_value as node_interface_set_node_value;
 use super::node_interface::set_text_content as node_interface_set_text_content;
 use super::node_interface::string_or_empty;
 use super::node_interface::text_content as node_interface_text_content;
+pub use super::node_mixins::NodeOrString;
+pub use super::node_mixins::NodeOrStringKind;
+pub use super::node_mixins::NodesOrStringsMethod;
+use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
 use super::node_ref::NodeRef;
+pub use super::pre_insert::PreInsertValidity;
+use super::pre_insert::pre_insert as pre_insert_nodes;
 use super::prefix::AttrPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::WrappablePrefix;
@@ -47,6 +56,9 @@ use super::queries::equals;
 use super::queries::locate_a_namespace;
 use super::queries::lookup_prefix as queries_lookup_prefix;
 use super::queries::shadow_including_root;
+use super::remove::pre_remove as remove_pre_remove;
+use super::remove::remove;
+use super::replace::replace;
 use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
 use super::strings::units_equal_ascii;
@@ -914,4 +926,164 @@ pub unsafe fn set_attr_value(this: &NodeCell, value: ak::Utf16String, exception:
     // SAFETY: The node is live.
     let attr = unsafe { NodeRef::from_cell(this, &main_thread) };
     set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-pre-insert
+///
+/// Answers which DOMException to throw, if it throws one.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn pre_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>) -> PreInsertValidity {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (parent, node, child) = (reference(parent), reference(node), child.map(reference));
+    // NB: The validity checks run no script, so the nodes are the same before and after them.
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_rooted_node_list(|list| {
+            with_nodes_to_insert(node, list, |nodes| {
+                pre_insert_nodes(&mut main_thread, node, parent, child, nodes)
+            })
+        })
+    }
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-replace
+///
+/// Answers which DOMException to throw, if it throws one.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn replace_child(parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (parent, node, child) = (reference(parent), reference(node), reference(child));
+    // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
+    // NB: Collected before step 1, see replace::replace().
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_rooted_node_list(|list| {
+            with_nodes_to_insert(node, list, |nodes| {
+                replace(&mut main_thread, child, node, parent, nodes)
+            })
+        })
+    }
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-pre-remove
+///
+/// Answers false where it throws a "NotFoundError" DOMException.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn pre_remove(parent: &NodeCell, child: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (parent, child) = (reference(parent), reference(child));
+    remove_pre_remove(&mut main_thread, child, parent)
+}
+
+/// https://dom.spec.whatwg.org/#dom-childnode-remove
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_from_parent(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. If this’s parent is null, then return.
+    if node.parent().is_none() {
+        return;
+    }
+    // 2. Remove this.
+    remove(&mut main_thread, node, false);
+}
+
+/// Why cloneNode() threw.
+pub enum CloneNodeError {
+    /// A "NotSupportedError" DOMException: this is a shadow root.
+    IsAShadowRoot,
+    /// Appending a copy to its parent threw this DOMException.
+    Append(PreInsertValidity),
+    /// A step that C++ runs threw, whose exception the slot of the clone holds.
+    Threw,
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-clonenode
+///
+/// # Safety
+///
+/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn clone_node<'a>(
+    this: &'a NodeCell,
+    subtree: bool,
+    exception: &mut HookException,
+) -> Result<&'a NodeCell, CloneNodeError> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+
+    // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
+    if node.class_id().is_a(NodeClassId::ShadowRoot) {
+        return Err(CloneNodeError::IsAShadowRoot);
+    }
+
+    // 2. Return the result of cloning a node given this with subtree set to subtree.
+    // NB: Cloning a node without a document clones it into node's node document, with a null parent and a null
+    //     fallbackRegistry. The list holds the nodes whose children it clones, and their copies.
+    let mut cloning = Cloning {
+        exception,
+        fallback_registry: FallbackRegistry::null(),
+        document: node.document(),
+    };
+    // SAFETY: Guaranteed by the caller.
+    let copy = unsafe {
+        with_rooted_node_list(|copies| clone_a_node(&mut main_thread, &mut cloning, node, subtree, None, false, copies))
+    };
+    match copy {
+        Ok(copy) => Ok(cell_of(this, copy)),
+        Err(CloneError::Append(validity)) => Err(CloneNodeError::Append(validity)),
+        Err(CloneError::Threw) => Err(CloneNodeError::Threw),
+    }
+}
+
+/// Runs `method`, a method of the ParentNode or ChildNode mixin that takes nodes and strings, on `this` with `nodes`,
+/// and answers which DOMException to throw, if it throws one.
+///
+/// # Safety
+///
+/// The node must be live, the nodes and strings of `nodes` live for the call, and the call must be made on the main
+/// thread.
+#[inline(always)]
+pub unsafe fn insert_nodes_or_strings(
+    this: &NodeCell,
+    method: NodesOrStringsMethod,
+    nodes: &[NodeOrString],
+) -> PreInsertValidity {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
+    }
 }
