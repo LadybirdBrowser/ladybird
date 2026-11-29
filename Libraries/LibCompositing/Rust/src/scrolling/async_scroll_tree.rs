@@ -959,16 +959,16 @@ impl AsyncScrollTree {
     // scroller fingers at its edge stretch, and whether a zoomed page pans its visual viewport.
     pub fn route_first_wheel_step(
         &self,
-        admission: WheelRoutingAdmission,
+        routing_refusal: Option<InputRoutingDecision>,
         visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
         delta: FloatPoint,
         nested_context_regions: NestedContextRegions,
     ) -> FirstWheelStepRoute {
-        if admission != WheelRoutingAdmission::Accepted {
+        if let Some(decision) = routing_refusal {
             return FirstWheelStepRoute {
-                decision: input_routing_decision_for_wheel_step_not_admitted_by(admission),
+                decision,
                 scroller: None,
             };
         }
