@@ -160,14 +160,6 @@ impl CellRange {
             && (self.first_column..=self.last_column).contains(&coord.column)
     }
 
-    pub fn contains_range(self, other: Self) -> bool {
-        other.is_empty()
-            || (self.first_row <= other.first_row
-                && other.last_row <= self.last_row
-                && self.first_column <= other.first_column
-                && other.last_column <= self.last_column)
-    }
-
     pub fn intersected(self, other: Self) -> Self {
         let intersection = Self {
             first_row: self.first_row.max(other.first_row),
@@ -199,12 +191,7 @@ pub fn tile_coords_touching(rect: IntRect) -> impl Iterator<Item = TileCoord> {
 /// Whether content within `rect` reaches too many cells to be followed into each of them, and is taken to reach every
 /// cell it can instead.
 pub fn reaches_too_many_cells_to_follow_one_by_one(rect: IntRect) -> bool {
-    tile_count_touching(rect) > MAXIMUM_CELLS_CONTENT_IS_FOLLOWED_INTO_ONE_BY_ONE
-}
-
-/// How many cells `rect` reaches into.
-pub fn tile_count_touching(rect: IntRect) -> u64 {
-    CellRange::touched_by(rect).cell_count()
+    CellRange::touched_by(rect).cell_count() > MAXIMUM_CELLS_CONTENT_IS_FOLLOWED_INTO_ONE_BY_ONE
 }
 
 // A map is looked up row by row where the range has no more rows than the map has entries, and walked whole otherwise,
@@ -346,8 +333,8 @@ mod tests {
         assert_eq!(window.cell_count(), 25);
         assert!(window.contains(TileCoord::new(8, -6)) && window.contains(TileCoord::new(12, -2)));
         assert!(!window.contains(TileCoord::new(13, -4)));
-        assert!(window.contains_range(CellRange::around(TileCoord::new(11, -3), 1)));
-        assert!(!window.contains_range(CellRange::around(TileCoord::new(12, -4), 1)));
+        assert!(window.holds_every_cell_of(CellRange::around(TileCoord::new(11, -3), 1)));
+        assert!(!window.holds_every_cell_of(CellRange::around(TileCoord::new(12, -4), 1)));
         assert_eq!(
             window.intersected(CellRange::around(TileCoord::new(13, -4), 1)),
             CellRange::touched_by(IntRect::new(

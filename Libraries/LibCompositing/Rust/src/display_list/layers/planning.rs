@@ -3242,15 +3242,14 @@ mod tests {
         media_name,
     };
     use crate::display_list::test_fixtures::{
-        GREEN, ListOfOneChunk, VIEWPORT, animation_of, canvas, caret, effects, fill, frosted_glass, nested_context,
-        opacity_animation_of, scroll_bar, scroll_node, scroll_record, spinning, transform, transform_animation_of,
-        tree_with_document_scroll, tree_with_document_scroller, tree_with_root_isolation_effect,
+        GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, effects,
+        element_with_filter, fill, frosted_glass, nested_context, opacity_animation_of, scroll_bar, scroll_node,
+        scroll_record, spinner_in, spinning, transform, transform_animation_of, tree_with_document_scroll,
+        tree_with_document_scroller, tree_with_root_isolation_effect,
     };
     use crate::display_list::tiles::TILE_HEIGHT_IN_DEVICE_PIXELS;
     use crate::node_slot_id::NodeSlotId;
-    use crate::visual_context::{
-        CompositorScrollNodeRecord, CompositorScrollTable, EffectsData, SpatialData, TransformData, TransformDataRole,
-    };
+    use crate::visual_context::{CompositorScrollNodeRecord, CompositorScrollTable, SpatialData, TransformData};
     use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect};
 
     fn kinds_of_layers_from_base_up_that_may_hold_content(stack: &LayerStack) -> Vec<String> {
@@ -3420,6 +3419,18 @@ mod tests {
         ContextRef { effect, ..transformed }
     }
 
+    fn layer_lines_without_window_server(planned: &PlannedLayers) -> Vec<String> {
+        planned
+            .layer_lines(
+                &WindowServerPresentationOfMedia::default(),
+                &NodeNamesFromIndices,
+                |_| None,
+            )
+            .into_iter()
+            .map(|(_, line)| line)
+            .collect()
+    }
+
     fn space_names(stack: &LayerStack) -> Vec<String> {
         (0..stack.spaces.len())
             .map(|index| stack.name_of_space(RasterSpaceIndex(index), &NodeNamesFromIndices))
@@ -3429,8 +3440,7 @@ mod tests {
     #[test]
     fn a_spinner_is_rastered_in_its_own_space_and_reaches_the_circle_it_turns_in() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let stack = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
@@ -3460,8 +3470,7 @@ mod tests {
             effect: wrapper.effect,
             ..viewport
         };
-        let spinner = transformed_context(&mut tree, wrapper, FloatRect::new(300.0, 300.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, wrapper, FloatRect::new(300.0, 300.0, 40.0, 40.0));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), wrapper)
             .with(fill(IntRect::new(300, 300, 40, 40), GREEN), spinner)
@@ -3472,17 +3481,8 @@ mod tests {
             whys_of_composited_effects(&planned)
                 .contains(&(wrapper.effect, WhyEffectIsComposited::ItHoldsContentOfSeveralSpaces))
         );
-        let lines: Vec<String> = planned
-            .layer_lines(
-                &WindowServerPresentationOfMedia::default(),
-                &NodeNamesFromIndices,
-                |_| None,
-            )
-            .into_iter()
-            .map(|(_, line)| line)
-            .collect();
         assert_eq!(
-            lines,
+            layer_lines_without_window_server(&planned),
             [
                 "[L0] base space=viewport",
                 "[L2] painted space=document inside e1",
@@ -3501,8 +3501,7 @@ mod tests {
             unreachable!()
         };
         shrinking.matrix = libgfx_rust::scale_matrix(0.001, 0.001, 1.0);
-        let spinner = transformed_context(&mut tree, shrunk, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, shrunk, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let stack = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
@@ -3521,8 +3520,7 @@ mod tests {
     #[test]
     fn samples_of_a_spinner_leave_its_space_and_raster_geometry_alike() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner);
@@ -3572,17 +3570,8 @@ mod tests {
             .with(fill(IntRect::new(0, 0, 200, 50), GREEN), track)
             .with(fill(IntRect::new(0, 0, 50, 50), GREEN), slider)
             .planned(&tree, &[]);
-        let lines: Vec<String> = planned
-            .layer_lines(
-                &WindowServerPresentationOfMedia::default(),
-                &NodeNamesFromIndices,
-                |_| None,
-            )
-            .into_iter()
-            .map(|(_, line)| line)
-            .collect();
         assert_eq!(
-            lines,
+            layer_lines_without_window_server(&planned),
             [
                 "[L0] base space=viewport",
                 "[L1] painted space=animated@s1 in viewport composited within [0,0 200x50] radii=(10,10,10,10) of viewport"
@@ -3684,8 +3673,7 @@ mod tests {
     fn a_spinner_in_a_translucent_group_with_siblings_is_placed_with_the_group() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
         let group = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
-        let spinner = transformed_context(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let stack = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), group)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
@@ -3697,28 +3685,9 @@ mod tests {
     }
 
     #[test]
-    fn a_spinner_over_an_earlier_canvas_stays_in_the_tiles_around_it() {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
-        let planned = ListOfOneChunk::default()
-            .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
-            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
-            .planned(&tree, &[]);
-        assert_eq!(
-            planned.placement.animations_without_layers,
-            [(
-                AnimatedNode::Transform(spinner.spatial),
-                WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo
-            )]
-        );
-    }
-
-    #[test]
     fn a_spinner_holding_a_canvas_gives_the_canvas_a_layer_in_its_space() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let stack = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(canvas(IntRect::new(50, 50, 40, 40), 1), spinner)
@@ -4201,23 +4170,6 @@ mod tests {
         )
     }
 
-    fn element_with_filter(
-        tree: &mut VisualContextTree,
-        parent: ContextRef,
-        filter: Option<std::sync::Arc<Vec<u8>>>,
-    ) -> ContextRef {
-        tree.append_effect_node_under(
-            parent,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter,
-                backdrop_filter: None,
-            }),
-        )
-    }
-
     #[derive(Clone, Copy, Debug)]
     enum Animated {
         OpacityFromOne,
@@ -4356,14 +4308,21 @@ mod tests {
         );
     }
 
-    // An element whose opacity is animated in a group, under a later element of the group that blends with what is
-    // below it over `blending_element_rect`.
+    // An element whose opacity is animated in a group, inside a wrapper of `wrapper_opacity` where there is one, under a
+    // later element of the group that blends with what is below it and draws `drawn_by_blending_element`.
     fn group_with_animated_element_under_blending_element(
-        blending_element_rect: IntRect,
-    ) -> (VisualContextTree, ListOfOneChunk, ContextRef) {
+        wrapper_opacity: Option<f32>,
+        drawn_by_blending_element: impl crate::display_list::commands::DisplayListCommand,
+    ) -> (VisualContextTree, ListOfOneChunk, ContextRef, ContextRef) {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
         let group = tree.append_effect_node_under(viewport, effects(0.99, CompositingAndBlendingOperator::Normal));
-        let element = tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Normal));
+        let wrapper = wrapper_opacity.map(|opacity| {
+            tree.append_effect_node_under(group, effects(opacity, CompositingAndBlendingOperator::Normal))
+        });
+        let element = tree.append_effect_node_under(
+            wrapper.unwrap_or(group),
+            effects(1.0, CompositingAndBlendingOperator::Normal),
+        );
         let blending_element =
             tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Overlay));
         tree.set_visual_animations(vec![played_once_after_a_delay(opacity_animation_of(
@@ -4371,16 +4330,20 @@ mod tests {
             1.0,
             0.0,
         ))]);
-        let list = ListOfOneChunk::default()
-            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
+        let mut list = ListOfOneChunk::default().with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport);
+        if let Some(wrapper) = wrapper {
+            list = list.with(fill(WRAPPER_AROUND_ELEMENT, GREEN), wrapper);
+        }
+        let list = list
             .with(fill(ELEMENT, GREEN), element)
-            .with(fill(blending_element_rect, GREEN), blending_element);
-        (tree, list, element)
+            .with(drawn_by_blending_element, blending_element);
+        (tree, list, element, blending_element)
     }
 
     #[test]
     fn an_animation_a_later_effect_reads_as_backdrop_has_no_layer() {
-        let (tree, list, element) = group_with_animated_element_under_blending_element(IntRect::new(0, 0, 200, 200));
+        let (tree, list, element, _) =
+            group_with_animated_element_under_blending_element(None, fill(IntRect::new(0, 0, 200, 200), GREEN));
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.stack.composited_effects.is_empty());
         assert_eq!(
@@ -4392,7 +4355,8 @@ mod tests {
         );
 
         // Where the blending element reads nothing where the animated element reaches, the animation keeps its layer.
-        let (tree, list, element) = group_with_animated_element_under_blending_element(IntRect::new(0, 2000, 200, 200));
+        let (tree, list, element, _) =
+            group_with_animated_element_under_blending_element(None, fill(IntRect::new(0, 2000, 200, 200), GREEN));
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.placement.animations_without_layers.is_empty());
         assert!(
@@ -4405,22 +4369,10 @@ mod tests {
     fn an_animation_in_a_wrapper_a_later_effect_reads_as_backdrop_has_no_layer() {
         // The blending element reads nothing where the animated element reaches, but it reads where the wrapper around
         // it reaches, which a layer of the animation would composite.
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let group = tree.append_effect_node_under(viewport, effects(0.99, CompositingAndBlendingOperator::Normal));
-        let wrapper = tree.append_effect_node_under(group, effects(0.99, CompositingAndBlendingOperator::Normal));
-        let element = tree.append_effect_node_under(wrapper, effects(1.0, CompositingAndBlendingOperator::Normal));
-        let blending_element =
-            tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Overlay));
-        tree.set_visual_animations(vec![played_once_after_a_delay(opacity_animation_of(
-            element.effect,
-            1.0,
-            0.0,
-        ))]);
-        let list = ListOfOneChunk::default()
-            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
-            .with(fill(WRAPPER_AROUND_ELEMENT, GREEN), wrapper)
-            .with(fill(ELEMENT, GREEN), element)
-            .with(fill(BLENDING_ELEMENT_IN_ANOTHER_CELL, GREEN), blending_element);
+        let (tree, list, element, _) = group_with_animated_element_under_blending_element(
+            Some(0.99),
+            fill(BLENDING_ELEMENT_IN_ANOTHER_CELL, GREEN),
+        );
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.stack.composited_effects.is_empty());
         assert_eq!(
@@ -4436,22 +4388,10 @@ mod tests {
     fn an_animation_in_a_wrapper_that_pushes_no_layer_keeps_its_layer() {
         // The wrapper replays straight into its group, so a layer of the animation composites only the animated element,
         // which the blending element reads nothing of.
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let group = tree.append_effect_node_under(viewport, effects(0.99, CompositingAndBlendingOperator::Normal));
-        let wrapper = tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Normal));
-        let element = tree.append_effect_node_under(wrapper, effects(1.0, CompositingAndBlendingOperator::Normal));
-        let blending_element =
-            tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Overlay));
-        tree.set_visual_animations(vec![played_once_after_a_delay(opacity_animation_of(
-            element.effect,
-            1.0,
-            0.0,
-        ))]);
-        let list = ListOfOneChunk::default()
-            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
-            .with(fill(WRAPPER_AROUND_ELEMENT, GREEN), wrapper)
-            .with(fill(ELEMENT, GREEN), element)
-            .with(fill(BLENDING_ELEMENT_IN_ANOTHER_CELL, GREEN), blending_element);
+        let (tree, list, element, _) = group_with_animated_element_under_blending_element(
+            Some(1.0),
+            fill(BLENDING_ELEMENT_IN_ANOTHER_CELL, GREEN),
+        );
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.placement.animations_without_layers.is_empty());
         assert!(
@@ -4462,20 +4402,8 @@ mod tests {
 
     #[test]
     fn an_animation_under_a_blending_element_composited_for_its_canvas_keeps_its_layer() {
-        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let group = tree.append_effect_node_under(viewport, effects(0.99, CompositingAndBlendingOperator::Normal));
-        let element = tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Normal));
-        let blending_element =
-            tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Overlay));
-        tree.set_visual_animations(vec![played_once_after_a_delay(opacity_animation_of(
-            element.effect,
-            1.0,
-            0.0,
-        ))]);
-        let list = ListOfOneChunk::default()
-            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
-            .with(fill(ELEMENT, GREEN), element)
-            .with(canvas(IntRect::new(0, 0, 200, 200), 1), blending_element);
+        let (tree, list, element, blending_element) =
+            group_with_animated_element_under_blending_element(None, canvas(IntRect::new(0, 0, 200, 200), 1));
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.placement.animations_without_layers.is_empty());
         let whys = whys_of_composited_effects(&planned);
@@ -4609,14 +4537,9 @@ mod tests {
         let plane_of = |tree: &mut VisualContextTree, parent: SpatialNodeIndex, root: Option<SpatialNodeIndex>| {
             tree.append_spatial(
                 SpatialData::Transform(TransformData {
-                    matrix: FloatMatrix4x4::identity(),
-                    origin: FloatPoint { x: 70.0, y: 70.0 },
                     sorting_context_root_index: root,
-                    flattens_inherited_transform: false,
-                    role: TransformDataRole::CssTransform,
-                    synthetic_plane: false,
                     establishes_sorting_context: root.is_none(),
-                    bounds: ELEMENT.to_float(),
+                    ..transform(ELEMENT.to_float())
                 }),
                 parent,
             )
@@ -4751,26 +4674,8 @@ mod tests {
 
     #[test]
     fn a_plan_holds_wherever_a_sticky_box_that_anchors_a_space_is_held() {
-        use crate::visual_context::StickyData;
         let (mut tree, _, document) = tree_with_document_scroll();
-        let mut sticky_data = StickyData::unconstrained(
-            document.spatial,
-            None,
-            crate::visual_context::scroll_state::NO_SCROLL_STATE_SLOT,
-            NodeSlotId::INVALID,
-        );
-        sticky_data.position_relative_to_scroller = FloatPoint { x: 0.0, y: 100.0 };
-        sticky_data.border_box_size = libgfx_rust::FloatSize {
-            width: 800.0,
-            height: 50.0,
-        };
-        sticky_data.scrollport_size = libgfx_rust::FloatSize {
-            width: 800.0,
-            height: 600.0,
-        };
-        sticky_data.containing_block_region = FloatRect::new(0.0, 0.0, 800.0, 2000.0);
-        sticky_data.needs_parent_offset_adjustment = true;
-        sticky_data.inset_top = Some(0.0);
+        let sticky_data = box_sticking_to_top_of_document(document.spatial, 100.0, 50.0);
         let (_, highest_offset) = sticky_data.offset_range_without_sticky_ancestors();
         let sticky_node = tree.append_spatial(SpatialData::Sticky(sticky_data), document.spatial);
         let sticky = ContextRef {
@@ -4895,32 +4800,17 @@ mod tests {
 
     #[test]
     fn content_painted_after_a_sticky_toolbar_covers_a_spinner_in_it() {
-        use crate::visual_context::StickyData;
         let (mut tree, _, document) = tree_with_document_scroll();
-        let mut sticky_data = StickyData::unconstrained(
-            document.spatial,
-            None,
-            crate::visual_context::scroll_state::NO_SCROLL_STATE_SLOT,
-            NodeSlotId::INVALID,
-        );
         let toolbar_top = TILE_HEIGHT_IN_DEVICE_PIXELS - 60;
-        sticky_data.position_relative_to_scroller = FloatPoint {
-            x: 0.0,
-            y: toolbar_top as f32,
-        };
-        sticky_data.border_box_size = libgfx_rust::FloatSize {
-            width: 800.0,
-            height: 120.0,
-        };
-        sticky_data.scrollport_size = libgfx_rust::FloatSize {
-            width: 800.0,
-            height: 600.0,
-        };
-        sticky_data.containing_block_region = FloatRect::new(0.0, 0.0, 800.0, 2000.0);
-        sticky_data.needs_parent_offset_adjustment = true;
-        sticky_data.inset_top = Some(0.0);
         let toolbar = ContextRef {
-            spatial: tree.append_spatial(SpatialData::Sticky(sticky_data), document.spatial),
+            spatial: tree.append_spatial(
+                SpatialData::Sticky(box_sticking_to_top_of_document(
+                    document.spatial,
+                    toolbar_top as f32,
+                    120.0,
+                )),
+                document.spatial,
+            ),
             ..document
         };
         // The label and the spinner of the toolbar are in different cells, and the card covers both of them.
@@ -4932,8 +4822,7 @@ mod tests {
             CellRange::touched_by(spinner_box),
             "the label and the spinner are in different cells"
         );
-        let spinner = transformed_context(&mut tree, toolbar, spinner_box.to_float());
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, toolbar, spinner_box.to_float());
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
             .with(fill(label, GREEN), toolbar)
@@ -5184,7 +5073,8 @@ mod tests {
 
     #[test]
     fn an_opacity_animation_without_a_layer_reaches_where_its_content_shows() {
-        let (tree, list, _) = group_with_animated_element_under_blending_element(IntRect::new(0, 0, 200, 200));
+        let (tree, list, _, _) =
+            group_with_animated_element_under_blending_element(None, fill(IntRect::new(0, 0, 200, 200), GREEN));
         let planned = layers_planned_alike_for_every_sample(&list, &tree);
         assert!(planned.stack.composited_effects.is_empty());
         // The blending element painted after the animated one reads only the pixels it draws.
@@ -5210,8 +5100,7 @@ mod tests {
     #[test]
     fn a_rotation_refused_a_space_reaches_wherever_its_clips_let_it_show() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner = transformed_context(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        tree.set_visual_animations(vec![spinning(spinner.spatial)]);
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let planned = ListOfOneChunk::default()
             .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)

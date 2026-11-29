@@ -468,31 +468,15 @@ pub fn compute_effect_geometry<'a>(
 mod tests {
     use super::*;
     use crate::display_list::commands::{ClipNodeIndex, ContextRef, EffectNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
+    use crate::visual_context::test_nodes::transform;
     use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
-    use crate::visual_context::{EffectsData, SpatialData, TransformData, TransformDataRole};
+    use crate::visual_context::{EffectsData, SpatialData};
     use libgfx_rust::filter::Filter;
     use libgfx_rust::{
-        Color, ColorFilterType, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, IntRect,
-        perspective_matrix, rotation_matrix, scale_matrix, translation_matrix,
+        Color, ColorFilterType, CompositingAndBlendingOperator, FloatMatrix4x4, IntRect, perspective_matrix,
+        rotation_matrix, scale_matrix, translation_matrix,
     };
     use std::sync::Arc;
-
-    fn transform(matrix: FloatMatrix4x4) -> TransformData {
-        TransformData {
-            matrix,
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        }
-    }
-
-    fn identity_tree() -> VisualContextTree {
-        VisualContextTree::create(transform(FloatMatrix4x4::identity()))
-    }
 
     fn effect(
         tree: &mut VisualContextTree,
@@ -516,15 +500,13 @@ mod tests {
 
     fn run(spatial: SpatialNodeIndex, effect: EffectNodeIndex, ink_bounds: IntRect) -> DisplayListCommandRun {
         DisplayListCommandRun {
-            offset: 0,
-            size: 0,
             context: ContextRef {
                 spatial,
                 clip: ClipNodeIndex::NONE,
                 effect,
             },
             ink_bounds,
-            has_compositor_metadata: false,
+            ..DisplayListCommandRun::default()
         }
     }
 
@@ -541,7 +523,7 @@ mod tests {
 
     #[test]
     fn an_effect_holds_its_runs_and_a_blur_spreads_them_into_its_output() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let blur = effect(
             &mut tree,
             Some(Filter::blur(2.0, 2.0, None)),
@@ -563,7 +545,7 @@ mod tests {
 
     #[test]
     fn runs_in_transformed_spaces_are_mapped_into_the_effect_space() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let scaled = tree.append_spatial(
             SpatialData::Transform(transform(
                 translation_matrix(5.0, 0.0, 0.0).multiplied(scale_matrix(2.0, 2.0, 1.0)),
@@ -580,7 +562,7 @@ mod tests {
 
     #[test]
     fn a_child_effect_contributes_its_output_to_its_parent() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let outer = effect(
             &mut tree,
             Some(Filter::color(ColorFilterType::Invert, 1.0, None)),
@@ -616,7 +598,7 @@ mod tests {
 
     #[test]
     fn content_is_spread_by_every_filter_above_it_and_skips_effects_without_one() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let scaled = tree.append_spatial(
             SpatialData::Transform(transform(scale_matrix(2.0, 2.0, 1.0))),
             VISUAL_VIEWPORT_NODE_INDEX,
@@ -661,7 +643,7 @@ mod tests {
 
     #[test]
     fn filters_that_paint_everywhere_reach_anywhere() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let outer = effect(&mut tree, None, EffectNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
         let flood = effect(
             &mut tree,
@@ -693,7 +675,7 @@ mod tests {
 
     #[test]
     fn content_drawn_in_a_three_dimensional_space_is_bounded_where_it_projects() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let tilted = tree.append_spatial(
             SpatialData::Transform(transform(rotation_matrix([0.0, 1.0, 0.0], 0.5))),
             VISUAL_VIEWPORT_NODE_INDEX,
@@ -708,7 +690,7 @@ mod tests {
 
     #[test]
     fn content_drawn_on_a_plane_in_perspective_is_bounded_on_the_plane_and_where_the_plane_projects() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let plane_to_root = perspective_matrix(100.0).multiplied(rotation_matrix([1.0, 0.0, 0.0], 1.0));
         let plane = tree.append_spatial(
             SpatialData::Transform(transform(plane_to_root)),
@@ -735,7 +717,7 @@ mod tests {
 
     #[test]
     fn content_partly_behind_the_eye_reaches_anywhere() {
-        let mut tree = identity_tree();
+        let mut tree = VisualContextTree::create_identity();
         let plane = tree.append_spatial(
             SpatialData::Transform(transform(
                 perspective_matrix(100.0).multiplied(rotation_matrix([1.0, 0.0, 0.0], 1.4)),

@@ -950,7 +950,7 @@ fn coords_to_key(
     shown_rect: IntRect,
 ) -> Vec<TileCoord> {
     let shown_cells = CellRange::touched_by(shown_rect);
-    if cells_looked_at.contains_range(shown_cells) {
+    if cells_looked_at.holds_every_cell_of(shown_cells) {
         return Vec::new();
     }
     // The band of the base layer is in a space that an offset maps to the frame, so it shows about the cells of the
@@ -2233,19 +2233,19 @@ mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
     use crate::display_list::commands::{
-        ClipMode, DeclareMaskContent, FillRect, FillRoundedRectRing, VISUAL_VIEWPORT_NODE_INDEX,
+        DeclareMaskContent, FillRect, FillRoundedRectRing, VISUAL_VIEWPORT_NODE_INDEX,
     };
     use crate::display_list::layers::planning::{LayerStackInputs, plan_layer_stack};
     use crate::display_list::layers::{LayerIdentity, LayerStack, LayeringObstacles, SpaceToFrame, WhyListIsOneLayer};
     use crate::display_list::placement::{RasterSpaceIndex, RasterSpaces, WhatEverySpaceOfTreeShares};
     use crate::display_list::test_fixtures::{
-        GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, animation_of, canvas, caret, chunk_of, effects, fill,
-        frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, transform, transform_animation_of,
-        tree_with_document_scroll, tree_with_root_isolation_effect,
+        GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, animation_of, canvas, caret, chunk_of, effects,
+        element_with_filter, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, transform,
+        transform_animation_of, tree_with_document_scroll, tree_with_root_isolation_effect,
     };
     use crate::display_list::tiles::TILE_WIDTH_IN_DEVICE_PIXELS;
     use crate::host::FfiVisualAnimationTargetKind;
-    use crate::visual_context::{EffectsData, SpatialData, TransformData, TransformDataRole};
+    use crate::visual_context::{EffectsData, SpatialData, TransformData};
     use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator};
 
     const RED: Color = Color::from_rgb(255, 0, 0);
@@ -2256,17 +2256,8 @@ mod tests {
     // it, and the mask itself is keyed with the content.
     #[test]
     fn a_mask_the_compositor_composites_is_keyed_with_the_content_it_declares_which_no_tile_inside_it_replays() {
-        use crate::visual_context::{MaskData, MaskLayerOrigin};
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let masked = tree.append_effect_node_under(
-            root,
-            EffectNodeData::Mask(MaskData {
-                rect: IntRect::new(0, 0, 100, 400),
-                kind: libgfx_rust::MaskKind::Alpha,
-                origin: MaskLayerOrigin::CssMaskLayers,
-                masks_backdrop: false,
-            }),
-        );
+        let masked = alpha_mask(&mut tree, root, IntRect::new(0, 0, 100, 400));
         let faded = tree.append_effect_node_under(masked, effects(1.0, CompositingAndBlendingOperator::Normal));
         tree.set_visual_animations(vec![opacity_animation_of(faded.effect, 0.0, 1.0)]);
 
@@ -2301,24 +2292,16 @@ mod tests {
                     .iter()
                     .any(|composited| composited.effect == masked.effect)
             );
-            let band = stack
-                .bands
-                .iter()
-                .position(|band| {
-                    band.record_spans
-                        .iter()
-                        .any(|span| span.contains(box_after_cut_position))
-                })
-                .unwrap();
+            let band = band_holding(&stack, box_after_cut_position);
             let list_keying = TileKeyingOfList::new(&display_list, &tree, &stack, NO_FRAME_STATE);
             let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
             let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
-            let mut band_tile_keys = raster_space.bind_band(&stack, BandIndex(band));
-            key_band(&raster_space, &mut band_tile_keys, &stack, BandIndex(band), VIEWPORT);
+            let mut band_tile_keys = raster_space.bind_band(&stack, band);
+            key_band(&raster_space, &mut band_tile_keys, &stack, band, VIEWPORT);
             let spans = band_tile_keys.record_spans_of_tiles(
                 band_tile_keys
                     .tiles_within(TileCoord::new(0, 0).cell_rect())
-                    .filter(|tile| tile.layer_index != stack.bands[band].layer_below_all_cuts),
+                    .filter(|tile| tile.layer_index != stack.bands[band.0].layer_below_all_cuts),
             );
             assert!(spans.iter().any(|span| span.contains(box_after_cut_position)));
             assert!(!spans.iter().any(|span| span.contains(declaration_position)));
@@ -2343,6 +2326,37 @@ mod tests {
             viewport_rect: VIEWPORT,
         })
         .stack
+    }
+
+    fn one_layer_replaying_whole_list_within(viewport: IntRect, display_list: &DisplayListStorage) -> LayerStack {
+        LayerStack::one_layer_replaying_whole_list(
+            viewport,
+            display_list.whole_span(),
+            None,
+            LayeringObstacles::default(),
+        )
+    }
+
+    fn band_holding(stack: &LayerStack, position: ListPosition) -> BandIndex {
+        BandIndex(
+            stack
+                .bands
+                .iter()
+                .position(|band| band.record_spans.iter().any(|span| span.contains(position)))
+                .expect("a band holds the record"),
+        )
+    }
+
+    fn alpha_mask(tree: &mut VisualContextTree, parent: ContextRef, rect: IntRect) -> ContextRef {
+        tree.append_effect_node_under(
+            parent,
+            EffectNodeData::Mask(crate::visual_context::MaskData {
+                rect,
+                kind: libgfx_rust::MaskKind::Alpha,
+                origin: crate::visual_context::MaskLayerOrigin::CssMaskLayers,
+                masks_backdrop: false,
+            }),
+        )
     }
 
     fn geometry_of_space(
@@ -2418,14 +2432,8 @@ mod tests {
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
         let moving_node = tree.append_spatial(
             SpatialData::Transform(TransformData {
-                matrix: FloatMatrix4x4::identity(),
                 origin: FloatPoint::default(),
-                sorting_context_root_index: None,
-                flattens_inherited_transform: false,
-                role: TransformDataRole::CssTransform,
-                synthetic_plane: false,
-                establishes_sorting_context: false,
-                bounds: FloatRect::new(0.0, 0.0, 50.0, 50.0),
+                ..transform(FloatRect::new(0.0, 0.0, 50.0, 50.0))
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
@@ -2583,13 +2591,7 @@ mod tests {
         let display_list = DisplayListStorage::of_builder(&list.builder);
         let stack = stack_of(&display_list, tree);
         let position = display_list.span_of_run(run_index).begin;
-        let band_index = BandIndex(
-            stack
-                .bands
-                .iter()
-                .position(|band| band.record_spans.iter().any(|span| span.contains(position)))
-                .expect("a band holds the record"),
-        );
+        let band_index = band_holding(&stack, position);
         let raster_space_index = stack.nodes[stack.bands[band_index.0].placement_node_index.0].raster_space_index;
         let geometry = geometry_of_space(tree, &stack, raster_space_index);
         let mut band_tile_keys_bound_in_first_frame = None;
@@ -2615,22 +2617,17 @@ mod tests {
     #[test]
     fn a_caret_with_a_layer_keys_no_tile_anew_as_it_blinks() {
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let moved_by_filter = tree.append_effect_node_under(
+        let moved_by_filter = element_with_filter(
+            &mut tree,
             root,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: Some(Arc::new(
-                    libgfx_rust::filter::Filter::Offset {
-                        dx: 40.0,
-                        dy: 0.0,
-                        input: None,
-                    }
-                    .serialize(),
-                )),
-                backdrop_filter: None,
-            }),
+            Some(Arc::new(
+                libgfx_rust::filter::Filter::Offset {
+                    dx: 40.0,
+                    dy: 0.0,
+                    input: None,
+                }
+                .serialize(),
+            )),
         );
         let list = ListOfOneChunk::default()
             .with(fill(VIEWPORT, GREEN), root)
@@ -2646,13 +2643,7 @@ mod tests {
         };
         assert!(has_layer_of(LiveContent::Caret) && !has_layer_of(LiveContent::Canvas(CanvasId(1))));
         let canvas_position = display_list.span_of_run(1).begin;
-        let band_index = BandIndex(
-            stack
-                .bands
-                .iter()
-                .position(|band| band.record_spans.iter().any(|span| span.contains(canvas_position)))
-                .expect("a band holds the canvas"),
-        );
+        let band_index = band_holding(&stack, canvas_position);
         let raster_space_index = stack.nodes[stack.bands[band_index.0].placement_node_index.0].raster_space_index;
         let geometry = geometry_of_space(&tree, &stack, raster_space_index);
         let live_content = CanvasesAtGeneration(0);
@@ -2697,22 +2688,17 @@ mod tests {
         assert_eq!([frames[1].0, frames[2].0], [0, 0]);
 
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let moved_by_filter = tree.append_effect_node_under(
+        let moved_by_filter = element_with_filter(
+            &mut tree,
             root,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: Some(Arc::new(
-                    libgfx_rust::filter::Filter::Offset {
-                        dx: 40.0,
-                        dy: 0.0,
-                        input: None,
-                    }
-                    .serialize(),
-                )),
-                backdrop_filter: None,
-            }),
+            Some(Arc::new(
+                libgfx_rust::filter::Filter::Offset {
+                    dx: 40.0,
+                    dy: 0.0,
+                    input: None,
+                }
+                .serialize(),
+            )),
         );
         let list_with_canvas_in_filter = ListOfOneChunk::default()
             .with(fill(VIEWPORT, GREEN), root)
@@ -2771,12 +2757,7 @@ mod tests {
         let cell_below_bottom_edge_of_glass = TileCoord::of_pixel(region_of_glass.x, region_of_glass.bottom());
         assert_ne!(cell_above_bottom_edge_of_glass, cell_below_bottom_edge_of_glass);
         let tiles_of_page_within_viewport = |viewport: IntRect| {
-            let stack = LayerStack::one_layer_replaying_whole_list(
-                viewport,
-                display_list.whole_span(),
-                None,
-                LayeringObstacles::default(),
-            );
+            let stack = one_layer_replaying_whole_list_within(viewport, &display_list);
             assert_eq!(
                 stack.rect_rasters_of_space_stay_within(RasterSpaceIndex::VIEWPORT),
                 Some(viewport)
@@ -2938,17 +2919,7 @@ mod tests {
                 .all(|composited| composited.effect != effect_without_layer)
         );
         let position_of_box_without_layer = ListPosition::new(ChunkIndexInList(faded.len() as u32), 0);
-        let band_of_box_without_layer = BandIndex(
-            stack
-                .bands
-                .iter()
-                .position(|band| {
-                    band.record_spans
-                        .iter()
-                        .any(|span| span.contains(position_of_box_without_layer))
-                })
-                .expect("a band holds the box"),
-        );
+        let band_of_box_without_layer = band_holding(&stack, position_of_box_without_layer);
         ListWithBoxWhoseAnimatedOpacityHasNoLayer {
             display_list,
             stack,
@@ -2973,15 +2944,10 @@ mod tests {
     #[test]
     fn a_kept_tile_reads_the_sampled_opacity_of_an_effect_without_a_layer_inside_a_blur_again() {
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let blurred = tree.append_effect_node_under(
+        let blurred = element_with_filter(
+            &mut tree,
             root,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: Some(Arc::new(libgfx_rust::filter::Filter::blur(4.0, 4.0, None).serialize())),
-                backdrop_filter: None,
-            }),
+            Some(Arc::new(libgfx_rust::filter::Filter::blur(4.0, 4.0, None).serialize())),
         );
         let list = list_with_a_box_whose_animated_opacity_has_no_layer(&mut tree, root, blurred);
         let list_keying = TileKeyingOfList::new(&list.display_list, &tree, &list.stack, NO_FRAME_STATE);
@@ -3121,14 +3087,7 @@ mod tests {
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
         let mut innermost = root;
         for _ in 0..20_000 {
-            innermost = tree.append_clip_node_under(
-                innermost,
-                ClipNodeData::Rect(ClipData {
-                    rect: VIEWPORT.to_float(),
-                    corner_radii: CornerRadii::default(),
-                    mode: ClipMode::Intersect,
-                }),
-            );
+            innermost = tree.append_clip_node_under(innermost, ClipNodeData::rect_clip(VIEWPORT.to_float()));
             innermost = tree.append_effect_node_under(innermost, effects(1.0, CompositingAndBlendingOperator::Normal));
         }
         let multiplied_fill = FillRect {
@@ -3233,11 +3192,7 @@ mod tests {
         let (mut tree, mut context) = tree_with_root_isolation_effect(1.0);
         for _ in 0..CHAIN_LENGTH {
             let clip = tree.append_clip(
-                ClipNodeData::Rect(ClipData {
-                    rect: VIEWPORT.to_float(),
-                    corner_radii: CornerRadii::default(),
-                    mode: ClipMode::Intersect,
-                }),
+                ClipNodeData::rect_clip(VIEWPORT.to_float()),
                 context.clip,
                 context.spatial,
             );
@@ -3248,12 +3203,7 @@ mod tests {
         }
         let display_list =
             DisplayListStorage::of_builder(&ListOfOneChunk::default().with(fill(VIEWPORT, GREEN), context).builder);
-        let stack = LayerStack::one_layer_replaying_whole_list(
-            VIEWPORT,
-            display_list.whole_span(),
-            None,
-            LayeringObstacles::default(),
-        );
+        let stack = one_layer_replaying_whole_list_within(VIEWPORT, &display_list);
         let list_keying = TileKeyingOfList::new(&display_list, &tree, &stack, NO_FRAME_STATE);
         let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
         let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
@@ -3359,12 +3309,7 @@ mod tests {
             .with(fill(VIEWPORT, GREEN), root)
             .with(fill(region_past_extent_limit, BLUE), frosted);
         let display_list = DisplayListStorage::of_builder(&list.builder);
-        let stack = LayerStack::one_layer_replaying_whole_list(
-            VIEWPORT,
-            display_list.whole_span(),
-            None,
-            LayeringObstacles::default(),
-        );
+        let stack = one_layer_replaying_whole_list_within(VIEWPORT, &display_list);
         let list_keying = TileKeyingOfList::new(&display_list, &tree, &stack, NO_FRAME_STATE);
         let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
         let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
@@ -3430,13 +3375,7 @@ mod tests {
         let tree = tree.with_visual_animation_samples(0);
         let stack = stack_of(&display_list, &tree);
         let position_of_box = ListPosition::new(ChunkIndexInList(1), 0);
-        let band_of_box = BandIndex(
-            stack
-                .bands
-                .iter()
-                .position(|band| band.record_spans.iter().any(|span| span.contains(position_of_box)))
-                .expect("a band holds the box"),
-        );
+        let band_of_box = band_holding(&stack, position_of_box);
         assert_ne!(stack.bands[band_of_box.0].layer_below_all_cuts, stack.base_layer);
         let scrolled_by_200 = VIEWPORT.translated(0, 200);
         assert_eq!(CellRange::touched_by(scrolled_by_200), CellRange::touched_by(VIEWPORT));
@@ -3524,17 +3463,8 @@ mod tests {
     // A band of what a mask holds can leave out the declaration of the mask's content, which another band holds.
     #[test]
     fn a_tile_of_masked_content_is_keyed_with_the_content_its_mask_declares_in_a_chunk_its_band_does_not_hold() {
-        use crate::visual_context::{MaskData, MaskLayerOrigin};
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let masked = tree.append_effect_node_under(
-            root,
-            EffectNodeData::Mask(MaskData {
-                rect: IntRect::new(0, 0, 100, 100),
-                kind: libgfx_rust::MaskKind::Alpha,
-                origin: MaskLayerOrigin::CssMaskLayers,
-                masks_backdrop: false,
-            }),
-        );
+        let masked = alpha_mask(&mut tree, root, IntRect::new(0, 0, 100, 100));
         let content_hash_of_tile_of_masked_box_with_mask_content_of = |color_of_mask_content: Color| {
             let mut builder = DisplayListBuilder::new();
             let declaration = builder.begin_group::<DeclareMaskContent>(Vec::new());
@@ -3554,12 +3484,7 @@ mod tests {
                 chunk_of(fill(IntRect::new(10, 10, 80, 80), BLUE), masked),
             ])
             .unwrap();
-            let mut masked_box_alone = LayerStack::one_layer_replaying_whole_list(
-                VIEWPORT,
-                display_list.whole_span(),
-                None,
-                LayeringObstacles::default(),
-            );
+            let mut masked_box_alone = one_layer_replaying_whole_list_within(VIEWPORT, &display_list);
             let chunk_of_masked_box = ChunkIndexInList(1);
             masked_box_alone.bands[0].record_spans = vec![ListSpan {
                 begin: ListPosition::new(chunk_of_masked_box, 0),
@@ -3595,18 +3520,9 @@ mod tests {
     // of the group in a cell the masked box does not reach.
     #[test]
     fn a_tile_holds_only_the_records_that_reach_it_in_a_group_that_holds_a_mask() {
-        use crate::visual_context::{MaskData, MaskLayerOrigin};
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
         let group = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Normal));
-        let masked = tree.append_effect_node_under(
-            group,
-            EffectNodeData::Mask(MaskData {
-                rect: IntRect::new(0, 0, 100, 100),
-                kind: libgfx_rust::MaskKind::Alpha,
-                origin: MaskLayerOrigin::CssMaskLayers,
-                masks_backdrop: false,
-            }),
-        );
+        let masked = alpha_mask(&mut tree, group, IntRect::new(0, 0, 100, 100));
         let masked_box = IntRect::new(10, 10, 80, 80);
         let far_box = IntRect::new(10, 530, 80, 40);
         assert_ne!(cell_of(masked_box), cell_of(far_box));

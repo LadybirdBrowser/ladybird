@@ -105,23 +105,8 @@ impl EffectClipPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::visual_context::{
-        ClipNodeData, EffectNodeData, TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX,
-    };
-    use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect};
-
-    fn tree() -> VisualContextTree {
-        VisualContextTree::create(TransformData {
-            matrix: FloatMatrix4x4::identity(),
-            origin: FloatPoint::default(),
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            sorting_context_root_index: None,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-            synthetic_plane: false,
-        })
-    }
+    use crate::visual_context::{ClipNodeData, EffectNodeData, VISUAL_VIEWPORT_NODE_INDEX};
+    use libgfx_rust::{CompositingAndBlendingOperator, FloatRect};
 
     fn clip(tree: &mut VisualContextTree, parent: ClipNodeIndex) -> ClipNodeIndex {
         tree.append_clip(
@@ -150,7 +135,7 @@ mod tests {
 
     #[test]
     fn descendant_clips_do_not_move_the_layer_inside_its_starting_clip() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let outer = clip(&mut tree, ClipNodeIndex::NONE);
         let inner = clip(&mut tree, outer);
         let effect = effect(&mut tree, EffectNodeIndex::NONE, outer);
@@ -160,7 +145,7 @@ mod tests {
 
     #[test]
     fn an_escape_widens_enclosing_effects_and_its_removal_tightens_a_new_plan() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let outer = clip(&mut tree, ClipNodeIndex::NONE);
         let inner = clip(&mut tree, outer);
         let sibling = clip(&mut tree, outer);
@@ -179,7 +164,7 @@ mod tests {
 
     #[test]
     fn inactive_effects_cannot_change_a_retained_lists_plan() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let inner = clip(&mut tree, ClipNodeIndex::NONE);
         let parent = effect(&mut tree, EffectNodeIndex::NONE, inner);
         let contexts = [context(parent, inner)];
@@ -196,7 +181,7 @@ mod tests {
 
     #[test]
     fn plan_does_not_depend_on_run_order_or_duplicate_contexts() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let a = clip(&mut tree, ClipNodeIndex::NONE);
         let b = clip(&mut tree, ClipNodeIndex::NONE);
         let effect = effect(&mut tree, EffectNodeIndex::NONE, a);
@@ -210,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_plan_holds_under_a_tree_that_places_its_effects_alike() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let outer = clip(&mut tree, ClipNodeIndex::NONE);
         let inner = clip(&mut tree, outer);
         let parent = effect(&mut tree, EffectNodeIndex::NONE, outer);
@@ -233,7 +218,7 @@ mod tests {
 
     #[test]
     fn root_isolation_participates_even_without_drawing_runs() {
-        let mut tree = tree();
+        let mut tree = VisualContextTree::create_identity();
         let root = effect(&mut tree, EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         tree.root_isolation_effect = Some(root);
         let plan = EffectClipPlan::from_contexts(&tree, []).unwrap();
@@ -242,7 +227,7 @@ mod tests {
 
     #[test]
     fn rejects_runs_with_invalid_visual_context_indices() {
-        let tree = tree();
+        let tree = VisualContextTree::create_identity();
         assert!(EffectClipPlan::from_contexts(&tree, [context(EffectNodeIndex(50), ClipNodeIndex::NONE)]).is_none());
         assert!(EffectClipPlan::from_contexts(&tree, [context(EffectNodeIndex::NONE, ClipNodeIndex(50))]).is_none());
     }
