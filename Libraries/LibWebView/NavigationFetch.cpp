@@ -277,10 +277,8 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
 
     // https://fetch.spec.whatwg.org/#concept-main-fetch
     // NB: This is main fetch given recursive false, which the UI process runs for its navigation.
-    // FIXME: Report the violations of a navigation's request to the document that started the navigation.
     auto& executor = navigation_fetch_executor(session);
-    Web::ContentSecurityPolicy::ViolationReporter report_violation = [](auto const&) { };
-    auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, report_violation, executor.known_hsts_host_provider());
+    auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, fetch->violation_reporter(*request), executor.known_hsts_host_provider());
 
     auto input = fetch_params->start_fetch_input(fetch->m_fetch_id, move(steps.response), make<EventSink>(*fetch), move(network_loader));
     executor.post(Web::Fetch::Engine::Command::StartFetch { move(input) });
@@ -315,6 +313,16 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
         [](auto const&) { });
 }
 
+Web::ContentSecurityPolicy::ViolationReporter NavigationFetch::violation_reporter(Web::Fetch::Infrastructure::Request const& request) const
+{
+    return [weak_this = make_weak_ptr(), request = NonnullRefPtr { request }](NonnullRefPtr<Web::ContentSecurityPolicy::Policy const> policy) {
+        auto fetch = weak_this.strong_ref();
+        if (!fetch || fetch->m_cancelled || !fetch->m_callbacks.on_violation)
+            return;
+        fetch->m_callbacks.on_violation(Web::ContentSecurityPolicy::violation_of_request(*request, move(policy)));
+    };
+}
+
 void NavigationFetch::follow_redirect()
 {
     if (m_cancelled || !m_pending_redirect.has_value())
@@ -341,10 +349,8 @@ void NavigationFetch::follow_redirect()
     VERIFY(steps.get<Web::Fetch::Fetching::Recursive>() == Web::Fetch::Fetching::Recursive::No);
 
     // 22. Return the result of running main fetch given fetchParams and recursive.
-    // FIXME: Report the violations of a navigation's request to the document that started the navigation.
     auto& executor = navigation_fetch_executor(m_session);
-    Web::ContentSecurityPolicy::ViolationReporter report_violation = [](auto const&) { };
-    auto main_fetch_steps = Web::Fetch::Fetching::prepare_main_fetch(redirect.fetch_params, report_violation, executor.known_hsts_host_provider());
+    auto main_fetch_steps = Web::Fetch::Fetching::prepare_main_fetch(redirect.fetch_params, violation_reporter(*redirect.fetch_params->request()), executor.known_hsts_host_provider());
 
     Web::Fetch::Engine::MainFetchInput next_hop { redirect.fetch_params, move(main_fetch_steps.response) };
     executor.post(Web::Fetch::Engine::Command::ResolveRedirect {

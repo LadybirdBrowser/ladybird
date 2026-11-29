@@ -12,6 +12,8 @@
 #include <AK/RefCounted.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
+#include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/BodyPresentation.h>
 #include <LibFetch/Fetch/Engine/EngineEvent.h>
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
@@ -78,6 +80,8 @@ public:
         // abandon_redirect().
         Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>)> on_redirect;
         Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> on_response;
+        // A violation of a policy that main fetch checks the request against.
+        Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
     };
 
     static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
@@ -95,6 +99,7 @@ private:
     NavigationFetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, Callbacks);
 
     void handle_event(Web::Fetch::Engine::EngineEvent);
+    Web::ContentSecurityPolicy::ViolationReporter violation_reporter(Web::Fetch::Infrastructure::Request const&) const;
     void resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution);
 
     NonnullRefPtr<BrowsingSession> m_session;
