@@ -359,6 +359,12 @@ void ConnectionFromClient::report_violation_of_environment(Web::PageId page_id, 
         page->report_violation_of_environment(environment_id, policy_index, directive, move(resource));
 }
 
+void ConnectionFromClient::take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->take_text_directive_user_activation(navigable_id, request_id);
+}
+
 void ConnectionFromClient::report_navigation_response_violation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy policy, Utf16String directive, URL::URL resource)
 {
     if (auto page = this->page(page_id); page.has_value())

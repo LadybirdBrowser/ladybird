@@ -55,6 +55,8 @@ public:
         // Sets the pending resource-timing start time of the navigable's container, an iframe, to null, if it is for the
         // navigation with the id.
         Function<void(Utf16String const& navigation_id)> clear_container_pending_resource_timing_start_time;
+        // Takes the text directive user activation of the navigable's active document, and gives it to the steps.
+        Function<void(Function<void(bool)>)> take_text_directive_user_activation;
     };
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
