@@ -6,6 +6,7 @@
 
 //! The members of Range that are implemented in Rust, https://dom.spec.whatwg.org/#interface-range
 
+use ak::Utf16String;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, BoundaryPointBesideNode, HookException, RangeContentsMethod, RangeException,
     SetBoundaryPoints,
@@ -223,4 +224,11 @@ pub(crate) fn compare_point(this: &DomRange, _: &mut CallContext, node: DomNode,
 pub(crate) fn intersects_node(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<bool> {
     // SAFETY: The range and node are live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::range_intersects_node(this.cell(), node.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-stringifier
+#[inline(always)]
+pub(crate) fn to_string(this: &DomRange, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The range is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::range_stringify(this.cell()) })
 }
