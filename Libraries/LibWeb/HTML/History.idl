@@ -10,6 +10,6 @@ interface History {
     undefined go(optional long delta = 0);
     undefined back();
     undefined forward();
-    [NeedsCallerRealm] undefined pushState(any data, DOMString unused, optional USVString? url = null);
-    [NeedsCallerRealm] undefined replaceState(any data, DOMString unused, optional USVString? url = null);
+    undefined pushState(any data, DOMString unused, optional USVString? url = null);
+    undefined replaceState(any data, DOMString unused, optional USVString? url = null);
 };
