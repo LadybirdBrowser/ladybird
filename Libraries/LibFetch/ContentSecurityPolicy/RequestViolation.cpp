@@ -33,7 +33,7 @@ RequestViolation violation_of_request(Fetch::Infrastructure::Request const& requ
         if (auto const& navigation = request.child_navigable_navigation(); navigation.has_value()) {
             // NB: The request's copy of the container document's CSP list lists the policies in the same order.
             auto policy_index = navigation->container_document_csp_list.index_of(policy);
-            return RequestViolation::ContainerDocument { navigation->navigable_id, navigation->navigation_id, policy_index };
+            return RequestViolation::ContainerDocument { policy_index };
         }
         if (auto const& client = request.client(); client.has_value() && client->has<NonnullRefPtr<HTML::RemoteEnvironmentSettings const>>())
             return RequestViolation::RemoteClient { index_of_policy_in_requests_csp_list(request, policy), request.remote_client_navigation() };

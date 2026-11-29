@@ -6,7 +6,6 @@
 
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -26,35 +25,24 @@ void NavigationParams::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(navigable);
     visitor.visit(response);
-    visitor.visit(fetch_controller);
     visitor.visit(commit_early_hints);
     visitor.visit(reserved_environment);
     visitor.visit(browsing_context);
 }
 
-NavigationParams::BodyDelivery NavigationParams::body_delivery() const
+RefPtr<Fetch::Engine::NetworkTransportHandle> NavigationParams::body_delivery() const
 {
-    if (fetch_controller)
-        return GC::Ref { *fetch_controller };
     if (auto const& network_transport = response->network_transport(); network_transport.has_value())
         return network_transport->handle;
-    return Empty {};
+    return nullptr;
 }
 
-bool stop_body_delivery(NavigationParams::BodyDelivery const& body_delivery)
+bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)
 {
-    return body_delivery.visit(
-        [](Empty) { return false; },
-        [](GC::Ref<Fetch::Infrastructure::FetchController> const& fetch_controller) {
-            if (!fetch_controller->control_block().is_ongoing())
-                return false;
-            fetch_controller->stop_fetch();
-            return true;
-        },
-        [](NonnullRefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport) {
-            network_transport->post_stop();
-            return true;
-        });
+    if (!network_transport)
+        return false;
+    network_transport->post_stop();
+    return true;
 }
 
 void NonFetchSchemeNavigationParams::visit_edges(Visitor& visitor)

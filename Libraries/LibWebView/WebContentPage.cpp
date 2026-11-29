@@ -860,87 +860,6 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     target->begin_navigation(move(navigation), move(source_page));
 }
 
-static bool navigation_can_violate(Web::ContentSecurityPolicy::RemoteViolationDirective directive, CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& request)
-{
-    switch (directive) {
-    case Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc:
-    case Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc:
-        return !navigable.is_top_level_traversable();
-    case Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction:
-        return request.csp_navigation_type == Web::ContentSecurityPolicy::Directives::NavigationType::FormSubmission;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// The request's URL can be upgraded from http to https before the check, by upgrade-insecure-requests or HSTS, so the
-// report then names the upgraded URL.
-static URL::URL reported_navigation_url(Web::HTML::NavigationPopulationRequest const& request, bool url_is_https)
-{
-    auto url = request.history_entry.url;
-    if (url_is_https && url.scheme() == "http"sv) {
-        url.set_scheme("https"_string);
-        // NB: Unlike the URL parser, setting the scheme does not remove a port that is the new scheme's default port.
-        if (url.port() == 443)
-            url.set_port({});
-    }
-    return url;
-}
-
-// The process populating a navigation reports a violation of a policy of its source, which goes to the page found
-// hosting the source when the navigation was requested, while that page still hosts it.
-void WebContentPage::did_report_navigation_violation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, bool url_is_https)
-{
-    auto navigable = population_worker_navigable(navigable_id);
-    if (!navigable.has_value())
-        return;
-    auto navigation = navigable->navigation_with_id(navigation_id);
-    auto* creating = navigation ? navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
-    if (!creating || !navigation->worker_creates_navigation_params() || navigation->worker() != this)
-        return;
-
-    auto const& request = creating->loader->request();
-    auto const& fetch_client = request.source_snapshot_params.fetch_client;
-    if (!fetch_client.has_value() || !navigation_can_violate(directive, *navigable, request)) {
-        client().did_misbehave("did_report_navigation_violation"sv, "violation the navigation cannot have"sv);
-        return;
-    }
-
-    auto const& source_page = navigation->source_page;
-    if (!source_page || !source_page->is_open() || !source_page->hosted_environment(fetch_client->id).has_value())
-        return;
-
-    source_page->async_report_violation_of_environment(fetch_client->id, policy_index, directive, reported_navigation_url(request, url_is_https));
-}
-
-// The process populating a child navigable's navigation reports a violation of a policy of the navigable's container's
-// node document, which goes to the page hosting that document.
-void WebContentPage::did_report_container_document_navigation_violation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, bool url_is_https)
-{
-    auto navigable = population_worker_navigable(navigable_id);
-    if (!navigable.has_value())
-        return;
-    auto navigation = navigable->navigation_with_id(navigation_id);
-    auto* creating = navigation ? navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
-    if (!creating || !navigation->worker_creates_navigation_params() || navigation->worker() != this)
-        return;
-
-    auto const& request = creating->loader->request();
-    if (directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction || !navigation_can_violate(directive, *navigable, request)) {
-        client().did_misbehave("did_report_container_document_navigation_violation"sv, "violation the navigation cannot have"sv);
-        return;
-    }
-
-    auto* container_document = navigable->container_document();
-    if (!container_document)
-        return;
-    auto const& host = container_document->host();
-    if (!host || !host->is_open())
-        return;
-
-    auto const& environment_id = container_document->relevant_global_object().relevant_settings_object().id();
-    host->async_report_violation_of_environment(environment_id, policy_index, directive, reported_navigation_url(request, url_is_https));
-}
-
 void WebContentPage::did_post_message_to_navigable(Web::HTML::CrossProcessId navigable_id, Web::HTML::PostedMessageDescriptor posted_message)
 {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#window-post-message-steps
@@ -3431,7 +3350,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
     // The source of a navigation another page requested is in the process of that page.
     auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
-    if (NavigationParamsCreation::runs_in_the_ui_process(*navigable, creating.loader->request())) {
+    if (NavigationParamsCreation::runs_in_the_ui_process(creating.loader->request())) {
         auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
         auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
         creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source,

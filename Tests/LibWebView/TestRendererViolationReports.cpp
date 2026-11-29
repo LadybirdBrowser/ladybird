@@ -200,9 +200,8 @@ void claim_environment(WebView::HeadlessWebView& liar, Web::HTML::EnvironmentId 
 }
 
 // A violation of a policy of a navigation's source is reported in the page the UI process found hosting the source
-// document when the navigation was requested, whichever other pages claim the source's environment. The navigation's
-// population worker is terminated for a report of a directive its kind of navigation rules out, such as form-action
-// outside a form submission; a report from another page, or for a navigation the worker is not running, is dropped.
+// document when the navigation was requested, whichever other pages claim the source's environment, and a violation of
+// a policy of a child navigable's container document in the page hosting that document.
 
 TEST_CASE(renderer_violation_reports)
 {
@@ -320,19 +319,10 @@ TEST_CASE(renderer_violation_reports)
     auto& source_page = source_view->page();
     expect(worker && &worker->client() != &source_page.client(), "another renderer runs the frame's navigation"sv);
 
-    // The UI process fetches the frame's navigation and reports its violations itself, so a renderer's report of one
-    // adds no violation, and is no fault of the renderer.
-    auto& worker_stub = static_cast<WebContentClientStub&>(worker->client());
-    for (auto directive : { Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction }) {
-        worker_stub.did_report_navigation_violation(worker->id(), target.id(), held_navigation->navigation_id, 0, directive, false);
-        worker_stub.did_report_container_document_navigation_violation(worker->id(), target.id(), held_navigation->navigation_id, 0, directive, false);
-    }
-
     // A title the source sets two tasks after a later script comes after every violation the reports above add.
     source_view->run_javascript("setTimeout(() => setTimeout(() => (document.title = 'reports handled')))"_string);
     expect(spin_until_or_timeout([&] { return saw_title("reports handled"sv); }, 10'000), "the source handles every report it was sent"sv);
-    expect(!any_of(titles, [](auto const& title) { return title.starts_with("violation 2"sv); }), "a renderer's report for a navigation the UI process fetches adds no violation"sv);
-    expect(worker->client().is_open(), "a renderer's report for a navigation the UI process fetches terminates no renderer"sv);
+    expect(!any_of(titles, [](auto const& title) { return title.starts_with("violation 2"sv); }), "the navigation that passes its checks adds no violation"sv);
 
     // The policy of a source frame's parent governs its sibling's navigations.
     auto frames_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
@@ -346,5 +336,5 @@ TEST_CASE(renderer_violation_reports)
     frames_view->run_javascript("sourceFrame.contentWindow.navigateSibling('blocked.test', '/blocked')"_string);
     expect(spin_until_or_timeout([&] { return server.violation_reports() == 1; }, 10'000), "the sibling's container posts its violation's report"sv);
 
-    outln("PASS: the violations of a navigation the UI process fetches reach its source and container, and a renderer's reports of them are ignored");
+    outln("PASS: the violations of a navigation the UI process fetches reach its source and its container");
 }

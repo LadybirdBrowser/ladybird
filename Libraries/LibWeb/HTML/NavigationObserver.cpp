@@ -28,7 +28,6 @@ void NavigationObserver::visit_edges(GC::Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_navigable);
     visitor.visit(m_navigation_complete);
-    visitor.visit(m_ongoing_navigation_changed);
 }
 
 void NavigationObserver::finalize()
@@ -40,11 +39,6 @@ void NavigationObserver::finalize()
 void NavigationObserver::set_navigation_complete(GC::Ptr<GC::Function<void()>> callback)
 {
     m_navigation_complete = callback;
-}
-
-void NavigationObserver::set_ongoing_navigation_changed(GC::Ptr<GC::Function<void()>> callback)
-{
-    m_ongoing_navigation_changed = callback;
 }
 
 }

@@ -92,7 +92,6 @@ public:
     bool container_is_in_document_tree() const { return container_state().is_in_document_tree; }
     SandboxingFlagSet container_iframe_sandboxing_flag_set() const { return container_state().iframe_sandboxing_flag_set; }
     SandboxingFlagSet container_document_active_sandboxing_flag_set() const { return container_state().document_active_sandboxing_flag_set; }
-    EmbedderPolicy container_document_embedder_policy() const { return container_state().document_policy_container.embedder_policy; }
 
     // https://w3c.github.io/webappsec-permissions-policy/#algo-create-from-response
     // NB: Given this navigable's container, whose state another process can report.

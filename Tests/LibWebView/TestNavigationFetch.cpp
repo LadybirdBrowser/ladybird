@@ -351,7 +351,7 @@ NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
     request.history_entry.document_state.resource = move(resource);
-    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
+    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(request));
     return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, move(other_process_steps), clients.loader(), [&results](auto result) { results.append(move(result)); });
 }
 
@@ -675,7 +675,7 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     auto request = population_request(traversable, "http://a.test/"sv);
     request.history_entry.document_state.initiator_origin = origin_of("http://initiator.test/"sv);
     request.history_entry.document_state.about_base_url = URL::Parser::basic_parse("http://initiator.test/base/"sv);
-    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
+    VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(request));
     Clients clients;
     Vector<Web::HTML::NavigationPopulationResult> results;
     auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });

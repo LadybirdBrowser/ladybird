@@ -187,8 +187,6 @@ public:
     void set_remote_client_navigation(Optional<HTML::RemoteClientNavigation> remote_client_navigation) { m_remote_client_navigation = move(remote_client_navigation); }
 
     struct ChildNavigableNavigation {
-        HTML::CrossProcessId navigable_id;
-        Optional<Utf16String> navigation_id;
         ContentSecurityPolicy::PolicyList container_document_csp_list;
     };
     [[nodiscard]] Optional<ChildNavigableNavigation> const& child_navigable_navigation() const { return m_child_navigable_navigation; }

@@ -62,11 +62,8 @@ struct NavigationParams : GC::Cell {
     GC::Ptr<Fetch::Infrastructure::ResponseView> response;
 
     // null or a fetch controller
-    GC::Ptr<Fetch::Infrastructure::FetchController> fetch_controller { nullptr };
-
-    // AD-HOC: The fetch controller stays in the process that ran the navigation fetch. Navigation params rebuilt from
-    //         a descriptor carry the fetch's timing info here instead, so the new Document's navigation timing entry
-    //         still sees it.
+    // AD-HOC: The fetch controller stays in the process that ran the navigation fetch. These navigation params carry
+    //         its full timing info instead, or null if there was no fetch.
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info { nullptr };
 
     // AD-HOC: The terminal network event follows the owner of a transferred
@@ -133,9 +130,8 @@ struct NavigationParams : GC::Cell {
     // a user navigation involvement used when obtaining a browsing context for the new Document
     UserNavigationInvolvement user_involvement;
 
-    // The fetch controller, or else the transport of a body adopted without one.
-    using BodyDelivery = Variant<Empty, GC::Ref<Fetch::Infrastructure::FetchController>, NonnullRefPtr<Fetch::Engine::NetworkTransportHandle>>;
-    [[nodiscard]] BodyDelivery body_delivery() const;
+    // The network transport of the response's body, if this process adopted one.
+    [[nodiscard]] RefPtr<Fetch::Engine::NetworkTransportHandle> body_delivery() const;
 
 protected:
     void visit_edges(Visitor& visitor) override;
@@ -145,7 +141,6 @@ protected:
         GC::Ptr<LocalNavigable> navigable,
         RefPtr<Fetch::Infrastructure::Request> request,
         GC::Ptr<Fetch::Infrastructure::ResponseView> response,
-        GC::Ptr<Fetch::Infrastructure::FetchController> fetch_controller,
         GC::Ptr<GC::Function<void(DOM::Document&)>> commit_early_hints,
         OpenerPolicyEnforcementResult coop_enforcement_result,
         GC::Ptr<Environment> reserved_environment,
@@ -161,7 +156,6 @@ protected:
         , navigable(navigable)
         , request(request)
         , response(response)
-        , fetch_controller(fetch_controller)
         , commit_early_hints(commit_early_hints)
         , coop_enforcement_result(move(coop_enforcement_result))
         , reserved_environment(reserved_environment)
@@ -232,8 +226,8 @@ protected:
 
 using NavigationParamsVariant = Variant<NavigationParamsNullOrError, GC::Ref<NavigationParams>, GC::Ref<NonFetchSchemeNavigationParams>>;
 
-// Returns whether a fetch controller or network transport was stopped.
-WEB_API bool stop_body_delivery(NavigationParams::BodyDelivery const&);
+// Returns whether a network transport was stopped.
+WEB_API bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const&);
 
 bool check_a_navigation_responses_adherence_to_x_frame_options(GC::Ptr<Fetch::Infrastructure::ResponseView> response, LocalNavigable* navigable, ContentSecurityPolicy::PolicyList const& csp_list, URL::Origin destination_origin);
 

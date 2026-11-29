@@ -509,11 +509,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // 8. If navigationParams's fetch controller is not null, then set fetchTimingInfo to the result of extracting the
     //    full timing info from navigationParams's fetch controller.
-    if (navigation_params.fetch_controller)
-        fetch_timing_info = navigation_params.fetch_controller->extract_full_timing_info();
-    // AD-HOC: Navigation params rebuilt from a descriptor have no fetch controller, and carry its full timing info.
-    else
-        fetch_timing_info = navigation_params.fetch_timing_info;
+    fetch_timing_info = navigation_params.fetch_timing_info;
 
     // 9. Let window be null.
     GC::Ptr<HTML::Window> window;
@@ -762,8 +758,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
             navigation_params.response->status());
     }
 
-    // AD-HOC: Retain the navigation's fetch controller, or an adopted body's transport, so aborting the document
-    //         cancels its main resource, which is not in its fetch group.
+    // AD-HOC: Retain the transport of the adopted response body, so aborting the document cancels its main resource,
+    //         which is not in its fetch group.
     document->m_ongoing_navigation_fetch = navigation_params.body_delivery();
 
     // 23. If navigationParams's response has a `Refresh` header, then:
@@ -1142,7 +1138,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_pending_parsing_blocking_script);
     visitor.visit(m_history);
     visitor.visit(m_html_parser_end_state);
-    visitor.visit(m_ongoing_navigation_fetch);
     visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
     visitor.visit(m_font_computer);
@@ -5197,7 +5192,7 @@ void Document::schedule_svg_referenced_motion_path_update(SVG::SVGAnimateMotionE
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
 void Document::completely_finish_loading()
 {
-    m_ongoing_navigation_fetch = Empty {};
+    m_ongoing_navigation_fetch = nullptr;
 
     // 2. Set document's completely loaded time to the current time.
     // AD-HOC: Set this unconditionally, even if the document has no navigable yet.
@@ -6615,7 +6610,7 @@ void Document::abort()
     //    or any queued tasks or any network data getting discarded,
     //    then make document unsalvageable given document and "fetch".
     bool canceled_fetch = HTML::stop_body_delivery(m_ongoing_navigation_fetch);
-    m_ongoing_navigation_fetch = Empty {};
+    m_ongoing_navigation_fetch = nullptr;
 
     // NB: An aborted document may never become completely loaded. Its load is over, so the requests it makes from now
     //     on must not use the cache mode of its navigation anymore.

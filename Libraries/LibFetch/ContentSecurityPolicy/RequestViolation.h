@@ -9,14 +9,12 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
-#include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
 #include <LibFetch/HTML/Scripting/RemoteClientNavigation.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
-#include <LibWebCommon/HTML/CrossProcessId.h>
 
 namespace Web::Fetch::Infrastructure {
 
@@ -38,8 +36,6 @@ struct RequestViolation {
     };
     // The container document of the child navigable the request navigates.
     struct ContainerDocument {
-        HTML::CrossProcessId navigable_id;
-        Optional<Utf16String> navigation_id;
         // The policy's index in the container document's CSP list.
         u64 policy_index { 0 };
     };

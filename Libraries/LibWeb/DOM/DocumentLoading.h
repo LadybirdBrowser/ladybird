@@ -71,7 +71,6 @@ inline GC::Ref<HTML::NavigationParams> create_navigation_params_for_inline_conte
         nullptr,
         Fetch::Infrastructure::ResponseView::create(response, nullptr),
         nullptr,
-        nullptr,
         move(coop_enforcement_result),
         nullptr,
         move(origin),

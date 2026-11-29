@@ -34,7 +34,6 @@ public:
     HashTable<u8> before_request_sent;
     HashTable<u8> response_started;
     HashTable<u8> completed;
-    HashTable<u8> transferred;
     HashMap<u8, JsonObject> request_data;
 
 private:
@@ -54,8 +53,6 @@ void network_fetch_stopped(Fetch::Infrastructure::FetchController&, StringView e
 
 WEB_API Response continue_network_request(StringView method, JsonObject const&);
 
-Optional<JsonObject> network_response_for_navigation(Fetch::Infrastructure::Request const&, Fetch::Infrastructure::FetchTimingInfo const&,
-    Fetch::Infrastructure::Response const&);
 void network_navigation_response_finished(HTML::Navigable const&, JsonObject const&, Fetch::Infrastructure::Response const&, Fetch::Infrastructure::FetchTimingInfo const*, Optional<StringView> error = {});
 
 }

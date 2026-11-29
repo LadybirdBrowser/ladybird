@@ -54,7 +54,7 @@ static NavigationRequestDescriptor create_navigation_request_descriptor(Fetch::I
     };
 }
 
-static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch::Infrastructure::ResponseView const& response, Fetch::Infrastructure::Request const* request, Fetch::Infrastructure::FetchTimingInfo const* timing_info)
+static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch::Infrastructure::ResponseView const& response)
 {
     Vector<HTTP::Header> headers;
     headers.ensure_capacity(response.header_list()->headers().size());
@@ -78,7 +78,6 @@ static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch:
             body = MUST(source->copy_to_byte_buffer());
     }
 
-    auto network_response = request && timing_info && response.network_transport().has_value() ? WebDriver::BiDi::network_response_for_navigation(*request, *timing_info, *response.record()) : Optional<JsonObject> {};
     return {
         .url_list = response.url_list(),
         .status = response.status(),
@@ -92,7 +91,7 @@ static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch:
         .body = move(body),
         .encoded_body_size = response.body_info().encoded_size,
         .decoded_body_size = response.body_info().decoded_size,
-        .webdriver_bidi_network_response = network_response.has_value() ? JsonValue(network_response.release_value()) : JsonValue {},
+        .webdriver_bidi_network_response = {},
     };
 }
 
@@ -144,7 +143,7 @@ static NavigationParamsDescriptor create_navigation_params_descriptor(Navigation
         .id = params.id,
         .navigable_id = params.navigable->id(),
         .request = move(request),
-        .response = create_navigation_response_descriptor(*params.response, params.request.ptr(), params.fetch_controller ? params.fetch_controller->full_timing_info().ptr() : params.fetch_timing_info.ptr()),
+        .response = create_navigation_response_descriptor(*params.response),
         .fetch_timing_info = move(fetch_timing_info),
         .coop_enforcement_result = params.coop_enforcement_result,
         .reserved_environment = move(reserved_environment),
@@ -347,7 +346,6 @@ ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Re
         &navigable,
         request,
         response,
-        nullptr,
         nullptr,
         move(params.coop_enforcement_result),
         reserved_environment,
