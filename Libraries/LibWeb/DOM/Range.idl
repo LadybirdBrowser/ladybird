@@ -3,7 +3,7 @@
 interface Range : AbstractRange {
     constructor();
 
-    readonly attribute Node commonAncestorContainer;
+    [ImplementedIn=Rust] readonly attribute Node commonAncestorContainer;
 
     undefined setStart(Node node, unsigned long offset);
     undefined setEnd(Node node, unsigned long offset);
@@ -19,7 +19,7 @@ interface Range : AbstractRange {
     const unsigned short START_TO_END = 1;
     const unsigned short END_TO_END = 2;
     const unsigned short END_TO_START = 3;
-    short compareBoundaryPoints(unsigned short how, Range sourceRange);
+    [ImplementedIn=Rust] short compareBoundaryPoints(unsigned short how, Range sourceRange);
 
     [CEReactions] undefined deleteContents();
     [CEReactions, NewObject] DocumentFragment extractContents();
@@ -28,12 +28,12 @@ interface Range : AbstractRange {
     [CEReactions] undefined surroundContents(Node newParent);
 
     [NewObject] Range cloneRange();
-    undefined detach();
+    [ImplementedIn=Rust] undefined detach();
 
-    boolean isPointInRange(Node node, unsigned long offset);
-    short comparePoint(Node node, unsigned long offset);
+    [ImplementedIn=Rust] boolean isPointInRange(Node node, unsigned long offset);
+    [ImplementedIn=Rust] short comparePoint(Node node, unsigned long offset);
 
-    boolean intersectsNode(Node node);
+    [ImplementedIn=Rust] boolean intersectsNode(Node node);
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-range-interface
     DOMRectList getClientRects();

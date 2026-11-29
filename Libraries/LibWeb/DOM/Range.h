@@ -65,26 +65,9 @@ public:
     void collapse(bool to_start);
     WebIDL::ExceptionOr<void> select_node_contents(GC::Ref<Node>);
 
-    // https://dom.spec.whatwg.org/#dom-range-start_to_start
-    enum HowToCompareBoundaryPoints : WebIDL::UnsignedShort {
-        START_TO_START = 0,
-        START_TO_END = 1,
-        END_TO_END = 2,
-        END_TO_START = 3,
-    };
-
-    WebIDL::ExceptionOr<WebIDL::Short> compare_boundary_points(WebIDL::UnsignedShort how, Range const& source_range) const;
-
     GC::Ref<Range> clone_range() const;
 
     GC::Ref<Node> common_ancestor_container() const;
-
-    // https://dom.spec.whatwg.org/#dom-range-detach
-    void detach() const
-    {
-        // The detach() method steps are to do nothing.
-        // Note: Its functionality (disabling a Range object) was removed, but the method itself is preserved for compatibility.
-    }
 
     bool intersects_node(GC::Ref<Node>) const;
     WebIDL::ExceptionOr<bool> is_point_in_range(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;

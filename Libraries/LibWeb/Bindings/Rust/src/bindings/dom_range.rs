@@ -10,10 +10,12 @@
 
 use core::ptr::NonNull;
 
+use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
-use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeInterface};
+use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeException, RangeInterface};
 
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
+use crate::bindings::{Exception, WebIdlResult};
 
 /// A range that a binding runs on or receives, as the start of its cell.
 ///
@@ -98,4 +100,61 @@ pub(crate) fn to_dom_range(
     }
     // 2. Throw a TypeError.
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
+}
+
+/// Throws the DOMException that libweb_rust's answer `exception` to a range method says to throw, if any, given the
+/// argument that caused it, as DOM::Range does for the C++ callers.
+#[inline(always)]
+pub(crate) fn check_range_exception(exception: RangeException, argument: u32) -> WebIdlResult<()> {
+    match exception {
+        RangeException::None => Ok(()),
+        _ => Err(range_exception(exception, argument)),
+    }
+}
+
+/// The DOMException that libweb_rust's answer `exception` to a range method, which is not RangeException::None, says to
+/// throw, given the argument that caused it.
+#[cold]
+#[inline(never)]
+pub(crate) fn range_exception(exception: RangeException, argument: u32) -> Exception {
+    let (name, message) = match exception {
+        RangeException::None => unreachable!("no exception throws nothing"),
+        RangeException::InvalidNodeTypeError => ("InvalidNodeTypeError", "Node cannot be a DocumentType.".to_owned()),
+        RangeException::IndexSizeError => (
+            "IndexSizeError",
+            format!("Node does not contain a child at offset {argument}"),
+        ),
+        RangeException::NotSupportedError => (
+            "NotSupportedError",
+            format!(
+                "Expected 'how' to be one of START_TO_START (0), START_TO_END (1), END_TO_END (2) or END_TO_START (3), \
+                 got {argument}"
+            ),
+        ),
+        RangeException::WrongDocumentError => (
+            "WrongDocumentError",
+            "Given node is not in the same tree as the range.".to_owned(),
+        ),
+        RangeException::NodeHasNoParent => ("InvalidNodeTypeError", "Given node has no parent.".to_owned()),
+        RangeException::ContainedChildIsADoctype => {
+            ("HierarchyRequestError", "Contained child is a DocumentType".to_owned())
+        }
+        RangeException::InappropriateStartNodeForInsertion => (
+            "HierarchyRequestError",
+            "Range has inappropriate start node for insertion".to_owned(),
+        ),
+        RangeException::NonTextNodeIsPartiallyContained => (
+            "InvalidStateError",
+            "Non-Text node is partially contained in range.".to_owned(),
+        ),
+        RangeException::InvalidNewParentType => ("InvalidNodeTypeError", "Invalid parent node type".to_owned()),
+        RangeException::SubstringOffsetOutOfRange => ("IndexSizeError", "Substring offset out of range.".to_owned()),
+        RangeException::ReplacementOffsetOutOfRange => {
+            ("IndexSizeError", "Replacement offset out of range.".to_owned())
+        }
+        RangeException::SplitOffsetOutOfRange => ("IndexSizeError", "Split offset is greater than length".to_owned()),
+        RangeException::PreInsertValidity => unreachable!("a range method that inserts answers a RangeOutcome"),
+        RangeException::CloneThrew => unreachable!("the slot of the clone holds the exception"),
+    };
+    Exception::Dom(name, Utf16String::from_utf8(&message))
 }
