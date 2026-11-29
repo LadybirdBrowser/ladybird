@@ -257,7 +257,9 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
             return;
         auto& subscription = m_subscriptions[*index];
         if (!subscription.live_source_id.has_value()) {
-            auto live_source = m_playback_manager.add_live_video_source(track ? track->label() : Utf16String {});
+            // NB: A sink starts with a key frame, so the element can learn the size without decoding it.
+            auto size = MediaCapture::key_frame_size(frame).value_or({});
+            auto live_source = m_playback_manager.add_live_video_source(track ? track->label() : Utf16String {}, size);
             subscription.live_source_id = live_source.id;
             announce_live_source(live_source, track ? track->id() : Utf16String {});
         }

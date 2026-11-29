@@ -54,7 +54,7 @@ public:
     // Every source the session has had, ended or not.
     size_t live_source_id_count() const { return m_live_sources.size() + m_ended_live_sources.size(); }
     void add_live_audio_source(u64 source_id, Audio::SampleSpecification, Utf16String const& label);
-    void add_live_video_source(u64 source_id, Utf16String const& label);
+    void add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize);
     // These answer whether the source exists and holds that kind of media.
     bool add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples);
     bool add_to_live_video_source(u64 source_id, Media::CodecID, bool is_key_frame, AK::Duration source_timestamp, ReadonlyBytes data);

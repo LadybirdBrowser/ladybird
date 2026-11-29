@@ -18,6 +18,7 @@
 #include <AK/Vector.h>
 #include <LibAudio/SampleSpecification.h>
 #include <LibCore/EventLoop.h>
+#include <LibGfx/Size.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/Export.h>
 #include <LibMedia/MediaTime.h>
@@ -41,7 +42,8 @@ public:
 
     // Audio is interleaved 32-bit float PCM in the given specification.
     static NonnullRefPtr<LiveDemuxer> create_for_audio(u64 track_identifier, Audio::SampleSpecification, Utf16String const& label = {});
-    static NonnullRefPtr<LiveDemuxer> create_for_video(u64 track_identifier, Utf16String const& label = {});
+    // The size is that of the video's first frame, and is empty if it isn't known.
+    static NonnullRefPtr<LiveDemuxer> create_for_video(u64 track_identifier, Utf16String const& label = {}, Gfx::IntSize = {});
     virtual ~LiveDemuxer() override;
 
     Track const& track() const { return m_track; }
