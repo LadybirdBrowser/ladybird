@@ -398,6 +398,7 @@ impl Utf16String {
     /// Creates a string in AK's native representation from the Latin-1 bytes of `pieces` one after the other, which
     /// add up to `length` bytes, copying each piece into the string's storage directly. `is_ascii` tells whether
     /// every byte is ASCII.
+    #[inline]
     pub fn from_latin1_concatenation<'a>(
         length: usize,
         is_ascii: bool,
