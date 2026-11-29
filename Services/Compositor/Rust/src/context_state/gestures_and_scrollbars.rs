@@ -474,7 +474,11 @@ impl ContextState {
             && self.pointer_position.is_some_and(|position| {
                 self.scene
                     .visual_context_tree_for_compositing()
-                    .running_transform_animation_covers_point(now.nanoseconds(), position, &self.scroll_state_snapshot)
+                    .running_transform_animation_covers_point(
+                        now.nanoseconds(),
+                        position,
+                        self.scroll_state_snapshot.device_offsets(),
+                    )
             });
         if animated_content_is_under_pointer || self.animated_content_was_under_pointer {
             self.host.post_to_web_content(

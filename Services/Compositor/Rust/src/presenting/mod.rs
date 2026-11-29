@@ -1256,7 +1256,7 @@ impl ContextPresenting {
     }
 
     fn allows_lcd_text(&self, display_list: &DisplayList, frame_inputs: &FrameInputs) -> bool {
-        let tree = frame_inputs.visual_context_tree.as_arc();
+        let tree = &frame_inputs.visual_context_tree;
         // LCD coverage follows the physical pixel grid. Destination blending can erase pixels in the canvas fill.
         self.backing_stores.publication() == StorePublication::Published
             && !self.scales_frames_to_fit
@@ -1362,7 +1362,7 @@ pub(crate) fn replay_with_scroll_offsets(
     let display_list = frame.display_list;
     assert_eq!(
         display_list.compatible_visual_context_tree_structural_epoch(),
-        frame_inputs.visual_context_tree.structural_epoch()
+        frame_inputs.visual_context_tree.structural_epoch
     );
     env.raster.paint(
         env.context_id,
@@ -1377,7 +1377,7 @@ pub(crate) fn replay_with_scroll_offsets(
                 composited_contexts: env.nested_contexts,
             };
             let storage = display_list.storage();
-            let tree = frame_inputs.visual_context_tree.as_arc();
+            let tree = &frame_inputs.visual_context_tree;
             replay_display_list(
                 tree,
                 storage,
@@ -1409,7 +1409,7 @@ pub(crate) fn composite_inside_effects_of_frame(
                 composited_contexts: env.nested_contexts,
             };
             let storage = display_list.storage();
-            let tree = frame_inputs.visual_context_tree.as_arc();
+            let tree = &frame_inputs.visual_context_tree;
             composite_inside_effects(
                 tree,
                 storage,

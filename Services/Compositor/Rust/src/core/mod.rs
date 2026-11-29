@@ -26,15 +26,15 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
 use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
-use libcompositing_rust::scrolling::{
-    AccumulatedVisualContextTree, CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot,
-};
+use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::time::MonotonicTime;
+use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{FloatPoint, IntSize};
 use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub struct CompositorCore {
     host: Rc<Host>,
@@ -686,7 +686,7 @@ impl CompositorCore {
         &self,
         context_id: CompositorContextId,
         display_list: Rc<DisplayList>,
-        visual_context_tree: AccumulatedVisualContextTree,
+        visual_context_tree: Arc<VisualContextTree>,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,
@@ -751,7 +751,7 @@ impl CompositorCore {
     pub fn update_visual_context_tree(
         &self,
         context_id: CompositorContextId,
-        visual_context_tree: AccumulatedVisualContextTree,
+        visual_context_tree: Arc<VisualContextTree>,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,

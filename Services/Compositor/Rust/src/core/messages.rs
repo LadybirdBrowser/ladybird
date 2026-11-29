@@ -56,7 +56,7 @@ use libcompositing_rust::ipc_types::{
     SharedDisplayList, compositor_control_server, compositor_presentation_server, compositor_web_content_server,
     render_clock_server,
 };
-use libcompositing_rust::scrolling::{AccumulatedVisualContextTree, DisplayList};
+use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
@@ -661,7 +661,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         if !self.core.install_display_list_update(
             message.context_id,
             Rc::new(display_list),
-            AccumulatedVisualContextTree::from_arc(tree),
+            tree,
             scroll_state_snapshot,
             message.keyboard_scroll_state,
             self.now,
@@ -715,7 +715,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         }
         let tree_was_replaced = self.core.update_visual_context_tree(
             message.context_id,
-            AccumulatedVisualContextTree::from_arc(tree),
+            tree,
             scroll_state_snapshot,
             message.keyboard_scroll_state,
             self.now,

@@ -18,7 +18,7 @@ impl ContextState {
             || self.scene.visual_context_tree().is_none()
             || !self
                 .keyboard_scroll_controller
-                .state_matches_visual_context_tree_epoch(self.scene.current_visual_context_tree().structural_epoch())
+                .state_matches_visual_context_tree_epoch(self.scene.current_visual_context_tree().structural_epoch)
         {
             return None;
         }

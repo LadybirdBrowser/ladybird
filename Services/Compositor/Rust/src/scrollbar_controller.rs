@@ -8,12 +8,13 @@ use libcompositing_rust::animation_timing::time_value::{max, min};
 use libcompositing_rust::display_list::replay::{ScrollbarShownByFrame, thumb_rect_kept_inside_track};
 use libcompositing_rust::scrolling::overlay_fade::OverlayFade;
 use libcompositing_rust::scrolling::{
-    AccumulatedVisualContextTree, AsyncScrollNodeStableID, AsyncScrollTree, AsyncScrollbar, ClipBehavior,
-    CompositorContextId, OverlayScrollbarVisibility, ScrollStateSnapshot, ScrollbarDraggedByCompositor,
-    SpatialNodeIndex,
+    AsyncScrollNodeStableID, AsyncScrollTree, AsyncScrollbar, ClipBehavior, CompositorContextId,
+    OverlayScrollbarVisibility, ScrollStateSnapshot, ScrollbarDraggedByCompositor, SpatialNodeIndex,
 };
 use libcompositing_rust::time::{Duration, MonotonicTime};
+use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{FloatPoint, FloatRect, IntRect, Orientation};
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct ScrollbarController {
@@ -102,7 +103,7 @@ fn find_scrollbar_index(scrollbars: &[AsyncScrollbar], identity: &ScrollbarIdent
 // The rects of a scrollbar are in the space of the context it is painted in.
 fn position_in_space_of_scrollbar(
     scrollbar: &AsyncScrollbar,
-    visual_context_tree: &AccumulatedVisualContextTree,
+    visual_context_tree: &Arc<VisualContextTree>,
     scroll_state_snapshot: &ScrollStateSnapshot,
     position: FloatPoint,
     clip_behavior: ClipBehavior,
@@ -110,7 +111,7 @@ fn position_in_space_of_scrollbar(
     if !visual_context_tree.context_is_valid(scrollbar.context) {
         return None;
     }
-    visual_context_tree.transform_point_for_hit_test(scrollbar.context, position, scroll_state_snapshot, clip_behavior)
+    scroll_state_snapshot.transform_point_for_hit_test(visual_context_tree, scrollbar.context, position, clip_behavior)
 }
 
 fn scrollbar_scroll_size(scrollbar: &AsyncScrollbar, expanded: bool) -> f64 {
@@ -238,7 +239,7 @@ impl ScrollbarController {
     pub fn hit_test_scrollbar(
         &self,
         async_scroll_tree: &AsyncScrollTree,
-        visual_context_tree: &AccumulatedVisualContextTree,
+        visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
     ) -> Option<usize> {
@@ -290,7 +291,7 @@ impl ScrollbarController {
     pub fn begin_drag(
         &mut self,
         async_scroll_tree: &AsyncScrollTree,
-        visual_context_tree: &AccumulatedVisualContextTree,
+        visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
     ) -> Option<Drag> {
@@ -358,7 +359,7 @@ impl ScrollbarController {
     // position is mapped anew for every event without regard to clips. A position that cannot be mapped moves nothing.
     fn primary_position_of_captured_drag(
         &mut self,
-        visual_context_tree: &AccumulatedVisualContextTree,
+        visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
     ) -> f32 {
@@ -381,7 +382,7 @@ impl ScrollbarController {
 
     pub fn captured_drag(
         &mut self,
-        visual_context_tree: &AccumulatedVisualContextTree,
+        visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
     ) -> Option<Drag> {
@@ -398,7 +399,7 @@ impl ScrollbarController {
 
     pub fn release_captured_drag(
         &mut self,
-        visual_context_tree: &AccumulatedVisualContextTree,
+        visual_context_tree: &Arc<VisualContextTree>,
         scroll_state_snapshot: &ScrollStateSnapshot,
         position: FloatPoint,
     ) -> Option<Drag> {

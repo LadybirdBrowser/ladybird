@@ -9,14 +9,16 @@
 use crate::context_scene::ReceivedLayerPlan;
 use crate::overlays::OverlayPicture;
 use libcompositing_rust::display_list::replay::ScrollbarShownByFrame;
-use libcompositing_rust::scrolling::{AccumulatedVisualContextTree, ScrollStateSnapshot};
+use libcompositing_rust::scrolling::ScrollStateSnapshot;
 use libcompositing_rust::time::MonotonicTime;
+use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::AffineTransform;
+use std::sync::Arc;
 
 pub struct FrameInputs {
     /// The tree the frame rasters the page with. Its visual viewport transform can differ from the one the frame shows,
     /// which `raster_to_frame` then maps to.
-    pub visual_context_tree: AccumulatedVisualContextTree,
+    pub visual_context_tree: Arc<VisualContextTree>,
     /// How the frame maps the raster of the page to its own pixels, where it shows the page through a visual viewport
     /// transform other than that of `visual_context_tree`: a scale and a translation. None where it shows the page as
     /// the tree places it.
