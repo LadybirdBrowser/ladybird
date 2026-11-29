@@ -921,7 +921,7 @@ public:
             settled->steps.append(error.has_value() ? ByteString { *error } : ByteString { "completed"sv });
         });
         Requests::RequestTransferLeaseKey transfer_lease { .source_client_id = 2, .source_request_id = 3 };
-        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(*harness.realm, *response, {}, transfer_lease, nullptr, on_network_settled);
+        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(*harness.realm, *response, {}, transfer_lease, nullptr, on_network_settled, nullptr);
         VERIFY(body);
         m_body = GC::make_root(*body);
     }

@@ -62,6 +62,9 @@ struct NavigationRequestDescriptor {
     HTTP::CacheMode cache_mode { HTTP::CacheMode::Default };
 };
 
+// The DevTools ids of the requests the UI process fetches start here, above those of RequestServer clients' requests.
+constexpr u64 first_ui_process_network_request_id = 1ull << 62;
+
 struct NavigationResponseBodyHandle {
     // This pair identifies a RequestServer transfer lease. It remains stable as the
     // response moves from the fetch worker through the UI process to the document host.
@@ -70,6 +73,8 @@ struct NavigationResponseBodyHandle {
     // Selects the document host's client for adoption; empty selects the RequestServer with no site.
     // The UI process sets this when moving the response to the host's RequestServer.
     Optional<Utf16String> request_server_top_level_site;
+    // The id DevTools knows the response's request by, under which the document host reports the rest of the body.
+    Optional<u64> devtools_request_id;
 };
 
 using NavigationResponseBody = Variant<Empty, NavigationResponseBodyHandle, ByteBuffer>;

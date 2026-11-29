@@ -17,6 +17,7 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParamsDescriptor.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/Page/Page.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
@@ -68,6 +69,7 @@ static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch:
             .request_server_client_id = lease->source_client_id,
             .request_server_request_id = lease->source_request_id,
             .request_server_top_level_site = {},
+            .devtools_request_id = {},
         };
     }
 
@@ -250,6 +252,19 @@ static GC::Ref<GC::Function<void(Optional<StringView>)>> network_navigation_resp
     });
 }
 
+static GC::Ptr<GC::Function<void(Fetch::Engine::Event::TransportActivity::Activity)>> devtools_navigation_response_reporter(LocalNavigable& navigable, Optional<u64> devtools_request_id)
+{
+    if (!devtools_request_id.has_value())
+        return {};
+
+    // NB: The page reports the response's end even once its navigable is destroyed.
+    return GC::create_function(GC::Heap::the(), GC::captures(GC::Weak<Page> { navigable.page() }, *devtools_request_id), [](auto& page, auto& devtools_request_id, Fetch::Engine::Event::TransportActivity::Activity activity) {
+        if (!page)
+            return;
+        page->did_receive_network_activity({ .request_id = Fetch::Engine::RequestId { devtools_request_id }, .activity = move(activity) });
+    });
+}
+
 static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_response_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationResponseDescriptor descriptor, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, RefPtr<NavigationResponseNetworkEventState> network_response_state)
 {
     auto response = descriptor.network_error_message.has_value()
@@ -269,9 +284,13 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
         Requests::RequestTransferLeaseKey transfer_lease { handle.request_server_client_id, handle.request_server_request_id };
         auto network_response = descriptor.webdriver_bidi_network_response.is_object() ? Optional<JsonObject>(descriptor.webdriver_bidi_network_response.as_object()) : Optional<JsonObject> {};
         auto on_network_settled = network_navigation_response_observer(navigable, response, timing_info, move(network_response), move(network_response_state));
-        auto body_view = Fetch::Fetching::adopt_navigation_response_body(realm, response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled);
-        if (!body_view)
+        auto report_network_activity = devtools_navigation_response_reporter(navigable, handle.devtools_request_id);
+        auto body_view = Fetch::Fetching::adopt_navigation_response_body(realm, response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled, report_network_activity);
+        if (!body_view) {
+            if (report_network_activity)
+                report_network_activity->function()(Fetch::Engine::Event::TransportActivity::RequestFinished { .total_size = 0, .timing_info = {}, .network_error = Requests::NetworkError::Unknown });
             return Error::from_string_literal("Unable to adopt transferred navigation response body");
+        }
         return Fetch::Infrastructure::ResponseView::create(response, body_view);
     }
 

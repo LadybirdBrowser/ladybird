@@ -151,6 +151,7 @@ Web::HTML::NavigationPopulationResult result_with_response_body_of(int request_s
         .request_server_client_id = request_server_client_id,
         .request_server_request_id = request_server_request_id,
         .request_server_top_level_site = move(top_level_site),
+        .devtools_request_id = {},
     };
     return {
         .navigation_params = move(navigation_params),

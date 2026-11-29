@@ -19,6 +19,7 @@
 #include <LibFetch/Fetch/Engine/EngineEvent.h>
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibFetch/Fetch/Engine/Ids.h>
+#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
@@ -102,6 +103,7 @@ public:
         Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> process_response;
         // A violation of a policy that main fetch checks the request or its response against.
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
+        Function<void(Web::Fetch::Engine::Event::TransportActivity const&)> on_transport_activity;
     };
 
     ~NavigationFetch();

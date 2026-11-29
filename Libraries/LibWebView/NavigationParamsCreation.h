@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/HashMap.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
@@ -76,6 +77,7 @@ private:
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
     void report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const&);
+    void report_transport_activity(Web::Fetch::Engine::Event::TransportActivity const&);
     void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, Web::Fetch::Engine::LocalBodyPresentation);
     NonnullRefPtr<Web::HTML::PolicyContainer> create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const&, bool environment_is_a_non_secure_context) const;
     void finish();
@@ -100,6 +102,8 @@ private:
     ErrorOr<Optional<URL::URL>> m_location_url { OptionalNone {} };
     URL::URL m_current_url;
     Web::HTML::NavigationPopulationResult m_result;
+    // The ids DevTools knows the navigation's RequestServer requests by.
+    HashMap<Web::Fetch::Engine::TransportId, u64> m_devtools_request_ids;
     bool m_cancelled { false };
 };
 

@@ -2306,7 +2306,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
                 .headers = response_headers.headers(),
                 .cache_state = cache_state,
             };
-            engine_record->report_network_activity(network_transport->request_id(), move(headers));
+            engine_record->report_network_activity(network_transport->request_id(), network_transport->id(), move(headers));
         }
 
         if (pending_response->is_resolved()) {
@@ -2391,7 +2391,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
             auto const* file_backed_slice = data.file_backed_slice();
             auto bytes = file_backed_slice ? file_backed_slice->slice : MUST(Core::ImmutableBytes::copy(data.bytes()));
             Engine::Event::TransportActivity::ResponseBodyBytes body_bytes { move(bytes) };
-            engine_record->report_network_activity(network_transport->request_id(), move(body_bytes));
+            engine_record->report_network_activity(network_transport->request_id(), network_transport->id(), move(body_bytes));
         }
 
         if (!whole_body_transport->is_attached()) {
@@ -2447,7 +2447,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
                 .timing_info = timing_info,
                 .network_error = network_request_end->network_error,
             };
-            engine_record->report_network_activity(network_request_end->request_id, move(finished));
+            engine_record->report_network_activity(network_request_end->request_id, network_request_end->transport_id, move(finished));
         }
 
         if (!success || !whole_body_transport->is_attached()) {
@@ -2473,7 +2473,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
         : Requests::RequestClient::TransferLease::No;
     auto network_transport = network_loader.load(load_request, move(on_headers_received), move(on_data_received), move(on_cached_body_available), move(on_complete), transfer_lease);
     if (network_transport) {
-        engine_record->report_network_activity(network_transport->request_id(), network_request_started(load_request, *request));
+        engine_record->report_network_activity(network_transport->request_id(), network_transport->id(), network_request_started(load_request, *request));
         body_pump->delivery_gate()->attach_transport(*network_transport);
         engine_record->add_network_transport(*network_transport, *body_pump->delivery_gate());
         network_transport->set_on_teardown([body_pump, load](Requests::Request::TeardownReason reason) {

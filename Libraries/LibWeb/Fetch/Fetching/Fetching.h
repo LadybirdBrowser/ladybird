@@ -40,8 +40,8 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController>, En
 // Creates an executor that runs a fetch engine on the current thread's event loop.
 WEB_API NonnullRefPtr<Engine::FetchExecutor> create_inline_fetch_executor(NonnullRefPtr<Engine::NetworkActivityObservers const>);
 // on_network_settled runs at most once: when the network completes the body, or with an error when the body fails
-// or is stopped.
-WEB_API GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm&, Infrastructure::Response&, Optional<Utf16String> const& request_server_top_level_site, Requests::RequestTransferLeaseKey, RefPtr<Infrastructure::FetchTimingInfo>, GC::Ref<GC::Function<void(Optional<StringView> error)>> on_network_settled);
+// or is stopped. report_network_activity, if given, hears the body's bytes and its end.
+WEB_API GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm&, Infrastructure::Response&, Optional<Utf16String> const& request_server_top_level_site, Requests::RequestTransferLeaseKey, RefPtr<Infrastructure::FetchTimingInfo>, GC::Ref<GC::Function<void(Optional<StringView> error)>> on_network_settled, GC::Ptr<GC::Function<void(Engine::Event::TransportActivity::Activity)>> report_network_activity);
 WEB_API void clear_http_memory_cache();
 
 }

@@ -22,8 +22,10 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
+#include <LibWebView/ViewImplementation.h>
 
 namespace WebView {
 
@@ -182,6 +184,9 @@ void NavigationParamsCreation::fetch_the_next_response()
                 .on_violation = [weak_this](auto violation) {
                     if (auto self = weak_this.strong_ref())
                         self->report_violation_of_request(violation); },
+                .on_transport_activity = [weak_this](auto const& activity) {
+                    if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
+                        self->report_transport_activity(activity); },
             });
     }
     // 6. Otherwise, process the next manual redirect for fetchController.
@@ -353,6 +358,19 @@ void NavigationParamsCreation::continue_after_response()
     fetch_the_next_response();
 }
 
+// DevTools shows the RequestServer requests of the navigation in the navigable's tab, of those that start while it
+// inspects the tab.
+void NavigationParamsCreation::report_transport_activity(Web::Fetch::Engine::Event::TransportActivity const& activity)
+{
+    auto view = m_navigable.top_level_traversable().view();
+    if (!view.has_value())
+        return;
+    if (activity.activity.has<Web::Fetch::Engine::Event::TransportActivity::RequestStarted>() && view->has_devtools_client())
+        m_devtools_request_ids.set(activity.transport_id, view->allocate_ui_process_network_request_id());
+    if (auto request_id = m_devtools_request_ids.get(activity.transport_id); request_id.has_value())
+        view->did_receive_network_activity(*request_id, activity);
+}
+
 void NavigationParamsCreation::report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const& violation)
 {
     // NB: A request violates only the directives main fetch checks it against, which for a navigation are the
@@ -458,7 +476,7 @@ static void hold_body(Web::HTML::NavigationResponseDescriptor& descriptor, ByteB
     descriptor.decoded_body_size = response.body_info().decoded_size;
 }
 
-static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response, JsonValue webdriver_bidi_network_response)
+static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response, JsonValue webdriver_bidi_network_response, HashMap<Web::Fetch::Engine::TransportId, u64> const& devtools_request_ids)
 {
     Vector<HTTP::Header> headers;
     headers.ensure_capacity(response.header_list()->headers().size());
@@ -472,6 +490,7 @@ static Web::HTML::NavigationResponseDescriptor create_navigation_response_descri
                 .request_server_client_id = lease->source_client_id,
                 .request_server_request_id = lease->source_request_id,
                 .request_server_top_level_site = {},
+                .devtools_request_id = devtools_request_ids.get(network_transport->handle->id()).copy(),
             };
         }
     }
@@ -603,7 +622,7 @@ void NavigationParamsCreation::finish()
         .id = navigation_id,
         .navigable_id = m_navigable.id(),
         .request = create_navigation_request_descriptor(*m_request),
-        .response = create_navigation_response_descriptor(*m_response, m_fetch->webdriver_bidi_network_response(*m_response)),
+        .response = create_navigation_response_descriptor(*m_response, m_fetch->webdriver_bidi_network_response(*m_response), m_devtools_request_ids),
         .fetch_timing_info = Web::Fetch::Infrastructure::create_navigation_fetch_timing_info_descriptor(m_fetch->timing_info()),
         .coop_enforcement_result = m_coop_enforcement_result,
         .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
