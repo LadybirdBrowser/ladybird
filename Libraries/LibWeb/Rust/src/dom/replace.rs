@@ -33,7 +33,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 ///
 /// `nodes` are the nodes of step 8, which the caller collects with with_nodes_to_insert(). Answers which DOMException to
 /// throw where step 1 throws one.
-fn replace(
+pub(super) fn replace(
     main_thread: &mut MainThread<'_>,
     child: NodeRef,
     node: NodeRef,
@@ -111,7 +111,7 @@ fn replace(
 /// AD-HOC: With a null `node` and `added_nodes` that are not empty, inserts `added_nodes`, which have no parent and are
 ///         no DocumentFragment, as if `node` were a DocumentFragment that holds them and that no one can observe,
 ///         without making one.
-fn replace_all(
+pub(super) fn replace_all(
     main_thread: &mut MainThread<'_>,
     node: Option<NodeRef>,
     parent: NodeRef,

@@ -46,6 +46,8 @@ pub enum PreInsertValidity {
     ChildIsNotAChildOfParent,
     /// A "HierarchyRequestError" DOMException: the parent cannot hold the node, of its type, there.
     InvalidNodeType,
+    /// A "SyntaxError" DOMException: the position insert adjacent is given is none of the four it knows.
+    InvalidAdjacentPosition,
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity

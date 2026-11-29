@@ -1018,8 +1018,6 @@ private:
     void update_anchor_name_registry(CSS::ComputedValues const* old_computed_values, CSS::ComputedValues const& new_computed_values);
     void replace_installed_style(Layout::BegunRead const&, CSS::InstalledStyle);
 
-    WebIDL::ExceptionOr<GC::Ptr<Node>> insert_adjacent(Utf16View where, GC::Ref<Node> node);
-
     void enqueue_an_element_on_the_appropriate_element_queue();
 
     Optional<Directionality> auto_directionality() const;

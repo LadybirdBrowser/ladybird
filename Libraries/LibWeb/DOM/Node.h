@@ -170,6 +170,9 @@ template<typename T, typename RustObject>
 inline constexpr bool is_shell_of_rust_object = sizeof(T) == sizeof(RustObject) && alignof(T) == alignof(RustObject)
     && !requires { requires IsSame<typename T::gc_allocator_marker, T>; } && !IsDestructible<T>;
 
+// The DOMException that libweb_rust's answer `validity` says to throw, if any.
+WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity);
+
 class WEB_API Node : public EventTarget
     , public TreeNode<Node> {
     WEB_WRAPPABLE(Node, EventTarget);
@@ -304,8 +307,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<Node>> clone_node(GC::Ptr<Document> document = nullptr, bool subtree = false, GC::Ptr<Node> parent = nullptr, GC::Ptr<HTML::CustomElementRegistry> fallback_registry = nullptr) const;
     WebIDL::ExceptionOr<GC::Ref<Node>> clone_single_node(Document&, GC::Ptr<HTML::CustomElementRegistry> fallback_registry) const;
     WebIDL::ExceptionOr<GC::Ref<Node>> clone_node(bool subtree);
-
-    WebIDL::ExceptionOr<void> move_node(Node& new_parent, Node* child);
 
     // NOTE: This is intended for the JS bindings.
     bool has_child_nodes() const { return has_children(); }
@@ -539,6 +540,10 @@ public:
 
     void replace_all(GC::Ptr<Node>);
     void replace_all(GC::RootVector<GC::Ref<Node>>);
+    // Runs `method` of the ParentNode or ChildNode mixin, one that takes nodes and strings, on this with `nodes`.
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/node_mixins.rs.
+    WebIDL::ExceptionOr<void> insert_nodes_or_strings(RustFFI::NodesOrStringsMethod method, ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes);
+
     void string_replace_all(Utf16View);
     void string_replace_all(Utf16String);
 
