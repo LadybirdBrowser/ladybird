@@ -9,55 +9,19 @@
 use super::input::position_in_nested_context;
 use super::*;
 use crate::context_state::{
-    FirstWheelStepRouteKind, NestedContextWheelStep, TrackedScrollOperation, WheelEventListenerGate, WheelStep,
-    WheelStepAdmission,
+    FirstWheelStepRouteKind, NestedContextWheelStep, WheelEventListenerGate, WheelStep, WheelStepAdmission,
 };
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
     Compositing_SmoothScrollInitiator as SmoothScrollInitiator, Compositing_WheelEventAnswer as WheelEventAnswer,
     Compositing_WheelEventRouting as WheelEventRouting, Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Web_InputTraceRecord as InputTraceRecord, Web_InputTraceStage as InputTraceStage,
 };
 use libcompositing_rust::scrolling::{
-    AsyncScrollNodeStableID, InputRoutingDecision, KeyboardScrollState, MouseEvent, NestedContextHit,
-    NestedContextRegions, PendingAsyncScrollUpdates, ScrollGesturePhase, ScrollRequest, WheelDeltaPrecision,
-    WheelGestureMark,
+    AsyncScrollNodeStableID, InputRoutingDecision, MouseEvent, NestedContextHit, NestedContextRegions,
+    ScrollGesturePhase, ScrollRequest, WheelDeltaPrecision, WheelGestureMark,
 };
 
 impl CompositorCore {
-    pub fn update_scroll_state(
-        &self,
-        context_id: CompositorContextId,
-        visual_context_tree_structural_epoch: u64,
-        scroll_state_snapshot: ScrollStateSnapshot,
-        keyboard_scroll_state: KeyboardScrollState,
-    ) -> bool {
-        let _entered = self.enter();
-
-        let context = self.context_if_present(context_id).expect("context exists");
-
-        context.borrow_mut().update_scroll_state(
-            visual_context_tree_structural_epoch,
-            scroll_state_snapshot,
-            keyboard_scroll_state,
-        )
-    }
-
-    pub fn invalidate_wheel_event_listener_state(&self, context_id: CompositorContextId, generation: u64) {
-        let _entered = self.enter();
-
-        let context = self.context_if_present(context_id).expect("context exists");
-        context.borrow_mut().invalidate_wheel_event_listener_state(generation);
-    }
-
-    pub fn invalidate_keyboard_scroll_state(&self, context_id: CompositorContextId, generation: u64) {
-        let _entered = self.enter();
-
-        if let Some(context) = self.context_if_present(context_id) {
-            context.borrow_mut().invalidate_keyboard_scroll_state(generation);
-        }
-    }
-
     // A fling step is scrolled at the frame time the fling synthesized it for.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn scroll_for_wheel_step(
@@ -184,13 +148,7 @@ impl CompositorCore {
                     None
                 },
                 tracked_scroll_operation: if ids_are_of_reporting_process {
-                    result
-                        .tracked_scroll_operation
-                        .as_ref()
-                        .map(|operation| TrackedScrollOperation {
-                            context_id: operation.context_id,
-                            operation_id: operation.operation_id,
-                        })
+                    result.tracked_scroll_operation
                 } else {
                     None
                 },
@@ -253,15 +211,7 @@ impl CompositorCore {
 
         let first_step = self.first_wheel_step_in_nested_contexts(
             context_id,
-            {
-                let hit = nested_step.hit.as_ref().unwrap();
-                NestedContextHit {
-                    child_context_id: hit.child_context_id,
-                    position_in_content_box: hit.position_in_content_box,
-                    content_box_size: hit.content_box_size,
-                    paint_order_index: hit.paint_order_index,
-                }
-            },
+            nested_step.hit.unwrap(),
             step.delta_in_css_pixels,
             step.wheel_delta_precision,
         );
@@ -359,12 +309,7 @@ impl CompositorCore {
                     &[],
                 );
             let kind = route.kind;
-            let nested_context_hit = route.nested_context_hit.as_ref().map(|hit| NestedContextHit {
-                child_context_id: hit.child_context_id,
-                position_in_content_box: hit.position_in_content_box,
-                content_box_size: hit.content_box_size,
-                paint_order_index: hit.paint_order_index,
-            });
+            let nested_context_hit = route.nested_context_hit;
             contexts.push(NestedContextTakingWheelStep {
                 context_id: hit.child_context_id,
                 context: Some(nested_context),
@@ -563,24 +508,10 @@ impl CompositorCore {
             AsyncScrollOperationTracking::No,
             now,
         );
-        if let Some(decision) = result.nested_context_hand_off {
-            context.borrow_mut().input_trace_mut().record(InputTraceRecord {
-                input_event_id: event.id,
-                stage: InputTraceStage::Compositor,
-                decision,
-                scroller: None,
-                dom_target: None,
-            });
-        }
-        if let Some(decision) = result.routing_decision {
-            context.borrow_mut().input_trace_mut().record(InputTraceRecord {
-                input_event_id: event.id,
-                stage: InputTraceStage::Compositor,
-                decision,
-                scroller: result.routed_scroller,
-                dom_target: None,
-            });
-        }
+        context
+            .borrow_mut()
+            .input_trace_mut()
+            .record_routing_of(event.id, &result);
         event.async_scroll_performed_default_action = self.apply_context_update_result(context_id, context, &result);
         if !event.async_scroll_performed_default_action {
             context.borrow_mut().note_wheel_event_left_to_the_page(&event);
@@ -622,12 +553,8 @@ impl CompositorCore {
         let noted = context.borrow_mut().note_wheel_event_from_main_thread(event, now);
         if routing == WheelEventRouting::AfterDispatch {
             return WheelEventAnswer {
-                performed_default_action: false,
                 wheel_gesture_mark: Some(noted.wheel_gesture_mark),
-                operation_id: None,
-                operation_context_id: None,
-                routing_decision: None,
-                routed_scroller: None,
+                ..Default::default()
             };
         }
         let result = self.scroll_for_wheel_step(
@@ -659,12 +586,8 @@ impl CompositorCore {
         let listener_context = self.context_if_present(listener_context_id).expect("context exists");
         if listener_context.borrow().document_id() != Some(let_through.document_id) {
             return WheelEventAnswer {
-                performed_default_action: false,
-                wheel_gesture_mark: None,
-                operation_id: None,
-                operation_context_id: None,
                 routing_decision: Some(InputRoutingDecision::ScrollerInOtherDocument),
-                routed_scroller: None,
+                ..Default::default()
             };
         }
 
@@ -849,13 +772,5 @@ impl CompositorCore {
         }
         context.borrow_mut().request_display_ticks_if_needed(now);
         self.publish_pending_async_scroll_updates(context);
-    }
-
-    pub fn take_pending_async_scroll_updates(&self, context_id: CompositorContextId) -> PendingAsyncScrollUpdates {
-        let _entered = self.enter();
-
-        let context = self.context_if_present(context_id).expect("context exists");
-
-        context.borrow_mut().take_pending_async_scroll_updates()
     }
 }

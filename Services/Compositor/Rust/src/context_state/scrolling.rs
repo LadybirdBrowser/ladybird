@@ -340,9 +340,8 @@ impl ContextState {
             };
         }
         if wheel_delta_precision == WheelDeltaPrecision::Discrete {
-            let result = self.smooth_wheel_scroll_by(wheel_scroll_target.as_ref(), now);
-            outcome.operation_id = result.enqueue_result.operation_id;
-            if result.frame_to_present.is_some() {
+            outcome.operation_id = Some(self.smooth_wheel_scroll_by(wheel_scroll_target.as_ref(), now));
+            if wheel_scroll_target.is_some() {
                 outcome.viewport_rect_to_present = Some(self.async_scrolling_viewport_rect);
             }
             return NodeScrollByWheelDelta {
@@ -777,18 +776,11 @@ impl ContextState {
         &mut self,
         scroll_target: Option<&WheelScrollTarget>,
         now: MonotonicTime,
-    ) -> AsyncScrollResult {
+    ) -> AsyncScrollOperationID {
         let Some(scroll_target) = scroll_target else {
             let operation_id = self.async_scroll_update_outbox.allocate_operation_id();
             self.async_scroll_update_outbox.complete_operation(operation_id);
-            return AsyncScrollResult {
-                enqueue_result: AsyncScrollEnqueueResult {
-                    accepted: true,
-                    operation_id: Some(operation_id),
-                    ..Default::default()
-                },
-                frame_to_present: None,
-            };
+            return operation_id;
         };
         for index in 0..self.smooth_scroll_animations.len() {
             let active_animation = &self.smooth_scroll_animations[index];
@@ -807,14 +799,7 @@ impl ContextState {
                     kind,
                     false,
                 );
-                return AsyncScrollResult {
-                    enqueue_result: AsyncScrollEnqueueResult {
-                        accepted: true,
-                        operation_id: Some(operation_id),
-                        ..Default::default()
-                    },
-                    frame_to_present: Some(PendingFrame::within(self.async_scrolling_viewport_rect)),
-                };
+                return operation_id;
             }
             self.async_scroll_update_outbox
                 .note_operation_taken_over_by_user_input(active_animation.operation_id);
@@ -843,14 +828,7 @@ impl ContextState {
             ScrollAnimationKind::Wheel,
             false,
         );
-        AsyncScrollResult {
-            enqueue_result: AsyncScrollEnqueueResult {
-                accepted: true,
-                operation_id: Some(operation_id),
-                ..Default::default()
-            },
-            frame_to_present: Some(PendingFrame::within(self.async_scrolling_viewport_rect)),
-        }
+        operation_id
     }
 
     pub(super) fn retarget_user_scroll(&mut self, index: usize, destination_offset: FloatPoint, now: MonotonicTime) {

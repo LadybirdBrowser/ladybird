@@ -35,7 +35,8 @@ use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
     Compositing_ContextVisibility as ContextVisibility, Compositing_RequestedRelativeScroll as RequestedRelativeScroll,
     Compositing_SmoothScrollInitiator as SmoothScrollInitiator, Web_CompositorScrollOffset as CompositorScrollOffset,
-    Web_InputTraceRecord as InputTraceRecord, compositor_web_content_client, render_clock_client,
+    Web_InputTraceRecord as InputTraceRecord, Web_InputTraceStage as InputTraceStage, compositor_web_content_client,
+    render_clock_client,
 };
 use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
@@ -47,21 +48,6 @@ use scroller_moves::{ScrollerMoveCause, VisualViewportMoveCause};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-#[derive(Default)]
-pub struct AsyncScrollEnqueueResult {
-    pub accepted: bool,
-    pub operation_id: Option<AsyncScrollOperationID>,
-    /// Why the compositor took or turned away a wheel step, and the scroller it routed the step to.
-    pub routing_decision: Option<InputRoutingDecision>,
-    pub routed_scroller: Option<AsyncScrollNodeStableID>,
-}
-
-#[derive(Default)]
-pub struct AsyncScrollResult {
-    pub enqueue_result: AsyncScrollEnqueueResult,
-    pub frame_to_present: Option<PendingFrame>,
-}
-
 /// A wheel step that goes to a context nested in this one: the first step of a gesture over the content of the
 /// nested context, or a step of a gesture latched to a context nested here.
 pub struct NestedContextWheelStep {
@@ -71,6 +57,7 @@ pub struct NestedContextWheelStep {
 }
 
 /// An operation that a wheel step asked to follow, whose end the scroll updates of the context report.
+#[derive(Clone, Copy)]
 pub struct TrackedScrollOperation {
     pub context_id: CompositorContextId,
     pub operation_id: AsyncScrollOperationID,
@@ -162,7 +149,7 @@ pub enum FirstWheelStepRouteKind {
 
 /// What a presenting context keeps of the contexts nested in it that the pointer is in, with positions in the device
 /// pixels of those contexts.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct PointerInNestedContexts {
     /// The context whose scrollbar the pointer is dragging, which takes the pointer wherever it goes until the drag
     /// ends.
@@ -265,15 +252,31 @@ impl InputTraceRecorder {
     pub fn begin(&mut self) {
         self.records = Some(Vec::new());
     }
-    pub fn is_recording(&self) -> bool {
-        self.records.is_some()
-    }
-    pub fn record(&mut self, record: InputTraceRecord) {
+    pub fn record(
+        &mut self,
+        input_event_id: u64,
+        decision: InputRoutingDecision,
+        scroller: Option<AsyncScrollNodeStableID>,
+    ) {
         // A test that never takes its trace must not grow it without bound.
         let Some(records) = self.records.as_mut().filter(|records| records.len() < 10_000) else {
             return;
         };
-        records.push(record);
+        records.push(InputTraceRecord {
+            input_event_id,
+            stage: InputTraceStage::Compositor,
+            decision,
+            scroller,
+            dom_target: None,
+        });
+    }
+    pub fn record_routing_of(&mut self, input_event_id: u64, result: &ContextUpdateResult) {
+        if let Some(decision) = result.nested_context_hand_off {
+            self.record(input_event_id, decision, None);
+        }
+        if let Some(decision) = result.routing_decision {
+            self.record(input_event_id, decision, result.routed_scroller);
+        }
     }
     /// Returns what was recorded since the trace began, and stops recording.
     pub fn take(&mut self) -> Vec<InputTraceRecord> {
@@ -540,17 +543,8 @@ impl ContextState {
     pub fn has_captured_scrollbar(&self) -> bool {
         self.scrollbar_controller.has_captured_scrollbar()
     }
-    pub fn pointer_in_nested_contexts(&mut self) -> &mut PointerInNestedContexts {
-        &mut self.pointer_in_nested_contexts
-    }
-    pub fn pointer_in_nested_contexts_copy(&self) -> PointerInNestedContexts {
-        PointerInNestedContexts {
-            context_with_captured_scrollbar: self.pointer_in_nested_contexts.context_with_captured_scrollbar,
-            last_position_in_context_with_captured_scrollbar: self
-                .pointer_in_nested_contexts
-                .last_position_in_context_with_captured_scrollbar,
-            context_under_pointer: self.pointer_in_nested_contexts.context_under_pointer,
-        }
+    pub fn pointer_in_nested_contexts(&self) -> PointerInNestedContexts {
+        self.pointer_in_nested_contexts
     }
     pub fn set_pointer_in_nested_contexts(&mut self, pointer: PointerInNestedContexts) {
         self.pointer_in_nested_contexts = pointer;
@@ -592,9 +586,6 @@ impl ContextState {
     pub fn end_wheel_gesture_stretch(&mut self, now: MonotonicTime) {
         self.elastic_overscroll_controller.end_gesture(now);
     }
-    pub fn admits_async_pinch(&self) -> bool {
-        self.wheel_gesture_routing.admits_async_pinch()
-    }
     pub fn pinch_gesture_was_let_through(&self) -> bool {
         self.pinch_gesture_was_let_through
     }
@@ -623,9 +614,6 @@ impl ContextState {
     }
     pub fn presentation_synthesizes_scroll_momentum(&self) -> bool {
         self.presentation_synthesizes_scroll_momentum
-    }
-    pub fn input_trace(&mut self) -> &mut InputTraceRecorder {
-        &mut self.input_trace
     }
     pub fn input_trace_mut(&mut self) -> &mut InputTraceRecorder {
         &mut self.input_trace

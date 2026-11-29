@@ -67,6 +67,7 @@ pub enum NestedContextRegions {
 }
 
 // Where a wheel or the pointer over the content of a nested context lands in it.
+#[derive(Clone, Copy)]
 pub struct NestedContextHit {
     pub child_context_id: CompositorContextId,
     // Relative to the origin of the nested context's content box, in the device pixels of the containing context.
