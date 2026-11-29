@@ -14,9 +14,6 @@ class HTMLQuoteElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLQuoteElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    virtual Optional<ARIA::Role> default_role() const override;
-
 private:
     explicit HTMLQuoteElement(DOM::VtableProbe);
     virtual ~HTMLQuoteElement() override = default;

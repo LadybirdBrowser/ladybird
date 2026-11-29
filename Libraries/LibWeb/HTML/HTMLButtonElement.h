@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Utf16View.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/PopoverTargetAttributes.h>
 
@@ -66,9 +65,6 @@ public:
     // ^HTMLElement
     // https://html.spec.whatwg.org/multipage/forms.html#category-label
     virtual bool is_labelable() const override { return true; }
-
-    // https://www.w3.org/TR/html-aria/#el-button
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::button; }
 
     Utf16String value() const;
     virtual Utf16String form_value() const override { return value(); }

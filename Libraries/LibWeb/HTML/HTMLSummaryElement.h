@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
@@ -16,9 +15,6 @@ class HTMLSummaryElement final : public HTMLElement {
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    // https://www.w3.org/TR/html-aria/#el-details
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::button; }
-
     bool is_summary_for_its_parent_details() const;
 
     virtual bool has_activation_behavior() const override;

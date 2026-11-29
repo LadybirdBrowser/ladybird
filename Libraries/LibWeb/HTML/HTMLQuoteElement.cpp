@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Assertions.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLQuoteElement.h>
 
 namespace Web::HTML {
@@ -13,17 +11,6 @@ namespace Web::HTML {
 HTMLQuoteElement::HTMLQuoteElement(DOM::VtableProbe probe)
     : HTMLElement(probe)
 {
-}
-
-Optional<ARIA::Role> HTMLQuoteElement::default_role() const
-{
-    // https://www.w3.org/TR/html-aria/#el-blockquote
-    if (local_name() == TagNames::blockquote)
-        return ARIA::Role::blockquote;
-    // https://www.w3.org/TR/html-aria/#el-q
-    if (local_name() == TagNames::q)
-        return ARIA::Role::generic;
-    VERIFY_NOT_REACHED();
 }
 
 }

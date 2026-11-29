@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
@@ -38,8 +37,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
     virtual bool is_autocapitalize_and_autocorrect_inheriting() const override { return true; }
-
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::group; }
 
     void refresh_disabled_state_of_descendant_form_controls();
 

@@ -44,9 +44,6 @@ public:
     WebIDL::ExceptionOr<GC::Ref<HTMLTableRowElement>> insert_row(WebIDL::Long index);
     WebIDL::ExceptionOr<void> delete_row(WebIDL::Long index);
 
-    // https://www.w3.org/TR/html-aria/#el-table
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::table; }
-
     unsigned border() const;
     [[nodiscard]] Optional<u32> cellpadding() const;
 

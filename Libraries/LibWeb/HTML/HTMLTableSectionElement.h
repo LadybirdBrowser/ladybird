@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -22,11 +21,6 @@ public:
     GC::Ref<DOM::HTMLCollection> rows() const;
     WebIDL::ExceptionOr<GC::Ref<HTMLTableRowElement>> insert_row(WebIDL::Long index);
     WebIDL::ExceptionOr<void> delete_row(WebIDL::Long index);
-
-    // https://www.w3.org/TR/html-aria/#el-tbody
-    // https://www.w3.org/TR/html-aria/#el-tfoot
-    // https://www.w3.org/TR/html-aria/#el-thead
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::rowgroup; }
 
 private:
     explicit HTMLTableSectionElement(DOM::RustMadePrefix);

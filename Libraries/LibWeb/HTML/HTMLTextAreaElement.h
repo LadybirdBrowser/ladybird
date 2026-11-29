@@ -12,7 +12,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16View.h>
 #include <LibCore/Timer.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/AutocompleteElement.h>
@@ -78,9 +77,6 @@ public:
     virtual void form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
     virtual void children_changed(ChildrenChangedMetadata const&) override;
-
-    // https://www.w3.org/TR/html-aria/#el-textarea
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::textbox; }
 
     Utf16String default_value() const;
     void set_default_value(Utf16View);

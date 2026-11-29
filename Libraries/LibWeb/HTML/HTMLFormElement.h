@@ -10,7 +10,6 @@
 
 #include <AK/Time.h>
 #include <AK/Utf16View.h>
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
@@ -91,9 +90,6 @@ public:
     bool interactively_validate_constraints();
     WebIDL::ExceptionOr<bool> check_validity();
     WebIDL::ExceptionOr<bool> report_validity();
-
-    // https://www.w3.org/TR/html-aria/#el-form
-    virtual Optional<ARIA::Role> default_role() const override { return ARIA::Role::form; }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
     bool constructing_entry_list() const { return m_constructing_entry_list; }

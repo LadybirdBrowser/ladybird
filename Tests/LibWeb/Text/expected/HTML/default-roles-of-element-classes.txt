@@ -1,0 +1,23 @@
+blockquote (HTMLQuoteElement): blockquote
+q (HTMLQuoteElement): generic
+del (HTMLModElement): deletion
+ins (HTMLModElement): insertion
+pre (HTMLPreElement): generic
+listing (HTMLPreElement): generic
+xmp (HTMLPreElement): generic
+dialog (HTMLDialogElement): dialog
+datalist (HTMLDataListElement): listbox
+select (HTMLSelectElement): combobox
+optgroup (HTMLOptGroupElement): group
+select (HTMLSelectElement): combobox
+button (HTMLButtonElement): button
+selectedcontent (HTMLSelectedContentElement): generic
+option (HTMLOptionElement): option
+div is=x-div (XDiv): generic
+blockquote is=x-blockquote (XBlockquote): blockquote
+x-autonomous (XAutonomous): 
+center (HTMLElement): 
+bgsound (HTMLUnknownElement): 
+caption (HTMLTableCaptionElement): caption
+tbody (HTMLTableSectionElement): rowgroup
+h6 (HTMLHeadingElement): heading
