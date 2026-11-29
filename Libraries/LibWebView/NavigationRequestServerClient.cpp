@@ -18,6 +18,11 @@ ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> NavigationRequestServerCli
     return adopt_ref(*new NavigationRequestServerClient(move(client), connection.client_id, move(sites)));
 }
 
+NonnullRefPtr<NavigationRequestServerClient> NavigationRequestServerClient::create_for_testing(NonnullRefPtr<Requests::RequestClient> client, int client_id, Optional<NavigationRequestSites> sites)
+{
+    return adopt_ref(*new NavigationRequestServerClient(move(client), client_id, move(sites)));
+}
+
 NavigationRequestServerClient::NavigationRequestServerClient(NonnullRefPtr<Requests::RequestClient> client, int client_id, Optional<NavigationRequestSites> sites)
     : m_client(move(client))
     , m_client_id(client_id)

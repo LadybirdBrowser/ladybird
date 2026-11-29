@@ -408,7 +408,7 @@ void populate_request_from_client(Infrastructure::Request& request, Optional<HTM
 
 GC::Ref<Infrastructure::FetchController> fetch_controller_of(Infrastructure::FetchParams const& fetch_params)
 {
-    auto controller = HTML::surrounding_agent().fetch_controller_registry.find(fetch_params.controller_token());
+    auto controller = HTML::surrounding_agent().fetch_controller_registry.find(fetch_params.controller_token().value());
     VERIFY(controller);
     return *controller;
 }

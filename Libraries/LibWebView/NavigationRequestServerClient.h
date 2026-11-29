@@ -21,6 +21,7 @@ namespace WebView {
 class WEBVIEW_API NavigationRequestServerClient : public RefCounted<NavigationRequestServerClient> {
 public:
     static ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> connect(BrowsingSession&, Optional<NavigationRequestSites>);
+    static NonnullRefPtr<NavigationRequestServerClient> create_for_testing(NonnullRefPtr<Requests::RequestClient>, int client_id, Optional<NavigationRequestSites>);
 
     Requests::RequestClient& client() { return *m_client; }
     int client_id() const { return m_client_id; }
