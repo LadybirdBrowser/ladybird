@@ -11,7 +11,7 @@ use crate::painting::display_list::storage::DisplayListStorage;
 use crate::painting::presentation::display_list_properties_of;
 use crate::painting::record::RecordingOutput;
 use crate::render_state::DocumentHost;
-use libcompositing_rust::scrolling::DisplayList;
+use libcompositing_rust::scrolling::{AsyncScrollNodeKind, DisplayList, FirstWheelStepRouteForTesting};
 use libgfx_rust::FloatPoint;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -103,22 +103,25 @@ pub extern "C" fn render_state_recorded_route_first_wheel_step(
     let Some((display_list, tree)) = published_display_list(host) else {
         return false;
     };
-    let route = libcompositing_rust::ffi::recorded_display_list_route_first_wheel_step(
-        &display_list,
-        &tree,
-        (*host.scroll_state()).clone(),
-        newest_wheel_event_listener_state_generation,
-        position,
-        delta_in_css_pixels,
-    );
+    let FirstWheelStepRouteForTesting { route, document_id } =
+        libcompositing_rust::ffi::recorded_display_list_route_first_wheel_step(
+            &display_list,
+            &tree,
+            (*host.scroll_state()).clone(),
+            newest_wheel_event_listener_state_generation,
+            position,
+            delta_in_css_pixels,
+        );
     *out = FfiRecordedFirstWheelStepRoute {
         decision: route.decision as u8,
-        has_scroller: route.has_scroller,
-        scroller_node_id: route.scroller_node_id,
-        scroller_kind: route.scroller_kind as u8,
-        scroller_pseudo_element_type: route.scroller_pseudo_element_type,
-        has_document_id: route.has_document_id,
-        document_id: route.document_id,
+        has_scroller: route.scroller.is_some(),
+        scroller_node_id: route.scroller.map_or(0, |scroller| scroller.node_id.0),
+        scroller_kind: route
+            .scroller
+            .map_or(AsyncScrollNodeKind::Element, |scroller| scroller.kind) as u8,
+        scroller_pseudo_element_type: route.scroller.map_or(0, |scroller| scroller.pseudo_element_type),
+        has_document_id: document_id.is_some(),
+        document_id: document_id.map_or(0, |document_id| document_id.0),
     };
     true
 }

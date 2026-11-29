@@ -20,6 +20,7 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <Compositor/BitmapExport.h>
+#include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
 #include <Compositor/OpenGLContext.h>
@@ -52,24 +53,6 @@ class VideoFrameHolds;
 
 class CanvasHost {
 public:
-    struct HeldVideoFrame {
-        Media::VideoSinkHandle sink_handle;
-        u64 generation { 0 };
-    };
-    using WebGLImageSource = Variant<Compositing::ImageFrameResourceId, HeldVideoFrame>;
-
-    enum class WebGLPresentOutcome {
-        Presented,
-        ShowedPresentedFrame,
-        NoDrawingBuffer,
-    };
-
-    enum class WebGLImageConversion {
-        Converted,
-        UnknownImageFrame,
-        Failed,
-    };
-
     CanvasHost(RefPtr<Gfx::SkiaBackendContext>, CanvasSurfaceRegistry&, VideoFrameHolds const&);
     ~CanvasHost();
 
@@ -87,10 +70,10 @@ public:
     Compositing::CanvasSurfaceOwnerId canvas_surface_owner_id() const { return m_canvas_surface_owner_id; }
 
     OpenGLContext& webgl_context(Compositing::CanvasId);
-    WebGLPresentOutcome present_webgl_context(Compositing::CanvasId, bool preserve_drawing_buffer, bool show_presented_frame);
+    RustFFI::PresentOutcome present_webgl_context(Compositing::CanvasId, bool preserve_drawing_buffer, bool show_presented_frame);
     Optional<Gfx::IntSize> read_back_webgl_drawing_buffer(Compositing::CanvasId, bool from_presented_frame, Gfx::IntRect, Bytes pixels);
     RefPtr<Media::VideoFrame> held_video_frame(Media::VideoSinkHandle, u64 generation) const;
-    WebGLImageConversion convert_image_for_webgl_upload(WebGLImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const;
+    RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(RustFFI::FfiImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const;
     // The pixels come back in the color space.
     Optional<Gfx::IntSize> read_back_canvas_2d_pixels(Compositing::CanvasId, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
     RefPtr<Gfx::PaintingSurface> presented_surface(Compositing::CanvasId);

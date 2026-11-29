@@ -20,7 +20,7 @@ use crate::host::{
 };
 use crate::overlays::UIOverlays;
 use crate::presenting::ContextPresenting;
-use crate::raster_host::RasterHost;
+use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
@@ -800,18 +800,22 @@ impl CompositorCore {
             return;
         };
         let font_ids = context.borrow().font_ids_drawn();
-        self.raster.set_drawn_fonts(context_id, &font_ids);
         let image_frame_ids = context.borrow().image_frame_ids_drawn();
-        self.raster.set_drawn_image_frames(context_id, &image_frame_ids);
         let video_sink_handles = context.borrow().video_sink_handles_drawn();
-        self.raster.set_drawn_video_sinks(context_id, &video_sink_handles);
         let vector_image_ids = context.borrow().vector_image_ids_drawn();
-        self.raster.set_drawn_vector_images(context_id, &vector_image_ids);
         let clip_path_identities = context.borrow().clip_path_identities_drawn();
-        self.raster.set_drawn_clip_paths(context_id, &clip_path_identities);
         let layer_filter_cache_keys = context.borrow().layer_filter_cache_keys_drawn();
-        self.raster
-            .set_drawn_layer_filters(context_id, &layer_filter_cache_keys);
+        self.raster.set_drawn_resources(
+            context_id,
+            &FfiDrawnResources {
+                font_ids: ak::Span::new(&font_ids),
+                image_frame_ids: ak::Span::new(&image_frame_ids),
+                video_sink_handles: ak::Span::new(&video_sink_handles),
+                vector_image_ids: ak::Span::new(&vector_image_ids),
+                clip_path_identities: ak::Span::new(&clip_path_identities),
+                layer_filter_cache_keys: ak::Span::new(&layer_filter_cache_keys),
+            },
+        );
     }
 
     // Returns false for a tree that does not fit the installed display list, of which only the scroll state is taken.
