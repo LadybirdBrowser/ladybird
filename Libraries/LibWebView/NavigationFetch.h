@@ -64,6 +64,7 @@ private:
 
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
+    void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
 
     ClientProvider m_client_provider;
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
@@ -90,6 +91,7 @@ public:
     static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader>, Callbacks);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
+    Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }
 
     void process_the_next_manual_redirect();
     void accept_redirect_as_final();

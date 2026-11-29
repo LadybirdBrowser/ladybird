@@ -33,6 +33,7 @@
 #include <LibWebView/NavigationFetch.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
+#include <LibWebView/WebContentClient.h>
 
 namespace {
 
@@ -943,4 +944,42 @@ TEST_CASE(an_iframe_navigation_that_passes_the_timing_allow_check_clears_its_con
 
     EXPECT_EQ(clears_after({ { "Timing-Allow-Origin"sv, "*"sv } }), 1u);
     EXPECT_EQ(clears_after({}), 0u);
+}
+
+TEST_CASE(a_blob_responses_policy_container_is_its_entrys_after_the_entry_is_revoked)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsBlobPolicy"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& session = WebView::Application::default_session();
+    VERIFY(session.blob_url_store);
+
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(u"sandbox"sv, Web::ContentSecurityPolicy::Policy::Source::Header, Web::ContentSecurityPolicy::Policy::Disposition::Enforce);
+    policy->set_self_origin(origin_of("http://a.test/"sv));
+    Web::HTML::SerializedPolicyContainer environment_policy_container;
+    environment_policy_container.csp_list.append(policy->serialize());
+    auto data = TRY_OR_FAIL(Core::AnonymousBuffer::create_with_size(4));
+    "blob"sv.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
+    Web::FileAPI::SerializedBlobURLEntry entry {
+        .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/html"_string, .data = move(data) },
+        .origin = origin_of("http://a.test/"sv),
+        .environment_policy_container = move(environment_policy_container),
+    };
+    auto url = "blob:http://a.test/0e2c6c0e-4c55-4c1b-9a43-6c8d0f1c5e2b"sv;
+    (void)session.blob_url_store->add_entry(Utf16String::from_utf8(url), move(entry), WeakPtr<WebView::WebContentClient> {});
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, URL::Origin::create_opaque());
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto creation = fetch_navigation_params(traversable, url, clients, results);
+    Core::deferred_invoke([store = session.blob_url_store->make_weak_ptr(), url = Utf16String::from_utf8(url)] {
+        if (store)
+            store->remove_entries_added_by({ url }, WeakPtr<WebView::WebContentClient> {});
+    });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT(has_flag(params->final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedScripts));
 }

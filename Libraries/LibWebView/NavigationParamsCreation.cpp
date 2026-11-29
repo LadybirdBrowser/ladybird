@@ -8,6 +8,7 @@
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
@@ -17,6 +18,7 @@
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -31,7 +33,7 @@ bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& 
     auto const& hosted_state = navigable.hosted_state();
     return (navigable.is_top_level_traversable() || (navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value()))
         && !document_state.resource.has<Utf16String>()
-        && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
+        && Web::Fetch::Infrastructure::is_fetch_scheme(request.history_entry.url.scheme());
 }
 
 NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
@@ -174,9 +176,9 @@ void NavigationParamsCreation::fetch_the_next_response()
         auto weak_this = make_weak_ptr();
         m_fetch = NavigationFetch::start(m_session, m_request, m_network_loader,
             {
-                .process_response = [weak_this](auto fetched_response, auto) {
+                .process_response = [weak_this](auto fetched_response, auto body) {
                     if (auto self = weak_this.strong_ref())
-                        self->process_response(move(fetched_response)); },
+                        self->process_response(move(fetched_response), move(body)); },
                 .on_violation = [weak_this](auto violation) {
                     if (auto self = weak_this.strong_ref())
                         self->report_violation_of_request(violation); },
@@ -213,10 +215,9 @@ void NavigationParamsCreation::continue_after_response()
 
     // 9. Set responsePolicyContainer to the result of creating a policy container from a fetch response given response
     //    and request's reserved client.
-    // NB: Response's URL is an HTTP(S) URL, which has no blob URL entry.
     auto const& reserved_client = m_request->reserved_client_snapshot();
     auto reserved_client_is_a_non_secure_context = reserved_client->is_secure_context == Web::Fetch::Infrastructure::ReservedClientContext::IsSecureContext::No;
-    m_response_policy_container = Web::HTML::create_a_policy_container_from_a_fetch_response(*response, reserved_client_is_a_non_secure_context);
+    m_response_policy_container = create_a_policy_container_from_a_fetch_response(*response, reserved_client_is_a_non_secure_context);
 
     // 10. Set finalSandboxFlags to the union of targetSnapshotParams's sandboxing flags and responsePolicyContainer's
     //     CSP list's CSP-derived sandboxing flags.
@@ -409,8 +410,17 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
     return blocked;
 }
 
+// https://html.spec.whatwg.org/multipage/browsers.html#creating-a-policy-container-from-a-fetch-response
+NonnullRefPtr<Web::HTML::PolicyContainer> NavigationParamsCreation::create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const& response, bool environment_is_a_non_secure_context) const
+{
+    RefPtr<Web::HTML::PolicyContainer const> blob_url_entry_environment_policy_container;
+    if (auto const& entry = m_fetch->blob_url_entry(); entry.has_value())
+        blob_url_entry_environment_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(entry->environment_policy_container);
+    return Web::HTML::create_a_policy_container_from_a_fetch_response(response, blob_url_entry_environment_policy_container, environment_is_a_non_secure_context);
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const& response)
+void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const& response, Web::Fetch::Engine::LocalBodyPresentation body)
 {
     if (m_cancelled)
         return;
@@ -419,6 +429,7 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     // 21.5. processResponse:
     // 1. Set response to fetchedResponse.
     m_response = response;
+    m_response_body = move(body);
 
     // NB: The response satisfies the wait in step 21.7.
     continue_after_response();
@@ -438,6 +449,13 @@ static Web::HTML::NavigationRequestDescriptor create_navigation_request_descript
         .browsing_context_group_has_multiple_contexts = request.browsing_context_group_has_multiple_contexts(),
         .cache_mode = request.cache_mode(),
     };
+}
+
+static void hold_body(Web::HTML::NavigationResponseDescriptor& descriptor, ByteBuffer body, Web::Fetch::Infrastructure::Response const& response)
+{
+    descriptor.body = move(body);
+    descriptor.encoded_body_size = response.body_info().encoded_size;
+    descriptor.decoded_body_size = response.body_info().decoded_size;
 }
 
 static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response)
@@ -609,7 +627,32 @@ void NavigationParamsCreation::finish()
         .new_browsing_context_group_id = {},
         .permissions_policy = {},
     };
-    complete();
+
+    // NB: A response with no body in RequestServer holds its body here, which the process creating the document gets
+    //     with the navigation params. The UI process reads a file: URL's file when it hands the response over.
+    auto& descriptor = m_result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    auto const* delivered_body = m_response_body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
+    if (!descriptor.response.body.has<Empty>() || !delivered_body || m_response->url()->scheme() == "file"sv) {
+        complete();
+        return;
+    }
+    if (auto const* bytes = delivered_body->handle().get_pointer<Core::ImmutableBytes>()) {
+        hold_body(descriptor.response, MUST(ByteBuffer::copy(bytes->bytes())), *m_response);
+        complete();
+        return;
+    }
+    auto const& channel = delivered_body->handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
+    auto length = m_response->body().has_value() ? m_response->body()->length() : Optional<u64> {};
+    Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [weak_this = make_weak_ptr(), complete = move(complete)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+        auto self = weak_this.strong_ref();
+        if (!self || self->m_cancelled)
+            return;
+        if (auto* bytes = result.get_pointer<ByteBuffer>())
+            hold_body(self->m_result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response, move(*bytes), *self->m_response);
+        else
+            self->m_result.navigation_params = Web::HTML::NavigationParamsNullOrError { Utf16String::from_utf8("Unable to read the response body"sv) };
+        complete();
+    });
 }
 
 }
