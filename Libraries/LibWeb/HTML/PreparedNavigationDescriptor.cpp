@@ -31,6 +31,7 @@ PreparedNavigationDescriptor create_prepared_navigation_descriptor(PreparedNavig
         .source_snapshot_params = create_navigation_source_snapshot(navigation.source_snapshot_params),
         .initiator_origin_snapshot = navigation.initiator_origin_snapshot,
         .initiator_base_url_snapshot = navigation.initiator_base_url_snapshot,
+        .source_page_id = {},
     };
 }
 
@@ -107,6 +108,7 @@ PreparedNavigationDescriptor prepare_navigation_from_document(DOM::Document& sou
         .source_snapshot_params = create_navigation_source_snapshot(snapshots.source_snapshot_params),
         .initiator_origin_snapshot = move(snapshots.initiator_origin_snapshot),
         .initiator_base_url_snapshot = move(snapshots.initiator_base_url_snapshot),
+        .source_page_id = {},
     };
 }
 

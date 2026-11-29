@@ -23,6 +23,7 @@ struct PageResponse {
     StringView content_type { "text/html"sv };
     StringView headers {};
     StringView body {};
+    bool hold { false };
 };
 
 class PageServer {
@@ -70,10 +71,12 @@ private:
 
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
         auto response = m_respond(path);
+        connection.socket->on_ready_to_read = nullptr;
+        if (response.hold)
+            return;
         auto response_text = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
             response.content_type, response.body.length(), response.headers, response.body);
         MUST(connection.socket->write_until_depleted(response_text.bytes()));
-        connection.socket->on_ready_to_read = nullptr;
         connection.data.clear();
     }
 

@@ -25,6 +25,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::PreparedNavigationDescriptor c
     TRY(encoder.encode(navigation.source_snapshot_params));
     TRY(encoder.encode(navigation.initiator_origin_snapshot));
     TRY(encoder.encode(navigation.initiator_base_url_snapshot));
+    TRY(encoder.encode(navigation.source_page_id));
     return {};
 }
 
@@ -44,6 +45,7 @@ ErrorOr<Web::HTML::PreparedNavigationDescriptor> decode(Decoder& decoder)
         .source_snapshot_params = TRY(decoder.decode<Web::HTML::NavigationSourceSnapshot>()),
         .initiator_origin_snapshot = TRY(decoder.decode<URL::Origin>()),
         .initiator_base_url_snapshot = TRY(decoder.decode<URL::URL>()),
+        .source_page_id = TRY(decoder.decode<Optional<Web::PageId>>()),
     };
 }
 

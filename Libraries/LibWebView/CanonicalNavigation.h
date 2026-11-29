@@ -32,7 +32,8 @@ class CanonicalNavigation final : public RefCounted<CanonicalNavigation> {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
-    // The worker is the page with the source document; the host is the page to host the new one.
+    // The worker is the page hosting the navigable's active document, or standing in for it; the host is the page to
+    // host the new one.
     enum class RunsIn : u8 {
         Worker,
         Host,
