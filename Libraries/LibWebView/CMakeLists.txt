@@ -53,6 +53,7 @@ set(SOURCES
     MediaSessionCoordinator.cpp
     NavigationFetch.cpp
     NavigationLoader.cpp
+    NavigationRequest.cpp
     NavigationRequestServerClient.cpp
     Omnibox.cpp
     OmniboxEngagement.cpp
