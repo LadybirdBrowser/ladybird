@@ -744,8 +744,20 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
             send(&state.writer, &event)?;
         }
         Message::SetLocalDescription(req) => {
-            let (ok, error_kind, error_message) =
-                apply_description(state, req.pc_id, &to_string(req.sdp_type), to_string(req.sdp), true).await;
+            let sdp_type = to_string(req.sdp_type);
+            let sdp = to_string(req.sdp);
+            let (ok, error_kind, error_message) = if !req.is_modified {
+                apply_description(state, req.pc_id, &sdp_type, sdp, true).await
+            } else if parse_session_description(&sdp_type, sdp).is_none() {
+                (
+                    false,
+                    "InvalidAccessError".to_string(),
+                    "could not parse SDP".to_string(),
+                )
+            } else {
+                // A modified description has no effect beyond what the page reads back, so apply the one created last.
+                apply_description(state, req.pc_id, &sdp_type, String::new(), true).await
+            };
             send(
                 &state.writer,
                 &Client::OnSetLocalDescriptionResult {
@@ -1733,7 +1745,17 @@ fn extract_candidate_lines(sdp: &str) -> Vec<webrtc::ice_transport::ice_candidat
 }
 
 fn parse_session_description(sdp_type: &str, sdp: String) -> Option<RTCSessionDescription> {
+    use webrtc::peer_connection::sdp::sdp_type::RTCSdpType;
+    // A local description without SDP stands for the offer or answer that was created last (RFC 9429, section 5.4).
+    let last_created = |sdp_type| {
+        let mut description = RTCSessionDescription::default();
+        description.sdp_type = sdp_type;
+        Ok(description)
+    };
     let result = match sdp_type.to_ascii_lowercase().as_str() {
+        "offer" if sdp.is_empty() => last_created(RTCSdpType::Offer),
+        "answer" if sdp.is_empty() => last_created(RTCSdpType::Answer),
+        "pranswer" if sdp.is_empty() => last_created(RTCSdpType::Pranswer),
         "offer" => RTCSessionDescription::offer(sdp),
         "answer" => RTCSessionDescription::answer(sdp),
         "pranswer" => RTCSessionDescription::pranswer(sdp),
