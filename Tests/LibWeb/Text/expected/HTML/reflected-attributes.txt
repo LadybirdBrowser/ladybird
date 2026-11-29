@@ -94,3 +94,4 @@ title on Object: TypeError: Not an object of type HTMLElement
 title on Text: TypeError: Not an object of type HTMLElement
 target on HTMLDivElement: TypeError: Not an object of type HTMLAnchorElement
 second: hidden null -> "", converted, first: title null -> "value", set
+converted title, type -> "title", set title, converted id, set id, converted className, set className, converted slot, set slot, type -> "id", type -> "className", type -> "slot"
