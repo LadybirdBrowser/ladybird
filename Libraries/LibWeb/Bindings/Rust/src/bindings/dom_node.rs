@@ -18,6 +18,7 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::qualified_name;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
@@ -243,6 +244,41 @@ pub(crate) fn validity_exception(validity: PreInsertValidity) -> Exception {
         ),
     };
     Exception::Dom(name, Utf16String::from_utf8(message))
+}
+
+/// The DOMException that validating and extracting a namespace and a qualified name throws for `error`, one of the
+/// VALIDATE_AND_EXTRACT_* values.
+#[cold]
+#[inline(never)]
+pub(crate) fn validate_and_extract_exception(error: u8) -> Exception {
+    let (name, message) = match error {
+        qualified_name::VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX => {
+            ("InvalidCharacterError", "Prefix not a valid namespace prefix.")
+        }
+        qualified_name::VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME => {
+            ("InvalidCharacterError", "Local name not a valid attribute local name.")
+        }
+        qualified_name::VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME => {
+            ("InvalidCharacterError", "Local name not a valid element local name.")
+        }
+        qualified_name::VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE => {
+            ("NamespaceError", "Prefix is non-null and namespace is null.")
+        }
+        qualified_name::VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE => (
+            "NamespaceError",
+            "Prefix is 'xml' and namespace is not the XML namespace.",
+        ),
+        qualified_name::VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE => (
+            "NamespaceError",
+            "Either qualifiedName or prefix is 'xmlns' and namespace is not the XMLNS namespace.",
+        ),
+        qualified_name::VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX => (
+            "NamespaceError",
+            "Namespace is the XMLNS namespace and neither qualifiedName nor prefix is 'xmlns'.",
+        ),
+        _ => unreachable!("{error} is not an error of validating and extracting"),
+    };
+    dom_exception(name, message)
 }
 
 /// A DOMException with the name and the message, made only as it is thrown.

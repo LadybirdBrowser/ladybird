@@ -4297,23 +4297,6 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
     }
 }
 
-// https://dom.spec.whatwg.org/#dom-document-adoptnode
-WebIDL::ExceptionOr<GC::Ref<Node>> Document::adopt_node(GC::Ref<Node> node)
-{
-    // 1. If node is a document, then throw a "NotSupportedError" DOMException.
-    if (is<Document>(*node))
-        return WebIDL::NotSupportedError::create("Cannot adopt a document into a document"_utf16);
-
-    // 2. If node is a shadow root, then throw a "HierarchyRequestError" DOMException.
-    if (is<ShadowRoot>(*node))
-        return WebIDL::HierarchyRequestError::create("Cannot adopt a shadow root into a document"_utf16);
-
-    adopt_node_steps(*node);
-
-    // 4. Return node.
-    return node;
-}
-
 DocumentType const* Document::doctype() const
 {
     return first_child_of_type<DocumentType>();
@@ -7470,33 +7453,6 @@ Vector<String> Document::cached_accessible_text_mismatches()
     }
     quick_sort(mismatches);
     return mismatches;
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createattribute
-WebIDL::ExceptionOr<GC::Ref<Attr>> Document::create_attribute(Utf16FlyString const& local_name)
-{
-    // 1. If localName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if (!is_valid_attribute_local_name(local_name))
-        return WebIDL::InvalidCharacterError::create("Invalid character in attribute name."_utf16);
-
-    // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
-    // 3. Return a new attribute whose local name is localName and node document is this.
-    if (is_html_document())
-        return Attr::create(*this, local_name.to_ascii_lowercase());
-    return Attr::create(*this, local_name);
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createattributens
-WebIDL::ExceptionOr<GC::Ref<Attr>> Document::create_attribute_ns(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name)
-{
-    // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName given "attribute".
-    auto extracted_qualified_name_or_error = validate_and_extract(move(namespace_), qualified_name, ValidationContext::Attribute);
-    if (extracted_qualified_name_or_error.is_error())
-        return validate_and_extract_error_to_dom_exception(extracted_qualified_name_or_error.release_error());
-    auto extracted_qualified_name = extracted_qualified_name_or_error.release_value();
-
-    // 2. Return a new attribute whose namespace is namespace, namespace prefix is prefix, local name is localName, and node document is this.
-    return Attr::create(*this, extracted_qualified_name);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active

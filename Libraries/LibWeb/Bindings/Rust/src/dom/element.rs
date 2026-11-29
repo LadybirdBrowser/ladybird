@@ -21,7 +21,9 @@ use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoub
 use crate::animations::animation::AnyAnimation;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception, wrap_wrappable};
+use crate::bindings::dom_node::{
+    DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
+};
 use crate::bindings::interface::Ref;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -433,41 +435,6 @@ fn set_attribute_with_trusted_types(
     // SAFETY: The node is a live element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_attribute(this.cell(), &qualified_name, verified_value) };
     Ok(())
-}
-
-/// The DOMException that validating and extracting a namespace and a qualified name throws for `error`, one of the
-/// VALIDATE_AND_EXTRACT_* values.
-#[cold]
-#[inline(never)]
-fn validate_and_extract_exception(error: u8) -> crate::bindings::Exception {
-    let (name, message) = match error {
-        qualified_name::VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX => {
-            ("InvalidCharacterError", "Prefix not a valid namespace prefix.")
-        }
-        qualified_name::VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME => {
-            ("InvalidCharacterError", "Local name not a valid attribute local name.")
-        }
-        qualified_name::VALIDATE_AND_EXTRACT_INVALID_ELEMENT_LOCAL_NAME => {
-            ("InvalidCharacterError", "Local name not a valid element local name.")
-        }
-        qualified_name::VALIDATE_AND_EXTRACT_PREFIX_WITH_NULL_NAMESPACE => {
-            ("NamespaceError", "Prefix is non-null and namespace is null.")
-        }
-        qualified_name::VALIDATE_AND_EXTRACT_XML_PREFIX_WITH_NON_XML_NAMESPACE => (
-            "NamespaceError",
-            "Prefix is 'xml' and namespace is not the XML namespace.",
-        ),
-        qualified_name::VALIDATE_AND_EXTRACT_XMLNS_PREFIX_WITH_NON_XMLNS_NAMESPACE => (
-            "NamespaceError",
-            "Either qualifiedName or prefix is 'xmlns' and namespace is not the XMLNS namespace.",
-        ),
-        qualified_name::VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX => (
-            "NamespaceError",
-            "Namespace is the XMLNS namespace and neither qualifiedName nor prefix is 'xmlns'.",
-        ),
-        _ => unreachable!("{error} is not an error of validating and extracting"),
-    };
-    dom_exception(name, message)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-setattributens

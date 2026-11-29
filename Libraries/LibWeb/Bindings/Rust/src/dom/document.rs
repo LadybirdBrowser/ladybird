@@ -13,7 +13,9 @@ use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
-use libweb_rust::dom::bindings::{self as dom_bindings, CreateCDATASectionError, CreateProcessingInstructionError};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, AdoptNodeError, CreateCDATASectionError, CreateProcessingInstructionError,
+};
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::node::node_of;
@@ -25,7 +27,7 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::{DomNode, dom_exception, validate_and_extract_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigable::CppNavigable;
@@ -344,5 +346,50 @@ pub(crate) fn create_processing_instruction(
         Err(CreateProcessingInstructionError::InvalidData) => {
             Err(dom_exception("InvalidCharacterError", "String may not contain '?>'"))
         }
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-adoptnode
+#[inline(always)]
+pub(crate) fn adopt_node(this: &DomNode, _: &mut CallContext, node: DomNode) -> WebIdlResult<DomNode> {
+    // SAFETY: The nodes are live, this is a document, and the bindings run on the main thread.
+    match unsafe { dom_bindings::adopt_node(this.cell(), node.cell()) } {
+        Ok(()) => Ok(node),
+        Err(AdoptNodeError::IsADocument) => Err(dom_exception(
+            "NotSupportedError",
+            "Cannot adopt a document into a document",
+        )),
+        Err(AdoptNodeError::IsAShadowRoot) => Err(dom_exception(
+            "HierarchyRequestError",
+            "Cannot adopt a shadow root into a document",
+        )),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createattribute
+#[inline(always)]
+pub(crate) fn create_attribute(this: &DomNode, _: &mut CallContext, local_name: Utf16String) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    match unsafe { dom_bindings::create_attribute(this.cell(), &local_name) } {
+        Some(attr) => Ok(node_of(attr)),
+        None => Err(dom_exception(
+            "InvalidCharacterError",
+            "Invalid character in attribute name.",
+        )),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createattributens
+#[inline(always)]
+pub(crate) fn create_attribute_ns(
+    this: &DomNode,
+    _: &mut CallContext,
+    namespace: Option<Utf16String>,
+    qualified_name: Utf16String,
+) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    match unsafe { dom_bindings::create_attribute_ns(this.cell(), namespace.as_ref(), &qualified_name) } {
+        Ok(attr) => Ok(node_of(attr)),
+        Err(error) => Err(validate_and_extract_exception(error)),
     }
 }
