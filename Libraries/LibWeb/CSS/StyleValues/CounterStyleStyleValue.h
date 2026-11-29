@@ -13,12 +13,6 @@ namespace Web::CSS {
 
 class CounterStyleStyleValue : public StyleValueWithDefaultOperators<CounterStyleStyleValue> {
 public:
-    static ValueComparingNonnullRefPtr<CounterStyleStyleValue const> create(Utf16FlyString const& name)
-    {
-        // The Rust allocation takes ownership of one leaked reference to the name.
-        return adopt_ref(*new (nothrow) CounterStyleStyleValue(StyleValueFFI::rust_style_value_create_counter_style(name.to_raw_leaked())));
-    }
-
     virtual ~CounterStyleStyleValue() override = default;
 
 private:

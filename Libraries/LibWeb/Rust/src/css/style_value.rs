@@ -993,13 +993,6 @@ pub struct FfiRequestUrlModifier {
     string_value: usize,
 }
 
-#[repr(C)]
-pub struct FfiCounterDefinition {
-    name: usize,
-    is_reversed: bool,
-    value: RetainedStyleValueData,
-}
-
 impl RetainedRequestUrlModifier {
     pub(crate) fn from_enum(modifier_type: u8, enum_value: u8) -> Self {
         Self {
@@ -1106,22 +1099,6 @@ impl RetainedCounterDefinition {
 pub struct RetainedCounterDefinitionList {
     pointer: *mut RetainedCounterDefinition,
     length: usize,
-}
-
-impl RetainedCounterDefinitionList {
-    unsafe fn from_raw(elements: *const FfiCounterDefinition, length: usize) -> Self {
-        let elements = (0..length)
-            .map(|i| {
-                let element = unsafe { &*elements.add(i) };
-                RetainedCounterDefinition {
-                    name: unsafe { CssString::from_leaked_raw(element.name) },
-                    is_reversed: element.is_reversed,
-                    value: unsafe { std::ptr::read(&raw const element.value) },
-                }
-            })
-            .collect();
-        Self::from_vec(elements)
-    }
 }
 
 retained_list!(RetainedCounterDefinitionList, RetainedCounterDefinition);
@@ -4108,11 +4085,6 @@ pub extern "C" fn rust_style_value_create_number(value: f64) -> *const StyleValu
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_integer(value: i32) -> *const StyleValueData {
-    StyleValueArc::into_raw(shared_style_value(StyleValueData::Integer { value }))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_style_value_create_angle(value: f64, unit: u8) -> *const StyleValueData {
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Angle { value, unit }))
 }
@@ -4307,32 +4279,6 @@ pub unsafe extern "C" fn rust_style_value_create_unresolved_from_source(
         unsafe { RetainedStyleValueData::from_retained_optional_pointer(parsed_value) },
     );
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Unresolved(payload)))
-}
-
-/// Takes ownership of the definitions' retained strings and values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_counter_definitions(
-    definitions: *const FfiCounterDefinition,
-    length: usize,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::CounterDefinitions(
-        StyleValueBox::new(CounterDefinitionsPayload {
-            counter_definitions: unsafe { RetainedCounterDefinitionList::from_raw(definitions, length) },
-        }),
-    )))
-}
-
-/// A counter style reference by name. Takes ownership of one leaked reference to the name.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_counter_style(name: usize) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::CounterStyle(StyleValueBox::new(
-        CounterStylePayload {
-            is_symbols: false,
-            name: unsafe { CssString::from_leaked_raw(name) },
-            symbols_type: 0,
-            symbols: CssStringList::from_strings(Vec::new()),
-        },
-    ))))
 }
 
 /// Takes ownership of one strong reference to each non-null value and one leaked reference to

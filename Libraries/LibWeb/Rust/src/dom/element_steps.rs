@@ -113,6 +113,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLHeadingElement, html::HEADING),
     (NodeClassId::HTMLImageElement, ElementSteps::NONE),
     (NodeClassId::HTMLInputElement, ElementSteps::NONE),
+    (NodeClassId::HTMLLIElement, html::LI),
     (
         NodeClassId::HTMLLegendElement,
         ElementSteps::box_kind(ElementBoxKind::Legend),
