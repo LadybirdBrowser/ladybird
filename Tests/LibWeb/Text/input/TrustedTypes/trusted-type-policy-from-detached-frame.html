@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherCreatePolicy = iframe.contentWindow.TrustedTypePolicyFactory.prototype.createPolicy;
+        const otherPolicyPrototype = iframe.contentWindow.TrustedTypePolicy.prototype;
+        iframe.remove();
+
+        const policy = otherCreatePolicy.call(trustedTypes, "policy", {
+            createHTML: input => input,
+            createScript: input => input,
+            createScriptURL: input => input,
+        });
+        println(`policy from this realm: ${policy instanceof TrustedTypePolicy}`);
+
+        const html = otherPolicyPrototype.createHTML.call(policy, "<b>");
+        println(`TrustedHTML from this realm: ${html instanceof TrustedHTML}, value: ${html}`);
+        const script = otherPolicyPrototype.createScript.call(policy, "1");
+        println(`TrustedScript from this realm: ${script instanceof TrustedScript}, value: ${script}`);
+        const scriptURL = otherPolicyPrototype.createScriptURL.call(policy, "https://example.com/");
+        println(`TrustedScriptURL from this realm: ${scriptURL instanceof TrustedScriptURL}, value: ${scriptURL}`);
+        println(`isHTML: ${trustedTypes.isHTML(html)}`);
+    });
+</script>
