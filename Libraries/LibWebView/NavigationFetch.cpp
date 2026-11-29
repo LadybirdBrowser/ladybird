@@ -135,6 +135,12 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
 
 RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
 {
+    // FIXME: Evaluate the PAC file to find the proxy for the request.
+    if (m_uses_proxy_autoconfig) {
+        on_complete(false, {}, "PAC proxy configurations are not supported"sv, {});
+        return nullptr;
+    }
+
     Optional<NavigationRequestSites> sites;
     if (auto const& key = request.network_isolation_key(); key.has_value())
         sites = NavigationRequestSites { .top_level_site = key->top_level_site, .frame_site = key->frame_site };

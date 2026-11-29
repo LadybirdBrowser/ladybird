@@ -27,6 +27,7 @@
 #include <LibDevTools/DevToolsServer.h>
 #include <LibDevTools/FirefoxClient.h>
 #include <LibDevTools/StorageHelpers.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cache/CacheMode.h>
@@ -147,6 +148,11 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     virtual void languages_changed() override
     {
         Application::the().languages_changed({});
+    }
+
+    virtual void global_privacy_control_changed() override
+    {
+        Application::the().global_privacy_control_changed({});
     }
 
     virtual void dns_settings_changed() override
@@ -1235,6 +1241,7 @@ ErrorOr<void> Application::reload_site_compatibility_data()
 {
     auto data = TRY(load_site_compatibility_data());
     m_site_compatibility_data = move(data);
+    Web::set_site_compatibility_data(MUST(Web::SiteCompatibilityData::from_json(m_site_compatibility_data)));
 
     WebContentClient::for_each_client([&](auto& client) {
         client.async_set_site_compatibility_data(m_site_compatibility_data);
@@ -2992,6 +2999,7 @@ void Application::initialize_page_options()
     m_user_agent_string = MUST(String::from_utf8(m_web_content_options.user_agent_preset.has_value()
             ? *WebView::user_agents.get(*m_web_content_options.user_agent_preset)
             : Web::default_user_agent));
+    update_ui_process_loader_config();
     m_scripting_enabled = m_browser_options.disable_scripting == DisableScripting::No;
     m_blocks_pop_ups = m_browser_options.allow_popups == AllowPopups::No;
     update_website_color_scheme();
@@ -3042,6 +3050,7 @@ void Application::platform_motion_preference_changed()
 void Application::set_user_agent_string(String user_agent)
 {
     m_user_agent_string = move(user_agent);
+    update_ui_process_loader_config();
 
     // Workers take no debug requests; the worker process manager hands the new value to every live worker.
     WorkerAgentManager::the().update_user_agent(m_user_agent_string);
@@ -3237,6 +3246,21 @@ void Application::update_permission_defaults()
 void Application::languages_changed(Badge<ApplicationSettingsObserver>)
 {
     WorkerAgentManager::the().update_preferred_languages(m_settings->languages());
+    update_ui_process_loader_config();
+}
+
+void Application::global_privacy_control_changed(Badge<ApplicationSettingsObserver>)
+{
+    update_ui_process_loader_config();
+}
+
+void Application::update_ui_process_loader_config()
+{
+    Web::update_loader_config([&](auto& config) {
+        config.user_agent = m_user_agent_string;
+        config.preferred_languages = m_settings->languages();
+        config.enable_global_privacy_control = m_settings->global_privacy_control() == GlobalPrivacyControl::Yes;
+    });
 }
 
 String Application::user_agent_string() const

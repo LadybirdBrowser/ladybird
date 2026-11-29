@@ -54,6 +54,8 @@ public:
 
     void set_disk_cache_enabled_for_testing() { m_disk_cache_enabled_for_testing = true; }
 
+    void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
+
     // The client of the request it loaded last over the network.
     RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
 
@@ -72,6 +74,7 @@ private:
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
     RefPtr<NavigationRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
+    bool m_uses_proxy_autoconfig { false };
 };
 
 // The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing
