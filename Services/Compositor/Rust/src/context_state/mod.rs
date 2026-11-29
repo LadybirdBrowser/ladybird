@@ -468,20 +468,6 @@ impl ContextState {
     pub fn display_list(&self) -> Option<Rc<DisplayList>> {
         self.scene.display_list().clone()
     }
-    /// The handles of the video sinks that the display list draws.
-    pub fn video_sink_handles_drawn(&self) -> Vec<u64> {
-        match self.scene.display_list() {
-            Some(display_list) => display_list.storage().summary().video_sink_handles.clone(),
-            None => Vec::new(),
-        }
-    }
-    /// The ids of the fonts that the display list draws.
-    pub fn font_ids_drawn(&self) -> Vec<u64> {
-        match self.scene.display_list() {
-            Some(display_list) => display_list.storage().summary().font_ids.clone(),
-            None => Vec::new(),
-        }
-    }
     /// The ids of the image frames that the display list and the filters of the visual context tree draw.
     pub fn image_frame_ids_drawn(&self) -> Vec<u64> {
         let mut image_frame_ids = match self.scene.display_list() {
@@ -526,13 +512,6 @@ impl ContextState {
             })
             .map(|(effect_index, _)| layer_filter_cache_key(tree, EffectNodeIndex(effect_index as u32)))
             .collect()
-    }
-    /// The ids of the SVG images that the display list draws.
-    pub fn vector_image_ids_drawn(&self) -> Vec<u64> {
-        match self.scene.display_list() {
-            Some(display_list) => display_list.storage().summary().vector_image_ids.clone(),
-            None => Vec::new(),
-        }
     }
     pub fn context_id(&self) -> CompositorContextId {
         self.context_id
