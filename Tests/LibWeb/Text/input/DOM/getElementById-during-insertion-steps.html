@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<svg><use href="#x"></use></svg>
+<div id="container"></div>
+<div id="x"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A second element with ID x makes the next lookup find the first of them in tree order.
+        const other = document.createElement("div");
+        other.id = "x";
+        document.body.append(other);
+
+        // The g with an ID tells the use element to look up #x while its insertion steps run, when the later g with
+        // ID x is already in the tree.
+        container.innerHTML = '<svg><g id="y"></g><g id="x"></g></svg>';
+        println(`first #x is the new g: ${document.getElementById("x") === container.querySelector("#x")}`);
+    });
+</script>
