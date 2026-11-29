@@ -1,0 +1,64 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 158 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 140 0+0+8] children: not-inline
+      BlockContainer <div> at [8,8] [0+0+0 100 0+0+684] [0+0+0 10 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 8, rect: [8,8 80x10] baseline: 8
+            "aaaa ccc"
+        TextNode <#text> (not painted)
+        InlineNode <span> at [88,8] [0+0+0 20 10+0+-10] [0+0+0 10 0+0+0]
+          frag 0 from TextNode start: 0, length: 2, rect: [88,8 20x10] baseline: 8
+              "dd"
+          TextNode <#text> (not painted)
+      BlockContainer <div> at [8,28] [0+0+0 100 0+0+684] [0+0+0 10 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 8, rect: [8,28 80x10] baseline: 8
+            "aaaa ccc"
+        TextNode <#text> (not painted)
+        InlineNode <span> at [88,28] [0+0+0 20 0+10+-10] [0+0+0 10 0+0+0]
+          frag 0 from TextNode start: 0, length: 2, rect: [88,28 20x10] baseline: 8
+              "dd"
+          TextNode <#text> (not painted)
+      BlockContainer <div> at [8,48] [0+0+0 100 0+0+684] [0+0+0 10 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 8, rect: [8,48 80x10] baseline: 8
+            "aaaa ccc"
+        TextNode <#text> (not painted)
+        InlineNode <span> at [88,48] [0+0+0 20 10+0+-20] [0+0+0 10 0+0+0]
+          frag 0 from TextNode start: 0, length: 2, rect: [88,48 20x10] baseline: 8
+              "dd"
+          TextNode <#text> (not painted)
+      BlockContainer <div> at [8,68] [0+0+0 100 0+0+684] [0+0+0 20 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 4, rect: [8,68 40x10] baseline: 8
+            "aaaa"
+        frag 1 from TextNode start: 5, length: 3, rect: [8,78 30x10] baseline: 8
+            "ccc"
+        TextNode <#text> (not painted)
+        InlineNode <span> at [38,78] [0+0+0 20 20+0+-10] [0+0+0 10 0+0+0]
+          frag 0 from TextNode start: 0, length: 2, rect: [38,78 20x10] baseline: 8
+              "dd"
+          TextNode <#text> (not painted)
+      BlockContainer <div> at [8,98] [0+0+0 100 0+0+684] [0+0+0 10 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 8, rect: [8,98 80x10] baseline: 8
+            "aaaa ccc"
+        TextNode <#text> (not painted)
+        InlineNode <span> at [88,98] [0+0+0 30 0+0+-10] [0+0+0 10 0+0+0]
+          InlineNode <span> at [88,98] [0+0+0 20 10+0+0] [0+0+0 10 0+0+0]
+            frag 0 from TextNode start: 0, length: 2, rect: [88,98 20x10] baseline: 8
+                "dd"
+            TextNode <#text> (not painted)
+      BlockContainer <div> at [8,118] [0+0+0 100 0+0+684] [0+0+0 10 0+0+10] children: inline
+        frag 0 from TextNode start: 0, length: 5, rect: [8,118 50x10] baseline: 8
+            "aaaa "
+        TextNode <#text> (not painted)
+        InlineNode <span> at [58,118] [0+0+0 50 10+0+-10] [0+0+0 10 0+0+0]
+          frag 0 from TextNode start: 0, length: 5, rect: [58,118 50x10] baseline: 8
+              "ccccc"
+          TextNode <#text> (not painted)
+      BlockContainer <div> at [8,138] [0+0+0 784 0+0+0] [0+0+0 10 0+0+10] children: inline
+        frag 0 from BlockContainer start: 0, length: 0, rect: [8,138 120x10] baseline: 8
+        BlockContainer <span> at [8,138] inline-block [0+0+0 120 0+0+0] [0+0+0 10 0+0+0] [BFC] children: inline
+          InlineNode <span> at [8,138] [-10+0+10 120 10+0+-10] [0+0+0 10 0+0+0]
+            frag 0 from TextNode start: 0, length: 12, rect: [8,138 120x10] baseline: 8
+                "aaaa bbbb cc"
+            TextNode <#text> (not painted)
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x158] (z-index: auto)
