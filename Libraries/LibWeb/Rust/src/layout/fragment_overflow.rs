@@ -518,30 +518,13 @@ pub(crate) fn scrollable_overflow_of<'link>(
         if !child_is_absolutely_positioned {
             child_border_box = clip_in_flow(child_border_box);
         }
-        // INTEROP: Chrome and Firefox retain reachable overflow in each axis independently, even when
-        //          the border box lies wholly in the other axis's unreachable region.
-        let wholly_in_unreachable_horizontal_axis = if overflow_directions.horizontal_axis_is_positive {
-            child_border_box.right() < own.padding_box.x
-        } else {
-            child_border_box.x > own.padding_box.right()
-        };
-        let wholly_in_unreachable_vertical_axis = if overflow_directions.vertical_axis_is_positive {
-            child_border_box.bottom() < own.padding_box.y
-        } else {
-            child_border_box.y > own.padding_box.bottom()
-        };
-        if wholly_in_unreachable_horizontal_axis && wholly_in_unreachable_vertical_axis {
-            continue;
-        }
-
+        // NB: A border box wholly in the unreachable scrollable overflow region of an axis only extends that region,
+        //     which is clipped away below, so it needs no filter here. The scrollable overflow of its contents still
+        //     counts wherever it reaches.
         // Border boxes with zero area do not affect the scrollable overflow area.
         if !child_border_box.is_empty() {
-            if !wholly_in_unreachable_horizontal_axis {
-                scrollable_overflow_rect.unite_horizontally(child_border_box);
-            }
-            if !wholly_in_unreachable_vertical_axis {
-                scrollable_overflow_rect.unite_vertically(child_border_box);
-            }
+            scrollable_overflow_rect.unite_horizontally(child_border_box);
+            scrollable_overflow_rect.unite_vertically(child_border_box);
         }
 
         // - The scrollable overflow areas of all of the above boxes (including zero-area boxes and accounting for
@@ -568,10 +551,10 @@ pub(crate) fn scrollable_overflow_of<'link>(
                 child_scrollable_overflow = clip_in_flow(child_scrollable_overflow);
             }
             if !child_scrollable_overflow.is_empty() {
-                if child_overflow_x == overflow::VISIBLE && !wholly_in_unreachable_horizontal_axis {
+                if child_overflow_x == overflow::VISIBLE {
                     scrollable_overflow_rect.unite_horizontally(child_scrollable_overflow);
                 }
-                if child_overflow_y == overflow::VISIBLE && !wholly_in_unreachable_vertical_axis {
+                if child_overflow_y == overflow::VISIBLE {
                     scrollable_overflow_rect.unite_vertically(child_scrollable_overflow);
                 }
             }

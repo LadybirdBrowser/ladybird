@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+.scroller {
+    position: relative;
+    overflow: hidden;
+    width: 200px;
+    height: 200px;
+}
+
+.pane {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 300px;
+    height: 300px;
+}
+
+.rtl {
+    direction: rtl;
+}
+
+.rtl .pane,
+.rtl .content {
+    left: auto;
+    right: 0;
+}
+</style>
+<div class="scroller" id="translated-before-origin-in-both-axes">
+    <div class="pane" style="transform: translate3d(-10px, -20px, 0)"><div class="content"></div></div>
+</div>
+<div class="scroller" id="translated-before-origin-horizontally">
+    <div class="pane" style="transform: translate(-10px, 50px)"><div class="content"></div></div>
+</div>
+<div class="scroller" id="offset-before-origin">
+    <div class="pane" style="top: -50px; left: -50px; width: 10px; height: 10px"><div class="content"></div></div>
+</div>
+<div class="scroller" id="before-origin-with-content-before-origin">
+    <div class="pane" style="top: -400px; left: -400px; width: 10px; height: 10px"><div class="content"></div></div>
+</div>
+<div class="scroller rtl" id="right-to-left-translated-before-origin">
+    <div class="pane" style="transform: translate(10px, -20px)"><div class="content"></div></div>
+</div>
+<script>
+test(() => {
+    for (const scroller of document.querySelectorAll(".scroller"))
+        println(`${scroller.id}: ${scroller.scrollWidth}x${scroller.scrollHeight}`);
+});
+</script>
