@@ -625,6 +625,27 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
     EXPECT_EQ(outcome->responses.size(), 1u);
 }
 
+TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_params)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsNonFetchScheme"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = fetch_navigation_params(traversable, "mailto:someone@a.test"sv, clients, results, Web::HTML::SandboxingFlagSet::SandboxedNavigation);
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NonFetchSchemeNavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT_EQ(params->url.serialize(), "mailto:someone@a.test"sv);
+    EXPECT_EQ(params->navigable_id, traversable.id());
+    EXPECT(params->target_snapshot_sandboxing_flags == Web::HTML::SandboxingFlagSet::SandboxedNavigation);
+    EXPECT(clients.sites.is_empty());
+}
+
 TEST_CASE(a_child_navigation_under_an_opaque_top_level_origin_has_no_network_partition_key)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchOpaqueTopLevel"sv };
