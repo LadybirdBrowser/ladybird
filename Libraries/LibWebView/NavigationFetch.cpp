@@ -88,6 +88,16 @@ NonnullRefPtr<NavigationNetworkLoader> NavigationNetworkLoader::create(ClientPro
     return adopt_ref(*new NavigationNetworkLoader(move(client_provider), content_blocking, may_read_local_file));
 }
 
+NonnullRefPtr<Web::LoaderConfigSnapshot const> NavigationNetworkLoader::loader_config() const
+{
+    auto snapshot = Web::current_loader_config();
+    if (!m_site_compatibility_data_for_testing)
+        return snapshot;
+    auto config = snapshot->config;
+    config.site_compatibility = *m_site_compatibility_data_for_testing;
+    return make_ref_counted<Web::LoaderConfigSnapshot>(move(config));
+}
+
 NavigationNetworkLoader::NavigationNetworkLoader(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
     : m_client_provider(move(client_provider))
     , m_content_blocking(content_blocking)
@@ -261,7 +271,7 @@ private:
     WeakPtr<NavigationFetch> m_fetch;
 };
 
-NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<Web::Fetch::Engine::NetworkLoader> network_loader, Callbacks callbacks)
+NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<NavigationNetworkLoader> network_loader, Callbacks callbacks)
 {
     (void)request->ensure_network_observation();
 
@@ -309,7 +319,7 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
     //    response consume body is processResponseConsumeBody, process response end-of-body is processResponseEndOfBody,
     //    task destination is taskDestination, and cross-origin isolated capability is crossOriginIsolatedCapability.
     // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
-    auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), Web::current_loader_config());
+    auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), network_loader->loader_config());
     fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
     // NB: The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
     fetch_params->set_has_response_body_transfer_lease(true);
