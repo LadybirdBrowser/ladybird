@@ -200,7 +200,8 @@ mod tests {
     use super::*;
     use crate::display_list::builder::{DisplayListBuilder, PendingInlineClip, RecordedDisplayList};
     use crate::display_list::commands::{ClipNodeIndex, ContextRef, EffectNodeIndex, FillRect, SpatialNodeIndex};
-    use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatRect, IntRect};
+    use crate::display_list::test_fixtures::{fill, scroll_bar};
+    use libgfx_rust::{Color, FloatRect, IntRect};
 
     fn context(spatial: u32) -> ContextRef {
         ContextRef {
@@ -211,12 +212,7 @@ mod tests {
     }
 
     fn fill_rect(y: i32) -> FillRect {
-        FillRect {
-            rect: IntRect::new(0, y, 10, 10),
-            color: Color::default(),
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            background_color_animation_effect: EffectNodeIndex::NONE,
-        }
+        fill(IntRect::new(0, y, 10, 10), Color::default())
     }
 
     // A tape of one chunk for each of `rows`, each a rect at that row in one context and one in another.
@@ -269,18 +265,7 @@ mod tests {
         builder.append(&fill_rect(0), &[], context(1));
         let paint_scrollbar_offset = builder.byte_size() as u32;
         builder.append(
-            &PaintScrollBar {
-                scroll_node_index: SpatialNodeIndex(5),
-                gutter_rect: IntRect::new(90, 0, 10, 100),
-                thumb_rect: IntRect::new(90, 0, 10, 20),
-                track_rect: IntRect::new(90, 0, 10, 100),
-                expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
-                scroll_size: 0.5,
-                thumb_color: Color::default(),
-                thumb_outline_color: Color::default(),
-                track_color: Color::default(),
-                vertical: true,
-            },
+            &scroll_bar(SpatialNodeIndex(5), IntRect::new(90, 0, 10, 100)),
             &[],
             context(1),
         );

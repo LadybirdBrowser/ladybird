@@ -443,19 +443,6 @@ mod tests {
     }
 
     #[test]
-    fn no_data_takes_no_room() {
-        let command = commands::Uniform1fv {
-            location: 9,
-            count: 0,
-            value: DataSpan { offset: 16, size: 0 },
-        };
-        let bytes = record(CommandType::Uniform1fv, command.as_bytes(), InlineData::Bytes(&[]));
-        assert_eq!(bytes.len(), 32);
-        assert_eq!(bytes[..8], header(CommandType::Uniform1fv as u16, 24));
-        assert_eq!(bytes[24..], [0; 8]);
-    }
-
-    #[test]
     fn a_string_is_followed_by_a_nul() {
         let name = InlineData::NulTerminated(b"position");
         assert_eq!(name.len(), 9);
@@ -472,27 +459,6 @@ mod tests {
         let bytes = record(CommandType::RequestExtensionANGLE, command.as_bytes(), empty_name);
         assert_eq!(bytes.len(), 32);
         assert_eq!(bytes[24..], [0; 8]);
-    }
-
-    #[test]
-    fn records_are_appended_one_after_the_other() {
-        let mut commands = Vec::new();
-        let enable = commands::Enable { cap: 1 };
-        let viewport = commands::Viewport {
-            x: 1,
-            y: 2,
-            width: 3,
-            height: 4,
-        };
-        Record::new(CommandType::Enable, enable.as_bytes(), InlineData::NONE)
-            .unwrap()
-            .append_to(&mut commands);
-        Record::new(CommandType::Viewport, viewport.as_bytes(), InlineData::NONE)
-            .unwrap()
-            .append_to(&mut commands);
-        assert_eq!(commands.len(), 16 + 32);
-        assert_eq!(commands[..8], header(CommandType::Enable as u16, 8));
-        assert_eq!(commands[16..24], header(CommandType::Viewport as u16, 24));
     }
 
     #[test]
@@ -520,6 +486,21 @@ mod tests {
         assert_eq!(request_bytes[8..20], *request.as_bytes());
         assert_eq!(request_bytes[24..30], *b"color\0");
         assert_eq!(request_bytes[30..], [0; 10]);
+
+        let (call_type, payload) = decode_sync_request(&request_bytes).unwrap();
+        assert_eq!(call_type, SyncCallType::GetAttribLocation);
+        assert_eq!(sync_calls::GetAttribLocationRequest::read_from(payload), Some(request));
+        assert_eq!(resolve_data_span(payload, request.name), b"color\0");
+
+        request_bytes.push(0);
+        assert_eq!(
+            decode_sync_request(&request_bytes),
+            Err("Truncated WebGL sync call payload")
+        );
+        assert_eq!(
+            decode_sync_request(&header(u16::MAX, 0)),
+            Err("Invalid WebGL sync call type")
+        );
     }
 
     #[test]
@@ -598,6 +579,9 @@ mod tests {
         Record::new(CommandType::Uniform1fv, uniform.as_bytes(), InlineData::Bytes(&data))
             .unwrap()
             .append_to(&mut commands);
+        assert_eq!(commands.len(), 16 + 32);
+        assert_eq!(commands[..8], header(CommandType::Enable as u16, 8));
+        assert_eq!(commands[16..24], header(CommandType::Uniform1fv as u16, 24));
 
         let read: Vec<_> = records(&commands).collect::<Result<_, _>>().unwrap();
         assert_eq!(read.len(), 2);
@@ -637,31 +621,6 @@ mod tests {
         bytes[16] = 2;
         assert_eq!(commands::BufferData::read_from(&bytes), None);
         assert_eq!(commands::BufferData::read_from(&bytes[..31]), None);
-    }
-
-    #[test]
-    fn a_request_is_read_as_it_is_written() {
-        let name = InlineData::NulTerminated(b"color");
-        let request = sync_calls::GetAttribLocationRequest {
-            program: 3,
-            name: DataSpan::following::<sync_calls::GetAttribLocationRequest>(name),
-        };
-        let mut request_bytes = Vec::new();
-        assert!(encode_sync_request(&mut request_bytes, &request, name));
-        let (call_type, payload) = decode_sync_request(&request_bytes).unwrap();
-        assert_eq!(call_type, SyncCallType::GetAttribLocation);
-        assert_eq!(sync_calls::GetAttribLocationRequest::read_from(payload), Some(request));
-        assert_eq!(resolve_data_span(payload, request.name), b"color\0");
-
-        request_bytes.push(0);
-        assert_eq!(
-            decode_sync_request(&request_bytes),
-            Err("Truncated WebGL sync call payload")
-        );
-        assert_eq!(
-            decode_sync_request(&header(u16::MAX, 0)),
-            Err("Invalid WebGL sync call type")
-        );
     }
 
     #[test]

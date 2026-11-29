@@ -784,14 +784,10 @@ mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
     use crate::display_list::storage::write_run_with_zeroed_padding;
+    use crate::display_list::test_fixtures::{caret, fill, scroll_bar};
 
     fn fill_rect() -> FillRect {
-        FillRect {
-            rect: IntRect::new(0, 0, 10, 10),
-            color: Color::default(),
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            background_color_animation_effect: EffectNodeIndex::NONE,
-        }
+        fill(IntRect::new(0, 0, 10, 10), Color::default())
     }
 
     fn run_table_bytes(runs: &[DisplayListCommandRun]) -> Vec<u8> {
@@ -907,24 +903,8 @@ mod tests {
 
     #[test]
     fn a_caret_or_scroll_bar_is_refused_inside_another_record() {
-        let caret = PaintCaret {
-            rect: IntRect::new(0, 0, 1, 10),
-            color: Color::default(),
-            blink_cycle_start_time_ns: 0,
-            should_blink: true,
-        };
-        let scroll_bar = PaintScrollBar {
-            scroll_node_index: SpatialNodeIndex(1),
-            gutter_rect: IntRect::new(90, 0, 10, 100),
-            thumb_rect: IntRect::new(90, 0, 10, 20),
-            track_rect: IntRect::new(90, 0, 10, 100),
-            expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
-            scroll_size: 0.5,
-            thumb_color: Color::default(),
-            thumb_outline_color: Color::default(),
-            track_color: Color::default(),
-            vertical: true,
-        };
+        let caret = caret(IntRect::new(0, 0, 1, 10));
+        let scroll_bar = scroll_bar(SpatialNodeIndex(1), IntRect::new(90, 0, 10, 100));
         let validate = |builder: DisplayListBuilder| {
             let recorded = builder.finish();
             validate_tape(&recorded.bytes, &run_table_bytes(&recorded.command_runs))

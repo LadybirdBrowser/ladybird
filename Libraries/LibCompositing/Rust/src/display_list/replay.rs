@@ -1841,10 +1841,13 @@ mod tests {
     use crate::display_list::commands::ContextRef;
     use crate::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX;
     use crate::display_list::storage::ListPosition;
+    use crate::display_list::test_fixtures::fill;
     use crate::node_slot_id::NodeSlotId;
+    use crate::visual_context::test_nodes;
+    use crate::visual_context::test_nodes::effects;
     use crate::visual_context::{
-        BackdropFilterData, BackfaceVisibilityData, ClipData, ClipMode, EffectsData, MaskData, MaskLayerOrigin,
-        SpatialData, TransformData, TransformDataRole,
+        BackdropFilterData, BackfaceVisibilityData, ClipMode, EffectsData, MaskData, MaskLayerOrigin, SpatialData,
+        TransformData,
     };
     use ak::math;
     use libgfx_rust::{
@@ -1854,16 +1857,7 @@ mod tests {
 
     #[test]
     fn a_child_stored_below_its_parent_gets_the_same_palette_entry() {
-        let root = TransformData {
-            matrix: FloatMatrix4x4::identity(),
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        };
+        let root = test_nodes::transform(FloatMatrix4x4::identity());
         let translated = |x: f32, y: f32| {
             SpatialData::Transform(TransformData {
                 matrix: translation_matrix(x, y, 0.0),
@@ -2062,39 +2056,42 @@ mod tests {
 
     fn transform(matrix: FloatMatrix4x4, sorting_context_root_index: Option<SpatialNodeIndex>) -> SpatialData {
         SpatialData::Transform(TransformData {
-            matrix,
-            origin: FloatPoint::default(),
             sorting_context_root_index,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
+            ..test_nodes::transform(matrix)
         })
     }
 
     fn identity_tree() -> VisualContextTree {
-        let SpatialData::Transform(root) = transform(FloatMatrix4x4::identity(), None) else {
-            unreachable!()
-        };
-        VisualContextTree::create(root)
+        VisualContextTree::create(test_nodes::transform(FloatMatrix4x4::identity()))
     }
 
     fn clip(rect: FloatRect) -> ClipNodeData {
-        ClipNodeData::Rect(ClipData {
-            rect,
-            corner_radii: CornerRadii::default(),
-            mode: ClipMode::Intersect,
+        test_nodes::clip(rect, ClipMode::Intersect)
+    }
+
+    fn blurring(radius: f32) -> EffectNodeData {
+        EffectNodeData::Effects(EffectsData {
+            isolation: false,
+            opacity: 1.0,
+            blend_mode: CompositingAndBlendingOperator::Normal,
+            filter: Some(std::sync::Arc::new(
+                libgfx_rust::filter::Filter::blur(radius, radius, None).serialize(),
+            )),
+            backdrop_filter: None,
         })
     }
 
-    fn effects(opacity: f32) -> EffectNodeData {
+    fn with_backdrop_filter(filter: Vec<u8>) -> EffectNodeData {
         EffectNodeData::Effects(EffectsData {
             isolation: false,
-            opacity,
+            opacity: 1.0,
             blend_mode: CompositingAndBlendingOperator::Normal,
             filter: None,
-            backdrop_filter: None,
+            backdrop_filter: Some(BackdropFilterData {
+                filter: std::sync::Arc::new(filter),
+                region: visible_bounds(),
+                corner_radii: CornerRadii::default(),
+            }),
         })
     }
 
@@ -2127,6 +2124,14 @@ mod tests {
             context: ContextRef { spatial, ..context },
             ink_bounds,
             has_compositor_metadata: false,
+        }
+    }
+
+    fn context_of(clip: ClipNodeIndex, effect: EffectNodeIndex) -> ContextRef {
+        ContextRef {
+            clip,
+            effect,
+            ..ContextRef::default()
         }
     }
 
@@ -2174,7 +2179,7 @@ mod tests {
     // Lays the runs over a record each, as a recorded list holds no run without a record.
     fn list_of_runs(runs: &[DisplayListCommandRun]) -> std::sync::Arc<DisplayListStorage> {
         let mut builder = crate::display_list::builder::DisplayListBuilder::new();
-        builder.append(&fill_rect_command(visible_bounds()), &[], ContextRef::default());
+        builder.append(&fill(visible_bounds(), Color::default()), &[], ContextRef::default());
         let record = builder.bytes();
         let runs: Vec<DisplayListCommandRun> = runs
             .iter()
@@ -2231,14 +2236,8 @@ mod tests {
         let rect = FloatRect::new(0.0, 0.0, 100.0, 100.0);
         let clip = root_clip(&mut tree, rect);
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        let clipped = ContextRef {
-            clip,
-            ..ContextRef::default()
-        };
-        let in_layer = ContextRef {
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let clipped = context_of(clip, EffectNodeIndex::NONE);
+        let in_layer = context_of(ClipNodeIndex::NONE, layer);
         let mut runs =
             [clipped, in_layer, clipped].map(|context| run(VISUAL_VIEWPORT_NODE_INDEX, context, visible_bounds()));
         let span = |begin, end| ListSpan {
@@ -2272,14 +2271,8 @@ mod tests {
         let rect = FloatRect::new(0.0, 0.0, 100.0, 100.0);
         let clip = root_clip(&mut tree, rect);
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        let clipped = ContextRef {
-            clip,
-            ..ContextRef::default()
-        };
-        let in_layer = ContextRef {
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let clipped = context_of(clip, EffectNodeIndex::NONE);
+        let in_layer = context_of(ClipNodeIndex::NONE, layer);
         let mut runs = [clipped, in_layer, in_layer, clipped]
             .map(|context| run(VISUAL_VIEWPORT_NODE_INDEX, context, visible_bounds()));
         for (index, run) in runs.iter_mut().enumerate() {
@@ -2389,10 +2382,7 @@ mod tests {
         let mut runs = [root, layer].map(|effect| {
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    effect,
-                    ..ContextRef::default()
-                },
+                context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
             )
         });
@@ -2425,10 +2415,7 @@ mod tests {
         let runs = [root, nested].map(|effect| {
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    effect,
-                    ..ContextRef::default()
-                },
+                context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
             )
         });
@@ -2461,12 +2448,7 @@ mod tests {
         let clip_rect = FloatRect::new(1.0, 2.0, 3.0, 4.0);
         let mut builder = crate::display_list::builder::DisplayListBuilder::new();
         builder.append_with_inline_clips(
-            &crate::display_list::commands::FillRect {
-                rect: IntRect::new(0, 0, 10, 10),
-                color: Color::default(),
-                compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                background_color_animation_effect: EffectNodeIndex::NONE,
-            },
+            &fill(visible_bounds(), Color::default()),
             &[],
             ContextRef::default(),
             &[
@@ -2498,18 +2480,9 @@ mod tests {
         );
     }
 
-    fn fill_rect_command(rect: IntRect) -> crate::display_list::commands::FillRect {
-        crate::display_list::commands::FillRect {
-            rect,
-            color: Color::default(),
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            background_color_animation_effect: EffectNodeIndex::NONE,
-        }
-    }
-
     fn append_group_holding_a_fill(builder: &mut crate::display_list::builder::DisplayListBuilder, rect: IntRect) {
         let group = builder.begin_group::<DrawIsolatedGroup>(Vec::new());
-        builder.append(&fill_rect_command(rect), &[], ContextRef::default());
+        builder.append(&fill(rect, Color::default()), &[], ContextRef::default());
         let content = builder.group_content_span(&group);
         builder.finish_group(
             group,
@@ -2544,7 +2517,7 @@ mod tests {
     fn a_plain_record_outside_the_painter_clip_still_plays() {
         let clipped_away = IntRect::new(999, 0, 10, 10);
         let mut builder = crate::display_list::builder::DisplayListBuilder::new();
-        builder.append(&fill_rect_command(clipped_away), &[], ContextRef::default());
+        builder.append(&fill(clipped_away, Color::default()), &[], ContextRef::default());
         let mut painter = RecordingPainter::new();
         painter.fully_clipped_x = clipped_away.x;
         replay_test_records(builder.bytes(), &|_| None, &mut painter);
@@ -2556,12 +2529,7 @@ mod tests {
         let clip_space = SpatialNodeIndex(7);
         let mut builder = crate::display_list::builder::DisplayListBuilder::new();
         builder.append_with_inline_clips(
-            &crate::display_list::commands::FillRect {
-                rect: IntRect::new(0, 0, 10, 10),
-                color: Color::default(),
-                compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                background_color_animation_effect: EffectNodeIndex::NONE,
-            },
+            &fill(visible_bounds(), Color::default()),
             &[],
             ContextRef::default(),
             &[
@@ -2585,12 +2553,7 @@ mod tests {
     fn an_inline_clip_in_an_unknown_space_is_pushed_in_the_space_of_its_command() {
         let mut builder = crate::display_list::builder::DisplayListBuilder::new();
         builder.append_with_inline_clips(
-            &crate::display_list::commands::FillRect {
-                rect: IntRect::new(0, 0, 10, 10),
-                color: Color::default(),
-                compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                background_color_animation_effect: EffectNodeIndex::NONE,
-            },
+            &fill(visible_bounds(), Color::default()),
             &[],
             ContextRef::default(),
             &[
@@ -2615,17 +2578,9 @@ mod tests {
     fn runs_sharing_a_stack_prefix_push_it_once_and_re_enter_their_space_after_a_pop() {
         let mut tree = identity_tree();
         let clip_node = root_clip(&mut tree, FloatRect::new(1.0, 2.0, 3.0, 4.0));
-        let clip_context = ContextRef {
-            clip: clip_node,
-            effect: EffectNodeIndex::NONE,
-            ..ContextRef::default()
-        };
+        let clip_context = context_of(clip_node, EffectNodeIndex::NONE);
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, clip_node);
-        let layer_context = ContextRef {
-            clip: clip_node,
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let layer_context = context_of(clip_node, layer);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, clip_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, layer_context, visible_bounds()),
@@ -2655,22 +2610,14 @@ mod tests {
     fn a_run_under_an_empty_effective_clip_touches_nothing() {
         let mut tree = identity_tree();
         let empty_clip = root_clip(&mut tree, FloatRect::default());
-        let empty_context = ContextRef {
-            clip: empty_clip,
-            effect: EffectNodeIndex::NONE,
-            ..ContextRef::default()
-        };
+        let empty_context = context_of(empty_clip, EffectNodeIndex::NONE);
         let empty_mask = effect_under(
             &mut tree,
             mask(IntRect::default()),
             EffectNodeIndex::NONE,
             ClipNodeIndex::NONE,
         );
-        let empty_mask_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: empty_mask,
-            ..ContextRef::default()
-        };
+        let empty_mask_context = context_of(ClipNodeIndex::NONE, empty_mask);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, empty_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, empty_mask_context, visible_bounds()),
@@ -2687,11 +2634,7 @@ mod tests {
         let clip_node = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 50.0, 50.0));
         let off_screen_layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, clip_node);
         let layer = effect_under(&mut tree, effects(0.25), EffectNodeIndex::NONE, clip_node);
-        let context_in = |effect| ContextRef {
-            clip: clip_node,
-            effect,
-            ..ContextRef::default()
-        };
+        let context_in = |effect| context_of(clip_node, effect);
         let off_screen = IntRect::new(999, 0, 10, 10);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, context_in(off_screen_layer), off_screen),
@@ -2726,11 +2669,7 @@ mod tests {
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        let layer_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let layer_context = context_of(ClipNodeIndex::NONE, layer);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, layer_context, visible_bounds()),
             run(far_left, layer_context, visible_bounds()),
@@ -2746,25 +2685,8 @@ mod tests {
     fn a_layer_whose_blur_reaches_the_clip_is_not_culled_by_its_unblurred_content() {
         let mut tree = identity_tree();
         let clip_node = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 50.0, 50.0));
-        let blur = effect_under(
-            &mut tree,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: Some(std::sync::Arc::new(
-                    libgfx_rust::filter::Filter::blur(2.0, 2.0, None).serialize(),
-                )),
-                backdrop_filter: None,
-            }),
-            EffectNodeIndex::NONE,
-            clip_node,
-        );
-        let blur_context = ContextRef {
-            clip: clip_node,
-            effect: blur,
-            ..ContextRef::default()
-        };
+        let blur = effect_under(&mut tree, blurring(2.0), EffectNodeIndex::NONE, clip_node);
+        let blur_context = context_of(clip_node, blur);
         let runs = [run(
             VISUAL_VIEWPORT_NODE_INDEX,
             blur_context,
@@ -2789,11 +2711,7 @@ mod tests {
     }
 
     fn effect_context(effect: EffectNodeIndex) -> ContextRef {
-        ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect,
-            ..ContextRef::default()
-        }
+        context_of(ClipNodeIndex::NONE, effect)
     }
 
     fn inflated_by_margin(rect: FloatRect, margin: f32) -> FloatRect {
@@ -2809,20 +2727,7 @@ mod tests {
     fn a_layer_is_bounded_by_everything_drawn_into_it() {
         let mut tree = identity_tree();
         let outer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        let blur = effect_under(
-            &mut tree,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: Some(std::sync::Arc::new(
-                    libgfx_rust::filter::Filter::blur(1.0, 1.0, None).serialize(),
-                )),
-                backdrop_filter: None,
-            }),
-            outer,
-            ClipNodeIndex::NONE,
-        );
+        let blur = effect_under(&mut tree, blurring(1.0), outer, ClipNodeIndex::NONE);
         let runs = [
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
@@ -2920,11 +2825,7 @@ mod tests {
             EffectNodeIndex::NONE,
             ClipNodeIndex::NONE,
         );
-        let mask_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: mask_effect,
-            ..ContextRef::default()
-        };
+        let mask_context = context_of(ClipNodeIndex::NONE, mask_effect);
         let runs = [run(VISUAL_VIEWPORT_NODE_INDEX, mask_context, visible_bounds())];
         let mut painter = RecordingPainter::new();
         let base = painter.base_matrix;
@@ -2946,16 +2847,8 @@ mod tests {
         let mut tree = identity_tree();
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let overflow_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 100.0, 100.0));
-        let normal_context = ContextRef {
-            clip: overflow_clip,
-            effect: layer,
-            ..ContextRef::default()
-        };
-        let escaping_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let normal_context = context_of(overflow_clip, layer);
+        let escaping_context = context_of(ClipNodeIndex::NONE, layer);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, normal_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, escaping_context, visible_bounds()),
@@ -2994,16 +2887,8 @@ mod tests {
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let nested = effect_under(&mut tree, effects(0.25), layer, ClipNodeIndex::NONE);
-        let outer_context = ContextRef {
-            clip: outer_clip,
-            effect: layer,
-            ..ContextRef::default()
-        };
-        let nested_context = ContextRef {
-            clip: inner_clip,
-            effect: nested,
-            ..ContextRef::default()
-        };
+        let outer_context = context_of(outer_clip, layer);
+        let nested_context = context_of(inner_clip, nested);
         tree.effect_nodes[layer.0 as usize].local_clip = outer_clip;
         tree.effect_nodes[nested.0 as usize].local_clip = inner_clip;
         let runs = [
@@ -3038,16 +2923,8 @@ mod tests {
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let own_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 10.0, 10.0));
         let escaping_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 20.0, 20.0));
-        let own_context = ContextRef {
-            clip: own_clip,
-            effect: layer,
-            ..ContextRef::default()
-        };
-        let escaping_context = ContextRef {
-            clip: escaping_clip,
-            effect: layer,
-            ..ContextRef::default()
-        };
+        let own_context = context_of(own_clip, layer);
+        let escaping_context = context_of(escaping_clip, layer);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, own_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, escaping_context, visible_bounds()),
@@ -3090,17 +2967,8 @@ mod tests {
         let deep = tree.append_clip(clip(deep_rect), common, VISUAL_VIEWPORT_NODE_INDEX);
         let other = tree.append_clip(clip(other_rect), outer, VISUAL_VIEWPORT_NODE_INDEX);
         let effect = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, outer);
-        let runs = [deep, other, outer, common].map(|clip| {
-            run(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    clip,
-                    effect,
-                    ..ContextRef::default()
-                },
-                visible_bounds(),
-            )
-        });
+        let runs = [deep, other, outer, common]
+            .map(|clip| run(VISUAL_VIEWPORT_NODE_INDEX, context_of(clip, effect), visible_bounds()));
         let mut painter = RecordingPainter::new();
         replay(&tree, &runs, &mut painter);
         let events: Vec<_> = painter
@@ -3137,17 +3005,8 @@ mod tests {
         let rect = FloatRect::new(0.0, 0.0, 100.0, 100.0);
         let local_clip = root_clip(&mut tree, rect);
         let effect = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, local_clip);
-        let runs = [local_clip, ClipNodeIndex::NONE].map(|clip| {
-            run(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    clip,
-                    effect,
-                    ..ContextRef::default()
-                },
-                visible_bounds(),
-            )
-        });
+        let runs = [local_clip, ClipNodeIndex::NONE]
+            .map(|clip| run(VISUAL_VIEWPORT_NODE_INDEX, context_of(clip, effect), visible_bounds()));
         let mut painter = RecordingPainter::new();
         replay(&tree, &runs, &mut painter);
         let events: Vec<_> = painter
@@ -3174,21 +3033,9 @@ mod tests {
         let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let overflow_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 100.0, 100.0));
         let mask_effect = effect_under(&mut tree, mask(IntRect::new(0, 0, 20, 20)), layer, ClipNodeIndex::NONE);
-        let layer_context = ContextRef {
-            clip: overflow_clip,
-            effect: layer,
-            ..ContextRef::default()
-        };
-        let masked_context = ContextRef {
-            clip: overflow_clip,
-            effect: mask_effect,
-            ..ContextRef::default()
-        };
-        let escaping_masked_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: mask_effect,
-            ..ContextRef::default()
-        };
+        let layer_context = context_of(overflow_clip, layer);
+        let masked_context = context_of(overflow_clip, mask_effect);
+        let escaping_masked_context = context_of(ClipNodeIndex::NONE, mask_effect);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, layer_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, masked_context, visible_bounds()),
@@ -3243,27 +3090,14 @@ mod tests {
         );
         let box_with_blurred_backdrop = effect_under(
             &mut tree,
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: Some(BackdropFilterData {
-                    filter: std::sync::Arc::new(libgfx_rust::filter::Filter::blur(2.0, 2.0, None).serialize()),
-                    region: visible_bounds(),
-                    corner_radii: CornerRadii::default(),
-                }),
-            }),
+            with_backdrop_filter(libgfx_rust::filter::Filter::blur(2.0, 2.0, None).serialize()),
             mask_drawing_backdrop,
             ClipNodeIndex::NONE,
         );
         let run_in = |effect| {
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    effect,
-                    ..ContextRef::default()
-                },
+                context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
             )
         };
@@ -3329,28 +3163,13 @@ mod tests {
         let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         tree.root_isolation_effect = Some(root);
         let will_change_without_layer = effect_under(&mut tree, effects(1.0), root, ClipNodeIndex::NONE);
-        let backdrop = || {
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: Some(BackdropFilterData {
-                    filter: std::sync::Arc::new(vec![1]),
-                    region: visible_bounds(),
-                    corner_radii: CornerRadii::default(),
-                }),
-            })
-        };
+        let backdrop = || with_backdrop_filter(vec![1]);
         let in_root = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
         let in_will_change = effect_under(&mut tree, backdrop(), will_change_without_layer, ClipNodeIndex::NONE);
         let runs = [in_root, in_will_change].map(|effect| {
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    effect,
-                    ..ContextRef::default()
-                },
+                context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
             )
         });
@@ -3372,28 +3191,13 @@ mod tests {
         let mut tree = identity_tree();
         let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         tree.root_isolation_effect = Some(root);
-        let backdrop = || {
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: Some(BackdropFilterData {
-                    filter: std::sync::Arc::new(vec![1]),
-                    region: visible_bounds(),
-                    corner_radii: CornerRadii::default(),
-                }),
-            })
-        };
+        let backdrop = || with_backdrop_filter(vec![1]);
         let composited_box = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
         let other_box = effect_under(&mut tree, backdrop(), root, ClipNodeIndex::NONE);
         let runs = [composited_box, other_box].map(|effect| {
             run(
                 VISUAL_VIEWPORT_NODE_INDEX,
-                ContextRef {
-                    effect,
-                    ..ContextRef::default()
-                },
+                context_of(ClipNodeIndex::NONE, effect),
                 visible_bounds(),
             )
         });
@@ -3433,16 +3237,8 @@ mod tests {
             layer,
             ClipNodeIndex::NONE,
         );
-        let layer_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: layer,
-            ..ContextRef::default()
-        };
-        let marker_context = ContextRef {
-            clip: ClipNodeIndex::NONE,
-            effect: marker,
-            ..ContextRef::default()
-        };
+        let layer_context = context_of(ClipNodeIndex::NONE, layer);
+        let marker_context = context_of(ClipNodeIndex::NONE, marker);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, marker_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, layer_context, visible_bounds()),
@@ -3471,11 +3267,7 @@ mod tests {
         let clip_node = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 50.0, 50.0));
         let outer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, clip_node);
         let inner = effect_under(&mut tree, effects(0.25), outer, clip_node);
-        let context_in = |effect| ContextRef {
-            clip: clip_node,
-            effect,
-            ..ContextRef::default()
-        };
+        let context_in = |effect| context_of(clip_node, effect);
         let off_screen = IntRect::new(999, 0, 10, 10);
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, context_in(inner), off_screen),
@@ -3595,11 +3387,7 @@ mod tests {
         let root_layer = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         tree.root_isolation_effect = Some(root_layer);
         let clip_node = root_clip(&mut tree, FloatRect::new(-100.0, -100.0, 300.0, 300.0));
-        let clipped_context = ContextRef {
-            clip: clip_node,
-            effect: root_layer,
-            ..ContextRef::default()
-        };
+        let clipped_context = context_of(clip_node, root_layer);
         let context_root = tree.append_spatial(transform(FloatMatrix4x4::identity(), None), VISUAL_VIEWPORT_NODE_INDEX);
         let first_plane = tree.append_spatial(transform(rotate_y(45.0), Some(context_root)), context_root);
         let second_plane = tree.append_spatial(transform(rotate_y(-45.0), Some(context_root)), context_root);
