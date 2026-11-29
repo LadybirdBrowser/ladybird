@@ -23,7 +23,10 @@
         "origins": [
             "https://meet.google.com"
         ],
-        "max_chromium_major_version": 121
+        "max_chromium_major_version": 121,
+        "hide_selectors": [
+            "[role=banner]:has(a[href=\"https://support.google.com/a/answer/33864\"])"
+        ]
     },
     {
         "sites": [

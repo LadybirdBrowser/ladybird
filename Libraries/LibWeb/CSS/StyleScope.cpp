@@ -12,6 +12,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Loader/ContentBlocker.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
@@ -27,6 +28,7 @@
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AdoptedStyleSheets.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
@@ -279,6 +281,7 @@ void StyleScope::invalidate_style_cache()
 
 void StyleScope::invalidate_user_style_sheet()
 {
+    m_user_style_sheet_needs_update = true;
     m_user_style_sheet = nullptr;
     invalidate_style_cache();
     invalidate_counter_style_cache();
@@ -286,16 +289,12 @@ void StyleScope::invalidate_user_style_sheet()
 
 void StyleScope::build_user_style_sheet_if_needed()
 {
-    if (m_user_style_sheet)
+    if (!m_user_style_sheet_needs_update || !is<DOM::Document>(*m_node))
         return;
 
-    if (!is<DOM::Document>(*m_node))
-        return;
-
+    m_user_style_sheet_needs_update = false;
     auto user_style_source = document().page().user_style();
     auto const& content_blocker_style_source = document().content_blocker_style_sheet();
-    if (!user_style_source.has_value() && content_blocker_style_source.is_empty())
-        return;
 
     Utf16StringBuilder source;
     if (user_style_source.has_value())
@@ -306,7 +305,24 @@ void StyleScope::build_user_style_sheet_if_needed()
         source.append(content_blocker_style_source.utf16_view());
     }
 
-    m_user_style_sheet = parse_css_stylesheet(CSS::Parser::ParsingParams(document()), source.view());
+    Parser::ParsingParams params(document());
+    if (!document().is_decoded_svg()) {
+        auto const& origin = document().origin();
+        auto top_level_origin = document().relevant_settings_object().top_level_origin.value_or(origin);
+        auto selectors = current_loader_config()->config.site_compatibility->data.selectors_to_hide(top_level_origin, origin);
+        for (auto const& selector : selectors) {
+            auto text = Utf16String::from_utf8(selector);
+            auto parsed = parse_selector(params, text.utf16_view());
+            if (!parsed.has_value())
+                continue;
+            source.append_ascii('\n');
+            auto serialized = serialize_a_group_of_selectors(*parsed);
+            source.append(serialized.utf16_view());
+            source.append_ascii(" { display: none !important; }"sv);
+        }
+    }
+    if (!source.is_empty())
+        m_user_style_sheet = parse_css_stylesheet(params, source.view());
 }
 
 void StyleScope::build_rule_cache_if_needed() const
