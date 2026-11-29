@@ -73,6 +73,23 @@ img.srcset for null: ""
 img.srcset for "a\ud800b": "a�b"
 img.srcset = "a\ud800b": "a�b", reads "a�b"
 meta.httpEquiv = "refresh": "refresh", reads "refresh"
+img.crossOrigin for null: null
+img.crossOrigin for "": "anonymous"
+img.crossOrigin for "USE-CREDENTIALS": "use-credentials"
+img.crossOrigin for "bogus": "anonymous"
+img.crossOrigin = null: null, reads null
+img.crossOrigin = undefined: null, reads null
+img.crossOrigin = "Anonymous": "Anonymous", reads "anonymous"
+img.crossOrigin = "bogus": "bogus", reads "anonymous"
+q.cite for null: ""
+q.cite for "": "https://example.com/dir/page"
+q.cite for "a b": "https://example.com/dir/a%20b"
+q.cite for "/x?é": "https://example.com/x?%C3%A9"
+q.cite for "http://[": "http://["
+q.cite for "a\ud800b": "https://example.com/dir/a%EF%BF%BDb"
+q.cite = null: "null", reads "https://example.com/dir/null"
+q.cite = "https://other.example/": "https://other.example/", reads "https://other.example/"
+q.cite for "x": "x"
 title on Object: TypeError: Not an object of type HTMLElement
 title on Text: TypeError: Not an object of type HTMLElement
 target on HTMLDivElement: TypeError: Not an object of type HTMLAnchorElement
