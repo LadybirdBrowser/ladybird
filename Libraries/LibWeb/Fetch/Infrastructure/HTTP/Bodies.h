@@ -12,10 +12,10 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibCore/ImmutableBytes.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibWeb/Fetch/Infrastructure/Task.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/WebIDL/Promise.h>

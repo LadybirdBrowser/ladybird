@@ -9,7 +9,7 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibWeb/Loader/LoaderConfig.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 
 namespace Web::HTML {
 

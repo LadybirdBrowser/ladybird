@@ -10,10 +10,10 @@
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/Utf16String.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/DocumentStateClient.h>

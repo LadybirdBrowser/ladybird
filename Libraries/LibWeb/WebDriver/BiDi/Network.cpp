@@ -11,12 +11,12 @@
 #include <AK/Random.h>
 #include <AK/StringBuilder.h>
 #include <AK/Time.h>
-#include <LibWeb/Fetch/Fetching/NetworkObserverHooks.h>
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/MIME.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>

@@ -8,7 +8,7 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16View.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 
 namespace Web::HTML {
 

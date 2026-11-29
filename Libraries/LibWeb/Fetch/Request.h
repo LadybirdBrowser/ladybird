@@ -8,6 +8,7 @@
 
 #include <AK/Forward.h>
 #include <AK/Utf16String.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Request.h>
@@ -15,7 +16,6 @@
 #include <LibWeb/Fetch/Body.h>
 #include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Headers.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 

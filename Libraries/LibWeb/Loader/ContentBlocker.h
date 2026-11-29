@@ -13,9 +13,9 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/kmalloc.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 
 namespace Web {
 

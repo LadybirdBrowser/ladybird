@@ -7,11 +7,11 @@
 #pragma once
 
 #include <AK/NonnullRefPtr.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/ClientContextSnapshot.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibWeb/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWebCommon/Forward.h>

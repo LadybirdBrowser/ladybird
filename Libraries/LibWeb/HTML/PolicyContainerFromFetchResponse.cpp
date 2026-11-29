@@ -5,13 +5,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
+#include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/ReferrerPolicy/AbstractOperations.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::HTML {

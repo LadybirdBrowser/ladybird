@@ -7,6 +7,7 @@
 #include <AK/Debug.h>
 #include <LibCompositing/FontServiceClient.h>
 #include <LibCore/EventLoop.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
 #include <LibImageDecoderClient/Client.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
@@ -29,7 +30,6 @@
 #include <LibWeb/HTML/WorkerAgentParent.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/Platform/FontPlugin.h>

@@ -1,0 +1,45 @@
+set(SOURCES
+    ContentSecurityPolicy/Directives/DirectiveOperations.cpp
+    ContentSecurityPolicy/Directives/FetchIntegration.cpp
+    ContentSecurityPolicy/FetchIntegration.cpp
+    ContentSecurityPolicy/RequestViolation.cpp
+    Fetch/Engine/FetchBodyDeliveryGate.cpp
+    Fetch/Engine/FetchByteChannel.cpp
+    Fetch/Engine/FetchEngineRecord.cpp
+    Fetch/Engine/FetchExecutor.cpp
+    Fetch/Engine/InlineFetchExecutor.cpp
+    Fetch/Engine/NetworkTransportHandle.cpp
+    Fetch/Engine/WholeBodyRead.cpp
+    Fetch/Engine/WholeBodyTransport.cpp
+    Fetch/Fetching/Checks.cpp
+    Fetch/Fetching/FetchEngine.cpp
+    Fetch/Fetching/Fetching.cpp
+    Fetch/Fetching/NetworkBodyPump.cpp
+    Fetch/Fetching/NetworkObserverHooks.cpp
+    Fetch/Fetching/PendingResponse.cpp
+    Fetch/Fetching/RefCountedFlag.cpp
+    Fetch/Infrastructure/FetchParams.cpp
+    Fetch/Infrastructure/FetchTimingInfo.cpp
+    Fetch/Infrastructure/HTTP.cpp
+    Fetch/Infrastructure/HTTP/CORS.cpp
+    Fetch/Infrastructure/HTTP/FetchBody.cpp
+    Fetch/Infrastructure/HTTP/MIME.cpp
+    Fetch/Infrastructure/HTTP/Requests.cpp
+    Fetch/Infrastructure/HTTP/Responses.cpp
+    Fetch/Infrastructure/KeepaliveQuotaAccountant.cpp
+    Fetch/Infrastructure/MimeTypeBlocking.cpp
+    Fetch/Infrastructure/NetworkPartitionKey.cpp
+    Fetch/Infrastructure/NoSniffBlocking.cpp
+    Fetch/Infrastructure/PortBlocking.cpp
+    Fetch/Infrastructure/PreflightCache.cpp
+    Loader/LoaderConfig.cpp
+    MixedContent/AbstractOperations.cpp
+    ReferrerPolicy/AbstractOperations.cpp
+    SRI/IntegrityPolicy.cpp
+    SRI/SRI.cpp
+    UpgradeInsecureRequests/AbstractOperations.cpp
+)
+
+ladybird_lib(LibFetch fetch EXPLICIT_SYMBOL_EXPORT)
+target_link_libraries(LibFetch PUBLIC LibWebCommon)
+target_link_libraries(LibFetch PRIVATE LibCore LibCrypto LibHTTP LibIPC LibRequests LibTextCodec LibURL)

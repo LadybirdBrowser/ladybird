@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/Completion.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/Fetch/Headers.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/CORS.h>
 
 namespace Web::Fetch {
 

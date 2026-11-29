@@ -7,10 +7,10 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/Bindings/PerformanceResourceTiming.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
 
 namespace Web::ResourceTiming {

@@ -16,6 +16,7 @@
 #include <AK/Vector.h>
 #include <LibCompositing/CanvasColorSpace.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
@@ -62,7 +63,6 @@
 #include <LibWeb/IndexedDB/IDBFactory.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/LargestContentfulPaint/LargestContentfulPaint.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/PaintTiming/PerformancePaintTiming.h>

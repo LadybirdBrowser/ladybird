@@ -8,11 +8,11 @@
 
 #include <AK/ThreadID.h>
 #include <AK/WeakPtr.h>
+#include <LibFetch/Fetch/Engine/EngineEventSink.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Engine/EngineEventSink.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
-#include <LibWeb/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Fetch::Fetching {

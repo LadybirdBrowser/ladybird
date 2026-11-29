@@ -32,13 +32,9 @@ set(SOURCES
     Compositor/NavigablePresenter.cpp
     Compositor/RenderClock.cpp
     ContentSecurityPolicy/BlockingAlgorithms.cpp
-    ContentSecurityPolicy/Directives/DirectiveOperations.cpp
-    ContentSecurityPolicy/Directives/FetchIntegration.cpp
     ContentSecurityPolicy/Directives/HTMLIntegration.cpp
     ContentSecurityPolicy/Directives/KeywordTrustedTypes.cpp
     ContentSecurityPolicy/Directives/WebRTCIntegration.cpp
-    ContentSecurityPolicy/FetchIntegration.cpp
-    ContentSecurityPolicy/RequestViolation.cpp
     ContentSecurityPolicy/SecurityPolicyViolationEvent.cpp
     ContentSecurityPolicy/Violation.cpp
     CookieStore/CookieStore.cpp
@@ -271,49 +267,20 @@ set(SOURCES
     EventTiming/EventTiming.cpp
     Fetch/Body.cpp
     Fetch/BodyInit.cpp
-    Fetch/Engine/FetchBodyDeliveryGate.cpp
-    Fetch/Engine/FetchByteChannel.cpp
-    Fetch/Engine/FetchEngineRecord.cpp
-    Fetch/Engine/FetchExecutor.cpp
-    Fetch/Engine/InlineFetchExecutor.cpp
-    Fetch/Engine/NetworkTransportHandle.cpp
-    Fetch/Engine/WholeBodyRead.cpp
-    Fetch/Engine/WholeBodyTransport.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
-    Fetch/Fetching/Checks.cpp
     Fetch/Fetching/ClientContextSnapshots.cpp
-    Fetch/Fetching/NetworkBodyPump.cpp
-    Fetch/Fetching/NetworkObserverHooks.cpp
-    Fetch/Fetching/FetchEngine.cpp
     Fetch/Fetching/FetchEventSink.cpp
-    Fetch/Fetching/Fetching.cpp
-    Fetch/Fetching/PendingResponse.cpp
-    Fetch/Fetching/RefCountedFlag.cpp
     Fetch/FetchMethod.cpp
     Fetch/Headers.cpp
     Fetch/HeadersIterator.cpp
     Fetch/Infrastructure/FetchAlgorithms.cpp
     Fetch/Infrastructure/FetchController.cpp
     Fetch/Infrastructure/FetchControllerRegistry.cpp
-    Fetch/Infrastructure/FetchParams.cpp
     Fetch/Infrastructure/FetchRecord.cpp
-    Fetch/Infrastructure/FetchTimingInfo.cpp
-    Fetch/Infrastructure/HTTP.cpp
     Fetch/Infrastructure/HTTP/Bodies.cpp
-    Fetch/Infrastructure/HTTP/CORS.cpp
-    Fetch/Infrastructure/HTTP/FetchBody.cpp
-    Fetch/Infrastructure/HTTP/MIME.cpp
-    Fetch/Infrastructure/HTTP/Requests.cpp
-    Fetch/Infrastructure/HTTP/Responses.cpp
     Fetch/Infrastructure/HTTP/ResponseView.cpp
     Fetch/Infrastructure/IncrementalReadLoopReadRequest.cpp
-    Fetch/Infrastructure/KeepaliveQuotaAccountant.cpp
-    Fetch/Infrastructure/MimeTypeBlocking.cpp
-    Fetch/Infrastructure/NetworkPartitionKey.cpp
-    Fetch/Infrastructure/NoSniffBlocking.cpp
-    Fetch/Infrastructure/PortBlocking.cpp
-    Fetch/Infrastructure/PreflightCache.cpp
     Fetch/Infrastructure/Task.cpp
     Fetch/Request.cpp
     Fetch/Response.cpp
@@ -633,7 +600,6 @@ set(SOURCES
     Loader/ContentBlocker.cpp
     Loader/FileRequest.cpp
     Loader/GeneratedPagesLoader.cpp
-    Loader/LoaderConfig.cpp
     Loader/ResourceLoader.cpp
     Loader/SourceHighlighter.cpp
     MathML/AttributeNames.cpp
@@ -662,7 +628,6 @@ set(SOURCES
     MediaSourceExtensions/MediaSourceHandle.cpp
     MediaSourceExtensions/SourceBuffer.cpp
     MediaSourceExtensions/SourceBufferList.cpp
-    MixedContent/AbstractOperations.cpp
     MixedContent/SettingsObject.cpp
     Namespace.cpp
     NavigationTiming/PerformanceNavigationTiming.cpp
@@ -703,7 +668,6 @@ set(SOURCES
     Platform/RemoteImageCodecPlugin.cpp
     Platform/ThreadPoolWork.cpp
     Platform/Timer.cpp
-    ReferrerPolicy/AbstractOperations.cpp
     RequestIdleCallback/IdleDeadline.cpp
     ResizeObserver/ResizeObservation.cpp
     ResizeObserver/ResizeObserver.cpp
@@ -725,8 +689,6 @@ set(SOURCES
     ServiceWorker/ServiceWorkerRecord.cpp
     ServiceWorker/ServiceWorkerRegistration.cpp
     Speech/SpeechSynthesis.cpp
-    SRI/IntegrityPolicy.cpp
-    SRI/SRI.cpp
     StorageAPI/NavigatorStorage.cpp
     StorageAPI/StorageAreaMirrorClient.cpp
     StorageAPI/StorageKey.cpp
@@ -846,7 +808,6 @@ set(SOURCES
     TrustedTypes/TrustedScriptURL.cpp
     TrustedTypes/TrustedTypePolicy.cpp
     TrustedTypes/TrustedTypePolicyFactory.cpp
-    UpgradeInsecureRequests/AbstractOperations.cpp
     UIEvents/CompositionEvent.cpp
     UIEvents/EventNames.cpp
     UIEvents/FocusEvent.cpp
@@ -986,7 +947,7 @@ ladybird_lib(LibWeb web EXPLICIT_SYMBOL_EXPORT)
 # LibJS's headers.
 target_sources(LibWeb PRIVATE $<TARGET_OBJECTS:LibJSObjects>)
 target_compile_definitions(LibWeb PRIVATE LibJS_EXPORTS)
-target_link_libraries(LibWeb PUBLIC LibCompositing LibWebCommon LibJSHeaders)
+target_link_libraries(LibWeb PUBLIC LibCompositing LibFetch LibWebCommon LibJSHeaders)
 
 target_link_libraries(LibWeb PRIVATE LibCore LibCrypto LibHTTP LibGfx LibIPC LibRegex LibSyntax LibTextCodec LibUnicode LibAudio LibCamera LibMedia LibMediaClient LibXML LibURL LibRequests LibGC LibImageDecoderClient LibThreading LibWebRTCClient)
 

@@ -6,10 +6,10 @@
 
 #pragma once
 
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 
 namespace Web::HTML {

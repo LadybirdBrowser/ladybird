@@ -1,0 +1,13 @@
+ladybird_test_suite(LibFetch)
+
+set(TEST_SOURCES
+    TestFetchBodyDeliveryGate.cpp
+    TestFetchByteChannel.cpp
+    TestFetchEngineMessages.cpp
+    TestFetchEngineRecord.cpp
+    TestFetchExecutor.cpp
+    TestFetchWholeBodyRead.cpp
+)
+
+target_sources(TestLibFetch PRIVATE ${TEST_SOURCES})
+target_link_libraries(TestLibFetch PRIVATE LibFetch LibHTTP LibIPC LibRequests LibThreading LibURL LibWebCommon)
