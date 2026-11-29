@@ -138,9 +138,10 @@ static Web::HTML::NavigationResponseBodyHandle* response_body_handle(Web::HTML::
 NavigationLoader::~NavigationLoader()
 {
     release_response_body();
+    report_webdriver_bidi_response_end("Navigation ended before a document took its response"sv);
 }
 
-void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult result)
+void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult result, Optional<String> webdriver_bidi_context)
 {
     VERIFY(!m_result.has_value());
     VERIFY(!m_response_body_request);
@@ -149,6 +150,24 @@ void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::Navigati
     Web::HTML::apply_navigation_population_result(m_request, result);
     m_result = move(result);
     m_result->inline_content_origin = URL::Origin::create_opaque();
+
+    auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    if (navigation_params && webdriver_bidi_context.has_value() && navigation_params->response.webdriver_bidi_network_response.is_object())
+        m_webdriver_bidi_response_end = WebDriverBiDiResponseEnd { webdriver_bidi_context.release_value(), navigation_params->response.webdriver_bidi_network_response.as_object() };
+}
+
+Optional<NavigationLoader::WebDriverBiDiResponseEnd> NavigationLoader::take_webdriver_bidi_response_end()
+{
+    auto end = move(m_webdriver_bidi_response_end);
+    m_webdriver_bidi_response_end.clear();
+    return end;
+}
+
+void NavigationLoader::report_webdriver_bidi_response_end(StringView error)
+{
+    auto end = take_webdriver_bidi_response_end();
+    if (auto* bidi = WebDriverBiDi::the(); bidi && end.has_value())
+        bidi->navigation_response_finished(end->context, end->network_response, 0, nullptr, error);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
@@ -251,12 +270,8 @@ void NavigationLoader::check_whether_the_response_creates_its_document(Canonical
     if (!blocked_with.has_value())
         return;
 
-    // NB: Building the response's descriptor left the end of its WebDriver BiDi events to the process the response was
-    //     going to, so the Hub reports it.
-    if (auto* bidi = WebDriverBiDi::the(); bidi && navigation_params->response.webdriver_bidi_network_response.is_object()) {
-        auto error = blocked_with->to_utf8();
-        bidi->navigation_response_finished(WebDriverBiDi::navigable_id(navigable), navigation_params->response.webdriver_bidi_network_response.as_object(), 0, nullptr, error.bytes_as_string_view());
-    }
+    auto error = blocked_with->to_utf8();
+    report_webdriver_bidi_response_end(error.bytes_as_string_view());
     release_response_body();
     m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { blocked_with.release_value() };
 }
@@ -429,6 +444,7 @@ Web::HTML::NavigationPopulationResult NavigationLoader::take_result()
     VERIFY(m_result.has_value());
     if (m_response_body_request)
         m_response_body_was_handed_off = true;
+    m_webdriver_bidi_response_end.clear();
     return m_result.release_value();
 }
 

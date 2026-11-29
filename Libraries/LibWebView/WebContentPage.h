@@ -118,7 +118,7 @@ public:
     void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps);
     // Handles a navigation's response as a download if it is an attachment that RequestServer holds the body of. Returns
     // whether it did, in which case the navigation creates no document.
-    bool handle_navigation_response_as_a_download(CanonicalNavigable const&, NavigationLoader&);
+    bool handle_navigation_response_as_a_download(NavigationLoader&);
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, Function<void(Web::HTML::NavigationPopulationResult)> completion_steps);

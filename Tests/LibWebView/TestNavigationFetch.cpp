@@ -802,12 +802,13 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
     navigation_params.response.url_list = { response_url };
     navigation_params.response.headers = move(headers);
     navigation_params.policy_container.csp_list = move(csp_list);
-    loader->did_finish_navigation_params_creation({
+    Web::HTML::NavigationPopulationResult population_result {
         .navigation_params = move(navigation_params),
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
-    });
+    };
+    loader->did_finish_navigation_params_creation(move(population_result), {});
 
     ResponseCheck check;
     loader->check_whether_the_response_creates_its_document(navigable, [&](auto const&, Utf16FlyString const& directive, URL::URL const&) {

@@ -284,7 +284,7 @@ public:
 
         auto result = result_with_response_body_of(client.client_id(), m_fetch->id(), move(top_level_site));
         report(result);
-        m_loader->did_finish_navigation_params_creation(move(result));
+        m_loader->did_finish_navigation_params_creation(move(result), {});
 
         if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, HTTP::Cookie::SameSiteContext::same_site()))
             return false;
@@ -541,7 +541,7 @@ TEST_CASE(ui_process_downloads_an_attachment_from_the_fetching_clients_lease)
     }));
 
     FinishedDownloadRecorder recorder;
-    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
     server.send_rest_of_last_response();
     Core::EventLoop::current().spin_until([&] { return recorder.finished().has_value(); });
     EXPECT_EQ(recorder.finished()->status, WebView::FileDownloader::DownloadStatus::Completed);
@@ -568,7 +568,7 @@ TEST_CASE(download_of_an_attachment_outlives_its_navigation)
     }));
 
     FinishedDownloadRecorder recorder;
-    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
     population.drop_loader();
     IGNORE_USE_IN_ESCAPING_LAMBDA bool waited = false;
     auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), [&] { waited = true; });
@@ -599,7 +599,7 @@ TEST_CASE(response_body_of_a_download_that_fails_to_start_is_stopped)
         response.headers.append({ "Content-Disposition"sv, "attachment; filename=\"attachment.bin\""sv });
     }));
 
-    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
     population.drop_loader();
     Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
     EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
@@ -619,7 +619,7 @@ TEST_CASE(sandboxed_navigable_does_not_download_an_attachment)
         navigation_params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedDownloads;
     }));
 
-    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
     population.drop_loader();
     Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
     EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);

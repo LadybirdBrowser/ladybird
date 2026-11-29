@@ -1458,7 +1458,7 @@ void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::Cross
     auto same_site_context = creating->creation->same_site_context();
     auto loader = creating->loader;
     changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
-    loader->did_finish_navigation_params_creation(move(result));
+    loader->did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(changing_navigable->navigable()));
     if (!loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request), same_site_context)) {
         did_fail_history_navigation_population(*operation, *changing_navigable);
         return;
@@ -1503,7 +1503,7 @@ void CanonicalTraversable::continue_history_navigation_population(HistoryOperati
     auto navigable = changing_navigable.navigable().make_weak_ptr();
     loader->create_the_permissions_policy(*navigable);
     loader->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
-    if (endpoint->handle_navigation_response_as_a_download(*navigable, *loader)) {
+    if (endpoint->handle_navigation_response_as_a_download(*loader)) {
         if (!endpoint->is_open()) {
             did_fail_history_navigation_population(operation, changing_navigable);
             return;
