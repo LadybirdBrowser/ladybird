@@ -332,7 +332,10 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
 
     rust_members = rust_implemented_members(interface)
     if rust_members is not None:
-        for member in rust_members.regular_attributes + rust_members.regular_operations:
+        members: list = [*rust_members.regular_attributes, *rust_members.regular_operations]
+        if rust_members.stringifier is not None:
+            members.append(rust_members.stringifier)
+        for member in members:
             out.write(
                 f'extern "C" void {rust_member_definition_entry_point(interface, member)}(void* vm, void* realm, void* prototype);\n'
             )

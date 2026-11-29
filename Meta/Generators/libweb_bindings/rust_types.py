@@ -144,10 +144,19 @@ def is_member_implemented_in_rust(member) -> bool:
     return member.extended_attributes.get("ImplementedIn") == "Rust"
 
 
+def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
+    """Whether the stringifier of an interface implemented in C++ is [ImplementedIn=Rust], which only one that is no
+    attribute can be: the Rust bindings define its toString()."""
+    stringifier = interface.stringifier
+    return stringifier is not None and stringifier.attribute is None and is_member_implemented_in_rust(stringifier)
+
+
 def rust_member_definition_entry_point(interface: Interface, member) -> str:
     """The entry point of the Rust bindings that defines an [ImplementedIn=Rust] member of an interface implemented in
     C++ on its interface prototype object."""
-    return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(member.name)}"
+    # NB: A stringifier that is no attribute defines toString().
+    name = getattr(member, "name", "toString")
+    return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(name)}"
 
 
 def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interface]:
@@ -157,7 +166,8 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
         return None
     attributes = [attribute for attribute in interface.regular_attributes if is_member_implemented_in_rust(attribute)]
     operations = [operation for operation in interface.regular_operations if is_member_implemented_in_rust(operation)]
-    if not attributes and not operations:
+    stringifier = interface.stringifier if is_stringifier_implemented_in_rust(interface) else None
+    if not attributes and not operations and stringifier is None:
         return None
 
     def without_implemented_in(member):
@@ -175,7 +185,7 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
         regular_operations=[without_implemented_in(operation) for operation in operations],
         static_operations=[],
         constructors=[],
-        stringifier=None,
+        stringifier=without_implemented_in(stringifier) if stringifier is not None else None,
         iterable=None,
         async_iterable=None,
         named_property_getter=None,
