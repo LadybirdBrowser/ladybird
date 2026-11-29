@@ -228,7 +228,8 @@ private:
     friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
     friend WEB_API bool wrapper_is_preserved(JS::HostObject const&);
 
-    // NB: The preservation flags are the embedder flags of the cell, where libweb_rust reads them.
+    // NB: The preservation flags are the embedder flags of the cell, where libweb_rust reads them. DOM::EventTarget
+    //     keeps one more flag there, RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE.
     enum PreservationFlag : u8 {
         MainWorldWrapperIsPreserved = 1 << 0,
         HasNonMainWorldPreservedWrappers = 1 << 1,

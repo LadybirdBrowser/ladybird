@@ -237,16 +237,17 @@ def range_interface_name(interface: Optional[Interface], context: GenerationCont
 
 
 # Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, and the ranges of the
-# range interfaces as DomRange handles, which they do in the bindings of the members of a node or range interface that
-# are implemented in Rust (see dom_node_handles()).
+# range interfaces as DomRange handles, which they do in the bindings of the members of a node, range or event target
+# interface that are implemented in Rust (see dom_node_handles()).
 _holds_dom_node_handles = False
 
 
 @contextmanager
 def dom_node_handles() -> Iterator[None]:
-    """While the bindings of the members of a node or range interface are written, the values of a node interface are
-    DomNode handles, the nodes themselves, and those of a range interface DomRange handles, the ranges themselves,
-    rather than wrappers that only C++ can look behind."""
+    """While the bindings of the members of a node, range or event target interface are written, the values of a
+    node interface are DomNode handles, the nodes themselves, and those of a range interface DomRange handles, the
+    ranges themselves, rather than wrappers that only C++ can look behind. The values of a callback interface are
+    CallbackInterfaceObjects, which make a WebIDL::CallbackType only where the implementation keeps one."""
     global _holds_dom_node_handles
     previous = _holds_dom_node_handles
     _holds_dom_node_handles = True
@@ -254,6 +255,11 @@ def dom_node_handles() -> Iterator[None]:
         yield
     finally:
         _holds_dom_node_handles = previous
+
+
+def callback_interface_rust_type() -> str:
+    """The Rust type of the values of a callback interface that an implementation receives."""
+    return "CallbackInterfaceObject" if _holds_dom_node_handles else "CallbackInterface"
 
 
 def dom_node_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:
@@ -609,7 +615,7 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
             return "Gc<FunctionObject>"
         return "PromiseCallbackFunction" if is_promise_type(callback_function.return_type) else "CallbackFunction"
     if is_callback_interface(idl_type, context) and not is_result:
-        return "CallbackInterface"
+        return callback_interface_rust_type()
     interface = rust_interface(idl_type, context)
     if interface is not None:
         if inheriting_interfaces(interface, context) and not is_result:

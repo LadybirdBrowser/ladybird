@@ -1242,7 +1242,8 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         DefaultIterator, DefaultIteratorClasses, define_pair_iterator_properties, entries, for_each, iterator_next, keys,
         values,
     };
-    use crate::bindings::callback::{CallbackFunction, CallbackInterface, PromiseCallbackFunction};
+    use crate::bindings::callback::{CallbackFunction, CallbackInterface, CallbackInterfaceObject, PromiseCallbackFunction};
+    use crate::bindings::dom_event_target::{DomEventTarget, this_event_target};
     use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
     use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
@@ -2793,7 +2794,11 @@ def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext,
     the Rust module of the interface's IDL file implement them, and receive the object they run on: the node itself
     for a node interface, and the wrapper of the object for any other. The C++ bindings call an entry point for each to
     define it on the interface prototype object, in the order of the IDL."""
-    if node_class_name(interface, context) is not None or range_interface_name(interface, context) is not None:
+    if (
+        node_class_name(interface, context) is not None
+        or range_interface_name(interface, context) is not None
+        or interface.name == "EventTarget"
+    ):
         with dom_node_handles():
             write_rust_members_of_cpp_interface_with_handles(out, context, interface)
         return
@@ -2809,12 +2814,32 @@ def write_rust_members_of_cpp_interface_with_handles(
     implementation = rust_module_path(interface.path)
     node_class = node_class_name(interface, context)
     range_interface = range_interface_name(interface, context)
-    this_type = "DomNode" if node_class is not None else "DomRange" if range_interface is not None else "CppInterface"
+    is_event_target = interface.name == "EventTarget"
+    if node_class is not None:
+        this_type = "DomNode"
+    elif range_interface is not None:
+        this_type = "DomRange"
+    elif is_event_target:
+        this_type = "DomEventTarget"
+    else:
+        this_type = "CppInterface"
     method_documentation = "".join(
         f"/// - `{signature.replace('&self', f'this: &{this_type}')}`\n"
         for signature in implementation_method_signatures(context, rust_members_of_interface, members)
     )
-    if range_interface is not None:
+    if is_event_target:
+        this_implementation = """    /// The event target that an operation runs on, and the context it runs in.
+    #[inline(always)]
+    fn this_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(DomEventTarget, CallContext<'vm>)> {
+        let (target, realm) = this_event_target(vm, identifier, check_type)?;
+        Ok((target, CallContext::new(vm, realm)))
+    }
+"""
+    elif range_interface is not None:
         this_implementation = f"""    /// The range that an attribute or an operation runs on, and the context it runs in.
     #[inline(always)]
     fn this_implementation<'vm>(

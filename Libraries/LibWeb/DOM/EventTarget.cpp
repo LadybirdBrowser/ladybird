@@ -66,16 +66,6 @@
 namespace Web::Bindings {
 
 // https://dom.spec.whatwg.org/#concept-flatten-options
-static bool flatten_event_listener_options(Variant<EventListenerOptions, bool> const& options)
-{
-    // 1. If options is a boolean, then return options.
-    if (options.has<bool>())
-        return options.get<bool>();
-
-    // 2. Return options["capture"].
-    return options.get<EventListenerOptions>().capture;
-}
-
 static bool flatten_event_listener_options(Variant<AddEventListenerOptions, bool> const& options)
 {
     // 1. If options is a boolean, then return options.
@@ -122,13 +112,6 @@ static DOM::EventTarget::AddEventListenerOptions flatten_add_event_listener_opti
 void add_event_listener(DOM::EventTarget& event_target, Utf16String const& type, GC::Ptr<DOM::IDLEventListener> callback, Variant<AddEventListenerOptions, bool> const& options)
 {
     event_target.add_event_listener(Utf16FlyString::from_utf16(type.utf16_view()), callback, flatten_add_event_listener_options(options));
-}
-
-void remove_event_listener(DOM::EventTarget& event_target, Utf16String const& type, GC::Ptr<DOM::IDLEventListener> callback, Variant<EventListenerOptions, bool> const& options)
-{
-    event_target.remove_event_listener(Utf16FlyString::from_utf16(type.utf16_view()), callback, DOM::EventTarget::EventListenerOptions {
-                                                                                                    .capture = flatten_event_listener_options(options),
-                                                                                                });
 }
 
 GC::Ref<JS::Environment> new_event_handler_object_environment(JS::Realm& realm, GC::Ref<DOM::EventTarget> target, GC::Ref<JS::Environment> outer_environment)
@@ -216,6 +199,10 @@ GC_DEFINE_ALLOCATOR(EventTarget);
 EventTarget::EventTarget()
     : m_event_target_core {}
 {
+    // NB: The bindings tell an event target from any other wrappable by this flag, or by the class id of a node, see
+    //     Rust/src/dom/event_target.rs. The nodes libweb_rust makes construct their event target without it.
+    set_embedder_flags(embedder_flags() | RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE);
+
     // NB: libweb_rust reads an event target as the EventTargetPrefix it starts with, and finds the target's event
     //     listener list at the start of the data the prefix points to.
     static_assert(sizeof(EventTarget) == sizeof(RustFFI::EventTargetPrefix));

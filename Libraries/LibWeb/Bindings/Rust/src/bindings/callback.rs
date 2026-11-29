@@ -167,6 +167,37 @@ impl CallbackInterface {
     }
 }
 
+/// The object of a callback interface value that the binding of a member of a node, range or event target interface
+/// receives, https://webidl.spec.whatwg.org/#js-callback-interface, without the WebIDL::CallbackType that represents
+/// the value. An implementation that keeps the value makes that from the object, with the incumbent realm as its
+/// callback context, before it returns, while the incumbent realm is the one at the conversion.
+///
+/// NB: A CallbackInterfaceObject lives only on the stack, where the conservative scan keeps the object alive.
+#[derive(Clone, Copy)]
+pub(crate) struct CallbackInterfaceObject(Gc<Object>);
+
+impl CallbackInterfaceObject {
+    // https://webidl.spec.whatwg.org/#js-callback-interface
+    #[inline(always)]
+    pub(crate) fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {
+        // 1. If V is not an Object, then throw a TypeError.
+        if !value.is_object() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&value]);
+        }
+
+        // 2. Return the IDL callback interface type value that represents a reference to V, with the incumbent realm
+        //    as the callback context.
+        // NB: The implementation makes the WebIDL::CallbackType of that value where it keeps it, see above.
+        Ok(Self(value.as_object()))
+    }
+
+    /// The object, which compares as the callback interface value does.
+    #[inline(always)]
+    pub(crate) fn object(&self) -> Gc<Object> {
+        self.0
+    }
+}
+
 impl PromiseCallbackFunction {
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.0.as_ptr()

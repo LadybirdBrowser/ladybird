@@ -20,6 +20,7 @@
 
 use core::cell::Cell;
 use core::cell::UnsafeCell;
+use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
 use core::mem::offset_of;
@@ -38,6 +39,7 @@ use super::event_target::EventTargetRef;
 use super::node::NodeCell;
 use super::node::compress;
 use super::node::decompress;
+use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
@@ -552,6 +554,43 @@ fn append_if_absent(target: EventTargetRef, listener: EventListenerRef) -> bool 
     true
 }
 
+/// The identity of the JS object `callback` as the callback of a listener: its compressed pointer, as callbacks are
+/// compared.
+#[inline(always)]
+pub(super) fn callback_object_identity(callback: NonNull<c_void>) -> NonZeroU32 {
+    NonZeroU32::new(libgc_api::member::compress(
+        heap_region_base(),
+        callback.as_ptr().addr(),
+    ))
+    .expect("an object is in the heap region")
+}
+
+/// Removes the event listener of `target`'s event listener list whose type is the interned string whose raw word is
+/// `type_raw`, whose callback has the identity `callback`, or is null, and whose capture is `capture`, if there is
+/// one, as step 2 of the removeEventListener() steps does.
+/// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
+pub(super) fn remove_matching_event_listener(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+    type_raw: usize,
+    callback: Option<NonZeroU32>,
+    capture: bool,
+) {
+    let Some(list) = listener_list(&target) else {
+        return;
+    };
+    let Some(index) = list.position_of_match(type_raw, callback, capture) else {
+        return;
+    };
+    let listener = list.get(index);
+
+    // https://dom.spec.whatwg.org/#remove-an-event-listener
+    // 2. Set listener's removed to true and remove listener from eventTarget's event listener list.
+    listener.fields().set_removed();
+    remove_at(target, list, index);
+    event_listener_list_changed(main_thread, target, listener, false);
+}
+
 /// Step 2 of removing an event listener `listener` from `target`: sets listener's removed to true and removes it from
 /// the target's event listener list, then works the target's listener type summaries out again. Answers whether the
 /// list held the listener.
@@ -701,21 +740,9 @@ pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The target is live.
     let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
-    let Some(list) = listener_list(&target) else {
-        return;
-    };
     // SAFETY: The callback is live.
     let callback = callback.map(|callback| unsafe { idl_event_listener_callback_identity(NonNull::from(callback)) });
-    let Some(index) = list.position_of_match(type_raw, callback, capture) else {
-        return;
-    };
-    let listener = list.get(index);
-
-    // https://dom.spec.whatwg.org/#remove-an-event-listener
-    // 2. Set listener's removed to true and remove listener from eventTarget's event listener list.
-    listener.fields().set_removed();
-    remove_at(target, list, index);
-    event_listener_list_changed(&mut main_thread, target, listener, false);
+    remove_matching_event_listener(&mut main_thread, target, type_raw, callback, capture);
 }
 
 /// Removes an event listener with `target` and `listener`, for DOM::EventTarget.
