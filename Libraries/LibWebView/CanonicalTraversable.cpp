@@ -1426,7 +1426,6 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     //    targetSnapshotParams, userInvolvement, with allowPOST set to allowPOST and completionSteps set to
     //    queue a global task on the navigation and traversal task source given navigable's active window to
     //    run afterDocumentPopulated.
-    // NB: The process running the job creates navigationParams.
     Web::HTML::NavigationPopulationRequest request {
         .navigable_id = navigable_id,
         .history_entry = Web::HTML::create_pending_session_history_entry_descriptor(changing_navigable->target_entry_descriptor()),
@@ -1446,42 +1445,16 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     auto loader = NavigationLoader::create(move(request), may_read_local_file);
     changing_navigable->population = ChangingNavigable::CreatingNavigationParams { loader };
 
-    // NB: The UI process fetches a POST resource only when the job may send it again.
-    auto const& document_state = loader->request().history_entry.document_state;
-    if (allow_POST || !document_state.resource.has<Web::HTML::POSTResource>()) {
-        auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source, [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
-            did_create_history_navigation_params(operation_id, navigable_id, move(result));
-        });
-
-        // A population whose source document the UI process cannot find ends without a fetch.
-        if (!creation) {
-            did_fail_history_navigation_population(*operation, *changing_navigable);
-            return;
-        }
-        changing_navigable->population.get<ChangingNavigable::CreatingNavigationParams>().creation = move(creation);
-        return;
-    }
-
-    source_page.owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
-    source_page.async_create_history_navigation_params(operation_id, loader->request(), allow_POST);
-}
-
-void CanonicalTraversable::did_finish_history_navigation_params_creation(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult result)
-{
-    auto* operation = find_history_operation(operation_id);
-    auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
-    auto* creating = changing_navigable ? changing_navigable->population.get_pointer<ChangingNavigable::CreatingNavigationParams>() : nullptr;
-    if (!creating || creating->creation || !source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id })) {
-        NavigationLoader::discard(source_page.client(), result);
-        return;
-    }
-    auto loader = creating->loader;
-    changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
-    loader->refuse_made_up_local_file_urls(source_page.client(), result);
-    loader->did_finish_navigation_params_creation(move(result));
-    acquire_history_navigation_response_body(operation_id, navigable_id, *loader, [&source_page](NavigationLoader& loader, Function<void(bool)> completion_steps) {
-        loader.acquire_response_body(source_page.client(), move(completion_steps));
+    auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source, allow_POST ? AllowPOST::Yes : AllowPOST::No, [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
+        did_create_history_navigation_params(operation_id, navigable_id, move(result));
     });
+
+    // A population that fetches with a source document the UI process cannot find ends without its navigation params.
+    if (!creation) {
+        did_fail_history_navigation_population(*operation, *changing_navigable);
+        return;
+    }
+    changing_navigable->population.get<ChangingNavigable::CreatingNavigationParams>().creation = move(creation);
 }
 
 void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult result)
@@ -1495,8 +1468,16 @@ void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::Cross
     auto loader = creating->loader;
     changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
     loader->did_finish_navigation_params_creation(move(result));
-    acquire_history_navigation_response_body(operation_id, navigable_id, *loader, [response_body_client = move(response_body_client)](NavigationLoader& loader, Function<void(bool)> completion_steps) mutable {
-        loader.acquire_response_body_fetched_through(move(response_body_client), move(completion_steps));
+    loader->acquire_response_body_fetched_through(move(response_body_client), [this, operation_id, navigable_id](bool succeeded) {
+        auto* operation = find_history_operation(operation_id);
+        auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
+        if (!changing_navigable)
+            return;
+        if (!succeeded) {
+            did_fail_history_navigation_population(*operation, *changing_navigable);
+            return;
+        }
+        continue_history_navigation_population(*operation, *changing_navigable);
     });
 }
 
@@ -1514,21 +1495,6 @@ void CanonicalTraversable::ongoing_navigation_changed(CanonicalNavigable const& 
                 creation->ongoing_navigation_changed();
         });
     }
-}
-
-void CanonicalTraversable::acquire_history_navigation_response_body(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, NavigationLoader& loader, Function<void(NavigationLoader&, Function<void(bool)>)> const& acquire_response_body)
-{
-    acquire_response_body(loader, [this, operation_id, navigable_id](bool succeeded) {
-        auto* operation = find_history_operation(operation_id);
-        auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
-        if (!changing_navigable)
-            return;
-        if (!succeeded) {
-            did_fail_history_navigation_population(*operation, *changing_navigable);
-            return;
-        }
-        continue_history_navigation_population(*operation, *changing_navigable);
-    });
 }
 
 void CanonicalTraversable::did_fail_history_navigation_population(HistoryOperation& operation, ChangingNavigable& changing_navigable)
@@ -1550,7 +1516,7 @@ void CanonicalTraversable::continue_history_navigation_population(HistoryOperati
     auto operation_id = operation.operation_id;
     auto navigable_id = changing_navigable.id;
     auto navigable = changing_navigable.navigable().make_weak_ptr();
-    loader->obtain_the_response_policies(*navigable);
+    loader->create_the_permissions_policy(*navigable);
     loader->check_the_responses_adherence_to_its_embedder_policy(*navigable);
     auto host_or_error = navigable->obtain_page_to_populate_document(target_entry, *loader, *endpoint);
 
@@ -2794,19 +2760,6 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
 
     // 10. Apply the push/replace history step targetStep to traversable given historyHandling and userInvolvement.
     apply_the_push_or_replace_history_step(operation, *target_step, parameters.history_handling, parameters.user_involvement);
-}
-
-RefPtr<NavigationLoader> CanonicalTraversable::history_population_loader(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id) const
-{
-    for (auto const& it : m_history_operations) {
-        auto const& operation = it.value;
-        auto* changing_navigable = operation->algorithm ? operation->algorithm->changing_navigable(navigable_id) : nullptr;
-        if (!changing_navigable)
-            continue;
-        if (auto loader = changing_navigable->population_loader(); loader && loader->request().navigation_id == navigation_id)
-            return loader;
-    }
-    return nullptr;
 }
 
 Optional<Utf16String> CanonicalTraversable::reload_navigation_id(Web::HTML::CrossProcessId operation_id) const

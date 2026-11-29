@@ -91,7 +91,6 @@ public:
     bool is_handing_navigable_to_another_page(CanonicalNavigable const&) const;
     void did_receive_changing_navigable_history_job_ready(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition, bool update_only);
     void did_receive_changing_navigable_history_job_reached_population(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationSourceSnapshot active_document_source_snapshot_params);
-    void did_finish_history_navigation_params_creation(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult);
     void did_create_history_navigation_params(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult);
     // The history populations of the navigable whose navigation params the UI process fetches see each change of its
     // ongoing navigation.
@@ -169,10 +168,6 @@ public:
     Optional<Web::HTML::CrossProcessId> const& focused_navigable_id() const { return m_focused_navigable_id; }
     void set_focused_navigable(CanonicalNavigable&, WebContentPage& requesting_page);
     RefPtr<WebContentPage> focused_navigable_host() const;
-
-    // The loader with which a history operation populates the document of the navigable for the navigation, such as a
-    // reload's, if any.
-    RefPtr<NavigationLoader> history_population_loader(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id) const;
     Web::DevicePixelPoint focused_navigable_host_offset() const;
     Web::DevicePixelPoint local_root_offset(CanonicalNavigable const&) const;
 
@@ -205,7 +200,6 @@ public:
     static StringView browser_history_traversal_stage_to_string(BrowserHistoryTraversalDiagnostic::Stage);
 
 private:
-    void acquire_history_navigation_response_body(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, NavigationLoader&, Function<void(NavigationLoader&, Function<void(bool)>)> const& acquire_response_body);
     ViewImplementation* m_view { nullptr };
     void session_history_changed();
     void check_if_unloading_is_canceled(ApplyHistoryStep&, Vector<Web::HTML::CrossProcessId> navigables_that_need_before_unload, NonnullRefPtr<CanonicalSessionHistoryEntry> target_entry, Web::HTML::UserNavigationInvolvement user_involvement_for_navigate_event, Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)> on_complete);

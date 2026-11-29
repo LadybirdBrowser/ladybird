@@ -565,23 +565,6 @@ void HistoryExecutor::populate_ui_history_entry_document(CrossProcessId operatio
     population_steps(*navigable, after_document_populated_steps(operation_id, *changing_navigable_continuation, on_complete))->function()(move(population));
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-// NB: For step 8.7 of a changing navigable's history step job, which the UI process runs, this process creates
-//     navigationParams given the request.
-bool HistoryExecutor::create_ui_history_navigation_params(CrossProcessId operation_id, NavigationPopulationRequest request, bool allow_POST)
-{
-    auto* operation = find_history_operation(operation_id);
-    auto navigable = local_navigable_with_id(request.navigable_id);
-    if (!operation || !operation->changing_navigable_jobs.contains(request.navigable_id) || !navigable || navigable->has_been_destroyed() || !navigable->active_window())
-        return false;
-
-    auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(relevant_realm(*navigable->active_window()), request.source_snapshot_params);
-    navigable->populate_session_history_entry_document(request, source_snapshot_params, allow_POST, GC::create_function(heap(), GC::captures(*this, operation_id, request.navigable_id), [](auto& self, auto& operation_id, auto& navigable_id, NavigationPopulationResult result) {
-        self.m_page->client().history_navigation_params_creation_finished(operation_id, navigable_id, move(result));
-    }));
-    return true;
-}
-
 // Step 5.2 of deactivate a document for a cross-document navigation: set navigable's ongoing navigation to null.
 // NB: This mirrors it for the navigable whose job this operation's continuation is, and leaves a newer navigation's.
 void HistoryExecutor::clear_ui_changing_navigable_ongoing_traversal(CrossProcessId operation_id, CrossProcessId navigable_id)

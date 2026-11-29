@@ -133,33 +133,6 @@ namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(LocalNavigable);
 
-// Carries the redirect metadata alongside navigation params from the fetch path back to
-// populate_session_history_entry_document's received_navigation_params callback.
-struct InternalNavigationResult final : public JS::Cell {
-    GC_CELL(InternalNavigationResult, JS::Cell);
-    GC_DECLARE_ALLOCATOR(InternalNavigationResult);
-
-public:
-    LocalNavigable::NavigationParamsVariant navigation_params { LocalNavigable::NullOrError {} };
-
-    // Redirect mutations (only set by fetch path)
-    Optional<URL::URL> redirected_url;
-    bool redirect_replaced_fragment { false };
-    Optional<StorageSerializationRecord> classic_history_api_state;
-    RefPtr<DocumentState> replacement_document_state;
-    bool resource_cleared = false;
-    Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status;
-
-private:
-    virtual void visit_edges(Cell::Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(navigation_params);
-    }
-};
-
-GC_DEFINE_ALLOCATOR(InternalNavigationResult);
-
 GC_DEFINE_ALLOCATOR(PopulateSessionHistoryEntryDocumentOutput);
 
 static Optional<u64> response_content_length(HTTP::HeaderList const& headers)
@@ -334,7 +307,7 @@ void PopulateSessionHistoryEntryDocumentOutput::apply_to(NonnullRefPtr<SessionHi
     if (resource_cleared)
         entry->document_state()->set_resource(Empty {});
 
-    // Step from populate_session_history_entry_document()
+    // A step of attempting to populate the history entry's document:
     // 7. If entry's document state's document is not null, then:
     // AD-HOC: The document is created once the document it replaces is unloaded, which records it in entry's document
     //         state. What these steps read of it is read from what it is created from.
@@ -522,11 +495,6 @@ void LocalNavigable::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_provisional_for);
     visitor.visit(m_input_method_composition_node);
     m_event_handler.visit_edges(visitor);
-
-    for (auto& parked : m_navigations_parked_for_population) {
-        if (parked.navigation.has_value())
-            parked.navigation->visit_edges(visitor);
-    }
 
     for (auto& async_scroll_operation : m_pending_async_scroll_operations)
         visitor.visit(async_scroll_operation.promises);
@@ -1507,7 +1475,7 @@ void LocalNavigable::clear_parked_navigations()
     set_delaying_load_events(false);
 }
 
-void LocalNavigable::park_navigation_for_population(Utf16String navigation_id, Optional<PreparedNavigation> navigation)
+void LocalNavigable::park_navigation_for_population(Utf16String navigation_id)
 {
     // An overlapping navigation supersedes the previous one, but the previous navigation's
     // population dispatch can still be in flight. Keep it parked until its response or
@@ -1515,7 +1483,6 @@ void LocalNavigable::park_navigation_for_population(Utf16String navigation_id, O
     m_navigations_parked_for_population.remove_all_matching([&](auto const& parked) { return parked.navigation_id == navigation_id; });
     m_navigations_parked_for_population.append({
         .navigation_id = move(navigation_id),
-        .navigation = move(navigation),
     });
 }
 
@@ -1832,232 +1799,6 @@ static GC::Ptr<DocumentToCreate> attempt_to_create_a_non_fetch_scheme_document(N
     //    the given scheme. Return the result of displaying the inline content given navigable, navigationParams's id,
     //    navigationParams's navigation timing type, and navigationParams's user involvement.
     // AD-HOC: Not implemented here, see note on step 3 above.
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-from-a-srcdoc-resource
-static GC::Ref<NavigationParams> create_navigation_params_from_a_srcdoc_resource(
-    DocumentResource const& document_resource,
-    Optional<URL::Origin> const& origin,
-    Variant<SerializedPolicyContainer, DocumentState::Client> const& history_policy_container_variant,
-    Optional<URL::URL> const& about_base_url,
-    GC::Ptr<LocalNavigable> navigable,
-    TargetSnapshotParams const& target_snapshot_params,
-    UserNavigationInvolvement user_involvement,
-    Optional<Utf16String> navigation_id,
-    Bindings::NavigationTimingType navigation_timing_type)
-{
-    auto& vm = navigable->vm();
-    VERIFY(navigable->active_window());
-    auto& realm = navigable->active_window()->principal_realm();
-
-    // 1. Let documentResource be entry's document state's resource.
-    VERIFY(document_resource.has<Utf16String>());
-
-    // 2. Let response be a new response with
-    //    URL: about:srcdoc
-    //    header list: (`Content-Type`, `text/html`)
-    //    body: the UTF-8 encoding of documentResource, as a body
-    auto response = Fetch::Infrastructure::Response::create();
-    response->url_list().append(URL::about_srcdoc());
-    // AD-HOC: Label the body as UTF-8, matching other engines. Otherwise the encoding sniffing algorithm may decode it
-    //         with another encoding.
-    response->header_list()->append({ "Content-Type"sv, "text/html;charset=utf-8"sv });
-    auto document_resource_utf8 = MUST(document_resource.get<Utf16String>().utf16_view().to_utf8());
-    response->set_body(Fetch::Infrastructure::byte_sequence_as_response_body(document_resource_utf8.bytes()));
-
-    // 3. Let responseOrigin be the result of determining the origin given response's URL, targetSnapshotParams's sandboxing flags, and entry's document state's origin.
-    auto response_origin = determine_the_origin(response->url(), target_snapshot_params.sandboxing_flags, origin);
-
-    // 4. Let coop be a new opener policy.
-    OpenerPolicy coop = {};
-
-    // 5. Let coopEnforcementResult be a new opener policy enforcement result with
-    //    url: response's URL
-    //    origin: responseOrigin
-    //    opener policy: coop
-    OpenerPolicyEnforcementResult coop_enforcement_result {
-        .url = *response->url(),
-        .origin = response_origin,
-        .opener_policy = coop
-    };
-
-    // 6. Let policyContainer be the result of determining navigation params policy container given response's URL,
-    //    entry's document state's history policy container, null, navigable's container document's policy container, and null.
-    RefPtr<PolicyContainer> history_policy_container = history_policy_container_variant.visit(
-        [&](SerializedPolicyContainer const& s) -> RefPtr<PolicyContainer> { return create_a_policy_container_from_serialized_policy_container(s); },
-        [](DocumentState::Client) -> RefPtr<PolicyContainer> { return {}; });
-    // NOTE: Specification assumes that only navigables corresponding to iframes can be navigated to about:srcdoc.
-    //       We also use srcdoc to implement load_html() for top level navigables, whose container state holds a new
-    //       policy container.
-    auto container_document_policy_container = create_a_policy_container_from_serialized_policy_container(navigable->container_state().document_policy_container);
-    auto policy_container = determine_navigation_params_policy_container(*response->url(), history_policy_container, {}, container_document_policy_container, {});
-
-    // 7. Return a new navigation params, with
-    //    id: navigationId
-    //    navigable: navigable
-    //    request: null
-    //    response: response
-    //    fetch controller: null
-    //    commit early hints: null
-    //    COOP enforcement result: coopEnforcementResult
-    //    reserved environment: null
-    //    origin: responseOrigin
-    //    policy container: policyContainer
-    //    final sandboxing flag set: targetSnapshotParams's sandboxing flags
-    //    iframe element referrer policy: targetSnapshotParams's iframe element referrer policy
-    //    opener policy: coop
-    //    navigation timing type: navTimingType
-    //    about base URL: entry's document state's about base URL
-    //    user involvement: userInvolvement
-    return vm.heap().allocate<NavigationParams>(
-        move(navigation_id),
-        navigable,
-        nullptr,
-        Fetch::Infrastructure::ResponseView::create(realm, response),
-        nullptr,
-        nullptr,
-        move(coop_enforcement_result),
-        nullptr,
-        move(response_origin),
-        *policy_container,
-        target_snapshot_params.sandboxing_flags,
-        target_snapshot_params.iframe_element_referrer_policy,
-        move(coop),
-        navigation_timing_type,
-        about_base_url,
-        user_involvement);
-}
-
-using NavigationParamsCreationCompletion = GC::Function<void(GC::Ref<InternalNavigationResult>)>;
-
-static void create_navigation_params_for_population(
-    LocalNavigable& navigable,
-    PendingSessionHistoryEntryDescriptor const& entry,
-    GC::Ref<SourceSnapshotParams> source_snapshot_params,
-    TargetSnapshotParams const& target_snapshot_params,
-    UserNavigationInvolvement user_involvement,
-    Optional<Utf16String> navigation_id,
-    LocalNavigable::NavigationParamsVariant navigation_params,
-    Bindings::NavigationTimingType navigation_timing_type,
-    bool allow_POST,
-    GC::Ref<NavigationParamsCreationCompletion> completion_steps)
-{
-    // Helper to wrap a NavigationParamsVariant in an InternalNavigationResult with no redirect mutations.
-    auto wrap_navigation_params = [&](LocalNavigable::NavigationParamsVariant navigation_params) {
-        auto result = navigable.heap().allocate<InternalNavigationResult>();
-        result->navigation_params = move(navigation_params);
-        completion_steps->function()(*result);
-    };
-
-    // 4. If navigationParams is null, then:
-    if (navigation_params.has<LocalNavigable::NullOrError>()) {
-        // 1. If documentResource is a string, then set navigationParams to the result of creating navigation params
-        //    from a srcdoc resource given entry, navigable, targetSnapshotParams, userInvolvement, navigationId, and
-        //    navTimingType.
-        auto const& document_state = entry.document_state;
-        if (document_state.resource.has<Utf16String>()) {
-            wrap_navigation_params(create_navigation_params_from_a_srcdoc_resource(
-                document_state.resource,
-                document_state.origin,
-                document_state.history_policy_container,
-                document_state.about_base_url,
-                &navigable, target_snapshot_params, user_involvement, navigation_id, navigation_timing_type));
-        }
-        // 2. Otherwise, if all of the following are true:
-        //    - entry's URL's scheme is a fetch scheme; and
-        //    - documentResource is null, or allowPOST is true and documentResource's request body is not failure,
-        //    then set navigationParams to the result of creating navigation params by fetching given entry, navigable,
-        //    sourceSnapshotParams, targetSnapshotParams, cspNavigationType, userInvolvement, navigationId, and
-        //    navTimingType.
-        // NB: The UI process creates the navigation params of such a navigation by fetching.
-        else if (Fetch::Infrastructure::is_fetch_scheme(entry.url.scheme()) && (document_state.resource.has<Empty>() || allow_POST)) {
-            VERIFY_NOT_REACHED();
-        }
-        // 3. Otherwise, if entry's URL's scheme is not a fetch scheme, then set navigationParams to a new non-fetch
-        //    scheme navigation params, with:
-        else if (!Fetch::Infrastructure::is_fetch_scheme(entry.url.scheme())) {
-            // - id: navigationId
-            // - navigable: navigable
-            // - URL: entry's URL
-            // - target snapshot sandboxing flags: targetSnapshotParams's sandboxing flags
-            // - source snapshot has transient activation: sourceSnapshotParams's has transient activation
-            // - initiator origin: entry's document state's initiator origin
-            // - navigation timing type: navTimingType
-            // - user involvement: userInvolvement
-            wrap_navigation_params(navigable.vm().heap().allocate<NonFetchSchemeNavigationParams>(
-                navigation_id,
-                &navigable,
-                entry.url,
-                target_snapshot_params.sandboxing_flags,
-                source_snapshot_params->has_transient_activation,
-                *document_state.initiator_origin,
-                navigation_timing_type,
-                user_involvement));
-        }
-    } else {
-        wrap_navigation_params(move(navigation_params));
-    }
-}
-
-// The navigation params a navigation or a history step created, as the UI process receives them.
-static void create_navigation_population_result(Window& window, GC::Ref<InternalNavigationResult> result, GC::Ref<GC::Function<void(NavigationPopulationResult)>> on_complete)
-{
-    auto& realm = window.principal_realm();
-    create_navigation_params_descriptor(realm, result->navigation_params, GC::create_function(realm.heap(), GC::captures(result, on_complete), [](auto& result, auto& on_complete, NavigationParamsVariantDescriptor navigation_params) {
-        Optional<SessionHistoryDocumentStateDescriptor> replacement_document_state;
-        if (result->replacement_document_state)
-            replacement_document_state = create_session_history_document_state_descriptor(*result->replacement_document_state);
-        on_complete->function()({
-            .navigation_params = move(navigation_params),
-            .redirected_url = move(result->redirected_url),
-            .redirect_replaced_fragment = result->redirect_replaced_fragment,
-            .classic_history_api_state = move(result->classic_history_api_state),
-            .replacement_document_state = move(replacement_document_state),
-            .resource_cleared = result->resource_cleared,
-            .navigation_same_site_status = result->navigation_same_site_status,
-        });
-    }));
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#populating-a-session-history-entry
-// NB: This creates the navigation params for request's entry, and the UI process chooses the process that creates the
-//     document from them.
-void LocalNavigable::populate_session_history_entry_document(NavigationPopulationRequest const& request, GC::Ref<SourceSnapshotParams> source_snapshot_params, bool allow_POST, GC::Ref<GC::Function<void(NavigationPopulationResult)>> response_steps)
-{
-    // AD-HOC: Not in the spec but subsequent steps will fail if the navigable doesn't have an active window.
-    auto respond_without_an_active_window = GC::create_function(heap(), GC::captures(response_steps), [](auto& response_steps) {
-        response_steps->function()({
-            .navigation_params = NavigationParamsNullOrError { "Navigable has no active window"_utf16 },
-            .redirected_url = {},
-            .classic_history_api_state = {},
-            .replacement_document_state = {},
-        });
-    });
-    if (!active_window()) {
-        respond_without_an_active_window->function()();
-        return;
-    }
-
-    auto received_navigation_params = GC::create_function(heap(), GC::captures(*this, response_steps, respond_without_an_active_window), [](auto& self, auto& response_steps, auto& respond_without_an_active_window, GC::Ref<InternalNavigationResult> result) {
-        if (!self.active_window()) {
-            stop_response_body_delivery(result->navigation_params);
-            respond_without_an_active_window->function()();
-            return;
-        }
-        create_navigation_population_result(*self.active_window(), result, response_steps);
-    });
-
-    create_navigation_params_for_population(
-        *this,
-        request.history_entry,
-        source_snapshot_params,
-        request.target_snapshot_params,
-        request.user_involvement,
-        request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id },
-        NullOrError {},
-        request.navigation_timing_type,
-        allow_POST,
-        received_navigation_params);
 }
 
 GC_DEFINE_ALLOCATOR(DocumentToCreate);
@@ -2494,48 +2235,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     return {};
 }
 
-void LocalNavigable::create_navigation_params_for_navigation(NavigationPopulationRequest request, GC::Ref<SourceSnapshotParams> source_snapshot_params, NavigationParamsVariant navigation_params, Bindings::NavigationTimingType navigation_timing_type)
-{
-    auto navigation_id = request.navigation_id;
-
-    if (!active_window()) {
-        stop_response_body_delivery(navigation_params);
-        return;
-    }
-
-    // 3. Queue a global task on the navigation and traversal task source given navigable's active window to abort a document and its descendants given navigable's active document.
-    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function(heap(), GC::captures(*this), [](auto& self) {
-        self.active_document()->abort_a_document_and_its_descendants();
-    }));
-
-    auto received_navigation_params = GC::create_function(heap(), GC::captures(*this, request, navigation_id), [](auto& self, auto& request, auto& navigation_id, GC::Ref<InternalNavigationResult> result) {
-        if (!self.active_window() || self.ongoing_navigation() != navigation_id) {
-            stop_response_body_delivery(result->navigation_params);
-            return;
-        }
-
-        create_navigation_population_result(*self.active_window(), result, GC::create_function(self.heap(), GC::captures(self, move(request), navigation_id, result), [](auto& self, auto& request, auto& navigation_id, auto& result, NavigationPopulationResult population_result) {
-            if (!self.active_window() || self.ongoing_navigation() != navigation_id) {
-                stop_response_body_delivery(result->navigation_params);
-                return;
-            }
-            self.page().client().navigation_params_creation_finished(self, move(request), move(population_result));
-        }));
-    });
-
-    create_navigation_params_for_population(
-        *this,
-        request.history_entry,
-        source_snapshot_params,
-        request.target_snapshot_params,
-        request.user_involvement,
-        request.navigation_id,
-        move(navigation_params),
-        navigation_timing_type,
-        true,
-        received_navigation_params);
-}
-
 WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document_agent(PreparedNavigation navigation)
 {
     // NB: A WebContent process has one main-thread similar-origin window agent, so a local navigable's active
@@ -2548,125 +2247,6 @@ WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document
 
     begin_navigation(move(navigation));
     return {};
-}
-
-// To navigate a navigable navigable to a URL url using an optional Document-or-null sourceDocument (default null),
-// with an optional POST resource, string, or null documentResource (default null),
-// an optional response-or-null response (default null), an optional boolean exceptionsEnabled (default false),
-// an optional NavigationHistoryBehavior historyHandling (default "auto"),
-// an optional serialized state-or-null navigationAPIState (default null),
-// an optional entry list or null formDataEntryList (default null),
-// an optional referrer policy referrerPolicy (default the empty string),
-// an optional user navigation involvement userInvolvement (default "none"),
-// an optional Element sourceElement (default null),
-// and an optional boolean initialInsertion (default false):
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-
-void LocalNavigable::continue_navigation_after_population_dispatch(PreparedNavigation navigation, NavigationPopulationRequest population_request)
-{
-    auto source_snapshot_params = navigation.source_snapshot_params;
-    auto navigation_id = population_request.navigation_id;
-
-    if (has_been_destroyed() || !active_window()) {
-        set_delaying_load_events(false);
-        return;
-    }
-    if (ongoing_navigation() != navigation_id) {
-        stop_delaying_load_events_for_navigation(navigation_id);
-        return;
-    }
-
-    if (!is_local_root()) {
-        if (auto parent = this->parent(); parent && has_compositor_context()) {
-            auto& local_parent = as<LocalNavigable>(*parent);
-            if (local_parent.has_compositor_context())
-                compositor_context().set_parent_context(local_parent.compositor_context().id());
-        }
-    }
-
-    // 7. Let navigationParams be null.
-    NavigationParamsVariant navigation_params = LocalNavigable::NullOrError {};
-
-    // 8. If response is non-null:
-    if (navigation.response) {
-        auto response_url = navigation.response->url();
-        VERIFY(response_url.has_value());
-
-        // 1. Let sourcePolicyContainer be a clone of the sourceDocument's policy container, if
-        //    sourceDocument is not null; otherwise null.
-        // NB: sourceDocument is null exactly for a "browser UI" user involvement, by steps 5 and 6.
-        RefPtr<PolicyContainer> source_policy_container;
-        if (navigation.user_involvement != UserNavigationInvolvement::BrowserUI)
-            source_policy_container = source_snapshot_params->source_policy_container;
-
-        // 2. Let policyContainer be the result of determining navigation params policy container given
-        //    response's URL, null, sourcePolicyContainer, navigable's container document's policy container,
-        //    and null.
-        auto container_document_policy_container = create_a_policy_container_from_serialized_policy_container(container_state().document_policy_container);
-        auto policy_container = determine_navigation_params_policy_container(*response_url, {}, source_policy_container, container_document_policy_container, {});
-
-        // 3. Let finalSandboxFlags be the union of targetSnapshotParams's sandboxing flags and
-        //    policyContainer's CSP list's CSP-derived sandboxing flags.
-        auto final_sandbox_flags = population_request.target_snapshot_params.sandboxing_flags | policy_container->csp_list.csp_derived_sandboxing_flags();
-
-        // 4. Let responseOrigin be the result of determining the origin given response's URL,
-        //    finalSandboxFlags, and documentState's initiator origin.
-        auto response_origin = determine_the_origin(response_url, final_sandbox_flags, population_request.history_entry.document_state.initiator_origin);
-
-        // 5. Let coop be a new opener policy.
-        OpenerPolicy response_coop = {};
-
-        // 6. Let coopEnforcementResult be a new opener policy enforcement result with
-        //    url: response's URL
-        //    origin: responseOrigin
-        //    opener policy: coop
-        OpenerPolicyEnforcementResult coop_enforcement_result {
-            .url = *response_url,
-            .origin = response_origin,
-            .opener_policy = response_coop,
-        };
-
-        // 7. Set navigationParams to a new navigation params, with
-        //    id: navigationId
-        //    navigable: navigable
-        //    request: null
-        //    response: response
-        //    fetch controller: null
-        //    commit early hints: null
-        //    COOP enforcement result: coopEnforcementResult
-        //    reserved environment: null
-        //    origin: responseOrigin
-        //    policy container: policyContainer
-        //    final sandboxing flag set: finalSandboxFlags
-        //    iframe element referrer policy: targetSnapshotParams's iframe element referrer policy
-        //    opener policy: coop
-        //    navigation timing type: "navigate"
-        //    about base URL: documentState's about base URL
-        //    user involvement: userInvolvement
-        navigation_params = heap().allocate<NavigationParams>(
-            navigation_id,
-            this,
-            nullptr,
-            navigation.response,
-            nullptr,
-            nullptr,
-            move(coop_enforcement_result),
-            nullptr,
-            move(response_origin),
-            policy_container,
-            final_sandbox_flags,
-            population_request.target_snapshot_params.iframe_element_referrer_policy,
-            response_coop,
-            Bindings::NavigationTimingType::Navigate,
-            population_request.history_entry.document_state.about_base_url,
-            navigation.user_involvement);
-    }
-
-    // 9. Attempt to populate the history entry's document for historyEntry, given navigable, "navigate",
-    //    sourceSnapshotParams, targetSnapshotParams, userInvolvement, navigationId, navigationParams,
-    //    cspNavigationType, with allowPOST set to true and completionSteps set to the following step:
-    create_navigation_params_for_navigation(move(population_request), source_snapshot_params, move(navigation_params), Bindings::NavigationTimingType::Navigate);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
@@ -2696,7 +2276,7 @@ void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigati
     // 19. Set the ongoing navigation for navigable to navigationId.
     set_ongoing_navigation(navigation_id);
 
-    park_navigation_for_population(navigation_id, {});
+    park_navigation_for_population(navigation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
@@ -3006,7 +2586,7 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .directive_state_id = entry_defaults->directive_state()->cross_process_id(),
         .directive_state_value = move(directive_state_value),
     };
-    park_navigation_for_population(navigation_id, move(navigation));
+    park_navigation_for_population(navigation_id);
 
     auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
     active_browsing_context()->page().client().request_navigation_start(*this, target, stripped_url, navigation_id, move(start_request));
@@ -3073,37 +2653,13 @@ void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_i
         }));
 }
 
-bool LocalNavigable::resume_navigation_params_creation(Utf16String const& navigation_id, Optional<NavigationPopulationRequest> request)
+void LocalNavigable::cancel_navigation_parked_for_population(Utf16String const& navigation_id)
 {
-    auto pending = take_navigation_parked_for_population(navigation_id);
-    if (!pending.has_value())
-        return false;
-
-    if (!request.has_value()) {
+    if (take_navigation_parked_for_population(navigation_id).has_value())
         stop_delaying_load_events_for_navigation(navigation_id);
-        return true;
-    }
-
-    if (has_been_destroyed() || !active_window()) {
-        set_delaying_load_events(false);
-        return true;
-    }
-    if (ongoing_navigation() != navigation_id) {
-        stop_delaying_load_events_for_navigation(navigation_id);
-        return true;
-    }
-
-    if (pending->navigation.has_value()) {
-        continue_navigation_after_population_dispatch(pending->navigation.release_value(), request.release_value());
-        return true;
-    }
-
-    auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(relevant_realm(*active_window()), request->source_snapshot_params);
-    create_navigation_params_for_navigation(request.release_value(), source_snapshot_params, NullOrError {}, Bindings::NavigationTimingType::Navigate);
-    return true;
 }
 
-void LocalNavigable::let_ui_process_create_navigation_params(Utf16String const& navigation_id)
+void LocalNavigable::navigation_params_creation_started(Utf16String const& navigation_id)
 {
     if (!take_navigation_parked_for_population(navigation_id).has_value())
         return;

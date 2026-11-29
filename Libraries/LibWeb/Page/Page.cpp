@@ -3122,17 +3122,7 @@ void PageClient::request_navigation_start(HTML::LocalNavigable&, NavigationTarge
     VERIFY_NOT_REACHED();
 }
 
-void PageClient::navigation_params_creation_finished(HTML::LocalNavigable&, HTML::NavigationPopulationRequest, HTML::NavigationPopulationResult)
-{
-    VERIFY_NOT_REACHED();
-}
-
 void PageClient::changing_navigable_history_job_reached_population(HTML::CrossProcessId, HTML::CrossProcessId, HTML::NavigationSourceSnapshot)
-{
-    VERIFY_NOT_REACHED();
-}
-
-void PageClient::history_navigation_params_creation_finished(HTML::CrossProcessId, HTML::CrossProcessId, HTML::NavigationPopulationResult)
 {
     VERIFY_NOT_REACHED();
 }

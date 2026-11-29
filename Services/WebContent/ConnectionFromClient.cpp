@@ -329,25 +329,16 @@ void ConnectionFromClient::run_navigation_unload_check(Web::PageId page_id, Web:
     async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id));
 }
 
-void ConnectionFromClient::create_navigation_params(Web::PageId page_id, Web::HTML::NavigationPopulationRequest request)
-{
-    if (auto page = this->page(page_id); page.has_value()) {
-        page->create_navigation_params(move(request));
-        return;
-    }
-    async_did_finish_navigation_params_creation(page_id, request.navigable_id, move(request.navigation_id), {});
-}
-
 void ConnectionFromClient::cancel_navigation_params_creation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->cancel_navigation_params_creation(navigable_id, navigation_id);
 }
 
-void ConnectionFromClient::ui_process_creates_navigation_params(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
+void ConnectionFromClient::navigation_params_creation_started(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->ui_process_creates_navigation_params(navigable_id, navigation_id);
+        page->navigation_params_creation_started(navigable_id, navigation_id);
 }
 
 void ConnectionFromClient::clear_pending_resource_timing_start_time_of_container(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
@@ -768,14 +759,6 @@ void ConnectionFromClient::run_changing_navigable_history_job(Web::PageId page_i
             return;
         connection->async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, disposition, update_only);
     }));
-}
-
-void ConnectionFromClient::create_history_navigation_params(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::NavigationPopulationRequest request, bool allow_POST)
-{
-    auto navigable_id = request.navigable_id;
-    if (auto page = this->page(page_id); page.has_value() && page->page().history_executor().create_ui_history_navigation_params(operation_id, move(request), allow_POST))
-        return;
-    async_changing_navigable_history_job_ready(page_id, operation_id, navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped, false);
 }
 
 void ConnectionFromClient::clear_ongoing_history_traversal(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id)

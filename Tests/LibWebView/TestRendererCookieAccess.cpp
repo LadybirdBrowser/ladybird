@@ -207,10 +207,9 @@ TEST_CASE(renderer_cookie_access)
         VERIFY(!stub.did_lose_request_server_connection(victim_site).handle().has_value());
     });
 
-    // The UI's navigation record permits the destination client before any document is bound to it.
+    // No renderer may create a RequestServer client of a navigation's destination site, not even the one running it.
     auto navigation_view = create_view();
-    auto& navigation_client = navigation_view->page().client();
-    auto& navigation_stub = static_cast<WebContentClientStub&>(navigation_client);
+    auto& navigation_stub = static_cast<WebContentClientStub&>(navigation_view->page().client());
     auto loader = WebView::NavigationLoader::create(Web::HTML::NavigationPopulationRequest {
         .navigable_id = navigation_view->traversable().id(),
         .history_entry = {},
@@ -219,23 +218,24 @@ TEST_CASE(renderer_cookie_access)
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
-        .navigation_id = "authorized-navigation"_utf16,
+        .navigation_id = "navigation"_utf16,
         .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
     });
     navigation_view->traversable().set_ongoing_navigation({
         .url = victim_url,
-        .navigation_id = "authorized-navigation"_utf16,
+        .navigation_id = "navigation"_utf16,
         .state = WebView::CanonicalNavigation::CreatingNavigationParams { loader },
         .page = &navigation_view->page(),
     });
     expect_rejected("using another renderer's navigation to create a RequestServer client"sv, [&](auto& stub, auto) {
         VERIFY(!stub.did_lose_request_server_connection(victim_site).handle().has_value());
     });
-    auto authorized_connection = navigation_stub.did_lose_request_server_connection(victim_site);
-    VERIFY(authorized_connection.handle().has_value());
-    navigation_view->traversable().clear_ongoing_navigation();
-    VERIFY(navigation_stub.did_lose_request_server_connection(victim_site).handle().has_value());
     VERIFY(navigation_stub.did_lose_request_server_connection({}).handle().has_value());
+    Optional<WebView::ViewImplementation::WebContentCrashReason> crash_reason;
+    navigation_view->on_web_content_crashed = [&](auto reason) { crash_reason = reason; };
+    VERIFY(!navigation_stub.did_lose_request_server_connection(victim_site).handle().has_value());
+    Core::EventLoop::current().spin_until([&]() { return crash_reason.has_value(); });
+    VERIFY(crash_reason == WebView::ViewImplementation::WebContentCrashReason::RejectedIPC);
 
     outln("PASS: renderers cannot read, store or update cookies the way HTTP responses and WebDriver do, nor reach another origin's cookies or blob URL entries");
 }

@@ -28,6 +28,12 @@
 
 namespace WebView {
 
+// Whether a navigation may send the POST resource of its entry's document state again.
+enum class AllowPOST : u8 {
+    No,
+    Yes,
+};
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
 // Creates the navigation params of a navigation in the UI process, by fetching if its URL's scheme is a fetch scheme.
@@ -53,7 +59,9 @@ public:
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
     // names one.
-    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    // Returns null for a navigation that fetches whose fetch client is not the source navigable's active document's
+    // environment.
+    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
@@ -68,10 +76,12 @@ public:
     void ongoing_navigation_changed();
 
 private:
-    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
-    void create_the_navigation_params();
+    ErrorOr<void> create_the_navigation_params(CanonicalNavigable const* source_navigable);
+    void continue_in_parallel();
     void create_navigation_params_from_a_srcdoc_resource();
+    ErrorOr<void> create_navigation_params_by_fetching(CanonicalNavigable const* source_navigable);
     void fetch_the_next_response();
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
@@ -86,14 +96,15 @@ private:
     Web::HTML::NavigationPopulationRequest m_population_request;
     NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
     OtherProcessSteps m_other_process_steps;
+    AllowPOST m_allow_POST { AllowPOST::Yes };
     CompletionSteps m_completion_steps;
 
-    NonnullRefPtr<Web::Fetch::Infrastructure::Request> m_request;
+    RefPtr<Web::Fetch::Infrastructure::Request> m_request;
     RefPtr<NavigationFetch> m_fetch;
     RefPtr<Web::Fetch::Infrastructure::Response const> m_response;
     Web::Fetch::Engine::LocalBodyPresentation m_response_body { Web::Fetch::Engine::NullBody {} };
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
-    Web::HTML::OpenerPolicyEnforcementResult m_coop_enforcement_result;
+    Optional<Web::HTML::OpenerPolicyEnforcementResult> m_coop_enforcement_result;
     RefPtr<Web::HTML::PolicyContainer const> m_response_policy_container;
     Web::HTML::SandboxingFlagSet m_final_sandbox_flags {};
     Optional<URL::Origin> m_response_origin;

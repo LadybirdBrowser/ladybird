@@ -200,10 +200,10 @@ public:
     void set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
     void clear_ongoing_history_traversal();
 
-    bool resume_navigation_params_creation(Utf16String const& navigation_id, Optional<NavigationPopulationRequest>);
-    // The UI process creates the navigation params of the navigation parked for them, which keeps delaying load events
-    // like one this navigable creates them for.
-    void let_ui_process_create_navigation_params(Utf16String const& navigation_id);
+    // Stops the navigation parked for its navigation params, which are not coming.
+    void cancel_navigation_parked_for_population(Utf16String const& navigation_id);
+    // The navigation keeps delaying load events while it is the ongoing navigation.
+    void navigation_params_creation_started(Utf16String const& navigation_id);
     void adopt_navigation_started_in_ui_process(Utf16String navigation_id);
     void navigate_to_a_javascript_url_from_ui_process(URL::URL const&, HistoryHandlingBehavior, URL::Origin const& initiator_origin, NavigationSourceSnapshot const&, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id);
     void navigate_to_a_fragment(URL::URL const&, HistoryHandlingBehavior, UserNavigationInvolvement, GC::Ptr<DOM::Element> source_element, Optional<StorageSerializationRecord> navigation_api_state, Utf16String navigation_id, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker, Optional<URL::Origin> initiator_origin);
@@ -211,13 +211,9 @@ public:
     void run_navigation_unload_check(Utf16String const& navigation_id, UnloadPromptShown, GC::Ref<GC::Function<void(bool)>> completion_steps);
     void continue_navigation_at_population(NavigationPopulationRequest, NavigationPopulationResult);
 
-    void populate_session_history_entry_document(NavigationPopulationRequest const&, GC::Ref<SourceSnapshotParams>, bool allow_POST, GC::Ref<GC::Function<void(NavigationPopulationResult)>> response_steps);
-
     // Steps 5 on of attempt to populate the history entry's document, for the navigation params the UI process created
     // for the request. Runs no completion steps if this process cannot take the navigation params.
     ErrorOr<void> queue_navigation_and_traversal_task_for_session_history_entry_population(URL::URL url, NavigationPopulationRequest const&, NavigationPopulationResult, GC::Ref<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps);
-
-    void create_navigation_params_for_navigation(NavigationPopulationRequest, GC::Ref<SourceSnapshotParams>, NavigationParamsVariant, Bindings::NavigationTimingType);
 
     GC::Ptr<DocumentToCreate> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, UserNavigationInvolvement, Utf16String navigation_id);
 
@@ -473,16 +469,14 @@ private:
 
     Optional<CSSPixelPoint> to_local_root_viewport_position(CSSPixelPoint);
 
-    // A navigation the UI process is to continue: it checks unloading, then asks for the navigation params.
+    // A navigation the UI process is to continue: it checks unloading, then creates the navigation params.
     struct NavigationParkedForPopulation {
         Utf16String navigation_id;
-        Optional<PreparedNavigation> navigation;
     };
 
     void begin_navigation(PreparedNavigation);
     virtual WebIDL::ExceptionOr<void> continue_navigation_in_active_document_agent(PreparedNavigation) override;
-    void continue_navigation_after_population_dispatch(PreparedNavigation, NavigationPopulationRequest);
-    void park_navigation_for_population(Utf16String navigation_id, Optional<PreparedNavigation>);
+    void park_navigation_for_population(Utf16String navigation_id);
     void clear_parked_navigations();
     Optional<NavigationParkedForPopulation> take_navigation_parked_for_population(Utf16String const& navigation_id);
     void navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request>, HistoryHandlingBehavior, URL::Origin const& initiator_origin, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion, Utf16String navigation_id);

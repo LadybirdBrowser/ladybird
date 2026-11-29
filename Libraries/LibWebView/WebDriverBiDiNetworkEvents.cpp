@@ -270,8 +270,6 @@ JsonArray WebDriverBiDi::block_network_request_if_intercepted(BiDiObservedFetch&
                                                   .page = nullptr,
                                                   .navigable_id = state->navigable_id,
                                                   .generation = m_next_network_interception_generation++,
-                                                  .url = request.url,
-                                                  .navigation_id = state->navigation.map([](auto const& id) { return Utf16String::from_utf8(id); }),
                                                   .interception = {},
                                                   .held_fetch = BlockedNetworkRequest::HeldFetch { fetch.make_weak_ptr(), cors_preflight_id, interception, phase },
                                               });
