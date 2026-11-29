@@ -24,6 +24,7 @@
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/NavigationRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <time.h>
 
@@ -76,6 +77,9 @@ public:
     void refuse_made_up_local_file_urls(WebContentClient const& population_worker, Web::HTML::NavigationPopulationResult&) const;
     void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult);
     void acquire_response_body(WebContentClient const& population_worker, Function<void(bool)> completion_steps);
+    // Takes the response body of a navigation the UI process fetched through the client, which stays connected while
+    // the loader holds the body.
+    void acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, Function<void(bool)> completion_steps);
     void obtain_the_response_policies(CanonicalNavigable const&);
     void check_the_responses_adherence_to_its_embedder_policy(CanonicalNavigable const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
@@ -136,6 +140,7 @@ private:
     bool response_may_be_shown_in_the_pdf_viewer() const;
     bool reported_urls_match_the_response_url(URL::URL const&) const;
     bool reports_an_http_response_of_its_own() const;
+    void adopt_response_body(Web::HTML::NavigationResponseBodyHandle const&);
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter();
@@ -147,6 +152,7 @@ private:
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
     Optional<Web::HTML::NavigationPopulationResult> m_result;
     RefPtr<Requests::Request> m_response_body_request;
+    RefPtr<NavigationRequestServerClient> m_response_body_client;
     RefPtr<HTTP::HeaderList> m_response_header_list;
     RefPtr<RequestServerInstance> m_response_body_request_server;
     Optional<Requests::RequestTransferLeaseKey> m_response_body_transfer_lease;

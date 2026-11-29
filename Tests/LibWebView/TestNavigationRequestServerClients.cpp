@@ -39,9 +39,9 @@ WebView::NavigationRequestSites sites_of(StringView site)
     return { .top_level_site = Utf16String::from_utf8(site), .frame_site = Utf16String::from_utf8(site) };
 }
 
-NonnullRefPtr<WebView::NavigationRequestServerClient> connect(WebView::BrowsingSession& session, Optional<WebView::NavigationRequestSites> sites)
+NonnullRefPtr<WebView::NavigationRequestServerClient> connect(WebView::BrowsingSession& session, Optional<WebView::NavigationRequestSites> sites, Optional<u64> performance_owner = {})
 {
-    return MUST(WebView::NavigationRequestServerClient::connect(session, move(sites)));
+    return MUST(WebView::NavigationRequestServerClient::connect(session, move(sites), performance_owner));
 }
 
 NonnullRefPtr<WebView::RequestServerInstance> instance_of(WebView::NavigationRequestServerClient const& client)
@@ -70,6 +70,19 @@ TEST_CASE(a_navigation_client_uses_the_cookies_of_its_top_level_site_alone)
     auto keyless_instance = instance_of(*keyless_client);
     EXPECT(!keyless_instance->site().has_value());
     EXPECT(!keyless_instance->navigation_client_may_use_cookies_under(keyless_client->client_id(), "https://a.example"_utf16));
+}
+
+TEST_CASE(a_navigation_client_names_the_tab_charged_for_its_network_usage)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationClientPerformanceOwner"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& session = WebView::Application::default_session();
+
+    auto client = connect(session, sites_of("https://a.example"sv), 7);
+    EXPECT_EQ(instance_of(*client)->navigation_client_performance_owner(client->client_id()), Optional<u64> { 7 });
+
+    auto client_of_no_tab = connect(session, sites_of("https://a.example"sv));
+    EXPECT(!instance_of(*client_of_no_tab)->navigation_client_performance_owner(client_of_no_tab->client_id()).has_value());
 }
 
 TEST_CASE(navigation_clients_of_sites_that_share_a_request_server_stay_apart)

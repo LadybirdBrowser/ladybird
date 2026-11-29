@@ -432,21 +432,46 @@ void NavigationLoader::acquire_response_body(WebContentClient const& population_
         did_acquire(false);
         return;
     }
+    adopt_response_body(*body_handle);
+}
 
+void NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, Function<void(bool)> completion_steps)
+{
+    VERIFY(m_result.has_value());
+    VERIFY(!m_response_body_request);
+    VERIFY(!m_completion_steps);
+
+    m_completion_steps = move(completion_steps);
+
+    auto const* body_handle = response_body_handle(*m_result);
+    if (!body_handle) {
+        did_acquire(!reports_an_http_response_of_its_own());
+        return;
+    }
+    if (!client || body_handle->request_server_client_id != client->client_id()) {
+        did_acquire(false);
+        return;
+    }
+    m_response_body_client = move(client);
+    adopt_response_body(*body_handle);
+}
+
+void NavigationLoader::adopt_response_body(Web::HTML::NavigationResponseBodyHandle const& body_handle)
+{
     // The response lives in the RequestServer of the client that fetched it.
-    auto owner_client_id = body_handle->request_server_client_id;
+    auto owner_client_id = body_handle.request_server_client_id;
     auto request_server = RequestServerManager::the().instance_for_client(owner_client_id);
     if (!request_server) {
         did_acquire(false);
         return;
     }
-    auto request = request_server->ui_client().adopt_request(owner_client_id, body_handle->request_server_request_id, Requests::RequestClient::TransferLease::Yes, owner_client_id);
+    auto request = request_server->ui_client().adopt_request(owner_client_id, body_handle.request_server_request_id, Requests::RequestClient::TransferLease::Yes, owner_client_id);
     if (!request) {
         did_acquire(false);
         return;
     }
     m_response_body_request_server = request_server;
-    m_response_body_transfer_lease = Requests::RequestTransferLeaseKey { body_handle->request_server_client_id, body_handle->request_server_request_id };
+    m_response_body_transfer_lease = Requests::RequestTransferLeaseKey { body_handle.request_server_client_id, body_handle.request_server_request_id };
 
     request->set_body_delivery_paused(true);
     set_response_body_callbacks(*request);
@@ -777,12 +802,14 @@ void NavigationLoader::release_response_body()
     // local reference before that IPC is handled must not release the lease or cancel the request being transferred.
     if (m_response_body_was_handed_off) {
         m_response_body_request = nullptr;
+        m_response_body_client = nullptr;
         return;
     }
 
     m_response_body_request->release_transfer_lease();
     m_response_body_request->stop();
     m_response_body_request = nullptr;
+    m_response_body_client = nullptr;
 }
 
 }

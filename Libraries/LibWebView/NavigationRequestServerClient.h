@@ -20,7 +20,7 @@ namespace WebView {
 // partition key, or to none for requests without a key. Its RequestServer counts it until it is dropped.
 class WEBVIEW_API NavigationRequestServerClient : public RefCounted<NavigationRequestServerClient> {
 public:
-    static ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> connect(BrowsingSession&, Optional<NavigationRequestSites>);
+    static ErrorOr<NonnullRefPtr<NavigationRequestServerClient>> connect(BrowsingSession&, Optional<NavigationRequestSites>, Optional<u64> performance_owner);
     static NonnullRefPtr<NavigationRequestServerClient> create_for_testing(NonnullRefPtr<Requests::RequestClient>, int client_id, Optional<NavigationRequestSites>);
 
     Requests::RequestClient& client() { return *m_client; }

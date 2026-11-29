@@ -91,10 +91,10 @@ NavigationNetworkLoader::NavigationNetworkLoader(ClientProvider client_provider,
 {
 }
 
-NavigationNetworkLoader::ClientProvider NavigationNetworkLoader::client_provider_for(BrowsingSession& session)
+NavigationNetworkLoader::ClientProvider NavigationNetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner)
 {
-    return [session = NonnullRefPtr { session }](Optional<NavigationRequestSites> const& sites) {
-        return NavigationRequestServerClient::connect(*session, sites);
+    return [session = NonnullRefPtr { session }, performance_owner](Optional<NavigationRequestSites> const& sites) {
+        return NavigationRequestServerClient::connect(*session, sites, performance_owner);
     };
 }
 

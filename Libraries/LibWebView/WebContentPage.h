@@ -210,6 +210,8 @@ private:
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
     bool continue_navigation_population_in_selected_process(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id);
+    void did_create_navigation_params(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::NavigationPopulationResult);
+    void continue_navigation_with_navigation_params(CanonicalNavigable&, CanonicalNavigation&, Utf16String navigation_id, Web::HTML::NavigationPopulationResult, Function<void(NavigationLoader&, Function<void(bool)>)> acquire_response_body);
     void for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const&) const;
     Optional<CanonicalDocument&> document_with_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
     StorageJar* storage_jar(Web::StorageAPI::StorageEndpointType) const;

@@ -895,7 +895,7 @@ void WebContentPage::did_report_navigation_violation(Web::HTML::CrossProcessId n
         return;
     auto navigation = navigable->navigation_with_id(navigation_id);
     auto* creating = navigation ? navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
-    if (!creating || navigation->worker() != this)
+    if (!creating || !navigation->worker_creates_navigation_params() || navigation->worker() != this)
         return;
 
     auto const& request = creating->loader->request();
@@ -921,7 +921,7 @@ void WebContentPage::did_report_container_document_navigation_violation(Web::HTM
         return;
     auto navigation = navigable->navigation_with_id(navigation_id);
     auto* creating = navigation ? navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
-    if (!creating || navigation->worker() != this)
+    if (!creating || !navigation->worker_creates_navigation_params() || navigation->worker() != this)
         return;
 
     auto const& request = creating->loader->request();
@@ -3334,7 +3334,20 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
     ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes) };
-    async_create_navigation_params(ongoing_navigation->loader()->request());
+    auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
+    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::Yes && NavigationParamsCreation::runs_in_the_ui_process(*navigable, creating.loader->request())) {
+        auto& session = client().session();
+        auto content_blocking = Application::the().content_blocking_enabled() ? NavigationNetworkLoader::ContentBlocking::Enabled : NavigationNetworkLoader::ContentBlocking::Disabled;
+        auto* performance_view = view_if_exists();
+        auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
+        auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
+        creating.creation = NavigationParamsCreation::start(session, *navigable, creating.loader->request(), move(network_loader),
+            [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
+                page->did_create_navigation_params(navigable_id, navigation_id, move(result));
+            });
+    } else {
+        async_create_navigation_params(ongoing_navigation->loader()->request());
+    }
 
     // Requesting navigation params starts the fetch, so a view's top-level population begins its recorded
     // load here.
@@ -3365,29 +3378,62 @@ void WebContentPage::did_finish_navigation_params_creation(Web::HTML::CrossProce
             NavigationLoader::discard(client(), *result);
         return;
     }
+    if (!ongoing_navigation->worker_creates_navigation_params()) {
+        if (result.has_value())
+            NavigationLoader::discard(client(), *result);
+        client().did_misbehave("did_finish_navigation_params_creation"sv, "navigation params that the UI process creates"sv);
+        return;
+    }
 
     if (!result.has_value()) {
         navigable->did_cancel_navigation(navigation_id);
         return;
     }
 
+    creating->loader->refuse_made_up_local_file_urls(client(), *result);
+    continue_navigation_with_navigation_params(*navigable, *ongoing_navigation, move(navigation_id), result.release_value(), [this](NavigationLoader& loader, Function<void(bool)> completion_steps) {
+        loader.acquire_response_body(client(), move(completion_steps));
+    });
+}
+
+void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::NavigationPopulationResult result)
+{
+    auto navigable = population_worker_navigable(navigable_id);
+    if (!navigable.has_value())
+        return;
+    auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
+    auto* creating = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
+    if (!creating || !creating->creation || ongoing_navigation->worker() != this)
+        return;
+
+    // The worker does not create the navigation params of the navigation it parked for them.
+    async_cancel_navigation_params_creation(navigable_id, navigation_id);
+
+    auto response_body_client = creating->creation->response_body_client();
+    continue_navigation_with_navigation_params(*navigable, *ongoing_navigation, move(navigation_id), move(result), [response_body_client = move(response_body_client)](NavigationLoader& loader, Function<void(bool)> completion_steps) mutable {
+        loader.acquire_response_body_fetched_through(move(response_body_client), move(completion_steps));
+    });
+}
+
+void WebContentPage::continue_navigation_with_navigation_params(CanonicalNavigable& navigable, CanonicalNavigation& ongoing_navigation, Utf16String navigation_id, Web::HTML::NavigationPopulationResult result, Function<void(NavigationLoader&, Function<void(bool)>)> acquire_response_body)
+{
     // Steps 1-4 have produced final navigation params. Keep the pending entry in
     // sync with redirects before choosing the process that will run step 5.
-    auto loader = move(creating->loader);
-    ongoing_navigation->state = CanonicalNavigation::AcquiringResponseBody { move(loader) };
-    NonnullRefPtr acquiring_loader = *ongoing_navigation->loader();
-    acquiring_loader->refuse_made_up_local_file_urls(client(), *result);
-    acquiring_loader->did_finish_navigation_params_creation(result.release_value());
-    if (ongoing_navigation->history_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(acquiring_loader->request().history_entry, 0)).is_error()) {
+    auto& creating = ongoing_navigation.state.get<CanonicalNavigation::CreatingNavigationParams>();
+    auto loader = move(creating.loader);
+    ongoing_navigation.state = CanonicalNavigation::AcquiringResponseBody { move(loader) };
+    NonnullRefPtr acquiring_loader = *ongoing_navigation.loader();
+    acquiring_loader->did_finish_navigation_params_creation(move(result));
+    if (ongoing_navigation.history_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(acquiring_loader->request().history_entry, 0)).is_error()) {
         auto rejected_result = acquiring_loader->take_result();
         NavigationLoader::discard(client(), rejected_result);
-        navigable->did_cancel_navigation(navigation_id);
+        navigable.did_cancel_navigation(navigation_id);
         client().did_misbehave("did_finish_navigation_params_creation"sv, "replacement document state forms a cycle"sv);
         return;
     }
-    ongoing_navigation->url = ongoing_navigation->history_entry->url;
+    ongoing_navigation.url = ongoing_navigation.history_entry->url;
 
-    acquiring_loader->acquire_response_body(client(), [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id = move(navigation_id)](bool succeeded) {
+    acquire_response_body(*acquiring_loader, [page = NonnullRefPtr<WebContentPage>(*this), navigable_id = navigable.id(), navigation_id = move(navigation_id)](bool succeeded) {
         // The page may have closed while the body was fetched; its navigation then has nothing left to finish.
         if (!page->is_open())
             return;
@@ -3423,6 +3469,11 @@ void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId na
         || (ongoing_navigation->worker() != this && ongoing_navigation->host() != this)) {
         return;
     }
+
+    // Only the UI process ends a navigation while it creates the navigation params.
+    auto const* creating = ongoing_navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>();
+    if (creating && creating->creation)
+        return;
 
     // Only a failed population handoff owns the loader's response body.
     if (ongoing_navigation->state.has<CanonicalNavigation::Populating>() && ongoing_navigation->host() == this)
@@ -3563,7 +3614,7 @@ Messages::WebContentClient::DidStartDownloadResponse WebContentPage::did_start_d
         }
 
         bool owns_navigation = ongoing_navigation
-            && ((ongoing_navigation->state.has<CanonicalNavigation::CreatingNavigationParams>() && ongoing_navigation->worker() == this)
+            && ((ongoing_navigation->worker_creates_navigation_params() && ongoing_navigation->worker() == this)
                 || (ongoing_navigation->state.has<CanonicalNavigation::Populating>() && ongoing_navigation->host() == this));
         // The active host can report a response after navigation is canceled, so BiDi still needs its terminal error.
         if (!owns_navigation && !traversable().hosts(*navigable, *this))
