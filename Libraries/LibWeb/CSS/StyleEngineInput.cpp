@@ -3272,16 +3272,6 @@ void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> c
         style_engine->record_derived_element_style_input_change(element.style_node_id(), StyleEngine::PublishedStyle | StyleEngine::RecomputeStyle);
 }
 
-void record_element_class_list_changed(DOM::Element& element, ReadonlySpan<Utf16FlyString> old_classes)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
-
-    // NB: One class delta per class that actually gained or lost membership, as the document folds the names.
-    style_engine->record_element_class_change(element, !element.initial_style_features_pending(), old_classes);
-}
-
 void record_element_attribute_changed(DOM::Element& element, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value)
 {
     auto* style_engine = style_engine_for_identified(element);
