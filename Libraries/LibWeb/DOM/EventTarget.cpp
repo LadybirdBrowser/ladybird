@@ -65,55 +65,6 @@
 
 namespace Web::Bindings {
 
-// https://dom.spec.whatwg.org/#concept-flatten-options
-static bool flatten_event_listener_options(Variant<AddEventListenerOptions, bool> const& options)
-{
-    // 1. If options is a boolean, then return options.
-    if (options.has<bool>())
-        return options.get<bool>();
-
-    // 2. Return options["capture"].
-    return options.get<AddEventListenerOptions>().capture;
-}
-
-// https://dom.spec.whatwg.org/#event-flatten-more
-static DOM::EventTarget::AddEventListenerOptions flatten_add_event_listener_options(Variant<AddEventListenerOptions, bool> const& options)
-{
-    // 1. Let capture be the result of flattening options.
-    bool capture = flatten_event_listener_options(options);
-
-    // 2. Let once be false.
-    bool once = false;
-
-    // 3. Let passive and signal be null.
-    Optional<bool> passive;
-    GC::Ptr<DOM::AbortSignal> signal;
-
-    // 4. If options is a dictionary, then:
-    if (options.has<AddEventListenerOptions>()) {
-        auto const& add_event_listener_options = options.get<AddEventListenerOptions>();
-
-        // 1. Set once to options["once"].
-        once = add_event_listener_options.once;
-
-        // 2. If options["passive"] exists, then set passive to options["passive"].
-        if (add_event_listener_options.passive.has_value())
-            passive = add_event_listener_options.passive;
-
-        // 3. If options["signal"] exists, then set signal to options["signal"].
-        if (add_event_listener_options.signal)
-            signal = add_event_listener_options.signal;
-    }
-
-    // 5. Return capture, passive, once, and signal.
-    return DOM::EventTarget::AddEventListenerOptions { .capture = capture, .passive = passive, .once = once, .signal = signal };
-}
-
-void add_event_listener(DOM::EventTarget& event_target, Utf16String const& type, GC::Ptr<DOM::IDLEventListener> callback, Variant<AddEventListenerOptions, bool> const& options)
-{
-    event_target.add_event_listener(Utf16FlyString::from_utf16(type.utf16_view()), callback, flatten_add_event_listener_options(options));
-}
-
 GC::Ref<JS::Environment> new_event_handler_object_environment(JS::Realm& realm, GC::Ref<DOM::EventTarget> target, GC::Ref<JS::Environment> outer_environment)
 {
     return JS::new_object_environment(*wrap(host_defined_wrapper_world(realm), realm, target), true, outer_environment);
@@ -459,6 +410,25 @@ void EventTarget::add_an_event_listener(DOMEventListener& listener)
     if (!RustFFI::rust_dom_add_an_event_listener(this, &listener))
         return;
 
+    add_abort_steps(listener);
+}
+
+// Steps 5 and 6 of https://dom.spec.whatwg.org/#add-an-event-listener, for the bindings, which ran steps 2 to 4 and
+// found that step 5 appends the listener.
+void EventTarget::append_event_listener(DOMEventListener& listener)
+{
+    ensure_data();
+
+    // NB: libweb_rust appends the listener, and runs the steps that follow from that, see
+    //     run_event_listener_list_changed_steps().
+    RustFFI::rust_dom_append_event_listener(this, &listener);
+
+    add_abort_steps(listener);
+}
+
+// Step 6 of https://dom.spec.whatwg.org/#add-an-event-listener
+void EventTarget::add_abort_steps(DOMEventListener& listener)
+{
     // 6. If listener’s signal is not null, then add the following abort steps to it:
     if (listener.signal) {
         // NOTE: `this` and `listener` are protected by AbortSignal using GC::HeapFunction.

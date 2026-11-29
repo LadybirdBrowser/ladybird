@@ -40,6 +40,8 @@ use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
 use super::event_listeners::callback_object_identity;
+use super::event_listeners::contains_matching_event_listener;
+use super::event_listeners::default_passive_value_of_type;
 use super::event_listeners::remove_matching_event_listener;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
@@ -205,6 +207,35 @@ pub unsafe fn event_target_is_window(this: &EventTargetCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let target = unsafe { event_target(this) };
     target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
+}
+
+/// Steps 4 and 5 of adding an event listener whose type is `event_type`, whose callback is the JS object `callback`,
+/// whose capture is `capture` and whose passive is `passive` to the event target, short of appending it: answers the
+/// listener's passive, set to the default passive value where it is null, if the target's event listener list does not
+/// contain an event listener whose type, callback and capture are those, and none if it does, which leaves the steps
+/// with nothing to do.
+/// https://dom.spec.whatwg.org/#add-an-event-listener
+///
+/// # Safety
+///
+/// The event target and the callback must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_listener_to_append(
+    this: &EventTargetCell,
+    event_type: &ak::Utf16FlyString,
+    callback: NonNull<c_void>,
+    capture: bool,
+    passive: Option<bool>,
+) -> Option<bool> {
+    // SAFETY: Guaranteed by the caller.
+    let target = unsafe { event_target(this) };
+    let type_raw = event_type.raw_identity();
+    // NB: Step 4 sets the listener's passive before step 5 looks for a match, which only the type, callback and
+    //     capture of a listener decide, so the default is worked out only for a listener that is appended.
+    if contains_matching_event_listener(target, type_raw, callback, capture) {
+        return None;
+    }
+    Some(passive.unwrap_or_else(|| default_passive_value_of_type(type_raw, target)))
 }
 
 /// Step 2 of the removeEventListener() steps: if the event target's event listener list contains an event listener

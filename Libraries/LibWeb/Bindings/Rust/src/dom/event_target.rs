@@ -9,19 +9,50 @@
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::callback::CallbackInterfaceObject;
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::dom::abort_signal::AbortSignal;
+
+unsafe extern "C" {
+    /// Makes an event listener whose type is the interned string whose raw word is `type_`, whose callback is the IDL
+    /// callback interface type value of the object `callback` with the incumbent realm as its callback context, and
+    /// whose capture, passive, once and signal are the others, and runs steps 5 and 6 of adding it to the event
+    /// target, whose event listener list contains no event listener like it.
+    fn web_bindings_append_event_listener(
+        target: *const EventTargetCell,
+        type_: usize,
+        callback: *mut c_void,
+        capture: bool,
+        passive: bool,
+        once: bool,
+        signal: *mut c_void,
+    );
+}
 
 /// https://dom.spec.whatwg.org/#dictdef-eventlisteneroptions
 pub(crate) struct EventListenerOptions {
     pub(crate) capture: bool,
 }
 
+/// https://dom.spec.whatwg.org/#dictdef-addeventlisteneroptions
+pub(crate) struct AddEventListenerOptions {
+    pub(crate) parent: EventListenerOptions,
+    pub(crate) once: bool,
+    pub(crate) passive: Option<bool>,
+    pub(crate) signal: Option<Ref<AbortSignal>>,
+}
+
 pub(crate) enum EventListenerOptionsOrBoolean {
     EventListenerOptions(EventListenerOptions),
+    Boolean(bool),
+}
+
+pub(crate) enum AddEventListenerOptionsOrBoolean {
+    AddEventListenerOptions(AddEventListenerOptions),
     Boolean(bool),
 }
 
@@ -34,6 +65,109 @@ fn flatten(options: &EventListenerOptionsOrBoolean) -> bool {
         // 2. Return options["capture"].
         EventListenerOptionsOrBoolean::EventListenerOptions(options) => options.capture,
     }
+}
+
+/// The capture, passive, once and signal of the options.
+struct FlattenedOptions {
+    capture: bool,
+    passive: Option<bool>,
+    once: bool,
+    signal: Option<Ref<AbortSignal>>,
+}
+
+// https://dom.spec.whatwg.org/#event-flatten-more
+#[inline(always)]
+fn flatten_more(options: AddEventListenerOptionsOrBoolean) -> FlattenedOptions {
+    match options {
+        AddEventListenerOptionsOrBoolean::Boolean(capture) => {
+            // 1. Let capture be the result of flattening options.
+            // 2. Let once be false.
+            // 3. Let passive and signal be null.
+            // 5. Return capture, passive, once, and signal.
+            FlattenedOptions {
+                capture,
+                passive: None,
+                once: false,
+                signal: None,
+            }
+        }
+        // 4. If options is a dictionary, then:
+        AddEventListenerOptionsOrBoolean::AddEventListenerOptions(options) => FlattenedOptions {
+            // 1. Let capture be the result of flattening options.
+            capture: options.parent.capture,
+            // 4.2. If options["passive"] exists, then set passive to options["passive"].
+            passive: options.passive,
+            // 4.1. Set once to options["once"].
+            once: options.once,
+            // 4.3. If options["signal"] exists, then set signal to options["signal"].
+            signal: options.signal,
+        },
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
+#[inline(always)]
+pub(crate) fn add_event_listener(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    type_: Utf16String,
+    callback: Option<CallbackInterfaceObject>,
+    options: AddEventListenerOptionsOrBoolean,
+) -> WebIdlResult<()> {
+    // 1. Let capture, passive, once, and signal be the result of flattening more options.
+    let FlattenedOptions {
+        capture,
+        passive,
+        once,
+        signal,
+    } = flatten_more(options);
+
+    // 2. Add an event listener with this and an event listener whose type is type, callback is callback, capture is
+    //    capture, passive is passive, once is once, and signal is signal.
+
+    // https://dom.spec.whatwg.org/#add-an-event-listener
+    // 2. If listener’s signal is not null and is aborted, then return.
+    if signal.as_ref().is_some_and(|signal| signal.aborted()) {
+        return Ok(());
+    }
+
+    // 3. If listener’s callback is null, then return.
+    let Some(callback) = callback else {
+        return Ok(());
+    };
+
+    // 4. If listener’s passive is null, then set it to the default passive value given listener’s type and eventTarget.
+    // 5. If eventTarget’s event listener list does not contain an event listener whose type is listener’s type,
+    //    callback is listener’s callback, and capture is listener’s capture, then append listener to eventTarget’s
+    //    event listener list.
+    let event_type = Utf16FlyString::from_utf16_string(&type_);
+    let callback = callback.object().as_non_null().cast::<c_void>();
+    // SAFETY: The target and the callback are live, and the bindings run on the main thread.
+    let Some(passive) =
+        (unsafe { dom_bindings::event_listener_to_append(this.cell(), &event_type, callback, capture, passive) })
+    else {
+        // NB: Step 6 adds the abort steps to remove the listener only to a listener that step 5 appends: the steps
+        //     would remove a listener that the list does not contain, which does nothing.
+        return Ok(());
+    };
+
+    // 6. If listener’s signal is not null, then add the following abort steps to it:
+    //     1. Remove an event listener with eventTarget and listener.
+    // NB: C++ makes the listener, appends it, and adds the abort steps.
+    // SAFETY: The target, the callback and the signal are live, and the type is an interned string that the call
+    //         borrows.
+    unsafe {
+        web_bindings_append_event_listener(
+            this.cell(),
+            event_type.raw_identity(),
+            callback.as_ptr(),
+            capture,
+            passive,
+            once,
+            signal.map_or(core::ptr::null_mut(), cell_into_abi),
+        );
+    }
+    Ok(())
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
