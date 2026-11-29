@@ -756,42 +756,17 @@ impl VisualContextTree {
 mod tests {
     use super::*;
     use crate::node_slot_id::NodeSlotId;
-    use crate::visual_context::{
-        BackfaceVisibilityData, ClipData, ClipMode, EffectsData, PerspectiveData, ScrollData, SpatialData, SpatialNode,
-        StickyData, TransformData, TransformDataRole, UniqueNodeId, scroll_state::NO_SCROLL_STATE_SLOT,
+    use crate::visual_context::test_nodes::{
+        backface_visibility, clip, effects, perspective, scroll, size, transform, unconstrained_sticky,
     };
-    use libgfx_rust::{CornerRadii, FloatMatrix4x4, FloatSize, perspective_matrix, scale_matrix, translation_matrix};
-
-    fn transform_data(matrix: FloatMatrix4x4, origin: FloatPoint) -> TransformData {
-        TransformData {
-            matrix,
-            origin,
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        }
-    }
+    use crate::visual_context::{
+        BackfaceVisibilityData, ClipData, ClipMode, EffectsData, SpatialData, SpatialNode, StickyData, TransformData,
+        scroll_state::NO_SCROLL_STATE_SLOT,
+    };
+    use libgfx_rust::{CornerRadii, FloatMatrix4x4, scale_matrix, translation_matrix};
 
     fn identity_tree() -> VisualContextTree {
-        VisualContextTree::create(transform_data(FloatMatrix4x4::identity(), FloatPoint::default()))
-    }
-
-    fn scroll() -> SpatialData {
-        SpatialData::Scroll(ScrollData {
-            state_slot: NO_SCROLL_STATE_SLOT,
-            owner_paintable: NodeSlotId::INVALID,
-        })
-    }
-
-    fn clip(rect: FloatRect, mode: ClipMode) -> ClipNodeData {
-        ClipNodeData::Rect(ClipData {
-            rect,
-            corner_radii: CornerRadii::default(),
-            mode,
-        })
+        VisualContextTree::create_identity()
     }
 
     fn empty_clip_flags(tree: &VisualContextTree) -> Vec<bool> {
@@ -877,15 +852,9 @@ mod tests {
     fn translations_snap_under_identities_as_the_world_transforms_table_says() {
         let mut tree = identity_tree();
         let scroller = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
-        let identity = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity(), FloatPoint::default())),
-            scroller,
-        );
+        let identity = tree.append_spatial(SpatialData::Transform(transform(FloatMatrix4x4::identity())), scroller);
         let scroller_under_identity = tree.append_spatial(scroll(), identity);
-        let scaled = tree.append_spatial(
-            SpatialData::Transform(transform_data(scale_matrix(2.0, 2.0, 1.0), FloatPoint::default())),
-            scroller,
-        );
+        let scaled = tree.append_spatial(SpatialData::Transform(transform(scale_matrix(2.0, 2.0, 1.0))), scroller);
         let scroller_under_scale = tree.append_spatial(scroll(), scaled);
         let removed = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         assert!(tree.tombstone_spatial_slot(removed));
@@ -918,6 +887,16 @@ mod tests {
         tree.transform_point_for_hit_test(&world, context, screen_point, clip_behavior)
     }
 
+    fn hit_test_node(tree: &VisualContextTree, node: SpatialNodeIndex, screen_point: FloatPoint) -> Option<FloatPoint> {
+        hit_test_point(
+            tree,
+            ContextRef::spatial_only(node),
+            screen_point,
+            &[],
+            ClipBehavior::Respect,
+        )
+    }
+
     fn rect_to_viewport(
         tree: &VisualContextTree,
         node: SpatialNodeIndex,
@@ -944,16 +923,6 @@ mod tests {
         scale_matrix(-1.0, 1.0, -1.0)
     }
 
-    fn effects(opacity: f32, blend_mode: CompositingAndBlendingOperator) -> EffectNodeData {
-        EffectNodeData::Effects(EffectsData {
-            isolation: false,
-            opacity,
-            blend_mode,
-            filter: None,
-            backdrop_filter: None,
-        })
-    }
-
     #[test]
     fn direct_contexts_validate_indices_and_allow_clip_escapes() {
         let mut tree = identity_tree();
@@ -967,12 +936,7 @@ mod tests {
             outer,
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let effect = tree.append_effect(
-            effects(0.5, CompositingAndBlendingOperator::Normal),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            inner,
-        );
+        let effect = tree.append_effect(effects(0.5), EffectNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX, inner);
         let context = ContextRef {
             clip: inner,
             effect,
@@ -1009,7 +973,6 @@ mod tests {
             clip(FloatRect::new(10.0, 10.0, 20.0, 20.0), ClipMode::Difference),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let context = context_of(VISUAL_VIEWPORT_NODE_INDEX, context);
         assert!(hit_test_point(&tree, context, point(15.0, 15.0), &[], ClipBehavior::Respect).is_none());
         assert!(hit_test_point(&tree, context, point(5.0, 5.0), &[], ClipBehavior::Respect).is_some());
     }
@@ -1022,7 +985,6 @@ mod tests {
             clip(FloatRect::new(10.5, 10.5, 20.0, 20.0), ClipMode::Intersect),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let context = context_of(VISUAL_VIEWPORT_NODE_INDEX, context);
         assert!(hit_test_point(&tree, context, point(10.25, 15.0), &[], ClipBehavior::Respect).is_none());
         assert!(hit_test_point(&tree, context, point(10.75, 15.0), &[], ClipBehavior::Respect).is_some());
     }
@@ -1035,7 +997,6 @@ mod tests {
             clip(FloatRect::new(10.0, 10.0, 20.0, 20.0), ClipMode::Intersect),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let context = context_of(VISUAL_VIEWPORT_NODE_INDEX, context);
         assert!(hit_test_point(&tree, context, point(9.5, 15.0), &[], ClipBehavior::Respect).is_none());
         assert!(hit_test_point(&tree, context, point(29.5, 15.0), &[], ClipBehavior::Respect).is_some());
         assert!(hit_test_point(&tree, context, point(9.5, 15.0), &[], ClipBehavior::Ignore).is_some());
@@ -1053,7 +1014,6 @@ mod tests {
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let context = context_of(VISUAL_VIEWPORT_NODE_INDEX, context);
         assert!(hit_test_point(&tree, context, point(1.0, 1.0), &[], ClipBehavior::Respect).is_none());
         assert!(hit_test_point(&tree, context, point(50.0, 1.0), &[], ClipBehavior::Respect).is_some());
         assert!(hit_test_point(&tree, context, point(98.0, 98.0), &[], ClipBehavior::Respect).is_none());
@@ -1063,14 +1023,14 @@ mod tests {
     fn a_2d_transform_chain_inverts_each_node_around_its_origin() {
         let mut tree = identity_tree();
         let translated = tree.append_spatial(
-            SpatialData::Transform(transform_data(
-                translation_matrix(10.0, 20.0, 0.0),
-                FloatPoint::default(),
-            )),
+            SpatialData::Transform(transform(translation_matrix(10.0, 20.0, 0.0))),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let scaled = tree.append_spatial(
-            SpatialData::Transform(transform_data(scale_matrix(2.0, 2.0, 1.0), point(10.0, 10.0))),
+            SpatialData::Transform(TransformData {
+                origin: point(10.0, 10.0),
+                ..transform(scale_matrix(2.0, 2.0, 1.0))
+            }),
             translated,
         );
         let scroll_node = tree.append_spatial(scroll(), scaled);
@@ -1079,7 +1039,7 @@ mod tests {
 
         let local = hit_test_point(
             &tree,
-            context_of(scroll_node, ContextRef::default()),
+            ContextRef::spatial_only(scroll_node),
             point(40.0, 60.0),
             &scroll_offsets,
             ClipBehavior::Respect,
@@ -1091,28 +1051,12 @@ mod tests {
     #[test]
     fn a_3d_chain_inverts_the_flattened_accumulated_matrix() {
         let mut tree = identity_tree();
-        let perspective = tree.append_spatial(
-            SpatialData::Perspective(PerspectiveData {
-                matrix: perspective_matrix(1000.0),
-                flattens_inherited_transform: false,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let perspective = tree.append_spatial(perspective(1000.0), VISUAL_VIEWPORT_NODE_INDEX);
         let lifted = tree.append_spatial(
-            SpatialData::Transform(transform_data(
-                translation_matrix(0.0, 0.0, 500.0),
-                FloatPoint::default(),
-            )),
+            SpatialData::Transform(transform(translation_matrix(0.0, 0.0, 500.0))),
             perspective,
         );
-        let local = hit_test_point(
-            &tree,
-            context_of(lifted, ContextRef::default()),
-            point(100.0, 100.0),
-            &[],
-            ClipBehavior::Respect,
-        )
-        .expect("the point maps");
+        let local = hit_test_node(&tree, lifted, point(100.0, 100.0)).expect("the point maps");
         assert_eq!(local, point(50.0, 50.0));
         assert_eq!(
             rect_to_viewport(
@@ -1129,18 +1073,9 @@ mod tests {
     #[test]
     fn a_rect_crossing_the_eye_plane_is_clamped_instead_of_projected_without_bound() {
         let mut tree = identity_tree();
-        let perspective = tree.append_spatial(
-            SpatialData::Perspective(PerspectiveData {
-                matrix: perspective_matrix(1000.0),
-                flattens_inherited_transform: false,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let perspective = tree.append_spatial(perspective(1000.0), VISUAL_VIEWPORT_NODE_INDEX);
         let on_the_eye_plane = tree.append_spatial(
-            SpatialData::Transform(transform_data(
-                translation_matrix(0.0, 0.0, 1000.0),
-                FloatPoint::default(),
-            )),
+            SpatialData::Transform(transform(translation_matrix(0.0, 0.0, 1000.0))),
             perspective,
         );
         let rect = rect_to_viewport(
@@ -1152,59 +1087,26 @@ mod tests {
         );
         assert!(rect.width.is_finite() && rect.height.is_finite());
         assert_eq!(rect.width, 100000.0);
-        assert!(
-            hit_test_point(
-                &tree,
-                context_of(on_the_eye_plane, ContextRef::default()),
-                point(100.0, 100.0),
-                &[],
-                ClipBehavior::Respect,
-            )
-            .is_none()
-        );
+        assert!(hit_test_node(&tree, on_the_eye_plane, point(100.0, 100.0)).is_none());
     }
 
     #[test]
     fn a_backface_marker_rejects_points_on_a_flipped_plane() {
         let mut tree = identity_tree();
         let flipped = tree.append_spatial(
-            SpatialData::Transform(transform_data(rotate_y_180_degrees(), FloatPoint::default())),
+            SpatialData::Transform(transform(rotate_y_180_degrees())),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let marker = tree.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: VISUAL_VIEWPORT_NODE_INDEX,
-                flattens_inherited_transform: false,
-            }),
-            flipped,
-        );
-        assert!(
-            hit_test_point(
-                &tree,
-                context_of(marker, ContextRef::default()),
-                point(0.0, 0.0),
-                &[],
-                ClipBehavior::Respect
-            )
-            .is_none()
-        );
+        let marker = tree.append_spatial(backface_visibility(VISUAL_VIEWPORT_NODE_INDEX), flipped);
+        assert!(hit_test_node(&tree, marker, point(0.0, 0.0)).is_none());
 
         let mut front_facing_tree = identity_tree();
         let front_marker = front_facing_tree.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: VISUAL_VIEWPORT_NODE_INDEX,
-                flattens_inherited_transform: false,
-            }),
+            backface_visibility(VISUAL_VIEWPORT_NODE_INDEX),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         assert_eq!(
-            hit_test_point(
-                &front_facing_tree,
-                context_of(front_marker, ContextRef::default()),
-                point(3.0, 4.0),
-                &[],
-                ClipBehavior::Respect
-            ),
+            hit_test_node(&front_facing_tree, front_marker, point(3.0, 4.0)),
             Some(point(3.0, 4.0))
         );
     }
@@ -1247,15 +1149,18 @@ mod tests {
     #[test]
     fn scroll_translations_round_to_device_pixels_unless_a_transform_is_above_them() {
         // The visual viewport's own transform does not keep translations below it from snapping.
-        let mut tree = VisualContextTree::create(transform_data(scale_matrix(2.0, 2.0, 1.0), FloatPoint::default()));
+        let mut tree = VisualContextTree::create(transform(scale_matrix(2.0, 2.0, 1.0)));
         let outer = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let identity = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity(), point(5.0, 5.0))),
+            SpatialData::Transform(TransformData {
+                origin: point(5.0, 5.0),
+                ..transform(FloatMatrix4x4::identity())
+            }),
             outer,
         );
         let inner = tree.append_spatial(scroll(), identity);
         let scaled = tree.append_spatial(
-            SpatialData::Transform(transform_data(scale_matrix(2.0, 2.0, 1.0), FloatPoint::default())),
+            SpatialData::Transform(transform(scale_matrix(2.0, 2.0, 1.0))),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let under_scale = tree.append_spatial(scroll(), scaled);
@@ -1271,9 +1176,12 @@ mod tests {
 
     #[test]
     fn a_2d_rect_maps_node_by_node_and_may_leave_out_the_visual_viewport() {
-        let mut tree = VisualContextTree::create(transform_data(scale_matrix(2.0, 2.0, 1.0), FloatPoint::default()));
+        let mut tree = VisualContextTree::create(transform(scale_matrix(2.0, 2.0, 1.0)));
         let translated = tree.append_spatial(
-            SpatialData::Transform(transform_data(translation_matrix(10.0, 20.0, 0.0), point(5.0, 5.0))),
+            SpatialData::Transform(TransformData {
+                origin: point(5.0, 5.0),
+                ..transform(translation_matrix(10.0, 20.0, 0.0))
+            }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let scroll_node = tree.append_spatial(scroll(), translated);
@@ -1310,58 +1218,31 @@ mod tests {
         // A 50px header 100px down the document, sticking to the top of the scrollport within a 2000px containing block.
         let header_node = tree.append_spatial(
             SpatialData::Sticky(StickyData {
-                scroller: viewport_scroll_node,
-                parent_sticky: None,
                 position_relative_to_scroller: point(0.0, 100.0),
-                border_box_origin: FloatPoint::default(),
-                border_box_size: FloatSize {
-                    width: 800.0,
-                    height: 50.0,
-                },
-                scrollport_size: FloatSize {
-                    width: 800.0,
-                    height: 600.0,
-                },
+                border_box_size: size(800.0, 50.0),
+                scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 0.0, 800.0, 2000.0),
                 needs_parent_offset_adjustment: true,
-                non_scrolling_scroll_container: NodeSlotId::INVALID,
                 inset_top: Some(0.0),
-                inset_right: None,
-                inset_bottom: None,
-                inset_left: None,
-                box_node_id: UniqueNodeId(0),
-                box_pseudo_element_type: 0,
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
+                ..StickyData::unconstrained(viewport_scroll_node, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
             }),
             viewport_scroll_node,
         );
         // A 10px bar inside the header, sticking 20px below the scrollport top within the header's box.
         let bar_node = tree.append_spatial(
             SpatialData::Sticky(StickyData {
-                scroller: viewport_scroll_node,
-                parent_sticky: Some(header_node),
                 position_relative_to_scroller: point(0.0, 110.0),
-                border_box_origin: FloatPoint::default(),
-                border_box_size: FloatSize {
-                    width: 800.0,
-                    height: 10.0,
-                },
-                scrollport_size: FloatSize {
-                    width: 800.0,
-                    height: 600.0,
-                },
+                border_box_size: size(800.0, 10.0),
+                scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 100.0, 800.0, 50.0),
                 needs_parent_offset_adjustment: true,
-                non_scrolling_scroll_container: NodeSlotId::INVALID,
                 inset_top: Some(20.0),
-                inset_right: None,
-                inset_bottom: None,
-                inset_left: None,
-                box_node_id: UniqueNodeId(0),
-                box_pseudo_element_type: 0,
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
+                ..StickyData::unconstrained(
+                    viewport_scroll_node,
+                    Some(header_node),
+                    NO_SCROLL_STATE_SLOT,
+                    NodeSlotId::INVALID,
+                )
             }),
             header_node,
         );
@@ -1391,29 +1272,12 @@ mod tests {
 
     fn sticky(scroller: SpatialNodeIndex, parent_sticky: Option<SpatialNodeIndex>, top: f32) -> SpatialData {
         SpatialData::Sticky(StickyData {
-            scroller,
-            parent_sticky,
             position_relative_to_scroller: point(0.0, top),
-            border_box_origin: FloatPoint::default(),
-            border_box_size: FloatSize {
-                width: 10.0,
-                height: 10.0,
-            },
-            scrollport_size: FloatSize {
-                width: 100.0,
-                height: 100.0,
-            },
+            border_box_size: size(10.0, 10.0),
+            scrollport_size: size(100.0, 100.0),
             containing_block_region: FloatRect::new(0.0, 0.0, 100.0, 1000.0),
-            needs_parent_offset_adjustment: false,
-            non_scrolling_scroll_container: NodeSlotId::INVALID,
             inset_top: Some(0.0),
-            inset_right: None,
-            inset_bottom: None,
-            inset_left: None,
-            box_node_id: UniqueNodeId(0),
-            box_pseudo_element_type: 0,
-            state_slot: NO_SCROLL_STATE_SLOT,
-            owner_paintable: NodeSlotId::INVALID,
+            ..StickyData::unconstrained(scroller, parent_sticky, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
         })
     }
 
@@ -1426,14 +1290,8 @@ mod tests {
         let mut data = sticky(viewport_scroll, None, 0.0);
         if let SpatialData::Sticky(sticky) = &mut data {
             sticky.position_relative_to_scroller = point(78.0, 21.0);
-            sticky.border_box_size = FloatSize {
-                width: 15.0,
-                height: 22.0,
-            };
-            sticky.scrollport_size = FloatSize {
-                width: 776.0,
-                height: 192.0,
-            };
+            sticky.border_box_size = size(15.0, 22.0);
+            sticky.scrollport_size = size(776.0, 192.0);
             sticky.containing_block_region = FloatRect::new(92.0, 32.0, 404.0, 64.0);
             sticky.inset_top = None;
             sticky.inset_right = Some(775.0);
@@ -1452,10 +1310,7 @@ mod tests {
         // 64px containing block that starts 32px down.
         let mut data = sticky(viewport_scroll, Some(outer_sticky), 21.0);
         if let SpatialData::Sticky(sticky) = &mut data {
-            sticky.border_box_size = FloatSize {
-                width: 15.0,
-                height: 22.0,
-            };
+            sticky.border_box_size = size(15.0, 22.0);
             sticky.containing_block_region = FloatRect::new(0.0, 32.0, 404.0, 64.0);
             sticky.inset_top = Some(51.0);
             sticky.non_scrolling_scroll_container = NodeSlotId { index: 1 };
@@ -1545,23 +1400,17 @@ mod tests {
         let mut in_order = identity_tree();
         let scroll_node = in_order.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let context_root = in_order.append_spatial(
-            SpatialData::Transform(transform_data(translation_matrix(2.0, 2.0, 0.0), FloatPoint::default())),
+            SpatialData::Transform(transform(translation_matrix(2.0, 2.0, 0.0))),
             scroll_node,
         );
         let sorted_transform = in_order.append_spatial(
             SpatialData::Transform(TransformData {
                 sorting_context_root_index: Some(context_root),
-                ..transform_data(translation_matrix(3.0, 3.0, 0.0), FloatPoint::default())
+                ..transform(translation_matrix(3.0, 3.0, 0.0))
             }),
             context_root,
         );
-        let backface = in_order.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: context_root,
-                flattens_inherited_transform: false,
-            }),
-            sorted_transform,
-        );
+        let backface = in_order.append_spatial(backface_visibility(context_root), sorted_transform);
         let outer_sticky = in_order.append_spatial(sticky(scroll_node, None, 100.0), scroll_node);
         let inner_sticky = in_order.append_spatial(sticky(scroll_node, Some(outer_sticky), 120.0), outer_sticky);
         let outer_clip = in_order.append_clip(
@@ -1577,16 +1426,6 @@ mod tests {
         in_order.clip_nodes.swap(0, 1);
         in_order.clip_nodes[0].parent = ClipNodeIndex(1);
         in_order.clip_nodes[1].parent = ClipNodeIndex::NONE;
-        ContextRef {
-            clip: ClipNodeIndex(0),
-            effect: EffectNodeIndex::NONE,
-            ..ContextRef::default()
-        };
-        ContextRef {
-            clip: ClipNodeIndex(1),
-            effect: EffectNodeIndex::NONE,
-            ..ContextRef::default()
-        };
 
         let permutation = [0, 6, 5, 4, 3, 2, 1];
         let permuted = permuted_tree(&in_order, &permutation);
@@ -1650,30 +1489,20 @@ mod tests {
         use crate::display_list::commands::DisplayListCommandRun;
         let mut tree = identity_tree();
         let live_spatial = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity(), FloatPoint::default())),
+            SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let dead_spatial = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity(), FloatPoint::default())),
+            SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let live_effect = tree.append_effect(
-            effects(1.0, CompositingAndBlendingOperator::Normal),
-            EffectNodeIndex::NONE,
-            live_spatial,
-            ClipNodeIndex::NONE,
-        );
+        let live_effect = tree.append_effect(effects(1.0), EffectNodeIndex::NONE, live_spatial, ClipNodeIndex::NONE);
         let live_context = ContextRef {
             clip: ClipNodeIndex::NONE,
             effect: live_effect,
             ..ContextRef::default()
         };
-        let dead_effect = tree.append_effect(
-            effects(1.0, CompositingAndBlendingOperator::Normal),
-            EffectNodeIndex::NONE,
-            live_spatial,
-            ClipNodeIndex::NONE,
-        );
+        let dead_effect = tree.append_effect(effects(1.0), EffectNodeIndex::NONE, live_spatial, ClipNodeIndex::NONE);
         let context_of_dead_effect = ContextRef {
             clip: ClipNodeIndex::NONE,
             effect: dead_effect,
@@ -1686,8 +1515,8 @@ mod tests {
             ..DisplayListCommandRun::default()
         };
         assert!(tree.display_list_references_only_live_nodes(&[run(context_of(live_spatial, live_context))]));
-        assert!(tree.display_list_references_only_live_nodes(&[run(context_of(live_spatial, ContextRef::default()))]));
-        assert!(!tree.display_list_references_only_live_nodes(&[run(context_of(dead_spatial, ContextRef::default()))]));
+        assert!(tree.display_list_references_only_live_nodes(&[run(ContextRef::spatial_only(live_spatial))]));
+        assert!(!tree.display_list_references_only_live_nodes(&[run(ContextRef::spatial_only(dead_spatial))]));
         assert!(
             !tree.display_list_references_only_live_nodes(&[run(context_of(live_spatial, context_of_dead_effect))])
         );
@@ -1698,7 +1527,7 @@ mod tests {
         let mut tree = identity_tree();
         let scroll_node = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let stale = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity(), FloatPoint::default())),
+            SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             scroll_node,
         );
         let sticky_node = tree.append_spatial(sticky(scroll_node, None, 100.0), scroll_node);
@@ -1741,12 +1570,7 @@ mod tests {
     fn a_sticky_node_under_the_root_scroller_resolves_to_a_zero_entry() {
         let mut tree = identity_tree();
         let sticky = tree.append_spatial(
-            SpatialData::Sticky(StickyData::unconstrained(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                None,
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            )),
+            unconstrained_sticky(VISUAL_VIEWPORT_NODE_INDEX, None),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         assert_eq!(tree.resolve_sticky_offsets(&[]), vec![(sticky, FloatPoint::default())]);

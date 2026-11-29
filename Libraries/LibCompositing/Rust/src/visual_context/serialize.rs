@@ -313,9 +313,9 @@ impl VisualContextTree {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        AnchorScrollShift, BackdropFilterData, BackfaceVisibilityData, ClipData, ClipMode, CompositorScrollNodeKind,
+        AnchorScrollShift, BackdropFilterData, ClipData, ClipMode, CompositorScrollNodeKind,
         CompositorScrollNodeRecord, CompositorSnapAreaRecord, CompositorSnapContainerRecord, EffectsData, MaskData,
-        MaskLayerOrigin, PerspectiveData, ScrollData, StickyData, TransformData, TransformDataRole,
+        MaskLayerOrigin, PerspectiveData, StickyData, TransformData, TransformDataRole,
         scroll_state::NO_SCROLL_STATE_SLOT,
     };
     use super::*;
@@ -327,9 +327,12 @@ mod tests {
     use crate::host::FfiVisualAnimationTargetKind;
     use crate::node_slot_id::NodeSlotId;
     use crate::visual_animation::{VisualAnimationKeyframe, VisualAnimationValue};
+    use crate::visual_context::test_nodes::{
+        anchor_scroll_shift, backface_visibility, clip, effects, scroll, size, unconstrained_sticky,
+    };
     use libgfx_rust::{
         Color, ColorFilterType, CompositingAndBlendingOperator, CornerRadii, CornerRadius, FloatMatrix4x4, FloatPoint,
-        FloatRect, FloatSize, IntRect, MaskKind, WindingRule, perspective_matrix, translation_matrix,
+        FloatRect, IntRect, MaskKind, WindingRule, perspective_matrix, translation_matrix,
     };
 
     fn transform(matrix: FloatMatrix4x4) -> TransformData {
@@ -348,13 +351,7 @@ mod tests {
     fn tree_with_every_node_kind() -> VisualContextTree {
         let mut tree = VisualContextTree::create(transform(FloatMatrix4x4::identity()));
         tree.structural_epoch = 42;
-        let scroll_node = tree.append_spatial(
-            SpatialData::Scroll(ScrollData {
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let scroll_node = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let sorting_root = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 sorting_context_root_index: Some(VISUAL_VIEWPORT_NODE_INDEX),
@@ -368,57 +365,34 @@ mod tests {
         );
         let outer_sticky = tree.append_spatial(
             SpatialData::Sticky(StickyData {
-                scroller: scroll_node,
-                parent_sticky: None,
                 position_relative_to_scroller: FloatPoint { x: 1.0, y: 100.0 },
-                border_box_origin: FloatPoint::default(),
-                border_box_size: FloatSize {
-                    width: 800.0,
-                    height: 50.0,
-                },
-                scrollport_size: FloatSize {
-                    width: 800.0,
-                    height: 600.0,
-                },
+                border_box_size: size(800.0, 50.0),
+                scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 0.0, 800.0, 2000.0),
                 needs_parent_offset_adjustment: true,
-                non_scrolling_scroll_container: NodeSlotId::INVALID,
                 inset_top: Some(0.0),
-                inset_right: None,
                 inset_bottom: Some(2.5),
-                inset_left: None,
                 box_node_id: UniqueNodeId(41),
                 box_pseudo_element_type: 2,
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
+                ..StickyData::unconstrained(scroll_node, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
             }),
             scroll_node,
         );
         tree.append_spatial(
             SpatialData::Sticky(StickyData {
-                scroller: scroll_node,
-                parent_sticky: Some(outer_sticky),
                 position_relative_to_scroller: FloatPoint { x: 0.0, y: 110.0 },
-                border_box_origin: FloatPoint::default(),
-                border_box_size: FloatSize {
-                    width: 800.0,
-                    height: 10.0,
-                },
-                scrollport_size: FloatSize {
-                    width: 800.0,
-                    height: 600.0,
-                },
+                border_box_size: size(800.0, 10.0),
+                scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 100.0, 800.0, 50.0),
-                needs_parent_offset_adjustment: false,
                 non_scrolling_scroll_container: NodeSlotId { index: 7 },
-                inset_top: None,
                 inset_right: Some(1.0),
-                inset_bottom: None,
                 inset_left: Some(3.0),
-                box_node_id: UniqueNodeId(0),
-                box_pseudo_element_type: 0,
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
+                ..StickyData::unconstrained(
+                    scroll_node,
+                    Some(outer_sticky),
+                    NO_SCROLL_STATE_SLOT,
+                    NodeSlotId::INVALID,
+                )
             }),
             outer_sticky,
         );
@@ -429,13 +403,7 @@ mod tests {
             }),
             sorting_root,
         );
-        tree.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: sorting_root,
-                flattens_inherited_transform: false,
-            }),
-            perspective,
-        );
+        tree.append_spatial(backface_visibility(sorting_root), perspective);
         tree.append_spatial(
             SpatialData::AnchorScrollShift(AnchorScrollShift {
                 scroll_node_index: scroll_node,
@@ -654,97 +622,17 @@ mod tests {
         tree.to_bytes()
     }
 
-    fn spatial_data_matches(a: &SpatialData, b: &SpatialData) -> bool {
-        match (a, b) {
-            (SpatialData::Scroll(_), SpatialData::Scroll(_)) => true,
-            (SpatialData::Sticky(a), SpatialData::Sticky(b)) => {
-                StickyData {
-                    state_slot: NO_SCROLL_STATE_SLOT,
-                    owner_paintable: b.owner_paintable,
-                    ..*a
-                } == *b
-            }
-            (SpatialData::Transform(a), SpatialData::Transform(b)) => a == b,
-            (SpatialData::Perspective(a), SpatialData::Perspective(b)) => a == b,
-            (SpatialData::BackfaceVisibility(a), SpatialData::BackfaceVisibility(b)) => a == b,
-            (SpatialData::AnchorScrollShift(a), SpatialData::AnchorScrollShift(b)) => a == b,
-            (SpatialData::Dead, SpatialData::Dead) => true,
-            _ => false,
-        }
-    }
-
-    fn clip_data_matches(a: &ClipNodeData, b: &ClipNodeData) -> bool {
-        match (a, b) {
-            (ClipNodeData::Rect(a), ClipNodeData::Rect(b)) => a == b,
-            (ClipNodeData::Path(a), ClipNodeData::Path(b)) => {
-                a.bounding_rect == b.bounding_rect && a.fill_rule == b.fill_rule
-            }
-            (ClipNodeData::Dead, ClipNodeData::Dead) => true,
-            _ => false,
-        }
-    }
-
-    fn effect_data_matches(a: &EffectNodeData, b: &EffectNodeData) -> bool {
-        match (a, b) {
-            (EffectNodeData::Effects(a), EffectNodeData::Effects(b)) => {
-                a.isolation == b.isolation
-                    && a.opacity == b.opacity
-                    && a.blend_mode == b.blend_mode
-                    && a.filter == b.filter
-                    && a.backdrop_filter == b.backdrop_filter
-            }
-            (EffectNodeData::Mask(a), EffectNodeData::Mask(b)) => a == b,
-            (EffectNodeData::BackgroundColorAnimation, EffectNodeData::BackgroundColorAnimation) => true,
-            (EffectNodeData::Dead, EffectNodeData::Dead) => true,
-            _ => false,
-        }
-    }
-
     fn assert_trees_match(a: &VisualContextTree, b: &VisualContextTree) {
-        assert_eq!(a.structural_epoch, b.structural_epoch);
-        assert_eq!(a.root_isolation_effect, b.root_isolation_effect);
-        assert_eq!(a.spatial_nodes.len(), b.spatial_nodes.len());
-        assert_eq!(a.clip_nodes.len(), b.clip_nodes.len());
-        assert_eq!(a.effect_nodes.len(), b.effect_nodes.len());
+        assert!(a.has_same_content_as(b));
         assert_eq!(a.live_spatial_node_count(), b.live_spatial_node_count());
         assert_eq!(a.live_clip_node_count(), b.live_clip_node_count());
         assert_eq!(a.live_effect_node_count(), b.live_effect_node_count());
-        for (node, other) in a.spatial_nodes.iter().zip(&b.spatial_nodes) {
-            assert_eq!(node.parent, other.parent);
-            assert!(spatial_data_matches(&node.data, &other.data));
-        }
-        for (node, other) in a.clip_nodes.iter().zip(&b.clip_nodes) {
-            assert_eq!(node.parent, other.parent);
-            assert_eq!(node.spatial, other.spatial);
-            assert_eq!(node.clips_everything, other.clips_everything);
-            assert!(clip_data_matches(&node.data, &other.data));
-        }
-        for (node, other) in a.effect_nodes.iter().zip(&b.effect_nodes) {
-            assert_eq!(node.parent, other.parent);
-            assert_eq!(node.spatial, other.spatial);
-            assert_eq!(node.local_clip, other.local_clip);
-            assert!(effect_data_matches(&node.data, &other.data));
-        }
-        assert_eq!(a.visual_animations(), b.visual_animations());
-        assert_eq!(a.compositor_scroll_table(), b.compositor_scroll_table());
     }
 
     fn tree_with_compositor_scroll_table() -> VisualContextTree {
         let mut tree = VisualContextTree::create(transform(FloatMatrix4x4::identity()));
-        let viewport = tree.append_spatial(
-            SpatialData::Scroll(ScrollData {
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        let nested = tree.append_spatial(
-            SpatialData::Scroll(ScrollData {
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
-            }),
-            viewport,
-        );
+        let viewport = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
+        let nested = tree.append_spatial(scroll(), viewport);
         let viewport_record = CompositorScrollNodeRecord {
             scrollable_node_id: UniqueNodeId(17),
             scroll_node_index: viewport,
@@ -834,6 +722,14 @@ mod tests {
         tree
     }
 
+    fn node_records(tree: &mut VisualContextTree) -> &mut [CompositorScrollNodeRecord] {
+        std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)
+    }
+
+    fn snap_container_records(tree: &mut VisualContextTree) -> &mut [CompositorSnapContainerRecord] {
+        std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)
+    }
+
     #[test]
     fn compositor_scroll_table_round_trips() {
         let tree = tree_with_compositor_scroll_table();
@@ -870,10 +766,7 @@ mod tests {
         assert_eq!(tree.node_count(), original.node_count());
         assert_eq!(tree.live_spatial_node_count(), original.live_spatial_node_count());
         assert_eq!(tree.spatial_slots.free, original.spatial_slots.free);
-        for (node, other) in tree.spatial_nodes.iter().zip(&original.spatial_nodes) {
-            assert_eq!(node.parent, other.parent);
-            assert!(spatial_data_matches(&node.data, &other.data));
-        }
+        assert!(tree.spatial_nodes == original.spatial_nodes);
         assert_ne!(tree.compositor_scroll_table(), original.compositor_scroll_table());
     }
 
@@ -885,54 +778,26 @@ mod tests {
             assert!(tree.node_references_are_consistent());
             assert!(VisualContextTree::from_bytes(&tree.to_bytes()).is_err());
         };
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[1].scroll_node_index =
-                SpatialNodeIndex(999)
-        });
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[0].scroll_node_index =
-                VISUAL_VIEWPORT_NODE_INDEX
-        });
+        rejected(|tree| node_records(tree)[1].scroll_node_index = SpatialNodeIndex(999));
+        rejected(|tree| node_records(tree)[0].scroll_node_index = VISUAL_VIEWPORT_NODE_INDEX);
         rejected(|tree| {
             tree.spatial_nodes[2].parent = VISUAL_VIEWPORT_NODE_INDEX;
             tree.spatial_nodes[1].data = SpatialData::Dead;
         });
-        rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes).swap(0, 1));
+        rejected(|tree| node_records(tree).swap(0, 1));
+        rejected(|tree| node_records(tree)[1].scroll_node_index = SpatialNodeIndex(1));
+        rejected(|tree| node_records(tree)[1].is_viewport = true);
+        rejected(|tree| node_records(tree)[1].parent_scroll_node_index = SpatialNodeIndex(999));
+        rejected(|tree| node_records(tree)[0].parent_scroll_node_index = SpatialNodeIndex(2));
+        rejected(|tree| node_records(tree)[1].parent_scroll_node_index = SpatialNodeIndex(2));
         rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[1].scroll_node_index = SpatialNodeIndex(1)
+            let unlisted_scroll = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
+            snap_container_records(tree)[0].scroll_node_index = unlisted_scroll;
         });
-        rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[1].is_viewport = true);
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[1].parent_scroll_node_index =
-                SpatialNodeIndex(999)
-        });
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[0].parent_scroll_node_index =
-                SpatialNodeIndex(2)
-        });
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[1].parent_scroll_node_index =
-                SpatialNodeIndex(2)
-        });
-        rejected(|tree| {
-            let unlisted_scroll = tree.append_spatial(
-                SpatialData::Scroll(ScrollData {
-                    state_slot: NO_SCROLL_STATE_SLOT,
-                    owner_paintable: NodeSlotId::INVALID,
-                }),
-                VISUAL_VIEWPORT_NODE_INDEX,
-            );
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].scroll_node_index =
-                unlisted_scroll;
-        });
-        rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].area_count = 3);
-        rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].area_count = 1);
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].first_area_index = 1
-        });
-        rejected(|tree| {
-            std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].first_area_index = u32::MAX
-        });
+        rejected(|tree| snap_container_records(tree)[0].area_count = 3);
+        rejected(|tree| snap_container_records(tree)[0].area_count = 1);
+        rejected(|tree| snap_container_records(tree)[0].first_area_index = 1);
+        rejected(|tree| snap_container_records(tree)[0].first_area_index = u32::MAX);
         rejected(|tree| {
             let container = tree.compositor_scroll_table.snap_containers[0];
             tree.compositor_scroll_table.snap_containers = vec![
@@ -966,13 +831,13 @@ mod tests {
             .into();
         });
         rejected(|tree| tree.compositor_scroll_table.snap_containers = Default::default());
-        rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_containers)[0].strictness = 3);
+        rejected(|tree| snap_container_records(tree)[0].strictness = 3);
         rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_areas)[0].align_x = 4);
         rejected(|tree| std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.snap_areas)[0].align_y = 4);
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             for coordinate in 0..4 {
                 let mut tree = tree_with_compositor_scroll_table();
-                let node = &mut std::sync::Arc::make_mut(&mut tree.compositor_scroll_table.nodes)[0];
+                let node = &mut node_records(&mut tree)[0];
                 match coordinate {
                     0 => node.min_scroll_offset.x = value,
                     1 => node.min_scroll_offset.y = value,
@@ -1039,37 +904,25 @@ mod tests {
         let valid = tree.visual_animations()[0].clone();
         assert!(VisualContextTree::from_bytes(&with_animations(tree.clone(), vec![valid.clone()])).is_ok());
 
-        let rejected = |animation: VisualAnimation| {
+        let rejected = |change: fn(&mut VisualAnimation)| {
+            let mut animation = valid.clone();
+            change(&mut animation);
             assert!(
                 VisualContextTree::from_bytes(&with_animations(tree.clone(), vec![animation.clone()])).is_err(),
                 "{animation:?} decoded"
             );
         };
-        rejected(VisualAnimation {
-            node_indices: Vec::new(),
-            ..valid.clone()
+        rejected(|animation| animation.node_indices.clear());
+        rejected(|animation| animation.timing.iteration_duration = TimeValue::milliseconds(0.0));
+        rejected(|animation| animation.playback_rate = f64::NAN);
+        rejected(|animation| {
+            animation.keyframes.remove(0);
         });
-        rejected(VisualAnimation {
-            timing: AnimationEffectTiming {
-                iteration_duration: TimeValue::milliseconds(0.0),
-                ..valid.timing
-            },
-            ..valid.clone()
-        });
-        rejected(VisualAnimation {
-            playback_rate: f64::NAN,
-            ..valid.clone()
-        });
-        rejected(VisualAnimation {
-            keyframes: valid.keyframes[1..].to_vec(),
-            ..valid.clone()
-        });
-        rejected(VisualAnimation {
-            easing: Easing::Linear(vec![FfiLinearEasingPoint {
+        rejected(|animation| {
+            animation.easing = Easing::Linear(vec![FfiLinearEasingPoint {
                 input: 0.0,
                 output: 0.0,
-            }]),
-            ..valid.clone()
+            }])
         });
     }
 
@@ -1165,18 +1018,7 @@ mod tests {
             SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             scroll_node,
         );
-        let stale_effect = tree.append_effect(
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 0.5,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: None,
-            }),
-            EffectNodeIndex::NONE,
-            scroll_node,
-            ClipNodeIndex::NONE,
-        );
+        let stale_effect = tree.append_effect(effects(0.5), EffectNodeIndex::NONE, scroll_node, ClipNodeIndex::NONE);
         let stale_clip = tree.append_clip(
             ClipNodeData::rect_clip(FloatRect::new(0.0, 0.0, 1.0, 1.0)),
             ClipNodeIndex::NONE,
@@ -1199,49 +1041,24 @@ mod tests {
     fn a_live_node_referencing_a_tombstone_is_rejected() {
         let tree_with_tombstoned_target = |make_referencing_data: &dyn Fn(SpatialNodeIndex) -> SpatialData| {
             let mut tree = VisualContextTree::create(transform(FloatMatrix4x4::identity()));
-            let target = tree.append_spatial(
-                SpatialData::Scroll(ScrollData {
-                    state_slot: NO_SCROLL_STATE_SLOT,
-                    owner_paintable: NodeSlotId::INVALID,
-                }),
-                VISUAL_VIEWPORT_NODE_INDEX,
-            );
+            let target = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
             tree.append_spatial(make_referencing_data(target), VISUAL_VIEWPORT_NODE_INDEX);
             assert!(tree.tombstone_spatial_slot(target));
             tree
         };
-        let plane_root = tree_with_tombstoned_target(&|target| {
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: target,
-                flattens_inherited_transform: false,
-            })
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&plane_root)).is_err());
+        let plane_root = tree_with_tombstoned_target(&|target| backface_visibility(target));
+        assert!(VisualContextTree::from_bytes(&plane_root.to_bytes()).is_err());
         let sorting_root = tree_with_tombstoned_target(&|target| {
             SpatialData::Transform(TransformData {
                 sorting_context_root_index: Some(target),
                 ..transform(FloatMatrix4x4::identity())
             })
         });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&sorting_root)).is_err());
-        let anchor = tree_with_tombstoned_target(&|target| {
-            SpatialData::AnchorScrollShift(AnchorScrollShift {
-                scroll_node_index: target,
-                negate: false,
-                compensate_horizontal_scroll: true,
-                compensate_vertical_scroll: true,
-            })
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&anchor)).is_err());
-        let scroller = tree_with_tombstoned_target(&|target| {
-            SpatialData::Sticky(StickyData::unconstrained(
-                target,
-                None,
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            ))
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&scroller)).is_err());
+        assert!(VisualContextTree::from_bytes(&sorting_root.to_bytes()).is_err());
+        let anchor = tree_with_tombstoned_target(&|target| anchor_scroll_shift(target));
+        assert!(VisualContextTree::from_bytes(&anchor.to_bytes()).is_err());
+        let scroller = tree_with_tombstoned_target(&|target| unconstrained_sticky(target, None));
+        assert!(VisualContextTree::from_bytes(&scroller.to_bytes()).is_err());
     }
 
     #[test]
@@ -1253,33 +1070,24 @@ mod tests {
         );
         child_under_tombstone.append_spatial(SpatialData::Transform(transform(FloatMatrix4x4::identity())), parent);
         assert!(child_under_tombstone.tombstone_spatial_slot(parent));
-        assert!(VisualContextTree::from_bytes(&encode_tree(&child_under_tombstone)).is_err());
+        assert!(VisualContextTree::from_bytes(&child_under_tombstone.to_bytes()).is_err());
 
-        let effects = || {
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: None,
-            })
-        };
         let rect = || ClipNodeData::rect_clip(FloatRect::new(0.0, 0.0, 1.0, 1.0));
         let fresh = || VisualContextTree::create(transform(FloatMatrix4x4::identity()));
         let rejected = |tree: &VisualContextTree| {
             assert!(!tree.node_references_are_consistent());
-            assert!(VisualContextTree::from_bytes(&encode_tree(tree)).is_err());
+            assert!(VisualContextTree::from_bytes(&tree.to_bytes()).is_err());
         };
 
         let mut effect_under_tombstone = fresh();
         let parent_effect = effect_under_tombstone.append_effect(
-            effects(),
+            effects(1.0),
             EffectNodeIndex::NONE,
             VISUAL_VIEWPORT_NODE_INDEX,
             ClipNodeIndex::NONE,
         );
         effect_under_tombstone.append_effect(
-            effects(),
+            effects(1.0),
             parent_effect,
             VISUAL_VIEWPORT_NODE_INDEX,
             ClipNodeIndex::NONE,
@@ -1302,7 +1110,7 @@ mod tests {
         clip_in_tombstone.append_clip(rect(), ClipNodeIndex::NONE, spatial);
         assert!(clip_in_tombstone.tombstone_spatial_slot(spatial));
         rejected(&clip_in_tombstone);
-        nodes_in_tombstone.append_effect(effects(), EffectNodeIndex::NONE, spatial, ClipNodeIndex::NONE);
+        nodes_in_tombstone.append_effect(effects(1.0), EffectNodeIndex::NONE, spatial, ClipNodeIndex::NONE);
         assert!(nodes_in_tombstone.tombstone_spatial_slot(spatial));
         rejected(&nodes_in_tombstone);
 
@@ -1310,7 +1118,7 @@ mod tests {
         let output_clip =
             effect_under_tombstoned_local_clip.append_clip(rect(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
         effect_under_tombstoned_local_clip.append_effect(
-            effects(),
+            effects(1.0),
             EffectNodeIndex::NONE,
             VISUAL_VIEWPORT_NODE_INDEX,
             output_clip,
@@ -1320,7 +1128,7 @@ mod tests {
 
         let mut tombstoned_isolation_effect = fresh();
         let isolation_effect = tombstoned_isolation_effect.append_effect(
-            effects(),
+            effects(1.0),
             EffectNodeIndex::NONE,
             VISUAL_VIEWPORT_NODE_INDEX,
             ClipNodeIndex::NONE,
@@ -1348,10 +1156,6 @@ mod tests {
         assert!(VisualContextTree::from_bytes(&bytes).is_err());
     }
 
-    fn encode_tree(tree: &VisualContextTree) -> Vec<u8> {
-        tree.to_bytes()
-    }
-
     fn encoded_size<T: Encode>(value: &T) -> usize {
         let mut encoder = Encoder::new();
         encoder.encode(value).unwrap();
@@ -1360,22 +1164,8 @@ mod tests {
 
     fn hostile_tree() -> VisualContextTree {
         let mut tree = VisualContextTree::create(transform(FloatMatrix4x4::identity()));
-        tree.append_spatial(
-            SpatialData::Scroll(ScrollData {
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        tree.append_spatial(
-            SpatialData::Sticky(StickyData::unconstrained(
-                SpatialNodeIndex(1),
-                None,
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            )),
-            SpatialNodeIndex(1),
-        );
+        tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
+        tree.append_spatial(unconstrained_sticky(SpatialNodeIndex(1), None), SpatialNodeIndex(1));
         // Clips: c0 at the root, c1 under it in s2. Effects: e0 at the root under no clip, e1 under
         // e0 begins under local clip c0.
         tree.append_clip(
@@ -1384,38 +1174,17 @@ mod tests {
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         tree.append_clip(
-            ClipNodeData::Rect(ClipData {
-                rect: FloatRect::default(),
-                corner_radii: CornerRadii::default(),
-                mode: ClipMode::Intersect,
-            }),
+            clip(FloatRect::default(), ClipMode::Intersect),
             ClipNodeIndex(0),
             SpatialNodeIndex(2),
         );
         tree.append_effect(
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 1.0,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: None,
-            }),
+            effects(1.0),
             EffectNodeIndex::NONE,
             VISUAL_VIEWPORT_NODE_INDEX,
             ClipNodeIndex::NONE,
         );
-        tree.append_effect(
-            EffectNodeData::Effects(EffectsData {
-                isolation: false,
-                opacity: 0.5,
-                blend_mode: CompositingAndBlendingOperator::Normal,
-                filter: None,
-                backdrop_filter: None,
-            }),
-            EffectNodeIndex(0),
-            SpatialNodeIndex(2),
-            ClipNodeIndex(0),
-        );
+        tree.append_effect(effects(0.5), EffectNodeIndex(0), SpatialNodeIndex(2), ClipNodeIndex(0));
         tree
     }
 
@@ -1433,7 +1202,7 @@ mod tests {
         child_stored_below_its_parent.effect_nodes[1].parent = EffectNodeIndex::NONE;
         child_stored_below_its_parent.effect_nodes[1].local_clip = ClipNodeIndex::NONE;
         child_stored_below_its_parent.effect_nodes[0].local_clip = ClipNodeIndex(1);
-        let decoded = VisualContextTree::from_bytes(&encode_tree(&child_stored_below_its_parent))
+        let decoded = VisualContextTree::from_bytes(&child_stored_below_its_parent.to_bytes())
             .expect("acyclic forward references decode");
         assert_eq!(decoded.spatial_dependency_order(), vec![0, 2, 1]);
         assert_eq!(decoded.clip_dependency_order_with_back_edges().order, vec![1, 0]);
@@ -1452,113 +1221,79 @@ mod tests {
     fn reference_cycles_self_references_and_wrong_kinds_are_rejected() {
         let mut parent_cycle = hostile_tree();
         parent_cycle.spatial_nodes[1].parent = SpatialNodeIndex(2);
-        assert!(VisualContextTree::from_bytes(&encode_tree(&parent_cycle)).is_err());
+        assert!(VisualContextTree::from_bytes(&parent_cycle.to_bytes()).is_err());
 
         let mut self_parented = hostile_tree();
         self_parented.spatial_nodes[1].parent = SpatialNodeIndex(1);
-        assert!(VisualContextTree::from_bytes(&encode_tree(&self_parented)).is_err());
+        assert!(VisualContextTree::from_bytes(&self_parented.to_bytes()).is_err());
 
         let mut root_with_a_parent = hostile_tree();
         root_with_a_parent.spatial_nodes[0].parent = SpatialNodeIndex(1);
-        assert!(VisualContextTree::from_bytes(&encode_tree(&root_with_a_parent)).is_err());
+        assert!(VisualContextTree::from_bytes(&root_with_a_parent.to_bytes()).is_err());
 
         let mut sticky_parent_cycle = hostile_tree();
         sticky_parent_cycle.spatial_nodes[1] = SpatialNode {
-            data: SpatialData::Sticky(StickyData::unconstrained(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                Some(SpatialNodeIndex(2)),
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            )),
+            data: unconstrained_sticky(VISUAL_VIEWPORT_NODE_INDEX, Some(SpatialNodeIndex(2))),
             parent: VISUAL_VIEWPORT_NODE_INDEX,
         };
         sticky_parent_cycle.spatial_nodes[2] = SpatialNode {
-            data: SpatialData::Sticky(StickyData::unconstrained(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                Some(SpatialNodeIndex(1)),
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            )),
+            data: unconstrained_sticky(VISUAL_VIEWPORT_NODE_INDEX, Some(SpatialNodeIndex(1))),
             parent: VISUAL_VIEWPORT_NODE_INDEX,
         };
-        assert!(VisualContextTree::from_bytes(&encode_tree(&sticky_parent_cycle)).is_err());
+        assert!(VisualContextTree::from_bytes(&sticky_parent_cycle.to_bytes()).is_err());
 
         let mut parent_out_of_range = hostile_tree();
         parent_out_of_range.spatial_nodes[1].parent = SpatialNodeIndex(7);
-        assert!(VisualContextTree::from_bytes(&encode_tree(&parent_out_of_range)).is_err());
+        assert!(VisualContextTree::from_bytes(&parent_out_of_range.to_bytes()).is_err());
 
         let mut plane_root_out_of_range = hostile_tree();
-        plane_root_out_of_range.spatial_nodes[1].data = SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-            plane_root_index: SpatialNodeIndex(9),
-            flattens_inherited_transform: false,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&plane_root_out_of_range)).is_err());
+        plane_root_out_of_range.spatial_nodes[1].data = backface_visibility(SpatialNodeIndex(9));
+        assert!(VisualContextTree::from_bytes(&plane_root_out_of_range.to_bytes()).is_err());
 
         let mut root_is_not_a_transform = hostile_tree();
-        root_is_not_a_transform.spatial_nodes[0].data = SpatialData::Scroll(ScrollData {
-            state_slot: NO_SCROLL_STATE_SLOT,
-            owner_paintable: NodeSlotId::INVALID,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&root_is_not_a_transform)).is_err());
+        root_is_not_a_transform.spatial_nodes[0].data = scroll();
+        assert!(VisualContextTree::from_bytes(&root_is_not_a_transform.to_bytes()).is_err());
 
         let mut sorting_root_cycle = hostile_tree();
         sorting_root_cycle.spatial_nodes[0].data = SpatialData::Transform(TransformData {
             sorting_context_root_index: Some(SpatialNodeIndex(1)),
             ..transform(FloatMatrix4x4::identity())
         });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&sorting_root_cycle)).is_err());
+        assert!(VisualContextTree::from_bytes(&sorting_root_cycle.to_bytes()).is_err());
 
         let mut sticky_scroller_is_not_a_scroll_node = hostile_tree();
         sticky_scroller_is_not_a_scroll_node.spatial_nodes[1].data = SpatialData::Perspective(PerspectiveData {
             matrix: FloatMatrix4x4::identity(),
             flattens_inherited_transform: false,
         });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&sticky_scroller_is_not_a_scroll_node)).is_err());
+        assert!(VisualContextTree::from_bytes(&sticky_scroller_is_not_a_scroll_node.to_bytes()).is_err());
 
         let mut sticky_parent_is_not_sticky = hostile_tree();
-        sticky_parent_is_not_sticky.spatial_nodes[2].data = SpatialData::Sticky(StickyData::unconstrained(
-            SpatialNodeIndex(1),
-            Some(SpatialNodeIndex(1)),
-            NO_SCROLL_STATE_SLOT,
-            NodeSlotId::INVALID,
-        ));
-        assert!(VisualContextTree::from_bytes(&encode_tree(&sticky_parent_is_not_sticky)).is_err());
+        sticky_parent_is_not_sticky.spatial_nodes[2].data =
+            unconstrained_sticky(SpatialNodeIndex(1), Some(SpatialNodeIndex(1)));
+        assert!(VisualContextTree::from_bytes(&sticky_parent_is_not_sticky.to_bytes()).is_err());
 
         let mut plane_root_cycle = hostile_tree();
-        plane_root_cycle.spatial_nodes[1].data = SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-            plane_root_index: SpatialNodeIndex(2),
-            flattens_inherited_transform: false,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&plane_root_cycle)).is_err());
+        plane_root_cycle.spatial_nodes[1].data = backface_visibility(SpatialNodeIndex(2));
+        assert!(VisualContextTree::from_bytes(&plane_root_cycle.to_bytes()).is_err());
 
         let mut plane_root_on_another_branch = hostile_tree();
         plane_root_on_another_branch.spatial_nodes[2].parent = VISUAL_VIEWPORT_NODE_INDEX;
-        plane_root_on_another_branch.spatial_nodes[2].data = SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-            plane_root_index: SpatialNodeIndex(1),
-            flattens_inherited_transform: false,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&plane_root_on_another_branch)).is_err());
+        plane_root_on_another_branch.spatial_nodes[2].data = backface_visibility(SpatialNodeIndex(1));
+        assert!(VisualContextTree::from_bytes(&plane_root_on_another_branch.to_bytes()).is_err());
 
         let mut plane_root_on_the_root_path = hostile_tree();
-        plane_root_on_the_root_path.spatial_nodes[2].data = SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-            plane_root_index: SpatialNodeIndex(1),
-            flattens_inherited_transform: false,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&plane_root_on_the_root_path)).is_ok());
+        plane_root_on_the_root_path.spatial_nodes[2].data = backface_visibility(SpatialNodeIndex(1));
+        assert!(VisualContextTree::from_bytes(&plane_root_on_the_root_path.to_bytes()).is_ok());
 
         let mut anchor_node_names_itself = hostile_tree();
-        anchor_node_names_itself.spatial_nodes[1].data = SpatialData::AnchorScrollShift(AnchorScrollShift {
-            scroll_node_index: SpatialNodeIndex(1),
-            negate: false,
-            compensate_horizontal_scroll: true,
-            compensate_vertical_scroll: true,
-        });
-        assert!(VisualContextTree::from_bytes(&encode_tree(&anchor_node_names_itself)).is_err());
+        anchor_node_names_itself.spatial_nodes[1].data = anchor_scroll_shift(SpatialNodeIndex(1));
+        assert!(VisualContextTree::from_bytes(&anchor_node_names_itself.to_bytes()).is_err());
     }
 
     #[test]
     fn clip_and_effect_reference_cycles_and_ranges_are_rejected() {
-        let rejected = |tree: &VisualContextTree| assert!(VisualContextTree::from_bytes(&encode_tree(tree)).is_err());
+        let rejected = |tree: &VisualContextTree| assert!(VisualContextTree::from_bytes(&tree.to_bytes()).is_err());
 
         let mut clip_parent_cycle = hostile_tree();
         clip_parent_cycle.clip_nodes[0].parent = ClipNodeIndex(1);
@@ -1609,7 +1344,7 @@ mod tests {
 
         let mut isolation_effect_at_the_root = hostile_tree();
         isolation_effect_at_the_root.root_isolation_effect = Some(EffectNodeIndex(0));
-        assert!(VisualContextTree::from_bytes(&encode_tree(&isolation_effect_at_the_root)).is_ok());
+        assert!(VisualContextTree::from_bytes(&isolation_effect_at_the_root.to_bytes()).is_ok());
     }
 
     #[test]

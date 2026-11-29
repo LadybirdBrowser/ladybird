@@ -382,22 +382,27 @@ pub fn evaluate_steps_easing(interval_count: i32, position: u8, input_progress: 
 mod tests {
     use super::*;
 
+    fn linear_points(points: &[(f64, f64)]) -> Vec<FfiLinearEasingPoint> {
+        points
+            .iter()
+            .map(|&(input, output)| FfiLinearEasingPoint { input, output })
+            .collect()
+    }
+
+    fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64) -> Easing {
+        Easing::CubicBezier { x1, y1, x2, y2 }
+    }
+
+    fn steps(interval_count: i32, position: u8) -> Easing {
+        Easing::Steps {
+            interval_count,
+            position,
+        }
+    }
+
     #[test]
     fn evaluates_linear_easing() {
-        let points = [
-            FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.0,
-            },
-            FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.5,
-            },
-            FfiLinearEasingPoint {
-                input: 1.0,
-                output: 1.0,
-            },
-        ];
+        let points = linear_points(&[(0.0, 0.0), (0.0, 0.5), (1.0, 1.0)]);
         assert_eq!(evaluate_linear_easing(&points, 0.0, true), 0.0);
         assert_eq!(evaluate_linear_easing(&points, 0.0, false), 0.5);
         assert_eq!(evaluate_linear_easing(&points, 0.5, false), 0.75);
@@ -419,26 +424,9 @@ mod tests {
     #[test]
     fn an_owned_easing_is_what_its_descriptor_describes() {
         let easings = [
-            Easing::Linear(vec![
-                FfiLinearEasingPoint {
-                    input: 0.0,
-                    output: 0.0,
-                },
-                FfiLinearEasingPoint {
-                    input: 1.0,
-                    output: 2.0,
-                },
-            ]),
-            Easing::CubicBezier {
-                x1: 0.42,
-                y1: 0.0,
-                x2: 0.58,
-                y2: 1.0,
-            },
-            Easing::Steps {
-                interval_count: 4,
-                position: 1,
-            },
+            Easing::Linear(linear_points(&[(0.0, 0.0), (1.0, 2.0)])),
+            cubic_bezier(0.42, 0.0, 0.58, 1.0),
+            steps(4, 1),
         ];
         for easing in &easings {
             assert!(easing.is_valid());
@@ -450,88 +438,26 @@ mod tests {
 
     #[test]
     fn validity_covers_each_kind() {
-        assert!(Easing::default().is_valid());
-        assert!(!Easing::Linear(Vec::new()).is_valid());
-        assert!(
-            !Easing::Linear(vec![FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.0
-            }])
-            .is_valid()
-        );
-        assert!(
-            !Easing::Linear(vec![
-                FfiLinearEasingPoint {
-                    input: 1.0,
-                    output: 0.0
-                },
-                FfiLinearEasingPoint {
-                    input: 0.0,
-                    output: 1.0
-                },
-            ])
-            .is_valid()
-        );
-        assert!(
-            !Easing::Linear(vec![
-                FfiLinearEasingPoint {
-                    input: 0.0,
-                    output: 0.0
-                },
-                FfiLinearEasingPoint {
-                    input: 1.0,
-                    output: f64::NAN
-                },
-            ])
-            .is_valid()
-        );
-        assert!(
-            Easing::CubicBezier {
-                x1: 0.5,
-                y1: -1.0,
-                x2: 0.5,
-                y2: 2.0
-            }
-            .is_valid()
-        );
-        assert!(
-            !Easing::CubicBezier {
-                x1: 1.5,
-                y1: 0.0,
-                x2: 0.5,
-                y2: 1.0
-            }
-            .is_valid()
-        );
-        assert!(
-            !Easing::CubicBezier {
-                x1: 0.5,
-                y1: f64::INFINITY,
-                x2: 0.5,
-                y2: 1.0
-            }
-            .is_valid()
-        );
-        assert!(
-            Easing::Steps {
-                interval_count: 4,
-                position: MAXIMUM_STEP_POSITION
-            }
-            .is_valid()
-        );
-        assert!(
-            !Easing::Steps {
-                interval_count: 0,
-                position: 0
-            }
-            .is_valid()
-        );
-        assert!(
-            !Easing::Steps {
-                interval_count: 4,
-                position: MAXIMUM_STEP_POSITION + 1
-            }
-            .is_valid()
-        );
+        let valid = [
+            Easing::default(),
+            cubic_bezier(0.5, -1.0, 0.5, 2.0),
+            steps(4, MAXIMUM_STEP_POSITION),
+        ];
+        let invalid = [
+            Easing::Linear(Vec::new()),
+            Easing::Linear(linear_points(&[(0.0, 0.0)])),
+            Easing::Linear(linear_points(&[(1.0, 0.0), (0.0, 1.0)])),
+            Easing::Linear(linear_points(&[(0.0, 0.0), (1.0, f64::NAN)])),
+            cubic_bezier(1.5, 0.0, 0.5, 1.0),
+            cubic_bezier(0.5, f64::INFINITY, 0.5, 1.0),
+            steps(0, 0),
+            steps(4, MAXIMUM_STEP_POSITION + 1),
+        ];
+        for easing in &valid {
+            assert!(easing.is_valid(), "{easing:?}");
+        }
+        for easing in &invalid {
+            assert!(!easing.is_valid(), "{easing:?}");
+        }
     }
 }

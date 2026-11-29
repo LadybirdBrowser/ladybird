@@ -199,6 +199,10 @@ impl Decode for ScrollStateSnapshot {
 mod tests {
     use super::*;
 
+    fn point(x: f32, y: f32) -> FloatPoint {
+        FloatPoint { x, y }
+    }
+
     fn decoded(bytes: &[u8]) -> ScrollStateSnapshot {
         Decoder::new(bytes, []).decode().unwrap()
     }
@@ -228,17 +232,11 @@ mod tests {
         // A single 16-byte wire pair can claim any node index the decoder accepts. The decoder stages the pair instead
         // of densifying, so decoding cannot abort or over-allocate. The index is validated only once the compositor
         // supplies the node count, which drops it.
-        let mut snapshot = decode_snapshot(&[
-            (3, FloatPoint { x: 10.0, y: 20.0 }),
-            (MALICIOUS_INDEX.into(), FloatPoint { x: 30.0, y: 40.0 }),
-        ]);
+        let mut snapshot = decode_snapshot(&[(3, point(10.0, 20.0)), (MALICIOUS_INDEX.into(), point(30.0, 40.0))]);
 
         snapshot.set_node_count(8);
 
-        assert_eq!(
-            snapshot.device_offset_for_index(SpatialNodeIndex(3)),
-            FloatPoint { x: 10.0, y: 20.0 }
-        );
+        assert_eq!(snapshot.device_offset_for_index(SpatialNodeIndex(3)), point(10.0, 20.0));
         assert_eq!(
             snapshot.device_offset_for_index(SpatialNodeIndex(MALICIOUS_INDEX)),
             FloatPoint::default()
@@ -251,14 +249,11 @@ mod tests {
         let mut snapshot = ScrollStateSnapshot::default();
         snapshot.set_node_count(4);
 
-        snapshot.set_device_offset_for_index(SpatialNodeIndex(3), FloatPoint { x: 5.0, y: 6.0 });
-        snapshot.set_device_offset_for_index(SpatialNodeIndex(4), FloatPoint { x: 7.0, y: 8.0 });
-        snapshot.set_device_offset_for_index(SpatialNodeIndex(MALICIOUS_INDEX), FloatPoint { x: 9.0, y: 9.0 });
+        snapshot.set_device_offset_for_index(SpatialNodeIndex(3), point(5.0, 6.0));
+        snapshot.set_device_offset_for_index(SpatialNodeIndex(4), point(7.0, 8.0));
+        snapshot.set_device_offset_for_index(SpatialNodeIndex(MALICIOUS_INDEX), point(9.0, 9.0));
 
-        assert_eq!(
-            snapshot.device_offset_for_index(SpatialNodeIndex(3)),
-            FloatPoint { x: 5.0, y: 6.0 }
-        );
+        assert_eq!(snapshot.device_offset_for_index(SpatialNodeIndex(3)), point(5.0, 6.0));
         assert_eq!(
             snapshot.device_offset_for_index(SpatialNodeIndex(4)),
             FloatPoint::default()
@@ -269,14 +264,14 @@ mod tests {
     #[test]
     fn snapshots_that_differ_only_by_zero_offsets_hold_the_same_offsets() {
         let mut snapshot = ScrollStateSnapshot::default();
-        snapshot.set_device_offset_for_index(SpatialNodeIndex(1), FloatPoint { x: 10.0, y: 20.0 });
+        snapshot.set_device_offset_for_index(SpatialNodeIndex(1), point(10.0, 20.0));
         let mut with_trailing_zero = snapshot.clone();
         with_trailing_zero.set_device_offset_for_index(SpatialNodeIndex(5), FloatPoint::default());
         assert!(snapshot.holds_the_offsets_of(&with_trailing_zero));
         assert!(with_trailing_zero.holds_the_offsets_of(&snapshot));
 
         let mut scrolled = snapshot.clone();
-        scrolled.set_device_offset_for_index(SpatialNodeIndex(5), FloatPoint { x: 0.0, y: 1.0 });
+        scrolled.set_device_offset_for_index(SpatialNodeIndex(5), point(0.0, 1.0));
         assert!(!snapshot.holds_the_offsets_of(&scrolled));
         assert!(!scrolled.holds_the_offsets_of(&snapshot));
     }
@@ -284,15 +279,12 @@ mod tests {
     #[test]
     fn wire_round_trip_preserves_scroll_offsets() {
         let mut snapshot = ScrollStateSnapshot::default();
-        snapshot.set_device_offset_for_index(SpatialNodeIndex(3), FloatPoint { x: 10.0, y: 20.0 });
+        snapshot.set_device_offset_for_index(SpatialNodeIndex(3), point(10.0, 20.0));
 
         let mut decoded = decoded(&encoded(&snapshot));
         decoded.set_node_count(8);
 
-        assert_eq!(
-            decoded.device_offset_for_index(SpatialNodeIndex(3)),
-            FloatPoint { x: 10.0, y: 20.0 }
-        );
+        assert_eq!(decoded.device_offset_for_index(SpatialNodeIndex(3)), point(10.0, 20.0));
         // Indices that were never set are holes that decode back to zero offsets.
         assert_eq!(
             decoded.device_offset_for_index(SpatialNodeIndex(1)),
