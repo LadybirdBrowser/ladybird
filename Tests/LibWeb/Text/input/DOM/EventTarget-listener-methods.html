@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" srcdoc="<p>frame</p>"></iframe>
+<script>
+    asyncTest(done => {
+        const frame = document.getElementById("frame");
+        frame.onload = () => {
+            const attempt = (description, callback) => {
+                try {
+                    const result = callback();
+                    println(`${description}: ${result}`);
+                } catch (e) {
+                    println(`${description}: ${e.name}: ${e.message}`);
+                }
+            };
+            const dispatchCount = (target, type, listen) => {
+                let count = 0;
+                listen(() => ++count);
+                target.dispatchEvent(new Event(type));
+                return count;
+            };
+
+            for (const name of ["addEventListener", "removeEventListener"]) {
+                const descriptor = Object.getOwnPropertyDescriptor(EventTarget.prototype, name);
+                println(`${name}: length ${descriptor.value.length}, writable ${descriptor.writable}, enumerable ${descriptor.enumerable}, configurable ${descriptor.configurable}`);
+            }
+            println(`order: ${Object.getOwnPropertyNames(EventTarget.prototype).join(" ")}`);
+
+            const add = EventTarget.prototype.addEventListener;
+            const remove = EventTarget.prototype.removeEventListener;
+            const listener = () => {};
+            attempt("add on a plain object", () => add.call({}, "x", listener));
+            attempt("remove on a plain object", () => remove.call({}, "x", listener));
+            attempt("add on a range", () => add.call(new Range(), "x", listener));
+            attempt("add on a number", () => add.call(1, "x", listener));
+            attempt("add with this undefined", () => add.call(undefined, "x", listener));
+            attempt("add on the frame's WindowProxy", () => add.call(frame.contentWindow, "x", listener));
+            attempt("remove on the frame's WindowProxy", () => remove.call(frame.contentWindow, "x", listener));
+            attempt("add on the frame's Window through its own method", () => frame.contentWindow.addEventListener("x", listener));
+            attempt("add on XMLHttpRequest", () => new XMLHttpRequest().addEventListener("x", listener));
+            attempt("add on AbortSignal", () => new AbortController().signal.addEventListener("x", listener));
+            attempt("add with one argument", () => document.addEventListener("x"));
+            attempt("remove with one argument", () => document.removeEventListener("x"));
+            attempt("add with a number callback", () => document.addEventListener("x", 5));
+            attempt("remove with a string callback", () => document.removeEventListener("x", "y"));
+            attempt("add with a null callback", () => document.addEventListener("x", null));
+            attempt("remove with an undefined callback", () => document.removeEventListener("x", undefined));
+            attempt("add with a symbol type", () => document.addEventListener(Symbol("x"), listener));
+            attempt("add with a non-AbortSignal signal", () => document.addEventListener("x", listener, { signal: {} }));
+            attempt("add with a null signal", () => document.addEventListener("x", listener, { signal: null }));
+            attempt("add with options that are a string", () => document.addEventListener("x", listener, "yes"));
+
+            const gets = [];
+            const options = new Proxy({}, {
+                get(target, key) {
+                    gets.push(String(key));
+                    return undefined;
+                },
+            });
+            document.addEventListener("x", listener, options);
+            document.removeEventListener("x", listener, options);
+            println(`option reads: ${gets.join(" ")}`);
+
+            attempt("add throws from a getter before checking the callback", () => document.addEventListener("x", listener, { get capture() { throw new Error("capture"); } }));
+            attempt("the callback is checked before the options", () => document.addEventListener("x", 1, { get capture() { throw new Error("capture"); } }));
+
+            const target = new EventTarget();
+            attempt("duplicates are added once", () => dispatchCount(target, "a", f => { target.addEventListener("a", f); target.addEventListener("a", f); }));
+            attempt("capture tells listeners apart", () => dispatchCount(target, "b", f => { target.addEventListener("b", f); target.addEventListener("b", f, true); }));
+            attempt("remove with the other capture keeps the listener", () => dispatchCount(target, "c", f => { target.addEventListener("c", f, { capture: true }); target.removeEventListener("c", f); }));
+            attempt("remove with the same capture removes the listener", () => dispatchCount(target, "d", f => { target.addEventListener("d", f, { capture: true }); target.removeEventListener("d", f, 1); }));
+            attempt("once", () => dispatchCount(target, "e", f => { target.addEventListener("e", f, { once: true }); target.dispatchEvent(new Event("e")); }));
+            const aborted = AbortSignal.abort();
+            attempt("an aborted signal adds nothing", () => dispatchCount(target, "f", f => target.addEventListener("f", f, { signal: aborted })));
+            attempt("an aborting signal removes the listener", () => dispatchCount(target, "g", f => {
+                const controller = new AbortController();
+                target.addEventListener("g", f, { signal: controller.signal });
+                target.addEventListener("g", f, { signal: new AbortController().signal });
+                controller.abort();
+            }));
+            attempt("a handleEvent object", () => {
+                let count = 0;
+                const object = { handleEvent() { ++count; } };
+                target.addEventListener("h", object);
+                target.addEventListener("h", object);
+                target.dispatchEvent(new Event("h"));
+                target.removeEventListener("h", object);
+                target.dispatchEvent(new Event("h"));
+                return count;
+            });
+            attempt("a long type", () => dispatchCount(target, "averyveryverylongeventtype", f => target.addEventListener("averyveryverylongeventtype", f)));
+            attempt("default passive for a window wheel listener", () => {
+                let defaultPrevented;
+                window.addEventListener("wheel", e => { e.preventDefault(); defaultPrevented = e.defaultPrevented; });
+                window.dispatchEvent(new WheelEvent("wheel", { cancelable: true }));
+                return defaultPrevented;
+            });
+            attempt("default passive for a div wheel listener", () => {
+                let defaultPrevented;
+                const div = document.createElement("div");
+                div.addEventListener("wheel", e => { e.preventDefault(); defaultPrevented = e.defaultPrevented; });
+                div.dispatchEvent(new WheelEvent("wheel", { cancelable: true }));
+                return defaultPrevented;
+            });
+            attempt("passive false for a window wheel listener", () => {
+                let defaultPrevented;
+                window.addEventListener("wheel", e => { e.preventDefault(); defaultPrevented = e.defaultPrevented; }, { passive: false });
+                window.dispatchEvent(new WheelEvent("wheel", { cancelable: true }));
+                return defaultPrevented;
+            });
+            done();
+        };
+    });
+</script>
