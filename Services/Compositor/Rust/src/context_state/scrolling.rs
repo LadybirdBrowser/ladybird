@@ -1062,11 +1062,7 @@ mod tests {
                 document_id: Some(UniqueNodeId(1)),
                 scroll_nodes: vec![AsyncScrollNode {
                     scroll_node_index: node_index,
-                    stable_node_id: AsyncScrollNodeStableID {
-                        node_id: UniqueNodeId(1),
-                        kind,
-                        pseudo_element_type: 0,
-                    },
+                    stable_node_id: scroller_of_kind(kind),
                     parent_scroll_node_index: None,
                     scrollport_rect: IntRect::new(0, 0, 100, 100),
                     min_scroll_offset: FloatPoint::default(),
@@ -1104,11 +1100,27 @@ mod tests {
                 .unwrap()
         }
 
+        fn assert_only_operation_completed_is(&self, operation: AsyncScrollOperationID) {
+            assert_eq!(
+                self.recorded_updates.borrow().completed_operation_ids.as_slice(),
+                &[operation]
+            );
+            assert!(self.context.smooth_scroll_animations.is_empty());
+        }
+
         fn offset(&self) -> FloatPoint {
             self.context
                 .async_scroll_tree
                 .scroll_offset_for_node(self.node_index, &self.context.scroll_state_snapshot)
                 .unwrap()
+        }
+    }
+
+    fn scroller_of_kind(kind: AsyncScrollNodeKind) -> AsyncScrollNodeStableID {
+        AsyncScrollNodeStableID {
+            node_id: UniqueNodeId(1),
+            kind,
+            pseudo_element_type: 0,
         }
     }
 
@@ -1127,11 +1139,7 @@ mod tests {
     fn keyboard_scroll_state_targeting_element() -> KeyboardScrollState {
         KeyboardScrollState {
             generation: 1,
-            target: Some(AsyncScrollNodeStableID {
-                node_id: UniqueNodeId(1),
-                kind: AsyncScrollNodeKind::Element,
-                pseudo_element_type: 0,
-            }),
+            target: Some(scroller_of_kind(AsyncScrollNodeKind::Element)),
             page_scroll_distance: 100.0,
             arrow_scroll_distance: 40.0,
         }
@@ -1198,11 +1206,8 @@ mod tests {
         let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
         assert!(!test.context.has_pending_async_scroll_updates());
 
-        test.context.note_user_input_scrolled(AsyncScrollNodeStableID {
-            node_id: UniqueNodeId(1),
-            kind: AsyncScrollNodeKind::Element,
-            pseudo_element_type: 0,
-        });
+        test.context
+            .note_user_input_scrolled(scroller_of_kind(AsyncScrollNodeKind::Element));
         assert!(test.context.has_pending_async_scroll_updates());
         let updates = test.context.take_pending_async_scroll_updates();
         assert!(updates.scroll_offsets.is_empty());
@@ -1212,11 +1217,7 @@ mod tests {
 
     fn scroll_request_jumping_to(request_id: u64, jump_offset: FloatPoint) -> ScrollRequest {
         ScrollRequest {
-            stable_node_id: AsyncScrollNodeStableID {
-                node_id: UniqueNodeId(1),
-                kind: AsyncScrollNodeKind::Element,
-                pseudo_element_type: 0,
-            },
+            stable_node_id: scroller_of_kind(AsyncScrollNodeKind::Element),
             request_id,
             jump_offset: Some(jump_offset),
             visual_viewport_scale: None,
@@ -1314,11 +1315,7 @@ mod tests {
             test.context
                 .advance_smooth_scroll_animations(start + Duration::from_milliseconds(200));
             assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 120.0 });
-            assert_eq!(
-                test.recorded_updates.borrow().completed_operation_ids.as_slice(),
-                &[operation]
-            );
-            assert!(test.context.smooth_scroll_animations.is_empty());
+            test.assert_only_operation_completed_is(operation);
         }
     }
 
@@ -1333,11 +1330,7 @@ mod tests {
             test.context
                 .advance_smooth_scroll_animations(start + Duration::from_milliseconds(250));
             assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 120.0 });
-            assert_eq!(
-                test.recorded_updates.borrow().completed_operation_ids.as_slice(),
-                &[operation]
-            );
-            assert!(test.context.smooth_scroll_animations.is_empty());
+            test.assert_only_operation_completed_is(operation);
         }
     }
 
@@ -1356,11 +1349,7 @@ mod tests {
             test.context
                 .advance_smooth_scroll_animations(second_step_time + Duration::from_milliseconds(200));
             assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 240.0 });
-            assert_eq!(
-                test.recorded_updates.borrow().completed_operation_ids.as_slice(),
-                &[operation]
-            );
-            assert!(test.context.smooth_scroll_animations.is_empty());
+            test.assert_only_operation_completed_is(operation);
         }
     }
 
@@ -1373,11 +1362,7 @@ mod tests {
             let scrolls_viewport = kind == AsyncScrollNodeKind::Viewport;
             test.context.scrollbar_controller = ScrollbarController::new(true);
             test.context.scrollbar_controller.set_scrollbars(&[AsyncScrollbar {
-                scroller_stable_node_id: Some(AsyncScrollNodeStableID {
-                    node_id: UniqueNodeId(1),
-                    kind,
-                    pseudo_element_type: 0,
-                }),
+                scroller_stable_node_id: Some(scroller_of_kind(kind)),
                 scroll_node_index: test.node_index,
                 context: ContextRef {
                     spatial: VISUAL_VIEWPORT_NODE_INDEX,
