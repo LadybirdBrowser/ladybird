@@ -21,7 +21,9 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{PrimitiveString, RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::strings::StringField;
 
 use crate::bindings::conversions::{
     UsvString, to_dom_string, to_dom_string_treating_null_as_empty, to_long, to_unsigned_long, to_usv_string,
@@ -29,6 +31,7 @@ use crate::bindings::conversions::{
 use crate::bindings::dom_node::{DomNode, this_node};
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
 use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
+use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::with_custom_element_reactions;
 
 /// The type of a reflected IDL attribute, which says how it reflects its content attribute.
@@ -40,6 +43,8 @@ pub(crate) enum ReflectedType {
     StringTreatingNullAsEmpty,
     /// USVString that is not a URL.
     UsvString,
+    /// USVString that is a URL, [URL].
+    Url,
     Boolean,
     Long,
     UnsignedLong,
@@ -174,6 +179,15 @@ impl ReflectedAttribute {
         content_attribute: &'static str,
     ) -> Self {
         Self::new(class, interface, name, content_attribute, ReflectedType::UsvString)
+    }
+
+    pub(crate) const fn url(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+    ) -> Self {
+        Self::new(class, interface, name, content_attribute, ReflectedType::Url)
     }
 
     pub(crate) const fn boolean(
@@ -328,6 +342,28 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             let value = unsafe { dom_bindings::reflected_attribute(element, content_attribute) };
             Value::from_string(PrimitiveString::create(vm, UsvString::from_utf16_string(&value).into()))
         }
+        // If a reflected IDL attribute has the type USVString, optionally treated as a URL:
+        ReflectedType::Url => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let value = unsafe {
+                // 1. Let element be the result of running this's get the element.
+                // 2. Let contentAttributeValue be the result of running this's get the content attribute.
+                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                    // 3. If the reflected IDL attribute is treated as a URL:
+                    //    1. If contentAttributeValue is null, then return the empty string.
+                    let value = value?;
+                    //    2. Let urlString be the result of encoding-parsing-and-serializing a URL given
+                    //       contentAttributeValue, relative to element's node document.
+                    //    3. If urlString is not failure, then return urlString.
+                    if let Some(url_string) = encoding_parse_and_serialize_url(element, value) {
+                        return Some(url_string);
+                    }
+                    // 4. Return contentAttributeValue, converted to a scalar value string.
+                    Some(UsvString::from_utf16_string(&value.to_utf16_string()).into())
+                })
+            };
+            Value::from_string(PrimitiveString::create(vm, value.unwrap_or_default()))
+        }
         // If a reflected IDL attribute has the type boolean:
         // 1. Let contentAttributeValue be the result of running this's get the content attribute.
         // 2. If contentAttributeValue is null, then return false.
@@ -346,9 +382,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         ReflectedType::Long => {
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
-                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
                     value
-                        .and_then(parse_integer)
+                        .and_then(|value| parse_integer(value.units()))
                         .and_then(|value| i32::try_from(value).ok())
                 })
             };
@@ -374,9 +410,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         ReflectedType::UnsignedLong => {
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
-                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
                     value
-                        .and_then(parse_integer)
+                        .and_then(|value| parse_integer(value.units()))
                         .and_then(|value| u32::try_from(value).ok())
                         .filter(|value| *value <= MAXIMUM_UNSIGNED_LONG)
                 })
@@ -387,7 +423,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         ReflectedType::Enumerated(enumeration) => {
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let keyword = unsafe {
-                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
                     // 1. Let contentAttributeValue be the result of running this's get the content attribute.
                     // 2. If contentAttributeValue is null, then set contentAttributeValue to the missing value
                     //    default.
@@ -397,7 +433,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                     // 3. If contentAttributeValue is an ASCII case-insensitive match for one of the keywords, then
                     //    return that keyword's canonical keyword.
                     // 4. Return the invalid value default.
-                    enumeration.keyword_or_invalid_value_default(&value)
+                    enumeration.keyword_or_invalid_value_default(&value.units())
                 })
             };
             keyword_to_js(vm, keyword)
@@ -417,13 +453,29 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         ReflectedType::NullableEnumerated(enumeration) => {
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let keyword = unsafe {
-                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
-                    value.map(|value| enumeration.keyword_or_invalid_value_default(&value))
+                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                    value.map(|value| enumeration.keyword_or_invalid_value_default(&value.units()))
                 })
             };
             keyword.map_or(Value::NULL, |keyword| keyword_to_js(vm, keyword))
         }
     })
+}
+
+/// The result of encoding-parsing-and-serializing a URL given `url`, relative to the node document of the element, or
+/// none for failure, https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
+/// NB: The document's base URL and character encoding live in C++, which runs the steps.
+#[inline(always)]
+fn encoding_parse_and_serialize_url(element: &NodeCell, url: &StringField) -> Option<Utf16String> {
+    // SAFETY: The node is live, and the URL is a live string while the call borrows it.
+    let url_string = unsafe {
+        web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(
+            core::ptr::from_ref(element).cast_mut().cast(),
+            url.raw(),
+        )
+    };
+    // SAFETY: A raw word other than zero is that of a string whose reference passes to the caller.
+    (url_string != 0).then(|| unsafe { Utf16String::from_raw_owned(url_string) })
 }
 
 /// The largest value of a reflected unsigned long, which is not clamped to a range.
@@ -458,7 +510,7 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             ReflectedType::StringTreatingNullAsEmpty => to_dom_string_treating_null_as_empty(vm, value)?,
             // If a reflected IDL attribute has the type USVString, then its setter steps are to run this's set the
             // content attribute with the given value.
-            ReflectedType::UsvString => to_usv_string(vm, value)?.into(),
+            ReflectedType::UsvString | ReflectedType::Url => to_usv_string(vm, value)?.into(),
             // If a reflected IDL attribute has the type boolean, then its setter steps are:
             // 1. If the given value is false, then run this's delete the content attribute.
             // 2. If the given value is true, then run this's set the content attribute with the empty string.

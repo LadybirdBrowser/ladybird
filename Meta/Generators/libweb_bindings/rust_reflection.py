@@ -34,6 +34,7 @@ SUPPORTED_EXTENDED_ATTRIBUTES = {
     "LegacyNullToEmptyString",
     "Reflect",
     "ReflectRange",
+    "URL",
     "Unscopable",
 }
 
@@ -84,8 +85,7 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return False
     if "LegacyNullToEmptyString" in extended_attributes and attribute.type.name not in ("CSSOMString", "DOMString"):
         return False
-    # NB: A URL attribute reflects its content attribute as a URL parsed relative to the node document.
-    if "URL" in extended_attributes:
+    if "URL" in extended_attributes and attribute.type.name != "USVString":
         return False
     return is_html_element_interface(interface, context)
 
@@ -169,6 +169,8 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
             enumerations[enumeration.name] = enumeration
             function = "nullable_enumerated" if attribute.type.nullable else "enumerated"
             arguments.append(f"&{enumeration_constant_name(enumeration.name)}")
+        elif "URL" in extended_attributes:
+            function = "url"
         elif "LegacyNullToEmptyString" in extended_attributes:
             function = "string_treating_null_as_empty"
         entry = f"R::{function}({', '.join(arguments)})"

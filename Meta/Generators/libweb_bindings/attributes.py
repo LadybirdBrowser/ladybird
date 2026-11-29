@@ -471,29 +471,6 @@ def write_attribute_getter(
     Utf16String R;
     if (content_attribute_value.has_value())
         R = MUST(Infra::convert_to_scalar_value_string(*content_attribute_value));"""
-        if "URL" in attribute.extended_attributes:
-            includes.add("LibWeb/DOM/Document.h")
-            getter_steps = f"""{content_attribute_declaration}
-
-    // If a reflected IDL attribute has the type USVString:
-    // 1. Let element be the result of running this's get the element.
-    // 2. Let contentAttributeValue be the result of running this's get the content attribute.
-    auto content_attribute_value = idl_object->get_attribute_ns({{}}, content_attribute);
-
-    // 3. Let attributeDefinition be the attribute definition of element's content attribute whose namespace is null and local name is the reflected content attribute name.
-
-    // 4. If attributeDefinition indicates it contains a URL:
-    Utf16String R;
-    if (content_attribute_value.has_value()) {{
-        // 2. Let urlString be the result of encoding-parsing-and-serializing a URL given contentAttributeValue, relative to element's node document.
-        auto url_string = idl_object->document().encoding_parse_and_serialize_url(*content_attribute_value);
-
-        // 3. If urlString is not failure, then return urlString.
-        if (url_string.has_value())
-            R = url_string.release_value();
-        else
-            R = MUST(Infra::convert_to_scalar_value_string(*content_attribute_value));
-    }}"""
     elif is_reflected and is_dom_string_type(attribute) and "Enumerated" in attribute.extended_attributes:
         includes.add("AK/Array.h")
         enumeration = context.enumeration(IDLType(attribute.extended_attributes["Enumerated"]))
