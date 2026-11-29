@@ -2280,6 +2280,9 @@ impl AbsposEngine<'_> {
                 inputs,
             )
         };
+        // NB: Resolving the preferred size resolves a calc-size() in it already.
+        let treats_block_size_as_auto =
+            sizing.should_treat_block_size_as_auto(sized.sized_box(), available_space, constraints);
         let block_size = if self.facts(sized.node).is_table_wrapper() {
             // NB: The wrapper holds the captions as well as the table box.
             Some(
@@ -2287,7 +2290,7 @@ impl AbsposEngine<'_> {
                     .measure_table_box_block_size_inside_wrapper(sized.sized_box(), available_space, constraints)
                     .wrapper_content_block_size,
             )
-        } else if !sizing.should_treat_block_size_as_auto(sized.sized_box(), available_space, constraints) {
+        } else if !treats_block_size_as_auto {
             Some(inner_size(style.height()))
         } else if !self.sizes_to_fit_content(sized, equation, false) {
             Some(equation.stretch_fit_size())
@@ -2307,7 +2310,7 @@ impl AbsposEngine<'_> {
         };
         // NB: As in the inline axis, a calc-size() with an auto basis resolves against the block size auto gives the
         //     box.
-        if style.height().is_auto() && style.height().calc_size().is_some() {
+        if treats_block_size_as_auto && style.height().is_auto() && style.height().calc_size().is_some() {
             block_size = sizing.resolve_calc_size(
                 sized.sized_box(),
                 SizingAxis::Block,
@@ -2406,6 +2409,7 @@ impl AbsposEngine<'_> {
             } else {
                 resolved_block_size.is_ok()
                     && (sizing.establishes_orthogonal_flow(sized.node)
+                        || sizing.block_size_transfers_through_aspect_ratio(sized.sized_box(), constraints)
                         || !self.sizes_to_fit_content(sized, equation, false))
             };
             if is_definite {
