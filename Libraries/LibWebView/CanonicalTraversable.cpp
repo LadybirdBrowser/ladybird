@@ -1411,6 +1411,9 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
             potentially_target_specific_source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
         }
     }
+    // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
+    if (potentially_target_specific_source_snapshot_params->fetch_client.has_value())
+        potentially_target_specific_source_snapshot_params->allows_downloading = source.has_value() && source->navigable->active_document().allows_downloading();
 
     // 5. Set targetEntry's document state's reload pending to false.
     changing_navigable->target_entry->document_state->reload_pending = false;
@@ -1466,10 +1469,11 @@ void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::Cross
         return;
     auto response_body_client = creating->creation->response_body_client();
     auto response_body_request = creating->creation->response_body_request();
+    auto same_site_context = creating->creation->same_site_context();
     auto loader = creating->loader;
     changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
     loader->did_finish_navigation_params_creation(move(result));
-    if (!loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request))) {
+    if (!loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request), same_site_context)) {
         did_fail_history_navigation_population(*operation, *changing_navigable);
         return;
     }
@@ -1513,6 +1517,18 @@ void CanonicalTraversable::continue_history_navigation_population(HistoryOperati
     auto navigable = changing_navigable.navigable().make_weak_ptr();
     loader->create_the_permissions_policy(*navigable);
     loader->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
+    if (endpoint->handle_navigation_response_as_a_download(*navigable, *loader)) {
+        if (!endpoint->is_open()) {
+            did_fail_history_navigation_population(operation, changing_navigable);
+            return;
+        }
+        // The download took the response's body, so the job's population creates no document.
+        auto result = loader->result();
+        result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response.body = Empty {};
+        endpoint->owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
+        endpoint->async_continue_history_navigation_population(operation_id, { loader->request(), move(result) });
+        return;
+    }
     auto host_or_error = navigable->obtain_page_to_populate_document(target_entry, *loader, *endpoint);
 
     // Obtaining the page can replace the tab's process, whose change callbacks can end the job, and with its operation

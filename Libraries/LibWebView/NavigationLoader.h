@@ -17,6 +17,7 @@
 #include <AK/Utf16String.h>
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
+#include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Forward.h>
 #include <LibRequests/Forward.h>
 #include <LibRequests/Request.h>
@@ -75,7 +76,17 @@ public:
     void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult);
     // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
     // until a host adopts it. The client stays connected while the loader holds the body.
-    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>);
+    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext);
+    // The lease of the response body that RequestServer holds, which a download takes over, and the client holding it.
+    struct ResponseBodyForDownload {
+        Requests::RequestTransferLeaseKey transfer_lease;
+        int owner_client_id { -1 };
+        HTTP::Cookie::SameSiteContext same_site_context;
+    };
+    Optional<ResponseBodyForDownload> response_body_for_a_download() const;
+    HTTP::Cookie::SameSiteContext same_site_context() const { return m_same_site_context; }
+    // The download adopted the response body, which the loader no longer stops.
+    void did_hand_response_body_to_a_download();
     void create_the_permissions_policy(CanonicalNavigable const&);
     // Makes the navigation params null if the response fails a check that keeps it from creating its document,
     // reporting the violations of the response's Content Security Policy that it finds.
@@ -113,6 +124,7 @@ private:
     RefPtr<NavigationRequestServerClient> m_response_body_client;
     RefPtr<RequestServerInstance> m_response_body_request_server;
     Optional<Requests::RequestTransferLeaseKey> m_response_body_transfer_lease;
+    HTTP::Cookie::SameSiteContext m_same_site_context;
     // The top-level site of the document the response creates.
     Optional<Utf16String> m_top_level_site;
     bool m_response_body_was_handed_off { false };

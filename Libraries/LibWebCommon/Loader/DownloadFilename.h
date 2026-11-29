@@ -25,4 +25,6 @@ WEBCOMMON_API ByteString numbered_download_filename(ByteString const& filename, 
 // https://html.spec.whatwg.org/multipage/links.html#getting-the-suggested-filename
 WEBCOMMON_API ByteString suggested_download_filename(URL::URL const&, HTTP::HeaderList const&, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin);
 
+WEBCOMMON_API Optional<u64> response_content_length(HTTP::HeaderList const&);
+
 }

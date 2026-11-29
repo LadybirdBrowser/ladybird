@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Traverses a frame back to an entry whose response creates no document, which the document the frame still
+    // displays then takes as its own.
+    async function traverseBackTo(server, what, response) {
+        const id = uniqueID();
+        const target = await server.createEcho("GET", `/traversal-without-document-target-${id}`, response);
+        const second = await server.createEcho("GET", `/traversal-without-document-second-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                addEventListener("message", event => history.back());
+                addEventListener("popstate", () => parent.postMessage({ popstate: location.href }, "*"));
+                parent.postMessage("second", "*");
+            <\/script>`,
+        });
+        const first = await server.createEcho("GET", `/traversal-without-document-first-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                history.replaceState(null, "", ${JSON.stringify(target)});
+                addEventListener("load", () => setTimeout(() => location.href = ${JSON.stringify(second)}));
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const nextMessage = () => new Promise(resolve => {
+            addEventListener("message", function receive(event) {
+                if (event.source !== frame.contentWindow)
+                    return;
+                removeEventListener("message", receive);
+                resolve(event.data);
+            });
+        });
+
+        const secondLoaded = nextMessage();
+        frame.src = first;
+        document.body.append(frame);
+        await secondLoaded;
+
+        const popstate = nextMessage();
+        frame.contentWindow.postMessage("back", "*");
+        const timeout = new Promise(resolve => setTimeout(() => resolve(null), 10000));
+        const data = await Promise.race([popstate, timeout]);
+        if (!data)
+            println(`${what}: no popstate`);
+        else
+            println(`${what}: popstate at the entry's URL: ${data.popstate === target}`);
+        frame.remove();
+    }
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        await traverseBackTo(server, "204", { status: 204, headers: { "Cache-Control": "no-store" } });
+        await traverseBackTo(server, "attachment", {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "application/octet-stream", "Content-Disposition": "attachment" },
+            body: "attachment",
+        });
+    });
+</script>

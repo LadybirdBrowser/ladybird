@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A frame's navigation that its document stops, and that then ends without a document as an attachment, no longer
+    // delays its container document's load event.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = uniqueID();
+        const token = `stopped-child-navigation-${id}`;
+        const attachment = await server.createEcho("GET", `/stopped-child-navigation-attachment-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "application/octet-stream", "Content-Disposition": "attachment" },
+            body: "attachment",
+            wait_for_unblock: token,
+        });
+        const container = await server.createEcho("GET", `/stopped-child-navigation-container-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><iframe id="child" src="${attachment}"></iframe><script>
+                addEventListener("message", event => {
+                    if (event.data !== "stop")
+                        return;
+                    document.getElementById("child").contentWindow.stop();
+                    parent.postMessage("stopped", "*");
+                });
+                addEventListener("load", () => parent.postMessage("loaded", "*"));
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const messages = [];
+        let notify = null;
+        addEventListener("message", event => {
+            if (event.source !== frame.contentWindow)
+                return;
+            messages.push(event.data);
+            notify?.();
+        });
+        const nextMessage = async (data, timeout) => {
+            const deadline = performance.now() + timeout;
+            while (!messages.includes(data) && performance.now() < deadline)
+                await new Promise(resolve => {
+                    notify = resolve;
+                    setTimeout(resolve, 100);
+                });
+            return messages.includes(data);
+        };
+
+        frame.src = container;
+        document.body.append(frame);
+        await server.waitForRequest(attachment);
+
+        frame.contentWindow.postMessage("stop", "*");
+        if (!(await nextMessage("stopped", 10000)))
+            throw new Error("the container did not stop its child's navigation");
+        await fetch(`${server.baseURL}/unblock/${token}`);
+
+        println(`container loaded: ${await nextMessage("loaded", 10000)}`);
+        frame.remove();
+    });
+</script>

@@ -6,6 +6,7 @@
 
 #include <AK/AnyOf.h>
 #include <LibFetch/ContentSecurityPolicy/HTMLIntegration.h>
+#include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
@@ -74,10 +75,12 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     }
 
     auto const& fetched_navigation_params = navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    auto header_list = HTTP::HeaderList::create(fetched_navigation_params.response.headers);
 
-    // FIXME: 5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the
-    //           attachment disposition type: [...]
-    //        A download creates no document.
+    // 5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
+    //    disposition type: [...]
+    if (HTTP::parse_content_disposition(*header_list).is_attachment)
+        return {};
 
     // 6. Otherwise, if navigationParams's response's status is not 204 and is not 205, then set entry's
     //    document state's document to the result of loading a document given navigationParams,
@@ -87,7 +90,6 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 7.1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
     //      from navigationParams's response's header list.
-    auto header_list = HTTP::HeaderList::create(fetched_navigation_params.response.headers);
     auto oac_header = header_list->get_structured_field_value<HTTP::StructuredFields::Item>("Origin-Agent-Cluster"sv);
 
     // 7.2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
@@ -259,7 +261,7 @@ void NavigationLoader::check_whether_the_response_creates_its_document(Canonical
     m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { blocked_with.release_value() };
 }
 
-bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request)
+bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request, HTTP::Cookie::SameSiteContext same_site_context)
 {
     VERIFY(m_result.has_value());
     VERIFY(!m_response_body_request);
@@ -280,7 +282,24 @@ bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRe
     m_response_body_request = move(request);
     m_response_body_request_server = request_server;
     m_response_body_transfer_lease = transfer_lease;
+    m_same_site_context = same_site_context;
     return true;
+}
+
+Optional<NavigationLoader::ResponseBodyForDownload> NavigationLoader::response_body_for_a_download() const
+{
+    if (!m_response_body_request || !m_response_body_transfer_lease.has_value())
+        return {};
+    return ResponseBodyForDownload {
+        .transfer_lease = *m_response_body_transfer_lease,
+        .owner_client_id = m_response_body_request->request_server_client_id(),
+        .same_site_context = m_same_site_context,
+    };
+}
+
+void NavigationLoader::did_hand_response_body_to_a_download()
+{
+    m_response_body_was_handed_off = true;
 }
 
 void NavigationLoader::set_response_body_callbacks(Requests::Request& request)

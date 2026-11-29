@@ -8,6 +8,7 @@
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
 #include <LibHTTP/ContentDisposition.h>
+#include <LibHTTP/HeaderList.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
@@ -188,6 +189,14 @@ sanitize:
 
     // 20. Return filename as the filename.
     return filename.release_value();
+}
+
+Optional<u64> response_content_length(HTTP::HeaderList const& headers)
+{
+    auto extracted_length = headers.extract_length();
+    if (extracted_length.has<u64>())
+        return extracted_length.get<u64>();
+    return {};
 }
 
 }

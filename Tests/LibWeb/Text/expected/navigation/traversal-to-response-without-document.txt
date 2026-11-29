@@ -1,0 +1,2 @@
+204: popstate at the entry's URL: true
+attachment: popstate at the entry's URL: true

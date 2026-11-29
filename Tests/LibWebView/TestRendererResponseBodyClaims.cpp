@@ -11,7 +11,9 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Socket.h>
+#include <LibCore/System.h>
 #include <LibCore/TCPServer.h>
+#include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
@@ -50,8 +52,9 @@ public:
     {
     }
 
-    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions& request_server_options, WebView::WebContentOptions& web_content_options) override
     {
+        request_server_options.idle_site_request_server_timeout = AK::Duration::zero();
         browser_options.headless_mode = WebView::HeadlessMode::Test;
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         web_content_options.is_test_mode = WebView::IsTestMode::No;
@@ -242,7 +245,7 @@ public:
         view.traversable().set_ongoing_navigation({
             .url = m_url,
             .navigation_id = m_navigation_id,
-            .state = WebView::CanonicalNavigation::CreatingNavigationParams { m_loader },
+            .state = WebView::CanonicalNavigation::CreatingNavigationParams { *m_loader },
             .page = &view.page(),
         });
     }
@@ -254,6 +257,11 @@ public:
     }
 
     WebView::NavigationLoader& loader() { return *m_loader; }
+    void drop_loader()
+    {
+        m_view.traversable().did_cancel_navigation(m_navigation_id);
+        m_loader = nullptr;
+    }
     bool is_in_flight() const { return m_view.traversable().navigation_with_id(m_navigation_id) != nullptr; }
     Optional<Requests::Request::TeardownReason> fetch_teardown() const { return m_fetch_teardown; }
     Requests::RequestTransferLeaseKey transfer_lease() const { return m_loader->response_body_transfer_lease().value(); }
@@ -278,10 +286,10 @@ public:
         report(result);
         m_loader->did_finish_navigation_params_creation(move(result));
 
-        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch))
+        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, HTTP::Cookie::SameSiteContext::same_site()))
             return false;
 
-        m_view.traversable().navigation_with_id(m_navigation_id)->state = WebView::CanonicalNavigation::Populating { m_loader };
+        m_view.traversable().navigation_with_id(m_navigation_id)->state = WebView::CanonicalNavigation::Populating { *m_loader };
         return true;
     }
 
@@ -307,14 +315,14 @@ public:
     {
         auto& stub = static_cast<WebContentClientStub&>(m_view.page().client());
         auto lease = transfer_lease();
-        return stub.did_start_download(m_view.page().id(), m_view.traversable().id(), m_navigation_id, m_url, "response.bin"sv, s_response_body.length(), HTTP::Cookie::SameSiteContext::same_site(), lease.source_client_id, lease.source_request_id, {}, {}).take_download_id();
+        return stub.did_start_download(m_view.page().id(), m_view.traversable().id(), m_navigation_id, m_url, "response.bin"sv, s_response_body.length(), lease.source_client_id, lease.source_request_id, {}, {}).take_download_id();
     }
 
 private:
     WebView::HeadlessWebView& m_view;
     URL::URL m_url;
     Utf16String m_navigation_id;
-    NonnullRefPtr<WebView::NavigationLoader> m_loader;
+    RefPtr<WebView::NavigationLoader> m_loader;
     RefPtr<Requests::Request> m_fetch;
     Optional<Requests::Request::TeardownReason> m_fetch_teardown;
     bool m_received_response_headers { false };
@@ -517,6 +525,104 @@ TEST_CASE(download_of_response_body_with_no_client_recorded_is_refused)
 
     // The navigation has ended.
     expect_refused(population_without_adopter);
+}
+
+TEST_CASE(ui_process_downloads_an_attachment_from_the_fetching_clients_lease)
+{
+    TestFixture fixture;
+    MUST(Core::Environment::set("XDG_DOWNLOAD_DIR"sv, fixture.directory(), Core::Environment::Overwrite::Yes));
+    TestResponseServer server;
+    auto view = fixture.create_view();
+
+    TestPopulation population { *view, server.unique_url() };
+    EXPECT(population.try_fetch_response_through(*connect_navigation_client(), {}, [](Web::HTML::NavigationPopulationResult& result) {
+        auto& response = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
+        response.headers.append({ "Content-Disposition"sv, "attachment; filename=\"attachment.bin\""sv });
+    }));
+
+    FinishedDownloadRecorder recorder;
+    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    server.send_rest_of_last_response();
+    Core::EventLoop::current().spin_until([&] { return recorder.finished().has_value(); });
+    EXPECT_EQ(recorder.finished()->status, WebView::FileDownloader::DownloadStatus::Completed);
+    EXPECT_EQ(recorder.finished()->destination.basename(), "attachment.bin"sv);
+
+    auto file = MUST(Core::File::open(recorder.finished()->destination.string(), Core::File::OpenMode::Read));
+    auto contents = MUST(file->read_until_eof());
+    EXPECT_EQ(StringView { contents }, s_response_body);
+}
+
+TEST_CASE(download_of_an_attachment_outlives_its_navigation)
+{
+    TestFixture fixture;
+    MUST(Core::Environment::set("XDG_DOWNLOAD_DIR"sv, fixture.directory(), Core::Environment::Overwrite::Yes));
+    TestResponseServer server;
+    auto view = fixture.create_view();
+
+    auto url = server.unique_url();
+    auto top_level_site = URL::Site::serialize_for_partitioning(url.origin());
+    TestPopulation population { *view, url };
+    EXPECT(population.try_fetch_response_through(*connect_navigation_client(top_level_site), top_level_site, [](Web::HTML::NavigationPopulationResult& result) {
+        auto& response = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
+        response.headers.append({ "Content-Disposition"sv, "attachment; filename=\"attachment.bin\""sv });
+    }));
+
+    FinishedDownloadRecorder recorder;
+    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    population.drop_loader();
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool waited = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), [&] { waited = true; });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return waited; });
+
+    server.send_rest_of_last_response();
+    Core::EventLoop::current().spin_until([&] { return recorder.finished().has_value(); });
+    EXPECT_EQ(recorder.finished()->status, WebView::FileDownloader::DownloadStatus::Completed);
+    auto file = MUST(Core::File::open(recorder.finished()->destination.string(), Core::File::OpenMode::Read));
+    auto contents = MUST(file->read_until_eof());
+    EXPECT_EQ(StringView { contents }, s_response_body);
+}
+
+TEST_CASE(response_body_of_a_download_that_fails_to_start_is_stopped)
+{
+    TestFixture fixture;
+    // No download can be created under a regular file, whatever the process's privileges.
+    auto regular_file = LexicalPath::join(fixture.directory(), "regular-file"sv).string();
+    (void)MUST(Core::File::open(regular_file, Core::File::OpenMode::Write));
+    MUST(Core::Environment::set("XDG_DOWNLOAD_DIR"sv, LexicalPath::join(regular_file, "downloads"sv).string(), Core::Environment::Overwrite::Yes));
+    TestResponseServer server;
+    auto view = fixture.create_view();
+
+    TestPopulation population { *view, server.unique_url() };
+    EXPECT(population.try_fetch_response_through(*connect_navigation_client(), {}, [](Web::HTML::NavigationPopulationResult& result) {
+        auto& response = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
+        response.headers.append({ "Content-Disposition"sv, "attachment; filename=\"attachment.bin\""sv });
+    }));
+
+    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    population.drop_loader();
+    Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
+    EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
+}
+
+TEST_CASE(sandboxed_navigable_does_not_download_an_attachment)
+{
+    TestFixture fixture;
+    MUST(Core::Environment::set("XDG_DOWNLOAD_DIR"sv, fixture.directory(), Core::Environment::Overwrite::Yes));
+    TestResponseServer server;
+    auto view = fixture.create_view();
+
+    TestPopulation population { *view, server.unique_url() };
+    EXPECT(population.try_fetch_response_through(*connect_navigation_client(), {}, [](Web::HTML::NavigationPopulationResult& result) {
+        auto& navigation_params = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+        navigation_params.response.headers.append({ "Content-Disposition"sv, "attachment"sv });
+        navigation_params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedDownloads;
+    }));
+
+    EXPECT(view->page().handle_navigation_response_as_a_download(view->traversable(), population.loader()));
+    population.drop_loader();
+    Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
+    EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
 }
 
 // A renderer whose connection to RequestServer was replaced keeps the earlier connection until it closes it. The UI
