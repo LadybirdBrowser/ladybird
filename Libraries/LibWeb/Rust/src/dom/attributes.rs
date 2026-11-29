@@ -881,21 +881,6 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
     set_an_attribute_value(&mut main_thread, element, local_name, value, prefix, namespace_uri);
 }
 
-/// "Remove an attribute", for the attribute at `index` in the element's attribute list.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-remove
-///
-/// # Safety
-///
-/// The element must be live and have an attribute at `index`, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_attribute(element: &NodeCell, index: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    remove_an_attribute(&mut main_thread, element, index);
-}
-
 /// "Remove an attribute by name", answering whether there was an attribute to remove.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
 pub(super) fn remove_an_attribute_by_name(

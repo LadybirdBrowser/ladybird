@@ -866,24 +866,6 @@ void Element::activate_the_hyperlink(Event const& event)
     follow_the_hyperlink(hyperlink_suffix, user_involvement);
 }
 
-// https://dom.spec.whatwg.org/#dom-element-getattributenode
-GC::Ptr<Attr> Element::get_attribute_node(Utf16FlyString const& name) const
-{
-    // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given qualifiedName and this.
-    if (!find_attribute_index(name).has_value())
-        return {};
-    return const_cast<Element&>(*this).attributes()->get_named_item(name);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-getattributenodens
-GC::Ptr<Attr> Element::get_attribute_node_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name) const
-{
-    // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given namespace, localName, and this.
-    if (!find_attribute_index_ns(namespace_, name).has_value())
-        return {};
-    return const_cast<Element&>(*this).attributes()->get_named_item_ns(namespace_, name);
-}
-
 // https://dom.spec.whatwg.org/#validate-and-extract
 ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context)
 {
@@ -932,20 +914,6 @@ void Element::set_attribute_value(Utf16FlyString const& local_name, Utf16String 
     RustFFI::rust_dom_set_an_attribute_value(this, local_name.raw_identity(), move(value).into_raw(), prefix.has_value() ? prefix->raw_identity() : 0, namespace_.has_value() ? namespace_->raw_identity() : 0);
 }
 
-// https://dom.spec.whatwg.org/#dom-element-setattributenode
-WebIDL::ExceptionOr<GC::Ptr<Attr>> Element::set_attribute_node(Attr& attr)
-{
-    // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an attribute given attr and this.
-    return attributes()->set_named_item(attr);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-setattributenodens
-WebIDL::ExceptionOr<GC::Ptr<Attr>> Element::set_attribute_node_ns(Attr& attr)
-{
-    // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an attribute given attr and this.
-    return attributes()->set_named_item(attr);
-}
-
 // https://dom.spec.whatwg.org/#dom-element-removeattribute
 void Element::remove_attribute(Utf16FlyString const& name)
 {
@@ -958,18 +926,6 @@ void Element::remove_attribute_ns(Optional<Utf16FlyString> const& namespace_, Ut
 {
     // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName, and this, and then return undefined.
     RustFFI::rust_dom_remove_an_attribute_by_namespace_and_local_name(this, namespace_.has_value() ? namespace_->raw_identity() : 0, name.raw_identity());
-}
-
-// https://dom.spec.whatwg.org/#concept-element-attributes-remove
-void Element::remove_attribute_at(size_t index)
-{
-    RustFFI::rust_dom_remove_an_attribute(this, index);
-}
-
-// https://dom.spec.whatwg.org/#dom-element-removeattributenode
-WebIDL::ExceptionOr<GC::Ref<Attr>> Element::remove_attribute_node(GC::Ref<Attr> attr)
-{
-    return attributes()->remove_attribute_node(attr);
 }
 
 // https://dom.spec.whatwg.org/#dom-element-hasattribute

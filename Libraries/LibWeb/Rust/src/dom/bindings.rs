@@ -14,7 +14,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::attr::AttrCore;
+use super::attr::GetOrRemove;
 use super::attr::attr_value as attr_core_value;
+use super::attr::get_or_remove_attribute_node;
+use super::attr::set_an_attribute_node;
 use super::attr::set_an_existing_attribute_value;
 use super::attributes::HTML_NAMESPACE;
 use super::attributes::fly_string_of;
@@ -22,6 +25,7 @@ use super::attributes::get_an_attribute_by_name;
 use super::attributes::get_an_attribute_by_namespace_and_local_name;
 use super::attributes::qualified_name_to_set as attributes_qualified_name_to_set;
 use super::attributes::release_qualified_name;
+use super::attributes::remove_an_attribute;
 use super::attributes::remove_an_attribute_by_name;
 use super::attributes::remove_an_attribute_by_namespace_and_local_name;
 use super::attributes::set_an_attribute_value;
@@ -113,16 +117,16 @@ pub unsafe fn node_class_id_of_wrappable(wrappable: NonNull<c_void>) -> NodeClas
     unsafe { NodeClassId::of_cell(wrappable.as_ptr().cast_const()) }
 }
 
-/// The node's wrapper in the main world, which Bindings::Wrappable::m_main_world_wrapper holds, or none while it has
+/// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has
 /// none.
 ///
 /// # Safety
 ///
-/// The node must be live.
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
 #[inline(always)]
-pub unsafe fn main_world_wrapper(node: &NodeCell) -> Option<NonNull<c_void>> {
-    // SAFETY: Every node starts with a WrappablePrefix, which Node.h asserts, and it is live.
-    unsafe { prefix_of::<WrappablePrefix, _>(node).main_world_wrapper() }
+pub unsafe fn wrappable_main_world_wrapper(wrappable: NonNull<c_void>) -> Option<NonNull<c_void>> {
+    // SAFETY: Every wrappable starts with a WrappablePrefix, which Node.h asserts, and it is live.
+    unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()).main_world_wrapper() }
 }
 
 /// The node, as the steps of a member of an interface it implements hold it.
@@ -1551,4 +1555,126 @@ pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
     set_an_attribute_value(&mut main_thread, element, attribute.local_name(), value, 0, 0);
+}
+
+/// The start of the cell of the element's NamedNodeMap, or none while it has none.
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn attribute_map(this: &NodeCell) -> Option<NonNull<c_void>> {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { node(this) };
+    element.attribute_map_cell().map(NonNull::cast)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributenode
+///
+/// # Safety
+///
+/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_attribute_node<'a>(this: &'a NodeCell, qualified_name: &ak::Utf16String) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
+    // qualifiedName and this.
+    let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
+    let attr = get_or_remove_attribute_node(&mut main_thread, element, index, GetOrRemove::Get)?;
+    Some(cell_of(this, attr))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributenodens
+///
+/// # Safety
+///
+/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn get_attribute_node_ns<'a>(
+    this: &'a NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given
+    // namespace, localName, and this.
+    let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name);
+    let attr = get_or_remove_attribute_node(&mut main_thread, element, index, GetOrRemove::Get)?;
+    Some(cell_of(this, attr))
+}
+
+pub use super::attr::SetAnAttributeResult;
+
+/// https://dom.spec.whatwg.org/#dom-element-setattributenode
+///
+/// Answers the old attribute, or why it threw, where a step that C++ runs threw the exception that `exception` then
+/// holds.
+///
+/// # Safety
+///
+/// The nodes must be live, `this` an element that has a NamedNodeMap and `attr` an Attr node, `exception` must hold no
+/// exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_attribute_node<'a>(
+    this: &'a NodeCell,
+    attr: &NodeCell,
+    exception: &mut HookException,
+) -> Result<Option<&'a NodeCell>, SetAnAttributeResult> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (element, attr) = (reference(this), reference(attr));
+    // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
+    // attribute given attr and this.
+    let old_attr = set_an_attribute_node(&mut main_thread, exception, attr, element)?;
+    Ok(old_attr.map(|old_attr| cell_of(this, old_attr)))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-removeattributenode
+///
+/// Answers false where it throws a "NotFoundError" DOMException.
+///
+/// # Safety
+///
+/// The nodes must be live, `this` an element and `attr` an Attr node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_attribute_node(this: &NodeCell, attr: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (element, attr) = (reference(this), reference(attr));
+    let core = attr.attr_core().expect("the node is an Attr node");
+
+    // 1. If this’s attribute list does not contain attr, then throw a "NotFoundError" DOMException.
+    if core.owner_element() != Some(element) {
+        return false;
+    }
+    // NB: The attribute list holds attr's attribute, whose Attr node attr is, under attr's namespace and local name.
+    let name = core.qualified_name().parts();
+    // SAFETY: The Attr node keeps its name alive, and nothing runs script before the lookup ends.
+    let (namespace, local_name) = unsafe {
+        (
+            name.namespace()
+                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
+            BorrowedString::from_raw(name.local_name().raw_identity()),
+        )
+    };
+    let Some(index) = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name)
+    else {
+        return false;
+    };
+
+    // 2. Remove attr.
+    remove_an_attribute(&mut main_thread, element, index);
+
+    // 3. Return attr.
+    true
 }

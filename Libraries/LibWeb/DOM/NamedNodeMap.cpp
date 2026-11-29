@@ -152,22 +152,4 @@ void NamedNodeMap::move_attribute_nodes_to_document(Badge<Element>, Document& do
         attribute->set_document(Badge<NamedNodeMap> {}, document);
 }
 
-// https://dom.spec.whatwg.org/#dom-element-removeattributenode
-WebIDL::ExceptionOr<GC::Ref<Attr>> NamedNodeMap::remove_attribute_node(GC::Ref<Attr> attr)
-{
-    // 1. If this’s attribute list does not contain attr, then throw a "NotFoundError" DOMException.
-    if (attr->owner_element() != &associated_element())
-        return WebIDL::NotFoundError::create("Attribute not found"_utf16);
-
-    auto index = associated_element().find_attribute_index_ns(attr->namespace_uri(), attr->local_name());
-    if (!index.has_value())
-        return WebIDL::NotFoundError::create("Attribute not found"_utf16);
-
-    // 2. Remove attr.
-    associated_element().remove_attribute_at(*index);
-
-    // 3. Return attr.
-    return attr;
-}
-
 }

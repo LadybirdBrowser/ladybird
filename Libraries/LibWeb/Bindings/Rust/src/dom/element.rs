@@ -18,11 +18,13 @@ pub(crate) use super::node::{
 };
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception, wrap_wrappable};
 use crate::bindings::interface::Ref;
 use crate::bindings::services::{
-    web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_relevant_global_object_of_node_document,
+    web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
+    web_bindings_relevant_global_object_of_node_document,
 };
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
@@ -33,7 +35,9 @@ use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedType, TrustedTypeOrString, get_trusted_types_compliant_attribute_value,
 };
 use libweb_rust::dom::attributes;
-use libweb_rust::dom::bindings::{self as dom_bindings, ElementNamePart, ReflectedAttribute, SetAttributeNsError};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, ElementNamePart, HookException, ReflectedAttribute, SetAnAttributeResult, SetAttributeNsError,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::qualified_name;
 
@@ -492,4 +496,106 @@ pub(crate) fn set_attribute_ns(
         Err(SetAttributeNsError::ValidateAndExtract(error)) => Err(validate_and_extract_exception(error)),
         Err(SetAttributeNsError::Verify(exception)) => Err(exception),
     }
+}
+
+/// The start of the cell of the element's NamedNodeMap, which LibWeb makes first where the element has none.
+#[inline(always)]
+fn attribute_map(this: &DomNode) -> NonNull<c_void> {
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    unsafe { dom_bindings::attribute_map(this.cell()) }.unwrap_or_else(|| create_attribute_map(this))
+}
+
+#[cold]
+#[inline(never)]
+fn create_attribute_map(this: &DomNode) -> NonNull<c_void> {
+    // SAFETY: The node is a live element.
+    let map = unsafe { web_bindings_element_attribute_map(core::ptr::from_ref(this.cell()).cast_mut().cast()) };
+    NonNull::new(map).expect("LibWeb makes the NamedNodeMap of the element")
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-attributes
+#[inline(always)]
+pub(crate) fn attributes(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    let map = attribute_map(this);
+    // SAFETY: The element keeps its NamedNodeMap alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of
+    //         a NamedNodeMap.
+    Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, map)) })
+}
+
+/// The Attr node that the cell is, which its element's NamedNodeMap keeps alive.
+#[inline(always)]
+fn attr_node(cell: &NodeCell) -> DomNode {
+    // SAFETY: The entry points of libweb_rust return live nodes.
+    unsafe { DomNode::from_cell(cell) }
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributenode
+pub(crate) fn get_attribute_node(
+    this: &DomNode,
+    _: &mut CallContext,
+    qualified_name: Utf16String,
+) -> WebIdlResult<Option<DomNode>> {
+    // NB: The element's NamedNodeMap holds the Attr nodes of its attributes, so it is made only for an attribute that
+    //     the element has.
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::has_attribute(this.cell(), &qualified_name) } {
+        return Ok(None);
+    }
+    attribute_map(this);
+    // SAFETY: The node is a live element with a NamedNodeMap, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::get_attribute_node(this.cell(), &qualified_name) }.map(attr_node))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getattributenodens
+pub(crate) fn get_attribute_node_ns(
+    this: &DomNode,
+    _: &mut CallContext,
+    namespace: Option<Utf16String>,
+    local_name: Utf16String,
+) -> WebIdlResult<Option<DomNode>> {
+    // NB: See get_attribute_node().
+    // SAFETY: The node is a live element, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::has_attribute_ns(this.cell(), namespace.as_ref(), &local_name) } {
+        return Ok(None);
+    }
+    attribute_map(this);
+    // SAFETY: The node is a live element with a NamedNodeMap, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::get_attribute_node_ns(this.cell(), namespace.as_ref(), &local_name) }.map(attr_node))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-setattributenode
+pub(crate) fn set_attribute_node(this: &DomNode, cx: &mut CallContext, attr: DomNode) -> WebIdlResult<Option<DomNode>> {
+    // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
+    // attribute given attr and this.
+    attribute_map(this);
+    let mut exception = HookException::new();
+    // SAFETY: The nodes are live, the element has a NamedNodeMap, the slot holds no exception, and the bindings run on
+    //         the main thread.
+    match unsafe { dom_bindings::set_attribute_node(this.cell(), attr.cell(), &mut exception) } {
+        Ok(old_attr) => Ok(old_attr.map(attr_node)),
+        Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
+            "InUseAttributeError",
+            "Attribute must not already be in use",
+        )),
+        Err(SetAnAttributeResult::Thrown) => Err(hook_exception(cx.vm(), &mut exception)),
+        Err(SetAnAttributeResult::Done) => unreachable!("setting an attribute that ends returns the old attribute"),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-setattributenodens
+pub(crate) fn set_attribute_node_ns(
+    this: &DomNode,
+    cx: &mut CallContext,
+    attr: DomNode,
+) -> WebIdlResult<Option<DomNode>> {
+    set_attribute_node(this, cx, attr)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-removeattributenode
+pub(crate) fn remove_attribute_node(this: &DomNode, _: &mut CallContext, attr: DomNode) -> WebIdlResult<DomNode> {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::remove_attribute_node(this.cell(), attr.cell()) } {
+        return Err(dom_exception("NotFoundError", "Attribute not found"));
+    }
+    Ok(attr)
 }

@@ -8,6 +8,7 @@
 //! object behind a wrapper, found and checked without calling into C++, as the C++ bindings find it with impl_from(),
 //! and handed to libweb_rust's entry points for the bindings, libweb_rust::dom::bindings.
 
+use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
@@ -120,8 +121,21 @@ pub(crate) fn to_dom_node(vm: &Vm, value: Value, class: NodeClassId, name: &str)
 /// C++.
 #[inline(always)]
 pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
-    // SAFETY: The node is live.
-    if let Some(wrapper) = unsafe { dom_bindings::main_world_wrapper(node.cell()) } {
+    // SAFETY: A node is a live Bindings::Wrappable.
+    unsafe { wrap_wrappable(cx, NonNull::from(node.cell()).cast()) }
+}
+
+/// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of the realm of the
+/// call context, as Web::Bindings::wrap() finds or creates it. Only a wrappable without a wrapper in the main world,
+/// or one wrapped in another world, takes a call into C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::GCAllocatedWrappable.
+#[inline(always)]
+pub(crate) unsafe fn wrap_wrappable(cx: &CallContext, wrappable: NonNull<c_void>) -> Gc<Object> {
+    // SAFETY: Guaranteed by the caller.
+    if let Some(wrapper) = unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) } {
         // SAFETY: The weak reference holds a live wrapper.
         let wrapper = unsafe { Gc::<Object>::from_non_null(wrapper.cast()) };
         // NB: A wrapper in the main world is in a realm of the main world, so a call in the wrapper's own realm needs
@@ -130,19 +144,15 @@ pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
             return wrapper;
         }
     }
-    wrap_node_in_cpp(cx, node)
+    // SAFETY: Guaranteed by the caller.
+    unsafe { wrap_wrappable_in_cpp(cx, wrappable) }
 }
 
 #[inline(never)]
-fn wrap_node_in_cpp(cx: &CallContext, node: DomNode) -> Gc<Object> {
-    // SAFETY: The realm and the node are live, and a node is a Bindings::GCAllocatedWrappable.
-    let wrapper = unsafe {
-        web_bindings_wrap_wrappable(
-            cx.realm().as_ptr().cast(),
-            core::ptr::from_ref(node.cell()).cast_mut().cast(),
-        )
-    };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the node");
+unsafe fn wrap_wrappable_in_cpp(cx: &CallContext, wrappable: NonNull<c_void>) -> Gc<Object> {
+    // SAFETY: The realm is live, and the caller passes a live Bindings::GCAllocatedWrappable.
+    let wrapper = unsafe { web_bindings_wrap_wrappable(cx.realm().as_ptr().cast(), wrappable.as_ptr()) };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the wrappable");
     // SAFETY: LibWeb returns a live wrapper.
     unsafe { Gc::from_non_null(wrapper) }
 }
