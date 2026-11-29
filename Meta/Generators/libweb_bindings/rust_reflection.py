@@ -26,7 +26,16 @@ from Utils.webidl_parser import Interface
 DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT = "web_rust_define_reflected_attribute"
 
 # The extended attributes that a reflected attribute implemented in Rust can have.
-SUPPORTED_EXTENDED_ATTRIBUTES = {"CEReactions", "Enumerated", "LegacyNullToEmptyString", "Reflect", "Unscopable"}
+# NB: [ReflectRange] makes an attribute clamped to the range, which the reflection does not implement yet, as the
+#     FIXMEs of the getter and the setter of an unsigned long in bindings/reflection.rs say.
+SUPPORTED_EXTENDED_ATTRIBUTES = {
+    "CEReactions",
+    "Enumerated",
+    "LegacyNullToEmptyString",
+    "Reflect",
+    "ReflectRange",
+    "Unscopable",
+}
 
 # The functions of crate::bindings::reflection::ReflectedAttribute that make the entry of each type that the Rust
 # bindings reflect, by the name of the type.
