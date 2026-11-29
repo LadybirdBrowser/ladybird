@@ -8,7 +8,7 @@
 //! as the text preparation algorithm does, and its outlines.
 
 use libgfx_rust::font::{
-    EmojiPresentation, FontCascadeListHandle, FontHandle, code_point_ends_emoji_zwj_element,
+    EmojiPresentation, FontHandle, FrozenFontList, code_point_ends_emoji_zwj_element,
     code_point_extends_emoji_sequence, emoji_presentation_for_code_point,
 };
 use libgfx_rust::path::{GlyphRun, Path};
@@ -43,7 +43,7 @@ fn code_point_at(text: &[u16], index: usize) -> (u32, usize) {
 /// The text shaped from the baseline start, with a run for each part of it that one font of the cascade draws, as
 /// Gfx::shape_text() shapes it across a Gfx::FontCascadeList.
 pub(crate) fn shape_text(
-    cascade: &FontCascadeListHandle,
+    fonts: &FrozenFontList,
     text: &[u16],
     baseline_start: FloatPoint,
     letter_spacing: f32,
@@ -69,8 +69,6 @@ pub(crate) fn shape_text(
     if text.is_empty() {
         return runs;
     }
-    let frozen = cascade.frozen();
-    let fonts = frozen.list().expect("a resolved cascade has a frozen list");
 
     let mut last_position = baseline_start;
     let mut add_run = |text: &[u16], font: &FontHandle| {

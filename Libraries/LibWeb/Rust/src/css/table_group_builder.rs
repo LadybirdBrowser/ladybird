@@ -97,7 +97,8 @@ pub(crate) struct GroupBuildInputs<'a> {
 
 /// Platform font resources and derived facts supplied to the Rust-owned font
 /// group builder. The pointers borrow objects the caller keeps live for the
-/// call; the built group retains the cascade list itself.
+/// call; the built group retains the cascade list itself, which is null in a
+/// unit test.
 #[repr(C)]
 pub struct FfiFontGroupBuildInputs {
     pub font_size_raw: i32,
@@ -3437,7 +3438,6 @@ unsafe fn build_font_group(
     use crate::css::css_pixels::CssPixels;
 
     assert!(!inputs.first_available_font.is_null());
-    assert!(!inputs.font_cascade_list.is_null());
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
     let built = FontValues {
         font_size: CssPixels::from_raw(inputs.font_size_raw),
@@ -3449,12 +3449,8 @@ unsafe fn build_font_group(
         resolved_font_cap_height: inputs.font_cap_height,
         resolved_font_zero_advance: inputs.font_zero_advance,
         resolved_first_available_font: inputs.first_available_font,
-        // SAFETY: The non-null check above and the caller's guarantee make the
-        // list live for the call; the handle keeps it live afterwards.
-        font_cascade_list: unsafe { libgfx_rust::font::FontCascadeListHandle::retain(inputs.font_cascade_list) },
-        // SAFETY: As above. A cascade the font computer published carries a frozen snapshot; one
-        // built for something else (canvas, a unit test) does not, and never reaches a stage.
-        frozen_font_list: unsafe { libgfx_rust::font::frozen_font_list_of(inputs.font_cascade_list) },
+        // SAFETY: The caller keeps the list live for the call.
+        frozen_font_list: unsafe { libgfx_rust::font::FrozenFontListRef::retain(inputs.font_cascade_list) },
         font_weight: inputs.font_weight,
         font_width: inputs.font_width,
         math_shift: inputs.math_shift,

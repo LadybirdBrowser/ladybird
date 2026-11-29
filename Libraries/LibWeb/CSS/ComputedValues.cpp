@@ -262,8 +262,8 @@ static NonnullRefPtr<StyleValue const> animation_style_value(ComputedValuesFFI::
 
 Gfx::FontCascadeList const& ComputedValues::FontValues::font_list_value() const
 {
-    VERIFY(font_cascade_list.pointer);
-    return *static_cast<Gfx::FontCascadeList const*>(font_cascade_list.pointer);
+    VERIFY(frozen_font_list.pointer);
+    return *static_cast<Gfx::FontCascadeList const*>(frozen_font_list.pointer);
 }
 
 FontStyleKeyword ComputedValues::FontValues::font_style_keyword() const

@@ -29,7 +29,7 @@ unsafe extern "C" fn resolve_font(
 ) -> FfiResolvedFont {
     FfiResolvedFont {
         first_available_font: FfiHostHandle::from_pointer(std::ptr::dangling()),
-        font_cascade_list: FfiHostHandle::from_pointer(std::ptr::dangling()),
+        font_cascade_list: FfiHostHandle::from_pointer(std::ptr::null()),
         ascent: 12.0,
         descent: 4.0,
         line_gap: 0.0,

@@ -688,7 +688,7 @@ impl LayoutNodeArena {
         while !node.is_invalid() {
             if self
                 .node_style_if_live(node)
-                .is_some_and(|style| font_lists.contains(&(style.font().font_cascade_list.as_raw() as u64)))
+                .is_some_and(|style| font_lists.contains(&(style.font().frozen_font_list.as_raw() as u64)))
             {
                 users.push(node);
             }

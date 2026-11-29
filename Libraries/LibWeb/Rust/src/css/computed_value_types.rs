@@ -703,10 +703,7 @@ pub struct FontValues {
     pub resolved_font_cap_height: f32,
     pub resolved_font_zero_advance: f32,
     pub resolved_first_available_font: *const std::ffi::c_void,
-    pub font_cascade_list: libgfx_rust::font::FontCascadeListHandle,
-    /// The same cascade, frozen at publication: what the render pipeline reads. The live
-    /// list beside it is the document's, and only the document thread may look a code point
-    /// up in it.
+    /// The cascade, or null for a style that a unit test resolved.
     pub frozen_font_list: libgfx_rust::font::FrozenFontListRef,
     pub font_weight: f64,
     pub font_width: f64,
@@ -765,8 +762,7 @@ impl FontValues {
     pub fn font_cascade_resolves_like(&self, other: &Self) -> bool {
         match (self.frozen_font_list.list(), other.frozen_font_list.list()) {
             (Some(list), Some(other_list)) => list.resolves_like(other_list),
-            // NB: Only a cascade that nobody published has no frozen list, and it resolves like itself alone.
-            _ => self.font_cascade_list == other.font_cascade_list,
+            _ => self.frozen_font_list == other.frozen_font_list,
         }
     }
 

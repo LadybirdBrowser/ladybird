@@ -14,11 +14,8 @@ use std::sync::Arc;
 unsafe extern "C" {
     fn ladybird_gfx_font_snapshot(font: *const c_void, out_snapshot: *mut FfiFontSnapshot);
     fn ladybird_gfx_font_is_emoji_font(font: *const c_void) -> bool;
-    fn ladybird_gfx_font_cascade_list_first(list: *const c_void) -> *const c_void;
     fn ladybird_gfx_font_ref(font: *const c_void);
     fn ladybird_gfx_font_unref(font: *const c_void);
-    fn ladybird_gfx_font_cascade_list_ref(list: *const c_void);
-    fn ladybird_gfx_font_cascade_list_unref(list: *const c_void);
     fn ladybird_gfx_emoji_presentation_for_code_point(
         code_point: u32,
         next_code_point: u32,
@@ -155,9 +152,7 @@ impl LazyVerdict {
 // shaping are made before the font is shared and never change: the font made its hb_font_t
 // immutable, and HarfBuzz lets any number of threads shape with, measure and draw from an
 // immutable font at once, since it loads the tables and shaping data it keeps on first use with
-// atomic operations. NB: none of this holds for `Gfx::FontCascadeList`,
-// which writes several unsynchronized caches from its `const` lookups; `FontCascadeListHandle`
-// below is deliberately neither `Send` nor `Sync`.
+// atomic operations.
 unsafe impl Send for FontEntry {}
 // SAFETY: See the Send implementation above.
 unsafe impl Sync for FontEntry {}
@@ -385,105 +380,7 @@ pub fn emoji_presentation_for_code_point(
     }
 }
 
-#[repr(C)]
-pub struct FontCascadeListHandle {
-    pointer: *const c_void,
-}
-
-impl FontCascadeListHandle {
-    pub const fn null() -> Self {
-        Self {
-            pointer: std::ptr::null(),
-        }
-    }
-
-    /// # Safety
-    ///
-    /// `list` must point to a live `Gfx::FontCascadeList`.
-    #[inline]
-    pub unsafe fn retain(list: *const c_void) -> Self {
-        assert!(!list.is_null(), "Gfx::FontCascadeList pointer must not be null");
-        // SAFETY: The caller guarantees the list is live; the reference taken
-        // here keeps it that way until drop.
-        unsafe { ladybird_gfx_font_cascade_list_ref(list) };
-        Self { pointer: list }
-    }
-
-    /// # Safety
-    ///
-    /// `list` must point to a live `Gfx::FontCascadeList` carrying one
-    /// reference the caller gives up to this handle.
-    #[inline]
-    pub unsafe fn adopt(list: *const c_void) -> Self {
-        assert!(!list.is_null(), "Gfx::FontCascadeList pointer must not be null");
-        Self { pointer: list }
-    }
-
-    #[inline]
-    pub fn is_null(&self) -> bool {
-        self.pointer.is_null()
-    }
-
-    #[inline]
-    pub fn as_raw(&self) -> *const c_void {
-        self.pointer
-    }
-
-    /// The first font of the cascade, or its last resort font if it has none, as Gfx::FontCascadeList::first().
-    pub fn first(&self) -> FontHandle {
-        assert!(!self.pointer.is_null(), "Gfx::FontCascadeList pointer must not be null");
-        // SAFETY: This handle keeps the list live, and the list keeps its fonts live for the call.
-        unsafe { FontHandle::intern(ladybird_gfx_font_cascade_list_first(self.pointer)) }
-    }
-
-    /// The list of the cascade, or a null reference for a cascade that nobody published.
-    pub fn frozen(&self) -> FrozenFontListRef {
-        assert!(!self.pointer.is_null(), "Gfx::FontCascadeList pointer must not be null");
-        // SAFETY: This handle keeps the list live.
-        unsafe { frozen_font_list_of(self.pointer) }
-    }
-}
-
-impl Clone for FontCascadeListHandle {
-    #[inline]
-    fn clone(&self) -> Self {
-        if !self.pointer.is_null() {
-            // SAFETY: This handle holds a reference, so the list is live.
-            unsafe { ladybird_gfx_font_cascade_list_ref(self.pointer) };
-        }
-        Self { pointer: self.pointer }
-    }
-}
-
-impl Drop for FontCascadeListHandle {
-    #[inline]
-    fn drop(&mut self) {
-        if !self.pointer.is_null() {
-            // SAFETY: Construction took the reference this releases.
-            unsafe { ladybird_gfx_font_cascade_list_unref(self.pointer) };
-        }
-    }
-}
-
-impl PartialEq for FontCascadeListHandle {
-    fn eq(&self, other: &Self) -> bool {
-        self.pointer == other.pointer
-    }
-}
-
-impl Eq for FontCascadeListHandle {}
-
-impl std::fmt::Debug for FontCascadeListHandle {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_tuple("FontCascadeListHandle")
-            .field(&self.pointer)
-            .finish()
-    }
-}
-
 unsafe extern "C" {
-    fn ladybird_gfx_font_cascade_list_frozen(list: *const c_void) -> *const c_void;
     /// Asks the document for the load of a face, and gives its `Gfx::PendingFontState`, or `PENDING_FACE_IS_GONE`.
     fn ladybird_gfx_pending_face_resolve(face_id: u64) -> u8;
     /// The font that a face has by now, with a reference that the caller takes over, or null.
@@ -1172,6 +1069,22 @@ impl FrozenFontList {
         self.entries.is_empty() && self.last_resort.is_none()
     }
 
+    /// The fonts of the entries that are not faces waiting on their loads, in cascade order.
+    fn own_fonts(&self) -> impl Iterator<Item = &FontHandle> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.pending.is_none())
+            .filter_map(|entry| entry.font.as_ref())
+    }
+
+    /// The first of [`Self::own_fonts`], or the last resort font.
+    pub fn first(&self) -> &FontHandle {
+        self.own_fonts()
+            .next()
+            .or(self.last_resort.as_ref())
+            .expect("a published font cascade has a font")
+    }
+
     /// Compares immutable selections, including pending faces and their font-display periods, rather than the
     /// mutable faces those selections were built from. Load-request identities and lookup caches do not affect
     /// which glyphs a snapshot renders.
@@ -1602,17 +1515,44 @@ impl std::fmt::Debug for FrozenFontList {
 }
 
 /// An `Arc<FrozenFontList>` the computed font payload owns, erased so the C++ mirror of that
-/// payload sees one opaque pointer. Rust names the list through [`FrozenFontListRef::list`].
+/// payload sees one opaque pointer, which is a `Gfx::FontCascadeList` to C++. Rust names the list
+/// through [`FrozenFontListRef::list`].
 #[repr(C)]
 pub struct FrozenFontListRef {
     pointer: *const c_void,
 }
+
+// SAFETY: The reference is an `Arc<FrozenFontList>`, and a frozen list is Send and Sync.
+unsafe impl Send for FrozenFontListRef {}
+// SAFETY: See the Send implementation above.
+unsafe impl Sync for FrozenFontListRef {}
 
 impl FrozenFontListRef {
     pub const fn null() -> Self {
         Self {
             pointer: std::ptr::null(),
         }
+    }
+
+    /// A reference of its own to a list that C++ lends, or a null reference for a null pointer.
+    ///
+    /// # Safety
+    ///
+    /// `list` must be null or a live list that `ladybird_gfx_frozen_font_list_build` made.
+    pub unsafe fn retain(list: *const c_void) -> Self {
+        if !list.is_null() {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { Arc::increment_strong_count(list.cast::<FrozenFontList>()) };
+        }
+        Self { pointer: list }
+    }
+
+    /// # Safety
+    ///
+    /// `list` must be null or a live list that `ladybird_gfx_frozen_font_list_build` made, with a
+    /// reference that the caller gives up to this.
+    pub const unsafe fn adopt(list: *const c_void) -> Self {
+        Self { pointer: list }
     }
 
     pub fn new(list: Arc<FrozenFontList>) -> Self {
@@ -1702,12 +1642,18 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_build(snapshot: &FfiCasca
 ///
 /// `frozen` must be a pointer `ladybird_gfx_frozen_font_list_build` returned and nobody released.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_retain(frozen: *const c_void) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Arc::increment_strong_count(frozen.cast::<FrozenFontList>()) };
+}
+
+/// # Safety
+///
+/// `frozen` must be a pointer `ladybird_gfx_frozen_font_list_build` returned and nobody released.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_release(frozen: *const c_void) {
-    if frozen.is_null() {
-        return;
-    }
-    // SAFETY: The caller guarantees this is a live pointer from `..._build`.
-    unsafe { drop(Arc::from_raw(frozen.cast::<FrozenFontList>())) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Arc::decrement_strong_count(frozen.cast::<FrozenFontList>()) };
 }
 
 /// # Safety
@@ -1723,33 +1669,16 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_lists_equal(list: *const c_voi
     unsafe { (&*list.cast::<FrozenFontList>()).resolves_like(&*other.cast::<FrozenFontList>()) }
 }
 
-/// A counted reference to the frozen snapshot `Gfx::FontCascadeList::freeze()` left on `list`, or
-/// a null reference for a cascade that was never published to the render pipeline.
-///
-/// # Safety
-///
-/// `list` must point to a live `Gfx::FontCascadeList`.
-pub unsafe fn frozen_font_list_of(list: *const c_void) -> FrozenFontListRef {
-    // SAFETY: The caller guarantees the list is live for this call.
-    let frozen = unsafe { ladybird_gfx_font_cascade_list_frozen(list) };
-    if frozen.is_null() {
-        return FrozenFontListRef::null();
-    }
-    // SAFETY: The cascade owns the reference this borrows from; the clone below is the caller's own.
-    let borrowed = std::mem::ManuallyDrop::new(unsafe { Arc::from_raw(frozen.cast::<FrozenFontList>()) });
-    FrozenFontListRef::new(Arc::clone(&borrowed))
-}
-
 impl FrozenFontFills {
-    /// [`FrozenFontFills::toward`] for the frozen snapshots of two `Gfx::FontCascadeList`s.
+    /// [`FrozenFontFills::toward`] for two `Gfx::FontCascadeList`s.
     ///
     /// # Safety
     ///
     /// Both pointers must name live `Gfx::FontCascadeList`s.
     pub unsafe fn toward_cascade(list: *const c_void, resolved: *const c_void) -> Option<Self> {
-        // SAFETY: The caller guarantees both cascades are live for this call.
-        let (frozen, resolved) = unsafe { (frozen_font_list_of(list), frozen_font_list_of(resolved)) };
-        Self::toward(frozen.to_arc()?, resolved.list()?)
+        // SAFETY: Guaranteed by the caller.
+        let (list, resolved) = unsafe { (FrozenFontListRef::retain(list), &*resolved.cast::<FrozenFontList>()) };
+        Self::toward(list.to_arc()?, resolved)
     }
 }
 
@@ -1808,6 +1737,20 @@ pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_first_available_font(froz
     unsafe { &*frozen.cast::<FrozenFontList>() }
         .live_first_available_font()
         .as_raw()
+}
+
+/// The `index`th font of a cascade that is not a face waiting on its load, or null past the last.
+///
+/// # Safety
+///
+/// `frozen` must be a pointer `ladybird_gfx_frozen_font_list_build` returned and nobody released.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ladybird_gfx_frozen_font_list_font(frozen: *const c_void, index: usize) -> *const c_void {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { &*frozen.cast::<FrozenFontList>() }
+        .own_fonts()
+        .nth(index)
+        .map_or(std::ptr::null(), FontHandle::as_raw)
 }
 
 /// Looks a code point up in a cascade, as a render pass does or, for a `live` lookup, as the document does.
