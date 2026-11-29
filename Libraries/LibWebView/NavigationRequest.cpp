@@ -201,7 +201,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
             .container_document_cache_mode_while_loading = container_document_cache_mode_while_loading,
             .container = move(container),
         },
-        request.navigation_id,
+        request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id },
         request.csp_navigation_type,
         request.user_involvement);
     navigation_request->set_client_snapshot(move(client_snapshot));

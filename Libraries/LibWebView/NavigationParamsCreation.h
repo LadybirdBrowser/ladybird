@@ -47,8 +47,8 @@ public:
         ViolationReporter container_document;
     };
 
-    // A navigation to an HTTP(S) URL that is not a reload, a traversal or a srcdoc navigation, of a top-level
-    // traversable or of a child navigable whose container the UI process knows of.
+    // A navigation to an HTTP(S) URL that is not a srcdoc navigation, of a top-level traversable or of a child navigable
+    // whose container the UI process knows of.
     static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
@@ -62,6 +62,10 @@ public:
 
     // Stops creating the navigation params unless the completion steps have run. They do not run after it.
     void cancel();
+
+    // While the fetch waits for a response, a change of the navigable's ongoing navigation away from the request's
+    // navigation stops it, and the completion steps run with null navigation params.
+    void ongoing_navigation_changed();
 
 private:
     NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, ViolationReporters, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);

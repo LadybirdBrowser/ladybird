@@ -1746,6 +1746,7 @@ void CanonicalNavigable::set_the_ongoing_navigation(OngoingNavigation value)
     // 3. Set navigable's ongoing navigation to newValue.
     m_ongoing_navigation = move(value);
     notify_view_of_ongoing_navigation();
+    top_level_traversable().ongoing_navigation_changed(*this);
 
     if (superseded_navigation && superseded_navigation->ends_when_superseded())
         end_navigation(*superseded_navigation);

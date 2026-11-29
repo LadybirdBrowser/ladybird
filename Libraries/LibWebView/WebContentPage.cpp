@@ -3340,6 +3340,40 @@ static Optional<SourceOfNavigation> find_source_of_navigation(WebContentClient& 
     return source;
 }
 
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, WebContentClient& source_process, NavigationParamsCreation::CompletionSteps completion_steps)
+{
+    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::No || !NavigationParamsCreation::runs_in_the_ui_process(navigable, request))
+        return {};
+    auto const& fetch_client = request.source_snapshot_params.fetch_client;
+    auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
+    if (fetch_client.has_value() && !source.has_value())
+        return {};
+
+    auto& session = client().session();
+    auto content_blocking = Application::the().content_blocking_enabled() ? NavigationNetworkLoader::ContentBlocking::Enabled : NavigationNetworkLoader::ContentBlocking::Disabled;
+    auto* performance_view = view_if_exists();
+    auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
+    auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
+    NavigationParamsCreation::ViolationReporters report_violation;
+    if (source.has_value()) {
+        report_violation.source = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
+            if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
+                return;
+            source_page->async_report_violation_of_environment(environment_id, policy_index, directive, url);
+        };
+    }
+    if (RefPtr container_document = navigable.container_document()) {
+        report_violation.container_document = [container_document = container_document.release_nonnull()](auto directive, u64 policy_index, URL::URL const& url) {
+            auto const& host = container_document->host();
+            if (!host || !host->is_open())
+                return;
+            auto const& environment_id = container_document->relevant_global_object().relevant_settings_object().id();
+            host->async_report_violation_of_environment(environment_id, policy_index, directive, url);
+        };
+    }
+    return NavigationParamsCreation::start(session, navigable, request, source.has_value() ? source->navigable : nullptr, move(report_violation), move(network_loader), move(completion_steps));
+}
+
 void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
 {
     auto navigable = population_worker_navigable(navigable_id);
@@ -3360,40 +3394,12 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
     // The source of a navigation another page requested is in the process of that page.
     auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
-    auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
-    auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
-    if (Application::browser_options().fetch_navigations_in_ui_process == FetchNavigationsInUIProcess::Yes
-        && NavigationParamsCreation::runs_in_the_ui_process(*navigable, creating.loader->request())
-        && (!fetch_client.has_value() || source.has_value())) {
-        auto& session = client().session();
-        auto content_blocking = Application::the().content_blocking_enabled() ? NavigationNetworkLoader::ContentBlocking::Enabled : NavigationNetworkLoader::ContentBlocking::Disabled;
-        auto* performance_view = view_if_exists();
-        auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-        auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
-        NavigationParamsCreation::ViolationReporters report_violation;
-        if (source.has_value()) {
-            report_violation.source = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
-                if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
-                    return;
-                source_page->async_report_violation_of_environment(environment_id, policy_index, directive, url);
-            };
-        }
-        if (RefPtr container_document = navigable->container_document()) {
-            report_violation.container_document = [container_document = container_document.release_nonnull()](auto directive, u64 policy_index, URL::URL const& url) {
-                auto const& host = container_document->host();
-                if (!host || !host->is_open())
-                    return;
-                auto const& environment_id = container_document->relevant_global_object().relevant_settings_object().id();
-                host->async_report_violation_of_environment(environment_id, policy_index, directive, url);
-            };
-        }
-        creating.creation = NavigationParamsCreation::start(session, *navigable, creating.loader->request(), source.has_value() ? source->navigable : nullptr, move(report_violation), move(network_loader),
-            [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
-                page->did_create_navigation_params(navigable_id, navigation_id, move(result));
-            });
-    } else {
+    creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source_process,
+        [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
+            page->did_create_navigation_params(navigable_id, navigation_id, move(result));
+        });
+    if (!creating.creation)
         async_create_navigation_params(ongoing_navigation->loader()->request());
-    }
 
     // Requesting navigation params starts the fetch, so a view's top-level population begins its recorded
     // load here.

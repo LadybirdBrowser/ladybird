@@ -1418,6 +1418,19 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
         : NavigationLoader::MayReadLocalFile::No;
     auto loader = NavigationLoader::create(move(request), may_read_local_file);
     changing_navigable->population = ChangingNavigable::CreatingNavigationParams { loader };
+
+    // NB: The UI process fetches a POST resource only when the job may send it again.
+    auto const& document_state = loader->request().history_entry.document_state;
+    if (allow_POST || !document_state.resource.has<Web::HTML::POSTResource>()) {
+        auto creation = source_page.start_creating_navigation_params(navigable, loader->request(), source_page.client(), [this, operation_id, navigable_id](Web::HTML::NavigationPopulationResult result) {
+            did_create_history_navigation_params(operation_id, navigable_id, move(result));
+        });
+        if (creation) {
+            changing_navigable->population.get<ChangingNavigable::CreatingNavigationParams>().creation = move(creation);
+            return;
+        }
+    }
+
     source_page.owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
     source_page.async_create_history_navigation_params(operation_id, loader->request(), allow_POST);
 }
@@ -1427,7 +1440,7 @@ void CanonicalTraversable::did_finish_history_navigation_params_creation(WebCont
     auto* operation = find_history_operation(operation_id);
     auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
     auto* creating = changing_navigable ? changing_navigable->population.get_pointer<ChangingNavigable::CreatingNavigationParams>() : nullptr;
-    if (!creating || !source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id })) {
+    if (!creating || creating->creation || !source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id })) {
         NavigationLoader::discard(source_page.client(), result);
         return;
     }
@@ -1435,7 +1448,46 @@ void CanonicalTraversable::did_finish_history_navigation_params_creation(WebCont
     changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
     loader->refuse_made_up_local_file_urls(source_page.client(), result);
     loader->did_finish_navigation_params_creation(move(result));
-    loader->acquire_response_body(source_page.client(), [this, operation_id, navigable_id](bool succeeded) {
+    acquire_history_navigation_response_body(operation_id, navigable_id, *loader, [&source_page](NavigationLoader& loader, Function<void(bool)> completion_steps) {
+        loader.acquire_response_body(source_page.client(), move(completion_steps));
+    });
+}
+
+void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationPopulationResult result)
+{
+    auto* operation = find_history_operation(operation_id);
+    auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
+    auto* creating = changing_navigable ? changing_navigable->population.get_pointer<ChangingNavigable::CreatingNavigationParams>() : nullptr;
+    if (!creating || !creating->creation)
+        return;
+    auto response_body_client = creating->creation->response_body_client();
+    auto loader = creating->loader;
+    changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
+    loader->did_finish_navigation_params_creation(move(result));
+    acquire_history_navigation_response_body(operation_id, navigable_id, *loader, [response_body_client = move(response_body_client)](NavigationLoader& loader, Function<void(bool)> completion_steps) mutable {
+        loader.acquire_response_body_fetched_through(move(response_body_client), move(completion_steps));
+    });
+}
+
+void CanonicalTraversable::ongoing_navigation_changed(CanonicalNavigable const& navigable)
+{
+    for (auto const& [operation_id, operation] : m_history_operations) {
+        auto* changing_navigable = operation->pending_changing_job(navigable.id());
+        auto* creating = changing_navigable ? changing_navigable->population.get_pointer<ChangingNavigable::CreatingNavigationParams>() : nullptr;
+        if (!creating || !creating->creation)
+            continue;
+
+        // NB: The creation's completion steps run the history step job, which waits until the change is done.
+        Core::deferred_invoke([creation = creating->creation->make_weak_ptr()] {
+            if (creation)
+                creation->ongoing_navigation_changed();
+        });
+    }
+}
+
+void CanonicalTraversable::acquire_history_navigation_response_body(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, NavigationLoader& loader, Function<void(NavigationLoader&, Function<void(bool)>)> const& acquire_response_body)
+{
+    acquire_response_body(loader, [this, operation_id, navigable_id](bool succeeded) {
         auto* operation = find_history_operation(operation_id);
         auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
         if (!changing_navigable)

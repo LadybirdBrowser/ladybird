@@ -99,6 +99,10 @@ public:
     bool hosts_active_document_of(CanonicalNavigable const&) const;
     // The navigable, if the page hosts it or populates a document for it to host.
     Optional<CanonicalNavigable&> hosted_or_populating_navigable(Web::HTML::CrossProcessId) const;
+
+    // Starts creating the navigation params of a navigation of the navigable in the UI process, if the UI process can.
+    // The navigation's source document is in the source process.
+    RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, WebContentClient& source_process, Function<void(Web::HTML::NavigationPopulationResult)> completion_steps);
     Optional<CanonicalEnvironmentSettingsObject const&> hosted_environment(Web::HTML::EnvironmentId const& environment_id) const;
 
     // Whether the document of an environment the page hosts has a cross-site ancestor, or nothing if the page hosts no
