@@ -56,6 +56,10 @@ public:
 
     [[nodiscard]] SerializedDirective serialize() const;
 
+    // NB: Whether a "require-trusted-types-for" directive was ever made in this process. Until one is, no CSP list
+    //     can require Trusted Types for a sink, and no thread ever clears it after.
+    [[nodiscard]] static bool a_require_trusted_types_for_directive_was_made();
+
 private:
     Directive(Kind, Utf16FlyString name, Vector<Utf16String> value);
 

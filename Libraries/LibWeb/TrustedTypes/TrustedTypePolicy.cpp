@@ -226,7 +226,7 @@ WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeNa
 
 // NB: Unless 'script' requires Trusted Types, every step of get_trusted_types_compliant_attribute_value() returns
 //     stringified newValue.
-bool attribute_values_require_trusted_types(DOM::Element const& element)
+static bool attribute_values_require_trusted_types(DOM::Element const& element)
 {
     return does_sink_require_trusted_types(HTML::relevant_global_object(element.document()), Script.view(), IncludeReportOnlyPolicies::Yes);
 }
