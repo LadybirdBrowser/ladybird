@@ -71,6 +71,7 @@ from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import node_class_name
+from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
@@ -1243,11 +1244,13 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     };
     use crate::bindings::callback::{CallbackFunction, CallbackInterface, PromiseCallbackFunction};
     use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
+    use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
     use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
     use libweb_rust::dom::node_class::NodeClassId;
+    use libweb_rust::dom::bindings::RangeInterface;
 """
 
 
@@ -2790,7 +2793,7 @@ def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext,
     the Rust module of the interface's IDL file implement them, and receive the object they run on: the node itself
     for a node interface, and the wrapper of the object for any other. The C++ bindings call an entry point for each to
     define it on the interface prototype object, in the order of the IDL."""
-    if node_class_name(interface, context) is not None:
+    if node_class_name(interface, context) is not None or range_interface_name(interface, context) is not None:
         with dom_node_handles():
             write_rust_members_of_cpp_interface_with_handles(out, context, interface)
         return
@@ -2805,12 +2808,25 @@ def write_rust_members_of_cpp_interface_with_handles(
     members = rust_members(rust_members_of_interface)
     implementation = rust_module_path(interface.path)
     node_class = node_class_name(interface, context)
-    this_type = "CppInterface" if node_class is None else "DomNode"
+    range_interface = range_interface_name(interface, context)
+    this_type = "DomNode" if node_class is not None else "DomRange" if range_interface is not None else "CppInterface"
     method_documentation = "".join(
         f"/// - `{signature.replace('&self', f'this: &{this_type}')}`\n"
         for signature in implementation_method_signatures(context, rust_members_of_interface, members)
     )
-    if node_class is None:
+    if range_interface is not None:
+        this_implementation = f"""    /// The range that an attribute or an operation runs on, and the context it runs in.
+    #[inline(always)]
+    fn this_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(DomRange, CallContext<'vm>)> {{
+        let (range, realm) = this_range(vm, RangeInterface::{range_interface}, "{interface.namespaced_name}", identifier, check_type)?;
+        Ok((range, CallContext::new(vm, realm)))
+    }}
+"""
+    elif node_class is None:
         this_implementation = f"""    /// The wrapper of the object that an attribute or an operation runs on, and the context it runs in.
     fn this_implementation<'vm>(
         vm: &'vm Vm,
@@ -2849,12 +2865,13 @@ def write_rust_members_of_cpp_interface_with_handles(
         name = attribute.attribute.name
         getter = f"raw_native!({attribute.getter_function})"
         if "DirectGetter" in attribute.attribute.extended_attributes:
-            # NB: The engine follows the compressed pointer at the offset from the node itself, and returns the main world
-            #     wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the offset.
-            if node_class is None or not attribute.attribute.readonly:
+            # NB: The engine follows the compressed pointer at the offset from the node or range itself, and returns the
+            #     main world wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the
+            #     offset.
+            if (node_class is None and range_interface is None) or not attribute.attribute.readonly:
                 raise UnsupportedByRustBindings(
                     f"{interface.path}: {interface.name}.{name} is [DirectGetter], which the Rust bindings only "
-                    "handle on a read only attribute of a node interface"
+                    "handle on a read only attribute of a node or range interface"
                 )
             field = attribute.attribute.extended_attributes.get("DirectGetter") or title_case_to_snake_case(name)
             offset = (

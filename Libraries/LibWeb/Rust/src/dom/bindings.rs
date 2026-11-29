@@ -74,6 +74,15 @@ use super::queries::equals;
 use super::queries::locate_a_namespace;
 use super::queries::lookup_prefix as queries_lookup_prefix;
 use super::queries::shadow_including_root;
+use super::range::RANGE_CORE_OFFSET;
+pub use super::range::RangeCell;
+use super::range::RangeCore;
+pub use super::range::RangeInterface;
+pub use super::range::range_collapsed;
+pub use super::range::range_end_container;
+pub use super::range::range_end_offset;
+pub use super::range::range_start_container;
+pub use super::range::range_start_offset;
 use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
@@ -103,6 +112,11 @@ pub const NODE_NEXT_SIBLING_OFFSET: usize = core::mem::offset_of!(NodePrefix, co
 /// The offset of the GC::Member that names the element of an Attr node.
 pub const ATTR_OWNER_ELEMENT_OFFSET: usize = core::mem::offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET;
 
+/// The offset of the GC::Member that names the start node of a range.
+pub const ABSTRACT_RANGE_START_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::START_CONTAINER_OFFSET;
+/// The offset of the GC::Member that names the end node of a range.
+pub const ABSTRACT_RANGE_END_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::END_CONTAINER_OFFSET;
+
 /// The class of the C++ object that a wrapper wraps, which is NodeClassId::NotANode for one that is no node.
 ///
 /// # Safety
@@ -115,6 +129,20 @@ pub unsafe fn node_class_id_of_wrappable(wrappable: NonNull<c_void>) -> NodeClas
     //     for a cell that is no node. See Bindings::Wrappable::node_class_id().
     // SAFETY: Guaranteed by the caller.
     unsafe { NodeClassId::of_cell(wrappable.as_ptr().cast_const()) }
+}
+
+/// Whether the C++ object that a wrapper wraps is a range that implements `interface`.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
+/// object.
+#[inline(always)]
+pub unsafe fn wrappable_is_range(wrappable: NonNull<c_void>, interface: RangeInterface) -> bool {
+    // NB: A range keeps its embedder type id where a node keeps its class id, see DOM::AbstractRange.
+    // SAFETY: Guaranteed by the caller.
+    let type_id = unsafe { node_class_id_of_wrappable(wrappable) }.index();
+    u16::try_from(type_id).is_ok_and(|type_id| interface.is_implemented_by(type_id))
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has

@@ -9,7 +9,7 @@
 
 namespace Web::DOM {
 
-AbstractRange::AbstractRange(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset)
+AbstractRange::AbstractRange(u16 type_id, GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset)
     : m_range_core {
         .start_container = start_container,
         .start_offset = start_offset,
@@ -18,6 +18,8 @@ AbstractRange::AbstractRange(GC::Ref<Node> start_container, WebIDL::UnsignedLong
         .flags = 0,
     }
 {
+    set_embedder_type_id(type_id);
+
     // NB: libweb_rust reads the core of a range in place.
     static_assert(offsetof(AbstractRange, m_range_core) == RustFFI::RANGE_CORE_OFFSET);
 
@@ -25,6 +27,9 @@ AbstractRange::AbstractRange(GC::Ref<Node> start_container, WebIDL::UnsignedLong
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(AbstractRange, m_range_core) >= sizeof(Bindings::GCAllocatedWrappable));
 }
+
+// NB: No range passes for a node, whose class id is where a range keeps its type id.
+static_assert(node_class_id_count <= RustFFI::RANGE_TYPE_ID && node_class_id_count <= RustFFI::STATIC_RANGE_TYPE_ID);
 
 // NB: The Rust definition of the core asserts the same layout.
 static_assert(sizeof(RustFFI::RangeCore) == 20 && alignof(RustFFI::RangeCore) == 4);

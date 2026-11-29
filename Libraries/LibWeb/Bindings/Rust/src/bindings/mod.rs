@@ -23,6 +23,7 @@ pub(crate) mod callback;
 pub(crate) mod conversions;
 pub(crate) mod cpp_cell;
 pub(crate) mod dom_node;
+pub(crate) mod dom_range;
 pub(crate) mod environment_settings_object;
 pub(crate) mod event_target;
 #[cfg(web_idl_bindings)]

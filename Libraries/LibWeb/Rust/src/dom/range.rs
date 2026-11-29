@@ -36,6 +36,12 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// asserts.
 pub const RANGE_CORE_OFFSET: usize = 24;
 
+/// The embedder type ids that C++ writes into the header of the cell of each range, see DOM::AbstractRange, where the
+/// Rust bindings read them to check that an object is a range of an interface without calling into C++. They are above
+/// the ids of the classes of nodes, which AbstractRange.cpp asserts, so that no range passes for a node.
+pub const RANGE_TYPE_ID: u16 = 0xff00;
+pub const STATIC_RANGE_TYPE_ID: u16 = 0xff01;
+
 /// Whether a mutation set the start or end of the live range, which the C++ side has yet to tell the range's selection
 /// and highlights of, see hooks::live_range_boundary_points_set().
 pub const RANGE_BOUNDARY_POINT_SET_BY_MUTATION: u8 = 1 << 0;
@@ -58,6 +64,11 @@ pub struct RangeCore {
 }
 
 impl RangeCore {
+    /// The offset of the start node in the core.
+    pub(super) const START_CONTAINER_OFFSET: usize = offset_of!(RangeCore, start_container);
+    /// The offset of the end node in the core.
+    pub(super) const END_CONTAINER_OFFSET: usize = offset_of!(RangeCore, end_container);
+
     #[inline(always)]
     pub(super) fn start_container(&self) -> NodePointer {
         self.start_container.get().expect("a range has a start node")
@@ -1272,6 +1283,98 @@ pub unsafe extern "C" fn rust_dom_range_contains_node(range: &RangeCell, node: &
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     contains_node(&main_thread, range.core(), node)
+}
+
+// The entry points of the Rust bindings of the members of AbstractRange and Range, which libweb_bindings_rust calls as
+// Rust functions through dom::bindings, and which mint the main thread token for their call. They take the ranges that
+// the bindings found behind their wrappers as the starts of their cells.
+
+/// Which interface a range must implement, as the Rust bindings check it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeInterface {
+    AbstractRange,
+    Range,
+    StaticRange,
+}
+
+impl RangeInterface {
+    /// Whether a cell with the embedder type id `type_id` is a range that implements the interface.
+    #[inline(always)]
+    pub fn is_implemented_by(self, type_id: u16) -> bool {
+        match self {
+            Self::AbstractRange => type_id == RANGE_TYPE_ID || type_id == STATIC_RANGE_TYPE_ID,
+            Self::Range => type_id == RANGE_TYPE_ID,
+            Self::StaticRange => type_id == STATIC_RANGE_TYPE_ID,
+        }
+    }
+}
+
+/// The node that a range keeps alive for as long as the caller holds the range.
+#[inline(always)]
+fn cell_kept_by_range<'a>(_range: &'a RangeCell, node: Node<'_>) -> &'a NodeCell {
+    // SAFETY: The node lives as long as the range keeps it, which is for as long as the caller makes no call into C++.
+    unsafe { &*core::ptr::from_ref(node.cell()) }
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-startcontainer
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_start_container(this: &RangeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // The startContainer getter steps are to return this’s start node.
+    cell_kept_by_range(this, this.core().start(&main_thread).0)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-endcontainer
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_end_container(this: &RangeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // The endContainer getter steps are to return this’s end node.
+    cell_kept_by_range(this, this.core().end(&main_thread).0)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-startoffset
+///
+/// # Safety
+///
+/// The range must be live.
+#[inline(always)]
+pub unsafe fn range_start_offset(this: &RangeCell) -> u32 {
+    // The startOffset getter steps are to return this’s start offset.
+    this.core().start_offset()
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-endoffset
+///
+/// # Safety
+///
+/// The range must be live.
+#[inline(always)]
+pub unsafe fn range_end_offset(this: &RangeCell) -> u32 {
+    // The endOffset getter steps are to return this’s end offset.
+    this.core().end_offset()
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-collapsed
+///
+/// # Safety
+///
+/// The range must be live.
+#[inline(always)]
+pub unsafe fn range_collapsed(this: &RangeCell) -> bool {
+    // The collapsed getter steps are to return true if this is collapsed; otherwise false.
+    // A range is collapsed if its start node is its end node and its start offset is its end offset.
+    let core = this.core();
+    core.start_container() == core.end_container() && core.start_offset() == core.end_offset()
 }
 
 #[cfg(test)]

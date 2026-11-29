@@ -1,9 +1,9 @@
 // https://dom.spec.whatwg.org/#interface-abstractrange
 [Exposed=Window]
 interface AbstractRange {
-    [DirectGetter] readonly attribute Node startContainer;
-    readonly attribute unsigned long startOffset;
-    [DirectGetter] readonly attribute Node endContainer;
-    readonly attribute unsigned long endOffset;
-    readonly attribute boolean collapsed;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node startContainer;
+    [ImplementedIn=Rust] readonly attribute unsigned long startOffset;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Node endContainer;
+    [ImplementedIn=Rust] readonly attribute unsigned long endOffset;
+    [ImplementedIn=Rust] readonly attribute boolean collapsed;
 };
