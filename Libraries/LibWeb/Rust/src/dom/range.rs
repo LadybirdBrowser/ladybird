@@ -932,22 +932,6 @@ pub unsafe extern "C" fn rust_dom_range_set_start_or_end(
     set_the_start_or_end(&main_thread, range.core(), node, offset, start_or_end)
 }
 
-/// Compares the boundary points of `range` and `source_range` as compareBoundaryPoints() does, for DOM::Range.
-///
-/// # Safety
-///
-/// The ranges must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_compare_boundary_points(
-    range: &RangeCell,
-    how: u16,
-    source_range: &RangeCell,
-) -> RangeComparison {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    compare_boundary_points(&main_thread, range.core(), how, source_range.core())
-}
-
 /// The common ancestor of `range`, for DOM::Range.
 ///
 /// # Safety
@@ -1375,6 +1359,75 @@ pub unsafe fn range_collapsed(this: &RangeCell) -> bool {
     // A range is collapsed if its start node is its end node and its start offset is its end offset.
     let core = this.core();
     core.start_container() == core.end_container() && core.start_offset() == core.end_offset()
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_common_ancestor_container(this: &RangeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // The commonAncestorContainer getter steps are to return the result of getting the common ancestor of this.
+    cell_kept_by_range(this, get_the_common_ancestor(&main_thread, this.core()))
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-compareboundarypoints
+///
+/// # Safety
+///
+/// The ranges must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_compare_boundary_points(this: &RangeCell, how: u16, source_range: &RangeCell) -> RangeComparison {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    compare_boundary_points(&main_thread, this.core(), how, source_range.core())
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-ispointinrange
+///
+/// Answers the result as a value of 1 or 0.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_is_point_in_range(this: &RangeCell, node: &NodeCell, node_offset: u32) -> RangeComparison {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    is_point_in_range(&main_thread, this.core(), node, node_offset)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-comparepoint
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_compare_point(this: &RangeCell, node: &NodeCell, node_offset: u32) -> RangeComparison {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    compare_point(&main_thread, this.core(), node, node_offset)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-intersectsnode
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_intersects_node(this: &RangeCell, node: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+    let node = unsafe { Node::from_cell(node, &main_thread) };
+    intersects_node(&main_thread, this.core(), node)
 }
 
 #[cfg(test)]

@@ -34,6 +34,8 @@ pub(crate) mod node;
 #[cfg(not(test))]
 pub(crate) mod processing_instruction;
 #[cfg(not(test))]
+pub(crate) mod range;
+#[cfg(not(test))]
 pub(crate) mod shadow_root;
 #[cfg(not(test))]
 pub(crate) mod text;

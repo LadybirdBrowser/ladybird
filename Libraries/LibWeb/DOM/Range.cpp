@@ -345,15 +345,6 @@ WebIDL::ExceptionOr<void> Range::set_end_after(GC::Ref<Node> node)
     return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::EndAfter);
 }
 
-// https://dom.spec.whatwg.org/#dom-range-compareboundarypoints
-WebIDL::ExceptionOr<WebIDL::Short> Range::compare_boundary_points(WebIDL::UnsignedShort how, Range const& source_range) const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    auto comparison = RustFFI::rust_dom_range_compare_boundary_points(this, how, &source_range);
-    TRY(throw_range_exception(comparison.exception, how));
-    return comparison.value;
-}
-
 // https://dom.spec.whatwg.org/#concept-range-select
 WebIDL::ExceptionOr<void> Range::select(GC::Ref<Node> node)
 {
