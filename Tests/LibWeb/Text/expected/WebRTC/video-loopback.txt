@@ -3,6 +3,7 @@ size: 64x36
 the other end shows the canvas
 video has one synchronization source and no contributors: true
 the other end shows what was drawn since
+incoming transceiver offers: VP8
 received a video track, sent as sendonly
 with transforms, the other end shows the canvas
 video has one synchronization source and no contributors: true
