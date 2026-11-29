@@ -30,7 +30,6 @@ use super::slots::assign_slots_after_linking;
 use super::steps::insertion_steps_do_nothing;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
-use super::tree_version::last_tree_version_stamp;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -164,16 +163,13 @@ fn insert_nodes<I: Inserter>(
     child: Option<NodeRef>,
     suppress_observers: bool,
 ) {
-    let tree_version_before_insertion_steps = last_tree_version_stamp(main_thread);
-
     // 6. Let previousSibling be child’s previous sibling or parent’s last child if child is null.
     let previous_sibling = match child {
         Some(child) => child.previous_sibling(),
         None => parent.last_child(),
     };
 
-    // NB: Set by the insertion steps below. Any later change to the tree, such as by script run from the children
-    //     changed steps, can add other nodes to the ones the post-connection steps are collected from.
+    // NB: Set by the insertion steps below where a node they connected awaits its post-connection steps.
     let mut any_node_has_post_connection_steps = false;
 
     // 7. For each node in nodes, in tree order:
@@ -233,16 +229,12 @@ fn insert_nodes<I: Inserter>(
     //     1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
     //        order: append inclusiveDescendant to staticNodeList.
     // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
-    // OPTIMIZATION: Disconnected subtrees cannot have post-connection steps to run. If any root is connected, collect
-    //               all nodes, since a callback could connect one of the initially detached subtrees. Unless some tree
-    //               changed since the insertion steps began, the nodes to collect are the ones those steps ran for, so
-    //               without one that has post-connection steps there is nothing to run.
-    let tree_changed_since_insertion_steps =
-        last_tree_version_stamp(main_thread) != tree_version_before_insertion_steps;
-    let run_post_connection_steps = (any_node_has_post_connection_steps || tree_changed_since_insertion_steps)
-        && nodes.iter().any(|node| node.is_connected());
-
-    if run_post_connection_steps {
+    // AD-HOC: staticNodeList holds only the nodes that this insertion connected, and still awaits the post-connection
+    //         steps of, see run_insertion_steps_for_subtree(). A node that another insertion put in the subtree since,
+    //         such as one made by the insertion steps or the children changed steps, got its post-connection steps
+    //         from that insertion, and must not get them twice.
+    // OPTIMIZATION: Without a node that awaits its post-connection steps, there is nothing to collect.
+    if any_node_has_post_connection_steps {
         // 10. Let staticNodeList be a list of nodes, initially « ».
         // NOTE: We collect all nodes before calling the post-connection steps on any one of them, instead of calling
         //       the post-connection steps while we’re traversing the node tree. This is because the post-connection
@@ -252,12 +244,16 @@ fn insert_nodes<I: Inserter>(
 
         // 11. For each node of nodes, in tree order:
         for &node in nodes {
+            // NB: A subtree that has left the connected tree holds no node that awaits its connection steps.
+            if !node.is_connected() {
+                continue;
+            }
+
             // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
             //    order: append inclusiveDescendant to staticNodeList.
-            // OPTIMIZATION: The post-connection steps of a node whose class has none do nothing, so only nodes with
-            //               some are collected.
+            // NB: By now, only nodes whose class has post-connection steps await their connection steps.
             for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-                if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 {
+                if inclusive_descendant.core().take_awaits_connection_steps() {
                     static_node_list.push(inclusive_descendant);
                 }
             });
@@ -334,19 +330,37 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     // NB: A subtree that joins a connected parent becomes connected as a whole, and the elements with IDs in it join
     //     the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any insertion steps
     //     run, since those can ask about nodes that come later in the subtree.
-    if node.parent().is_some_and(|parent| parent.is_connected()) {
+    let connects = node.parent().is_some_and(|parent| parent.is_connected());
+    if connects {
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            inclusive_descendant.core().set_is_connected(true);
+            inclusive_descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, inclusive_descendant);
         });
     }
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+        let has_post_connection_steps =
+            inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
+        if connects {
+            // AD-HOC: The insertion steps of a node can insert other nodes into the subtree, as a use element does
+            //         with the clone of the element it references. That insertion connects them and runs their
+            //         insertion steps and post-connection steps, and this walk must not run them a second time. The
+            //         nodes that await their connection steps are the ones connected above that are still in the
+            //         subtree; a node that leaves the connected tree stops awaiting them.
+            if !inclusive_descendant.core().awaits_connection_steps() {
+                return;
+            }
+            // NB: A node whose class has post-connection steps awaits them until they are collected.
+            if !has_post_connection_steps {
+                inclusive_descendant.core().take_awaits_connection_steps();
+            }
+        }
         // OPTIMIZATION: The cores tell which nodes the insertion steps have nothing to do for, see steps.rs.
         if insertion_steps_do_nothing(inclusive_descendant) {
             return;
         }
         hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
-        if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 {
+        // NB: A node that is not connected has no post-connection steps to run.
+        if connects && has_post_connection_steps {
             *any_node_has_post_connection_steps = true;
         }
     });
@@ -396,8 +410,8 @@ pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCe
 }
 
 /// Runs step 7.7 of inserting nodes for `node`, which has just joined its parent's children, setting
-/// `any_node_has_post_connection_steps` if a node it ran the insertion steps for has post-connection steps, for the
-/// callback of InsertionKind::Dom that serves step 7 for a node.
+/// `any_node_has_post_connection_steps` if a node it connected awaits its post-connection steps, for the callback of
+/// InsertionKind::Dom that serves step 7 for a node.
 ///
 /// # Safety
 ///

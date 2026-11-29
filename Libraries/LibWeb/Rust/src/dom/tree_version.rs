@@ -27,41 +27,31 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The stamps handed out so far: the last one, and the last one a DOM tree or character data version took.
-#[derive(Clone, Copy, Default)]
-struct Stamps {
-    last: u64,
-    last_tree_version: u64,
-}
-
 #[cfg(not(test))]
 mod last_stamp {
     use core::cell::UnsafeCell;
 
-    use super::Stamps;
     use crate::stage::MainThread;
 
+    /// The last stamp handed out.
     #[repr(transparent)]
-    struct LastStamp(UnsafeCell<Stamps>);
+    struct LastStamp(UnsafeCell<u64>);
 
-    // SAFETY: Only the main thread reads or writes the stamps, which every access proves with its token.
+    // SAFETY: Only the main thread reads or writes the stamp, which every access proves with its token.
     unsafe impl Sync for LastStamp {}
 
-    static LAST_STAMP: LastStamp = LastStamp(UnsafeCell::new(Stamps {
-        last: 0,
-        last_tree_version: 0,
-    }));
+    static LAST_STAMP: LastStamp = LastStamp(UnsafeCell::new(0));
 
     #[inline(always)]
-    pub(super) fn get(_main_thread: &MainThread<'_>) -> Stamps {
-        // SAFETY: Only the main thread reaches the stamps, see LastStamp.
+    pub(super) fn get(_main_thread: &MainThread<'_>) -> u64 {
+        // SAFETY: Only the main thread reaches the stamp, see LastStamp.
         unsafe { *LAST_STAMP.0.get() }
     }
 
     #[inline(always)]
-    pub(super) fn set(_main_thread: &mut MainThread<'_>, stamps: Stamps) {
-        // SAFETY: Only the main thread reaches the stamps, see LastStamp, and nothing borrows them across this.
-        unsafe { *LAST_STAMP.0.get() = stamps };
+    pub(super) fn set(_main_thread: &mut MainThread<'_>, stamp: u64) {
+        // SAFETY: Only the main thread reaches the stamp, see LastStamp, and nothing borrows it across this.
+        unsafe { *LAST_STAMP.0.get() = stamp };
     }
 }
 
@@ -70,51 +60,33 @@ mod last_stamp {
 mod last_stamp {
     use core::cell::Cell;
 
-    use super::Stamps;
     use crate::stage::MainThread;
 
     std::thread_local! {
-        static LAST_STAMP: Cell<Stamps> = const { Cell::new(Stamps { last: 0, last_tree_version: 0 }) };
+        static LAST_STAMP: Cell<u64> = const { Cell::new(0) };
     }
 
-    pub(super) fn get(_main_thread: &MainThread<'_>) -> Stamps {
+    pub(super) fn get(_main_thread: &MainThread<'_>) -> u64 {
         LAST_STAMP.get()
     }
 
-    pub(super) fn set(_main_thread: &mut MainThread<'_>, stamps: Stamps) {
-        LAST_STAMP.set(stamps);
+    pub(super) fn set(_main_thread: &mut MainThread<'_>, stamp: u64) {
+        LAST_STAMP.set(stamp);
     }
 }
 
 /// A stamp no tree has had before.
 #[inline(always)]
 pub(super) fn take_next_stamp(main_thread: &mut MainThread<'_>) -> u64 {
-    let mut stamps = last_stamp::get(main_thread);
-    stamps.last += 1;
-    last_stamp::set(main_thread, stamps);
-    stamps.last
-}
-
-/// A stamp no tree has had before, for a DOM tree or character data version.
-#[inline(always)]
-fn take_next_tree_version_stamp(main_thread: &mut MainThread<'_>) -> u64 {
-    let mut stamps = last_stamp::get(main_thread);
-    stamps.last += 1;
-    stamps.last_tree_version = stamps.last;
-    last_stamp::set(main_thread, stamps);
-    stamps.last
+    let stamp = last_stamp::get(main_thread) + 1;
+    last_stamp::set(main_thread, stamp);
+    stamp
 }
 
 /// The last stamp handed out, which moves whenever any version that takes stamps does.
 #[inline(always)]
 pub(super) fn last_stamp(main_thread: &MainThread<'_>) -> u64 {
-    last_stamp::get(main_thread).last
-}
-
-/// The last stamp the DOM tree or character data version of any tree took, which moves whenever one of those does.
-#[inline(always)]
-pub(crate) fn last_tree_version_stamp(main_thread: &MainThread<'_>) -> u64 {
-    last_stamp::get(main_thread).last_tree_version
+    last_stamp::get(main_thread)
 }
 
 /// Calls `callback` with the counters of the tree `node` is in: its document's while it is connected, otherwise its
@@ -150,7 +122,7 @@ pub(super) fn child_list_changed(main_thread: &mut MainThread<'_>, parent: NodeR
 #[inline(always)]
 pub(crate) fn bump_dom_tree_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
     with_tree_version_holder(node, |core| {
-        core.set_dom_tree_version(take_next_tree_version_stamp(main_thread));
+        core.set_dom_tree_version(take_next_stamp(main_thread));
     });
 }
 
@@ -158,7 +130,7 @@ pub(crate) fn bump_dom_tree_version(main_thread: &mut MainThread<'_>, node: Node
 #[inline(always)]
 fn bump_character_data_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
     with_tree_version_holder(node, |core| {
-        core.set_character_data_version(take_next_tree_version_stamp(main_thread));
+        core.set_character_data_version(take_next_stamp(main_thread));
     });
 }
 
@@ -202,7 +174,7 @@ pub unsafe extern "C" fn rust_dom_restart_tree_versions(shadow_root: &NodeCell) 
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let shadow_root = unsafe { NodeRef::from_cell(shadow_root, &main_thread) };
-    let stamp = take_next_tree_version_stamp(&mut main_thread);
+    let stamp = take_next_stamp(&mut main_thread);
     let core = shadow_root.parent_node_core().expect("a shadow root is a ParentNode");
     core.set_dom_tree_version(stamp);
     core.set_character_data_version(stamp);
@@ -243,16 +215,16 @@ mod tests {
         assert_ne!(dom_tree_version(root), before.0);
         assert_eq!(dom_tree_version(child), dom_tree_version(root));
         assert_eq!(dom_tree_version(other_root), before.1);
-        assert_eq!(dom_tree_version(root), last_tree_version_stamp(&main_thread));
+        assert_eq!(dom_tree_version(root), last_stamp(&main_thread));
     }
 
     #[test]
     fn a_tree_whose_root_cannot_have_children_has_no_version() {
         let mut main_thread = MainThread::for_test();
         let text = NodeRef::from(test_tree::node(&main_thread, NodeType::TEXT_NODE));
-        let stamp = last_tree_version_stamp(&main_thread);
+        let stamp = last_stamp(&main_thread);
         bump_dom_tree_version(&mut main_thread, text);
         assert_eq!(dom_tree_version(text), 0);
-        assert_eq!(last_tree_version_stamp(&main_thread), stamp);
+        assert_eq!(last_stamp(&main_thread), stamp);
     }
 }
