@@ -8,6 +8,7 @@
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
@@ -27,17 +28,18 @@ namespace WebView {
 bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& request)
 {
     auto const& document_state = request.history_entry.document_state;
-    return navigable.is_top_level_traversable()
+    auto const& hosted_state = navigable.hosted_state();
+    return (navigable.is_top_level_traversable() || (navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value()))
         && !document_state.resource.has<Utf16String>()
         && !document_state.reload_pending
         && !document_state.ever_populated
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
 }
 
-NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, FormActionViolationReporter report_form_action_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, ViolationReporters report_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
     VERIFY(runs_in_the_ui_process(navigable, request));
-    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(report_form_action_violation), move(network_loader), move(completion_steps)));
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(report_violation), move(network_loader), move(completion_steps)));
 
     // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
     Core::deferred_invoke([weak_creation = creation->make_weak_ptr()] {
@@ -65,12 +67,12 @@ static Web::HTML::OpenerPolicyEnforcementResult initial_coop_enforcement_result(
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, FormActionViolationReporter report_form_action_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, ViolationReporters report_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
     , m_network_loader(move(network_loader))
-    , m_report_form_action_violation(move(report_form_action_violation))
+    , m_report_violation(move(report_violation))
     , m_completion_steps(move(completion_steps))
     , m_request(MUST(create_a_navigation_request(navigable, request, source_navigable)))
     , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
@@ -153,6 +155,9 @@ void NavigationParamsCreation::fetch_the_next_response()
                 .on_response = [weak_this](auto response, auto) {
                     if (auto self = weak_this.strong_ref())
                         self->process_response(move(response), false); },
+                .on_violation = [weak_this](auto violation) {
+                    if (auto self = weak_this.strong_ref())
+                        self->report_violation_of_request(violation); },
             });
     }
     // 6. Otherwise, process the next manual redirect for fetchController.
@@ -163,6 +168,22 @@ void NavigationParamsCreation::fetch_the_next_response()
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
     //    navigationId. If the latter condition occurs, then abort fetchController, and return.
     // NB: The owner of the navigation cancels this when its ongoing navigation changes.
+}
+
+void NavigationParamsCreation::report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const& violation)
+{
+    // NB: A request violates only the directives main fetch checks it against, which for a navigation are the
+    //     frame-src and object-src of a child navigable's container document.
+    auto const* container_document = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::ContainerDocument>();
+    if (!container_document || !m_report_violation.container_document)
+        return;
+    Optional<Web::ContentSecurityPolicy::RemoteViolationDirective> directive;
+    if (violation.effective_directive == "frame-src"sv)
+        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc;
+    else if (violation.effective_directive == "object-src"sv)
+        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc;
+    if (directive.has_value())
+        m_report_violation.container_document(*directive, container_document->policy_index, violation.resource);
 }
 
 // https://w3c.github.io/webappsec-csp/#should-block-navigation-request
@@ -190,7 +211,8 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
             // 3. Set violation's resource to navigation request's URL.
             // 4. Execute § 5.5 Report a violation on violation.
             // NB: The process hosting the client creates and reports the violation.
-            m_report_form_action_violation(Web::ContentSecurityPolicy::index_of_policy_in_requests_csp_list(*m_request, *policy), m_request->url());
+            if (m_report_violation.source)
+                m_report_violation.source(Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, Web::ContentSecurityPolicy::index_of_policy_in_requests_csp_list(*m_request, *policy), m_request->url());
 
             // 5. If policy's disposition is "enforce", then set result to "Blocked".
             if (policy->disposition() == Web::ContentSecurityPolicy::Policy::Disposition::Enforce)
@@ -246,7 +268,7 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     // 12. If navigable is a top-level traversable:
     // AD-HOC: Skip a network error, which may have no URL to enforce an opener policy with. This algorithm returns
     //         null for it, so the enforcement result would go unused.
-    if (!response->is_network_error()) {
+    if (!response->is_network_error() && m_navigable.is_top_level_traversable()) {
         // 1. Set responseCOOP to the result of obtaining an opener policy given response and request's reserved client.
         m_response_coop = Web::HTML::obtain_an_opener_policy(*response->header_list(), reserved_client_is_a_non_secure_context);
 
@@ -261,8 +283,34 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
         //         But a response that sandboxes itself isn't one the navigation sandboxed, and its opener policy
         //         still gives it a clean slate, so check only the sandboxing flags the navigation brings.
         if (target_sandboxing_flags != Web::HTML::SandboxingFlagSet {} && m_response_coop.value != Web::HTML::OpenerPolicyValue::UnsafeNone) {
-            m_fetch->cancel();
+            if (m_response_is_a_manual_redirect)
+                m_fetch->abandon_redirect();
+            else
+                m_fetch->cancel();
             m_response = Web::Fetch::Infrastructure::Response::network_error("Opener policy on a sandboxed navigation response"_string);
+            m_response_is_a_manual_redirect = false;
+            finish();
+            return;
+        }
+    }
+
+    // 13. If all of the following are true:
+    //     - response is not a network error;
+    //     - navigable is a child navigable;
+    //     - response's URL's scheme is an HTTP(S) scheme; and
+    //     - the result of performing a cross-origin resource policy check with navigable's container document's
+    //       origin, navigable's container document's relevant settings object, request's destination, response, and
+    //       true is blocked,
+    //     then set response to a network error and break.
+    // NB: The container document is the parent navigable's active document.
+    if (auto const* parent = m_navigable.parent(); parent && !response->is_network_error() && Web::Fetch::Infrastructure::is_http_or_https_scheme(response->url()->scheme())) {
+        auto const& container_document = parent->active_document();
+        if (Web::Fetch::Fetching::cross_origin_resource_policy_check(container_document.origin(), container_document.embedder_policy(), *response, Web::Fetch::Fetching::ForNavigation::Yes) == Web::Fetch::Infrastructure::RequestOrResponseBlocking::Blocked) {
+            if (m_response_is_a_manual_redirect)
+                m_fetch->abandon_redirect();
+            else
+                m_fetch->cancel();
+            m_response = Web::Fetch::Infrastructure::Response::network_error("Blocked by Cross-Origin-Resource-Policy"_string);
             m_response_is_a_manual_redirect = false;
             finish();
             return;

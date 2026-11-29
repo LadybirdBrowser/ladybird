@@ -3370,12 +3370,21 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         auto* performance_view = view_if_exists();
         auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
         auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
-        NavigationParamsCreation::FormActionViolationReporter report_violation = [](u64, URL::URL const&) { };
+        NavigationParamsCreation::ViolationReporters report_violation;
         if (source.has_value()) {
-            report_violation = [source_page = source->page, environment_id = fetch_client->id](u64 policy_index, URL::URL const& url) {
+            report_violation.source = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
                 if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
                     return;
-                source_page->async_report_violation_of_environment(environment_id, policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, url);
+                source_page->async_report_violation_of_environment(environment_id, policy_index, directive, url);
+            };
+        }
+        if (RefPtr container_document = navigable->container_document()) {
+            report_violation.container_document = [container_document = container_document.release_nonnull()](auto directive, u64 policy_index, URL::URL const& url) {
+                auto const& host = container_document->host();
+                if (!host || !host->is_open())
+                    return;
+                auto const& environment_id = container_document->relevant_global_object().relevant_settings_object().id();
+                host->async_report_violation_of_environment(environment_id, policy_index, directive, url);
             };
         }
         creating.creation = NavigationParamsCreation::start(session, *navigable, creating.loader->request(), source.has_value() ? source->navigable : nullptr, move(report_violation), move(network_loader),
