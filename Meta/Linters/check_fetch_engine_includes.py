@@ -96,8 +96,6 @@ ENGINE_FILES_OUTSIDE_ENGINE_ROOT = {
     "Fetch/Infrastructure/PreflightCache.cpp",
     "Fetch/Infrastructure/PreflightCache.h",
     "Fetch/Infrastructure/RequestOrResponseBlocking.h",
-    "HTML/PolicyContainers.cpp",
-    "HTML/PolicyContainers.h",
     "HTML/Scripting/EnvironmentSettingsObjectAddress.h",
     "HTML/Scripting/RemoteClientNavigation.h",
     "HTML/Scripting/RemoteEnvironmentSettings.h",

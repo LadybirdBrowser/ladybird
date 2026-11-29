@@ -5,8 +5,8 @@
  */
 
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWeb/UpgradeInsecureRequests/AbstractOperations.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 
 namespace Web::UpgradeInsecureRequests {

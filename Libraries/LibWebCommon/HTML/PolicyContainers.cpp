@@ -6,11 +6,11 @@
  */
 
 #include <LibURL/URL.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/SerializedPolicyContainer.h>
 
 namespace Web::HTML {

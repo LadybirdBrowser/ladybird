@@ -527,7 +527,6 @@ set(SOURCES
     HTML/Parser/SpeculativeHTMLParser.cpp
     HTML/PluginArray.cpp
     HTML/PolicyContainerFromFetchResponse.cpp
-    HTML/PolicyContainers.cpp
     HTML/PreparedNavigationDescriptor.cpp
     HTML/PopoverTargetAttributes.cpp
     HTML/PopStateEvent.cpp

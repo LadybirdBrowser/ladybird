@@ -6,10 +6,10 @@
 
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>
-#include <LibWeb/HTML/PolicyContainers.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWeb/HTML/SourceSnapshotParams.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::HTML {
 

@@ -9,7 +9,7 @@
 #include <LibTextCodec/Encoder.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/HTML/PolicyContainers.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web::Fetch::Infrastructure {
 

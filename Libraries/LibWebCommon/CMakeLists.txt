@@ -23,6 +23,7 @@ set(SOURCES
     Gamepad/GamepadStateBuffer.cpp
     HighResolutionTime/Clocks.cpp
     HTML/AutoplayPolicy.cpp
+    HTML/PolicyContainers.cpp
     NotificationsAPI/NotificationData.cpp
     HTML/BroadcastChannelMessage.cpp
     HTML/BrowsingContext.cpp
