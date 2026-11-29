@@ -4,3 +4,5 @@
 20ms with the pointer 48px below the origin: 7
 20ms with the pointer 48px above the origin: -7
 back at origin: 0
+20ms with the pointer 432px below the origin: 215
+20ms with the pointer 546px below the origin: 305

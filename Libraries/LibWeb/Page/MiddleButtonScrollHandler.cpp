@@ -19,7 +19,6 @@
 namespace Web {
 
 static constexpr double DEAD_ZONE_RADIUS { 15 };
-static constexpr double MAX_SPEED_PER_SECOND = 5000.0;
 static constexpr double MAX_FRAME_INTERVAL_MS = 100.0;
 
 static double scroll_speed_for_distance(double distance)
@@ -32,7 +31,7 @@ static double scroll_speed_for_distance(double distance)
         return 0.0;
 
     auto delta = normalized_distance * AK::sqrt(normalized_distance) - 1.0;
-    auto speed = min(delta * (1000.0 / 20.0), MAX_SPEED_PER_SECOND);
+    auto speed = delta * (1000.0 / 20.0);
     return distance < 0.0 ? -speed : speed;
 }
 
