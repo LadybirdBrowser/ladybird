@@ -42,6 +42,7 @@ pub mod range;
 pub mod remove;
 pub mod replace;
 pub mod rooted_nodes;
+pub mod shadow_root;
 pub mod slots;
 mod steps;
 pub mod strings;

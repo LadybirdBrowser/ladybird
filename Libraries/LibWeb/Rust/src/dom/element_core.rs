@@ -793,6 +793,12 @@ impl ElementCore {
         self.shadow_root.get()
     }
 
+    /// Sets the shadow root, see shadow_root.rs.
+    #[inline(always)]
+    pub(super) fn set_shadow_root(&self, shadow_root: Option<NodePointer>) {
+        self.shadow_root.set(shadow_root);
+    }
+
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     #[inline(always)]
     pub fn assigned_slot(&self) -> Option<NodePointer> {

@@ -332,6 +332,10 @@ pub struct DomHooks {
     ),
     /// The range of the document's selection, or null. Runs no script.
     pub selection_range: unsafe extern "C" fn(document: RawNodeRef) -> Option<NonNull<RangeCell>>,
+    /// See [`custom_element_definition_disables_shadow`].
+    pub custom_element_definition_disables_shadow: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`construct_shadow_root`].
+    pub construct_shadow_root: unsafe extern "C" fn(shadow_root: RawNodeRef),
 }
 
 // What the character_data_replaced hook runs, a bit each in its steps byte.
@@ -1007,4 +1011,26 @@ pub(crate) fn character_data_replaced(
 pub(crate) fn selection_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).selection_range)(document) }
+}
+
+/// Whether `element`'s local name is a valid custom element name, or its is value is not null, and the custom element
+/// definition that looking one up given its custom element registry, its namespace, its local name and its is value
+/// finds is non-null and disables shadow, as step 3 of attaching a shadow root asks.
+/// https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn custom_element_definition_disables_shadow(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).custom_element_definition_disables_shadow)(element) }
+}
+
+/// Has C++ construct the payload of the new shadow root `shadow_root`, whose prefix Rust made, as DOM::ShadowRoot's
+/// constructor does.
+///
+/// Allocates, runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn construct_shadow_root(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live shadow root, whose payload nothing constructed.
+    unsafe { (hooks(main_thread).construct_shadow_root)(shadow_root) }
 }

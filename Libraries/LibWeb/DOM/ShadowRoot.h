@@ -34,23 +34,20 @@ public:
     SlotAssignmentMode slot_assignment() const { return static_cast<SlotAssignmentMode>(m_shadow_root_core.slot_assignment); }
     void set_slot_assignment(SlotAssignmentMode slot_assignment) { m_shadow_root_core.slot_assignment = to_underlying(slot_assignment); }
 
-    bool delegates_focus() const { return m_delegates_focus; }
-    void set_delegates_focus(bool delegates_focus) { m_delegates_focus = delegates_focus; }
+    bool delegates_focus() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_DELEGATES_FOCUS); }
 
-    [[nodiscard]] bool declarative() const { return m_declarative; }
-    void set_declarative(bool declarative) { m_declarative = declarative; }
+    [[nodiscard]] bool declarative() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_DECLARATIVE); }
+    void set_declarative(bool declarative) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_DECLARATIVE, declarative); }
 
-    [[nodiscard]] bool clonable() const { return m_clonable; }
-    void set_clonable(bool clonable) { m_clonable = clonable; }
+    [[nodiscard]] bool clonable() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_CLONABLE); }
 
-    [[nodiscard]] bool serializable() const { return m_serializable; }
-    void set_serializable(bool serializable) { m_serializable = serializable; }
+    [[nodiscard]] bool serializable() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_SERIALIZABLE); }
 
     void set_onslotchange(WebIDL::CallbackType*);
     WebIDL::CallbackType* onslotchange();
 
-    bool available_to_element_internals() const { return m_available_to_element_internals; }
-    void set_available_to_element_internals(bool available_to_element_internals) { m_available_to_element_internals = available_to_element_internals; }
+    bool available_to_element_internals() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS); }
+    void set_available_to_element_internals(bool available_to_element_internals) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS, available_to_element_internals); }
 
     [[nodiscard]] bool is_user_agent_internal() const { return m_user_agent_internal; }
     void set_user_agent_internal(bool user_agent_internal) { m_user_agent_internal = user_agent_internal; }
@@ -141,19 +138,19 @@ private:
         RustFFI::ShadowRootCore m_shadow_root_core;
     };
 
-    bool m_delegates_focus { false };
-    bool m_available_to_element_internals { false };
+    // NB: The delegates focus, available to element internals, declarative, clonable and serializable of the shadow
+    //     root are SHADOW_ROOT_* flags of its core, see Rust/src/dom/shadow_root.rs.
+    bool has_shadow_root_flag(u8 flag) const { return m_shadow_root_core.flags & flag; }
+    void set_shadow_root_flag(u8 flag, bool value)
+    {
+        if (value)
+            m_shadow_root_core.flags |= flag;
+        else
+            m_shadow_root_core.flags &= ~flag;
+    }
+
     bool m_user_agent_internal { false };
     bool m_uses_document_style_sheets { false };
-
-    // https://dom.spec.whatwg.org/#shadowroot-declarative
-    bool m_declarative { false };
-
-    // https://dom.spec.whatwg.org/#shadowroot-clonable
-    bool m_clonable { false };
-
-    // https://dom.spec.whatwg.org/#shadowroot-serializable
-    bool m_serializable { false };
 
     AnchorNameMap m_anchor_name_map;
 

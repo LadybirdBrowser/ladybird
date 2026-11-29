@@ -3029,6 +3029,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/node_core.rs"),
             manifest_dir.join("src/dom/node_interface.rs"),
             manifest_dir.join("src/dom/node_mixins.rs"),
+            manifest_dir.join("src/dom/shadow_root.rs"),
             manifest_dir.join("src/dom/node_objects.rs"),
             manifest_dir.join("src/dom/node_ref.rs"),
             manifest_dir.join("src/dom/pre_insert.rs"),

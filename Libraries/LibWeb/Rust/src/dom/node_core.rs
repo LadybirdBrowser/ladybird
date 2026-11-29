@@ -303,6 +303,14 @@ impl ShadowRootMember {
     pub fn get(&self) -> Option<NodePointer> {
         NonZeroU32::new(self.0.get()).map(NodePointer)
     }
+
+    /// Stores `shadow_root`, or null, as GC::Member's assignment does, through the write barrier hook.
+    #[inline(always)]
+    pub(super) fn set(&self, shadow_root: Option<NodePointer>) {
+        let compressed = shadow_root.map_or(0, NodePointer::compressed);
+        write_barrier(self.0.as_ptr(), compressed);
+        self.0.set(compressed);
+    }
 }
 
 /// The state of a DocumentFragment node beyond that of every node, which C++ embeds in DOM::DocumentFragment as its only
@@ -341,6 +349,12 @@ impl DocumentFragmentCore {
     #[inline(always)]
     pub fn host(&self) -> Option<NodePointer> {
         self.host.get()
+    }
+
+    /// Sets the host, as a shadow root is attached to its host or detached from it.
+    #[inline(always)]
+    pub(super) fn set_host(&self, host: Option<NodePointer>) {
+        self.host.set(host);
     }
 
     #[inline(always)]
@@ -678,6 +692,13 @@ impl NodeCore {
     #[inline(always)]
     pub fn is_connected(&self) -> bool {
         self.has_flag(NODE_IS_CONNECTED)
+    }
+
+    /// Sets or clears NODE_IS_CONNECTED.
+    #[inline(always)]
+    pub(super) fn set_is_connected(&self, value: bool) {
+        let flags = self.flags.get() & !NODE_IS_CONNECTED;
+        self.flags.set(if value { flags | NODE_IS_CONNECTED } else { flags });
     }
 
     #[inline(always)]
