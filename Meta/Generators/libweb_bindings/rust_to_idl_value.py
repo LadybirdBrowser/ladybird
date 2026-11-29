@@ -271,6 +271,7 @@ class UnionMembers:
     dictionary_type: Optional[IDLType] = None
     string_type: Optional[IDLType] = None
     numeric_type: Optional[IDLType] = None
+    boolean_type: Optional[IDLType] = None
     sequence_type: Optional[IDLParameterizedType] = None
     record_type: Optional[IDLParameterizedType] = None
     buffer_source_type: Optional[IDLType] = None
@@ -316,6 +317,8 @@ def union_members_by_kind(union_type: IDLUnionType, context: GenerationContext, 
             member_type.name in INTEGER_TYPES or member_type.name in FLOATING_POINT_TYPES
         ) and members.numeric_type is None:
             members.numeric_type = member_type
+        elif member_type.name == "boolean" and members.boolean_type is None:
+            members.boolean_type = member_type
         elif context.enumeration(member_type) is not None:
             members.enumeration_types.append(member_type)
         elif member_type.name in TYPED_ARRAY_NAMES:
@@ -879,6 +882,16 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
             }
 """
         )
+    boolean_type = members.boolean_type
+    if boolean_type is not None:
+        steps.append(
+            f"""            // 12. If V is a Boolean, then:
+            //     1. If types includes boolean, then return the result of converting V to boolean.
+            if value.is_boolean() {{
+                return Ok(Self::{rust_union_variant(boolean_type)}(value.as_bool()));
+            }}
+"""
+        )
     numeric_type = members.numeric_type
     numeric_conversion = None
     if numeric_type is not None:
@@ -922,6 +935,12 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
         steps.append(
             f"""            // 17. If types includes a numeric type, then return the result of converting V to that numeric type.
             Ok(Self::{rust_union_variant(numeric_type)}({numeric_conversion}?))
+"""
+        )
+    elif boolean_type is not None:
+        steps.append(
+            f"""            // 18. If types includes boolean, then return the result of converting V to boolean.
+            Ok(Self::{rust_union_variant(boolean_type)}(value.to_boolean()))
 """
         )
     else:
