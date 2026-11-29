@@ -45,6 +45,9 @@ pub(crate) enum ReflectedType {
     UnsignedLong,
     /// DOMString limited to the keywords of an enumerated attribute, [Enumerated].
     Enumerated(&'static ReflectedEnumeration),
+    /// DOMString? limited to the keywords of an enumerated attribute, [Enumerated], which is null for a missing
+    /// content attribute.
+    NullableEnumerated(&'static ReflectedEnumeration),
 }
 
 /// The keywords of an enumerated attribute, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#enumerated-attribute,
@@ -67,6 +70,17 @@ impl ReflectedEnumeration {
             missing_value: canonical_keyword(keywords, missing_value_default),
             invalid_value_default,
         }
+    }
+
+    /// The canonical keyword of the keywords that the value is an ASCII case-insensitive match for, or the invalid
+    /// value default.
+    #[inline(always)]
+    fn keyword_or_invalid_value_default(&self, value: &Utf16StringUnits<'_>) -> &'static str {
+        self.keywords
+            .iter()
+            .find(|keyword| is_ascii_case_insensitive_match(value, keyword))
+            .copied()
+            .unwrap_or(self.invalid_value_default)
     }
 }
 
@@ -202,6 +216,22 @@ impl ReflectedAttribute {
             name,
             content_attribute,
             ReflectedType::Enumerated(enumeration),
+        )
+    }
+
+    pub(crate) const fn nullable_enumerated(
+        class: NodeClassId,
+        interface: &'static str,
+        name: &'static str,
+        content_attribute: &'static str,
+        enumeration: &'static ReflectedEnumeration,
+    ) -> Self {
+        Self::new(
+            class,
+            interface,
+            name,
+            content_attribute,
+            ReflectedType::NullableEnumerated(enumeration),
         )
     }
 
@@ -367,15 +397,31 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                     // 3. If contentAttributeValue is an ASCII case-insensitive match for one of the keywords, then
                     //    return that keyword's canonical keyword.
                     // 4. Return the invalid value default.
-                    enumeration
-                        .keywords
-                        .iter()
-                        .find(|keyword| is_ascii_case_insensitive_match(&value, keyword))
-                        .copied()
-                        .unwrap_or(enumeration.invalid_value_default)
+                    enumeration.keyword_or_invalid_value_default(&value)
                 })
             };
             keyword_to_js(vm, keyword)
+        }
+        // If a reflected IDL attribute has the type DOMString?:
+        // 1. Let element be the result of running this's get the element.
+        // 2. Let contentAttributeValue be the result of running this's get the content attribute.
+        // 3. Let attributeDefinition be the attribute definition of element's content attribute whose namespace is
+        //    null and local name is the reflected content attribute name.
+        // 4. If attributeDefinition indicates it is an enumerated attribute:
+        //    3. If contentAttributeValue corresponds to a state of attributeDefinition with no associated keyword
+        //       value, then return null.
+        //    4. Return the canonical keyword for the state of attributeDefinition that contentAttributeValue
+        //       corresponds to.
+        // NB: As in the C++ bindings, a missing content attribute is in the state without a keyword, and a value that
+        //     is no keyword is in the state of the invalid value default.
+        ReflectedType::NullableEnumerated(enumeration) => {
+            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            let keyword = unsafe {
+                dom_bindings::with_reflected_attribute_units(element, content_attribute, |value| {
+                    value.map(|value| enumeration.keyword_or_invalid_value_default(&value))
+                })
+            };
+            keyword.map_or(Value::NULL, |keyword| keyword_to_js(vm, keyword))
         }
     })
 }
@@ -397,6 +443,18 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the
             // content attribute with the given value.
             ReflectedType::String | ReflectedType::Enumerated(_) => to_dom_string(vm, value)?,
+            // If a reflected IDL attribute has the type DOMString?, then its setter steps are:
+            // 1. If the given value is null, then run this's delete the content attribute.
+            // 2. Otherwise, run this's set the content attribute with the given value.
+            // NB: Undefined converts to null.
+            ReflectedType::NullableEnumerated(_) => {
+                if value.is_nullish() {
+                    // SAFETY: The node is a live element, and the bindings run on the main thread.
+                    unsafe { dom_bindings::remove_reflected_attribute(element, content_attribute) };
+                    return Ok(());
+                }
+                to_dom_string(vm, value)?
+            }
             ReflectedType::StringTreatingNullAsEmpty => to_dom_string_treating_null_as_empty(vm, value)?,
             // If a reflected IDL attribute has the type USVString, then its setter steps are to run this's set the
             // content attribute with the given value.

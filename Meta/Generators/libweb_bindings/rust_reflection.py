@@ -64,7 +64,10 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
     extended_attributes = attribute.extended_attributes
     if "Reflect" not in extended_attributes or "ImplementedIn" in extended_attributes:
         return False
-    if attribute.readonly or attribute.type.nullable or set(extended_attributes) - SUPPORTED_EXTENDED_ATTRIBUTES:
+    if attribute.readonly or set(extended_attributes) - SUPPORTED_EXTENDED_ATTRIBUTES:
+        return False
+    # NB: The only nullable reflected attributes that the Rust bindings handle are enumerated ones.
+    if attribute.type.nullable and "Enumerated" not in extended_attributes:
         return False
     if attribute.type.name not in REFLECTED_TYPES or attribute.type.extended_attributes:
         return False
@@ -155,7 +158,7 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
                     f"{interface.path}: {interface.name}.{attribute.name} is [Enumerated] by an unknown enumeration"
                 )
             enumerations[enumeration.name] = enumeration
-            function = "enumerated"
+            function = "nullable_enumerated" if attribute.type.nullable else "enumerated"
             arguments.append(f"&{enumeration_constant_name(enumeration.name)}")
         elif "LegacyNullToEmptyString" in extended_attributes:
             function = "string_treating_null_as_empty"
