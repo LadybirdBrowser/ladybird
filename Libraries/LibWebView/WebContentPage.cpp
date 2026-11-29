@@ -1102,8 +1102,6 @@ void WebContentPage::did_unhover_link()
         view().on_link_unhover();
 }
 
-static Optional<URL::Origin> initiator_origin_snapshot(URL::Origin const& given_origin, Web::HTML::NavigationSourceSnapshot const& source_snapshot_params, WebContentClient& hosting_client);
-
 // A page reaches local file content only by navigating there from local file content, or from the browser's UI: a
 // process holding none could otherwise come to host a file: document, and with it read every file the user can.
 static bool may_navigate_to_a_local_file(WebContentClient& requesting_client)
@@ -1116,17 +1114,16 @@ static bool may_navigate_to_a_local_file(WebContentClient& requesting_client)
 static Optional<Web::HTML::PreparedNavigationDescriptor> navigation_from_page(WebContentClient& requesting_client, Web::HTML::PreparedNavigationDescriptor navigation)
 {
     // A page's own click or context menu names a document the page's process hosts, so only that process vouches for it.
-    auto initiator_origin = initiator_origin_snapshot(navigation.initiator_origin_snapshot, navigation.source_snapshot_params, requesting_client);
-    if (!initiator_origin.has_value())
+    if (!navigation.source_snapshot_params.fetch_client.has_value())
+        return {};
+    auto source = WebContentPage::find_source_of_navigation(requesting_client, *navigation.source_snapshot_params.fetch_client);
+    if (!source.has_value())
         return {};
     if (navigation.url.scheme() == "file"sv && !may_navigate_to_a_local_file(requesting_client))
         return {};
-    navigation.initiator_origin_snapshot = initiator_origin.release_value();
+    navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value()) {
-        auto source = WebContentPage::find_source_of_navigation(requesting_client, *fetch_client);
-        navigation.source_snapshot_params.allows_downloading = source.has_value() && source->allows_downloading;
-    }
+    navigation.source_snapshot_params.allows_downloading = source->allows_downloading;
     return navigation;
 }
 
@@ -3182,24 +3179,6 @@ void WebContentPage::did_request_set_system_visibility_state(Web::HTML::Visibili
     view().set_system_visibility_state(visibility_state);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-// NB: initiatorOriginSnapshot is sourceDocument's origin. The process names sourceDocument's relevant settings object as
-//     the fetch client, an environment that a process hosts, and the UI process takes the origin from it. Without a
-//     sourceDocument, the process gives a new opaque origin, which no document may hold yet.
-// The origin of the environment a navigation names as its fetch client, from the process asking, which hosts it.
-static Optional<URL::Origin> initiator_origin_snapshot(URL::Origin const& given_origin, Web::HTML::NavigationSourceSnapshot const& source_snapshot_params, WebContentClient& hosting_client)
-{
-    if (!source_snapshot_params.fetch_client.has_value()) {
-        if (!given_origin.is_opaque() || CanonicalTraversable::is_origin_held_by_a_document(given_origin))
-            return {};
-        return given_origin;
-    }
-    auto source_settings = hosting_client.hosted_environment(source_snapshot_params.fetch_client->id);
-    if (!source_settings.has_value())
-        return {};
-    return source_settings->origin();
-}
-
 void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navigable_id, Web::NavigationTarget target, URL::URL url, Utf16String navigation_id, Optional<Web::HTML::NavigationStartRequest> start_request)
 {
     CanonicalNavigable* target_navigable = &traversable();
@@ -3218,9 +3197,17 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     Optional<SourceOfNavigation> source;
     Optional<URL::Origin> initiator_origin;
     if (start_request.has_value()) {
-        initiator_origin = initiator_origin_snapshot(start_request->initiator_origin, start_request->source_snapshot_params, client());
-        if (auto const& fetch_client = start_request->source_snapshot_params.fetch_client; fetch_client.has_value())
+        if (auto const& fetch_client = start_request->source_snapshot_params.fetch_client; fetch_client.has_value()) {
             source = find_source_of_navigation(client(), *fetch_client);
+            if (source.has_value())
+                initiator_origin = source->client_context->origin;
+        }
+        // NB: A page names the source document of a navigation it starts, but for one that internals.loadURL() starts
+        //     in test mode, which is a navigation from the browser's UI.
+        else if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
+            start_request->source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
+            initiator_origin = URL::Origin::create_opaque();
+        }
     }
     if (!target_navigable
         || target_navigable->id() != navigable_id
