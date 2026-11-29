@@ -951,6 +951,43 @@ TEST_CASE(a_child_navigation_that_its_container_documents_frame_src_blocks_is_re
     EXPECT(clients.sites.is_empty());
 }
 
+TEST_CASE(a_child_navigation_that_a_report_only_frame_src_matches_is_reported_by_each_check)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationReportOnlyFrameSrc"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(u"frame-src 'self'"sv, Web::ContentSecurityPolicy::Policy::Source::Header, Web::ContentSecurityPolicy::Policy::Disposition::Report);
+    policy->set_self_origin(origin_of("http://a.test/"sv));
+    Web::ContentSecurityPolicy::PolicyList csp_list;
+    csp_list.enforce_policy(policy);
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+    auto& frame = append_iframe(traversable, top_level, csp_list.serialize());
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    size_t reports = 0;
+    WebView::NavigationParamsCreation::OtherProcessSteps other_process_steps {
+        .report_source_violation = {},
+        .report_container_document_violation = [&](auto directive, u64, URL::URL const& url) {
+            EXPECT(directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc);
+            EXPECT_EQ(url.serialize(), "http://b.test/"sv);
+            ++reports;
+        },
+        .clear_container_pending_resource_timing_start_time = {},
+    };
+    auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results, {}, {}, move(other_process_steps));
+
+    // The request check reports the violation, and the response check reports it again.
+    auto& request_server = clients.wait_for_request_server(0);
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 200, { { "Content-Type"sv, "text/html"sv } });
+    spin_until([&] { return results.size() == 1; });
+    settle();
+    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsDescriptor>());
+    EXPECT_EQ(reports, 2u);
+}
+
 TEST_CASE(an_iframe_navigation_that_passes_the_timing_allow_check_clears_its_containers_pending_resource_timing)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationIFrameTiming"sv };

@@ -100,7 +100,7 @@ public:
         // Runs for each response, including a manual redirect, which the navigation answers with
         // process_the_next_manual_redirect(), accept_redirect_as_final() or abandon_redirect().
         Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> process_response;
-        // A violation of a policy that main fetch checks the request against.
+        // A violation of a policy that main fetch checks the request or its response against.
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
     };
 
