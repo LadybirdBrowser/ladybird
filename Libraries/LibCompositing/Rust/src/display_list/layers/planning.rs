@@ -680,10 +680,11 @@ impl<'a> ListBeingPlaced<'a> {
     }
 
     // A group effect placed whole is rastered in the lowest space holding all of its content, where content of the
-    // spaces inside that one moves as they scroll or stick, and is rastered anew for every frame they move in. So an
-    // effect whose content is in several spaces is composited around nodes of those spaces instead, where the
-    // compositor can composite it, which a group effect around it must be too. That leaves out an effect that reads
-    // what is below it or that content inside it reads, as what each reads is told in the space of its run group.
+    // spaces inside that one moves as they scroll, stick or are animated by the compositor, and is rastered anew for
+    // every frame they move in. So an effect whose content is in several spaces is composited around nodes of those
+    // spaces instead, where the compositor can composite it, which a group effect around it must be too. That leaves
+    // out an effect that reads what is below it or that content inside it reads, as what each reads is told in the
+    // space of its run group.
     fn note_effects_holding_content_of_several_spaces(&mut self) {
         let (tree, list) = (self.tree, self.list);
         let groups_runs = |effect: EffectNodeIndex| {
@@ -718,20 +719,9 @@ impl<'a> ListBeingPlaced<'a> {
         // Where an effect is composited around its content, the content can go into spaces deeper than the effect's.
         self.tables
             .note_effects_composited_around_content_of_several_spaces(may_hold_content_of_several_spaces.clone());
-        let spaces = self.tables.spaces();
-        // A space whose anchor the compositor animates may yet hold nothing, as when nothing bounds where its content
-        // moves, and its content then goes into the space around it.
-        let nearest_space_at_or_around_whose_anchor_compositor_does_not_animate = |mut space: RasterSpaceIndex| {
-            while is_animated_space(&spaces[space.0]) {
-                space = spaces[space.0].parent_index;
-            }
-            space
-        };
         let spaces_of_runs_by_effect_index = spaces_of_runs_by_effect_index(tree, list, |run_index| {
-            nearest_space_at_or_around_whose_anchor_compositor_does_not_animate(
-                self.runs_reaching_outside
-                    .deepest_space_of_run(tree, &self.tables, run_index, list.run(run_index)),
-            )
+            self.runs_reaching_outside
+                .deepest_space_of_run(tree, &self.tables, run_index, list.run(run_index))
         });
         let mut holds_content_of_several_spaces = vec![false; tree.effect_nodes.len()];
         tree.visit_effect_nodes_parents_first(|index| {
@@ -3671,17 +3661,47 @@ mod tests {
     }
 
     #[test]
-    fn a_spinner_in_a_translucent_group_with_siblings_is_placed_with_the_group() {
+    fn a_spinner_in_a_translucent_group_with_siblings_gets_a_layer_inside_the_group() {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
         let group = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
         let spinner = spinner_in(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
-        let stack = ListOfOneChunk::default()
+        let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), group)
-            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
-            .stack(&tree, &[]);
+            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner);
+        let planned = layers_planned_alike_for_every_sample(&list, &tree);
+        assert!(planned.placement.animations_without_layers.is_empty());
         assert_eq!(
-            kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-            ["base viewport band 0"]
+            layer_lines_without_window_server(&planned),
+            [
+                "[L0] base space=viewport",
+                "[L1] painted space=viewport inside e1",
+                "[L2] painted space=animated@s1 in viewport inside e1",
+                "composited e1 space=viewport: it holds content of several spaces"
+            ]
+        );
+    }
+
+    // A translucent wall of columns, each of which the compositor moves.
+    #[test]
+    fn a_translucent_group_around_several_spinners_is_composited_around_their_layers() {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let group = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
+        let first_spinner = transformed_context(&mut tree, group, FloatRect::new(50.0, 50.0, 40.0, 40.0));
+        let second_spinner = transformed_context(&mut tree, group, FloatRect::new(250.0, 50.0, 40.0, 40.0));
+        tree.set_visual_animations(vec![spinning(first_spinner.spatial), spinning(second_spinner.spatial)]);
+        let list = ListOfOneChunk::default()
+            .with(fill(IntRect::new(50, 50, 40, 40), GREEN), first_spinner)
+            .with(fill(IntRect::new(250, 50, 40, 40), GREEN), second_spinner);
+        let planned = layers_planned_alike_for_every_sample(&list, &tree);
+        assert!(planned.placement.animations_without_layers.is_empty());
+        assert_eq!(
+            layer_lines_without_window_server(&planned),
+            [
+                "[L0] base space=viewport",
+                "[L2] painted space=animated@s1 in viewport inside e1",
+                "[L4] painted space=animated@s2 in viewport inside e1",
+                "composited e1 space=viewport: it holds content of several spaces"
+            ]
         );
     }
 
