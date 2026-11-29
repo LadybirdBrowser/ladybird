@@ -174,6 +174,8 @@ interface Internals {
     undefined spoofCurrentURL(USVString url);
     // Gives the document the URL's origin in this process only, as a compromised process would claim it.
     undefined spoofCurrentOriginInThisProcess(USVString url);
+    // Gives the document the URL in this process only, leaving the Hub process's view of the document as it is.
+    undefined spoofCurrentURLInThisProcess(USVString url);
     // Sets the navigator compatibility mode of this process; the realms created afterwards expose what that mode has.
     undefined setNavigatorCompatibilityMode(InternalsNavigatorCompatibilityMode mode);
 
