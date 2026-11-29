@@ -268,17 +268,18 @@ pub(crate) fn move_node(
     MoveValidity::Valid
 }
 
-/// Moves `node` into `new_parent` before `child`, for DOM::Node, with `scope`, the C++ state the callbacks keep across
-/// the move, and answers which DOMException to throw if it throws one.
+/// The moveBefore(node, child) method steps on `this`, for DOM::ParentNode, with `scope`, the C++ state the callbacks
+/// keep across the move, which answer which DOMException to throw if they throw one.
+/// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
 ///
 /// # Safety
 ///
 /// The nodes must be live, `scope` must be a DOM::MoveScope that lives for the call, and the call must be made on the
 /// main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_move(
+pub unsafe extern "C" fn rust_dom_move_before(
+    this: &NodeCell,
     node: &NodeCell,
-    new_parent: &NodeCell,
     child: RawNullableNodeRef,
     scope: &mut MoveScope,
 ) -> MoveValidity {
@@ -286,8 +287,18 @@ pub unsafe extern "C" fn rust_dom_move(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    let (node, new_parent) = (reference(node), reference(new_parent));
-    move_node(&mut main_thread, node, new_parent, child.into(), scope)
+    let (this, node) = (reference(this), reference(node));
+
+    // 1. Let referenceChild be child.
+    let mut reference_child: Option<NodeRef> = child.into();
+
+    // 2. If referenceChild is node, then set referenceChild to node’s next sibling.
+    if reference_child == Some(node) {
+        reference_child = node.next_sibling();
+    }
+
+    // 3. Move node into this before referenceChild.
+    move_node(&mut main_thread, node, this, reference_child, scope)
 }
 
 #[cfg(test)]

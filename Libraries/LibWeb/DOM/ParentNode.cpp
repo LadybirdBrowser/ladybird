@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/DOM/NodeOperations.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectorQuery.h>
@@ -194,79 +193,22 @@ GC::Ref<HTMLCollection> ParentNode::get_elements_by_tag_name_ns(Optional<Utf16Fl
 // https://dom.spec.whatwg.org/#dom-parentnode-prepend
 WebIDL::ExceptionOr<void> ParentNode::prepend(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
 {
-    // 1. Let node be the result of converting nodes into a node given nodes and this’s node document.
-    auto node = TRY(convert_nodes_to_single_node(nodes, document()));
-
-    // 2. Pre-insert node into this before this’s first child.
-    (void)TRY(pre_insert(node, first_child()));
-
-    return {};
+    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::Prepend, nodes);
 }
 
 // https://dom.spec.whatwg.org/#dom-parentnode-append
 WebIDL::ExceptionOr<void> ParentNode::append(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
 {
-    // 1. Let node be the result of converting nodes into a node given nodes and this’s node document.
-    auto node = TRY(convert_nodes_to_single_node(nodes, document()));
-
-    // 2. Append node to this.
-    (void)TRY(append_child(node));
-
-    return {};
+    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::Append, nodes);
 }
 
 // https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
 WebIDL::ExceptionOr<void> ParentNode::replace_children(ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> const& nodes)
 {
-    // OPTIMIZATION: A newly-created DocumentFragment is unobservable. When every argument is a
-    // detached node, insert the conceptual fragment's children as one batch without first running
-    // insertion and removal steps for the temporary fragment.
-    if (nodes.size() > 1 && !is<Document>(*this)) {
-        GC::WeakHashSet<Node> seen_nodes;
-        GC::RootVector<GC::Ref<Node>> detached_nodes;
-        detached_nodes.ensure_capacity(nodes.size());
-        for (auto const& node_or_string : nodes) {
-            if (!node_or_string.has<GC::Ref<Node>>())
-                break;
-            auto node = node_or_string.get<GC::Ref<Node>>();
-            if (is<DocumentFragment>(*node) || node->parent() || &node->document() != &document() || seen_nodes.contains(*node))
-                break;
-            TRY(ensure_pre_insertion_validity(node, nullptr, ChildrenToExclude::ParentsChildren));
-            seen_nodes.set(*node);
-            detached_nodes.append(node);
-        }
-        if (detached_nodes.size() == nodes.size()) {
-            replace_all(move(detached_nodes));
-            return {};
-        }
-    }
-
-    // 1. Let node be the result of converting nodes into a node given nodes and this’s node document.
-    auto node = TRY(convert_nodes_to_single_node(nodes, document()));
-
-    // 2. Ensure pre-insertion validity of node into this before null.
-    TRY(ensure_pre_insertion_validity(node, nullptr, ChildrenToExclude::ParentsChildren));
-
-    // 3. Replace all with node within this.
-    replace_all(*node);
-    return {};
+    return insert_nodes_or_strings(RustFFI::NodesOrStringsMethod::ReplaceChildren, nodes);
 }
 
-// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
-WebIDL::ExceptionOr<void> ParentNode::move_before(GC::Ref<Node> node, GC::Ptr<Node> child)
-{
-    // 1. Let referenceChild be child.
-    auto reference_child = child;
-
-    // 2. If referenceChild is node, then set referenceChild to node’s next sibling.
-    if (reference_child == node)
-        reference_child = node->next_sibling();
-
-    // 3. Move node into this before referenceChild.
-    TRY(node->move_node(*this, reference_child.ptr()));
-
-    return {};
-}
+// NB: ParentNode::move_before() is defined in Node.cpp.
 
 // https://dom.spec.whatwg.org/#dom-document-getelementsbyclassname
 GC::Ref<HTMLCollection> ParentNode::get_elements_by_class_name(Utf16View class_names)

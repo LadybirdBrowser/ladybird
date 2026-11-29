@@ -54,6 +54,7 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/DOM/NodeIterator.h>
+#include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/RootedNodeList.h>
@@ -547,7 +548,7 @@ bool Node::is_browsing_context_connected() const
 }
 
 // The exception libweb_rust's validity checks (see Rust/src/dom/pre_insert.rs) say to throw.
-static WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity)
+WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity)
 {
     // FIXME: The "Invalid node type for insertion" messages could be more descriptive.
     switch (validity) {
@@ -561,8 +562,24 @@ static WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity v
         return WebIDL::NotFoundError::create("This node is not the parent of the given child"_utf16);
     case RustFFI::PreInsertValidity::InvalidNodeType:
         return WebIDL::HierarchyRequestError::create("Invalid node type for insertion"_utf16);
+    case RustFFI::PreInsertValidity::InvalidAdjacentPosition:
+        return WebIDL::SyntaxError::create("Unknown position. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'"_utf16);
     }
     VERIFY_NOT_REACHED();
+}
+
+WebIDL::ExceptionOr<void> Node::insert_nodes_or_strings(RustFFI::NodesOrStringsMethod method, ReadonlySpan<Variant<GC::Ref<Node>, Utf16String>> nodes)
+{
+    // NB: The nodes and strings stay alive and rooted in `nodes`, which the bindings hold, for as long as the call.
+    Vector<RustFFI::NodeOrString, 8> arguments;
+    arguments.ensure_capacity(nodes.size());
+    for (auto const& node_or_string : nodes) {
+        node_or_string.visit(
+            [&](GC::Ref<Node> const& node) { arguments.unchecked_append({ RustFFI::NodeOrStringKind::Node, bit_cast<size_t>(node.ptr()) }); },
+            [&](Utf16String const& string) { arguments.unchecked_append({ RustFFI::NodeOrStringKind::String, string.raw_identity() }); });
+    }
+    RootedNodeList list;
+    return throw_if_not_valid(RustFFI::rust_dom_insert_nodes_or_strings(this, method, arguments.data(), arguments.size(), &list.core()));
 }
 
 // https://dom.spec.whatwg.org/#concept-node-ensure-pre-insertion-validity
@@ -816,7 +833,7 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
 }
 
 // The C++ state of moving a node, which libweb_rust's move algorithm (see Rust/src/dom/move_node.rs) hands to each of
-// its callbacks. It lives in the frame of Node::move_node(), below the Rust code, so the nodes it holds stay alive and
+// its callbacks. It lives in the frame of ParentNode::move_before(), below the Rust code, so the nodes it holds stay alive and
 // in place for as long as the move takes.
 struct MoveScope {
     struct PreviousReadWriteState {
@@ -841,12 +858,13 @@ struct MoveScope {
     bool holds_a_propagating_state_source { false };
 };
 
-// https://dom.spec.whatwg.org/#move
-WebIDL::ExceptionOr<void> Node::move_node(Node& new_parent, Node* child)
+// https://dom.spec.whatwg.org/#dom-parentnode-movebefore
+// NB: Defined here, next to the MoveScope it makes.
+WebIDL::ExceptionOr<void> ParentNode::move_before(GC::Ref<Node> node, GC::Ptr<Node> child)
 {
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/move_node.rs, and says which exception to throw.
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/move_node.rs, and says which exception to throw.
     MoveScope scope;
-    switch (RustFFI::rust_dom_move(this, &new_parent, child, &scope)) {
+    switch (RustFFI::rust_dom_move_before(this, node.ptr(), child.ptr(), &scope)) {
     case RustFFI::MoveValidity::Valid:
         return {};
     case RustFFI::MoveValidity::NotInTheSameShadowIncludingRoot:

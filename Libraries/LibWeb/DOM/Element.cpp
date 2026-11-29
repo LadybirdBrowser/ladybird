@@ -77,6 +77,7 @@
 #include <LibWeb/DOM/MutationType.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Range.h>
+#include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
@@ -3794,68 +3795,38 @@ void Element::set_onwebkitfullscreenerror(GC::Ptr<WebIDL::CallbackType> event_ha
     set_event_handler_attribute(HTML::EventNames::webkitfullscreenerror, event_handler);
 }
 
-// https://dom.spec.whatwg.org/#insert-adjacent
-WebIDL::ExceptionOr<GC::Ptr<Node>> Element::insert_adjacent(Utf16View where, GC::Ref<Node> node)
+// The DOMException that libweb_rust's answer `validity` to running insert adjacent with `where` says to throw, if any.
+static WebIDL::ExceptionOr<void> throw_if_not_inserted_adjacent(RustFFI::PreInsertValidity validity, Utf16String const& where)
 {
-    // To insert adjacent, given an element element, string where, and a node node, run the steps associated with the first ASCII case-insensitive match for where:
-    if (where.equals_ignoring_ascii_case(u"beforebegin"sv)) {
-        // -> "beforebegin"
-        // If element’s parent is null, return null.
-        if (!parent())
-            return GC::Ptr<Node> { nullptr };
-
-        // Return the result of pre-inserting node into element’s parent before element.
-        return GC::Ptr<Node> { TRY(parent()->pre_insert(move(node), this)) };
-    }
-
-    if (where.equals_ignoring_ascii_case(u"afterbegin"sv)) {
-        // -> "afterbegin"
-        // Return the result of pre-inserting node into element before element’s first child.
-        return GC::Ptr<Node> { TRY(pre_insert(move(node), first_child())) };
-    }
-
-    if (where.equals_ignoring_ascii_case(u"beforeend"sv)) {
-        // -> "beforeend"
-        // Return the result of pre-inserting node into element before null.
-        return GC::Ptr<Node> { TRY(pre_insert(move(node), nullptr)) };
-    }
-
-    if (where.equals_ignoring_ascii_case(u"afterend"sv)) {
-        // -> "afterend"
-        // If element’s parent is null, return null.
-        if (!parent())
-            return GC::Ptr<Node> { nullptr };
-
-        // Return the result of pre-inserting node into element’s parent before element’s next sibling.
-        return GC::Ptr<Node> { TRY(parent()->pre_insert(move(node), next_sibling())) };
-    }
-
     // -> Otherwise
     // Throw a "SyntaxError" DOMException.
-    return WebIDL::SyntaxError::create(Utf16String::formatted("Unknown position '{}'. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'", where));
+    if (validity == RustFFI::PreInsertValidity::InvalidAdjacentPosition)
+        return WebIDL::SyntaxError::create(Utf16String::formatted("Unknown position '{}'. Must be one of 'beforebegin', 'afterbegin', 'beforeend' or 'afterend'", where));
+    return throw_if_not_valid(validity);
 }
 
 // https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
 WebIDL::ExceptionOr<GC::Ptr<Element>> Element::insert_adjacent_element(Utf16View where, GC::Ref<Element> element)
 {
     // The insertAdjacentElement(where, element) method steps are to return the result of running insert adjacent, give this, where, and element.
-    auto returned_node = TRY(insert_adjacent(where, element));
-    if (!returned_node)
+    // NB: libweb_rust runs insert adjacent, see Rust/src/dom/node_mixins.rs.
+    auto where_string = Utf16String::from_utf16(where);
+    RootedNodeList nodes;
+    bool inserted = false;
+    TRY(throw_if_not_inserted_adjacent(RustFFI::rust_dom_insert_adjacent(this, where_string.raw_identity(), element.ptr(), &nodes.core(), &inserted), where_string));
+    if (!inserted)
         return GC::Ptr<Element> { nullptr };
-    return GC::Ptr<Element> { as<Element>(*returned_node) };
+    return GC::Ptr<Element> { element };
 }
 
 // https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
 WebIDL::ExceptionOr<void> Element::insert_adjacent_text(Utf16View where, Utf16View data)
 {
-    // 1. Let text be a new Text node whose data is data and node document is this’s node document.
-    auto text_data = Utf16String::from_utf16(data);
-    auto text = DOM::Text::create(document(), move(text_data));
-
-    // 2. Run insert adjacent, given this, where, and text.
-    // Spec Note: This method returns nothing because it existed before we had a chance to design it.
-    (void)TRY(insert_adjacent(where, text));
-    return {};
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/node_mixins.rs.
+    auto where_string = Utf16String::from_utf16(where);
+    auto data_string = Utf16String::from_utf16(data);
+    RootedNodeList nodes;
+    return throw_if_not_inserted_adjacent(RustFFI::rust_dom_insert_adjacent_text(this, where_string.raw_identity(), data_string.raw_identity(), &nodes.core()), where_string);
 }
 
 // https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position

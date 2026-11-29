@@ -222,7 +222,6 @@ set(SOURCES
     DOM/NodeIterator.cpp
     DOM/NodeList.cpp
     DOM/NodeObjects.cpp
-    DOM/NodeOperations.cpp
     DOM/ParentNode.cpp
     DOM/Position.cpp
     DOM/ProcessingInstruction.cpp
