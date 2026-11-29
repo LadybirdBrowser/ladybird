@@ -6,7 +6,7 @@
 
 //! The members of Range that are implemented in Rust, https://dom.spec.whatwg.org/#interface-range
 
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, BoundaryPointBesideNode, SetBoundaryPoints};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::dom_node::DomNode;
@@ -27,6 +27,90 @@ pub(crate) fn common_ancestor_container(this: &DomRange, _: &mut CallContext) ->
     Ok(node_of(unsafe {
         dom_bindings::range_common_ancestor_container(this.cell())
     }))
+}
+
+/// Runs `method` on `this` with `node`, given the argument that a DOMException it throws names.
+#[inline(always)]
+fn set_boundary_points(this: &DomRange, node: DomNode, method: SetBoundaryPoints, argument: u32) -> WebIdlResult<()> {
+    // SAFETY: The range and node are live, and the bindings run on the main thread.
+    let exception = unsafe { dom_bindings::range_set_boundary_points(this.cell(), node.cell(), method) };
+    check_range_exception(exception, argument)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setstart
+#[inline(always)]
+pub(crate) fn set_start(this: &DomRange, _: &mut CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
+    set_boundary_points(this, node, SetBoundaryPoints::SetStart(offset), offset)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setend
+#[inline(always)]
+pub(crate) fn set_end(this: &DomRange, _: &mut CallContext, node: DomNode, offset: u32) -> WebIdlResult<()> {
+    set_boundary_points(this, node, SetBoundaryPoints::SetEnd(offset), offset)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setstartbefore
+#[inline(always)]
+pub(crate) fn set_start_before(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(
+        this,
+        node,
+        SetBoundaryPoints::BesideNode(BoundaryPointBesideNode::StartBefore),
+        0,
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setstartafter
+#[inline(always)]
+pub(crate) fn set_start_after(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(
+        this,
+        node,
+        SetBoundaryPoints::BesideNode(BoundaryPointBesideNode::StartAfter),
+        0,
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setendbefore
+#[inline(always)]
+pub(crate) fn set_end_before(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(
+        this,
+        node,
+        SetBoundaryPoints::BesideNode(BoundaryPointBesideNode::EndBefore),
+        0,
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-setendafter
+#[inline(always)]
+pub(crate) fn set_end_after(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(
+        this,
+        node,
+        SetBoundaryPoints::BesideNode(BoundaryPointBesideNode::EndAfter),
+        0,
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-collapse
+#[inline(always)]
+pub(crate) fn collapse(this: &DomRange, _: &mut CallContext, to_start: bool) -> WebIdlResult<()> {
+    // SAFETY: The range is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::range_collapse(this.cell(), to_start) };
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-selectnode
+#[inline(always)]
+pub(crate) fn select_node(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(this, node, SetBoundaryPoints::SelectNode, 0)
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-selectnodecontents
+#[inline(always)]
+pub(crate) fn select_node_contents(this: &DomRange, _: &mut CallContext, node: DomNode) -> WebIdlResult<()> {
+    set_boundary_points(this, node, SetBoundaryPoints::SelectNodeContents, 0)
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-compareboundarypoints

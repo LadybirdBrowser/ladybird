@@ -1185,39 +1185,6 @@ fn contains_node(main_thread: &MainThread<'_>, range: &RangeCore, node: Node<'_>
             == RelativeBoundaryPointPosition::Before
 }
 
-/// Sets the start or end of `range` to a boundary point beside `node`, as setStartBefore(), setStartAfter(),
-/// setEndBefore() and setEndAfter() do, for DOM::Range, and answers which DOMException to throw, if one is thrown.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_set_boundary_point_beside_node(
-    range: &RangeCell,
-    node: &NodeCell,
-    which: BoundaryPointBesideNode,
-) -> RangeException {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    set_boundary_point_beside_node(&main_thread, range.core(), node, which)
-}
-
-/// Selects `node` within `range`, for DOM::Range, and answers which DOMException to throw, if one is thrown.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_select(range: &RangeCell, node: &NodeCell) -> RangeException {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    select(range.core(), node)
-}
-
 /// Collapses `range` as collapse() does, for DOM::Range.
 ///
 /// # Safety
@@ -1226,21 +1193,6 @@ pub unsafe extern "C" fn rust_dom_range_select(range: &RangeCell, node: &NodeCel
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_range_collapse(range: &RangeCell, to_start: bool) {
     collapse(range.core(), to_start);
-}
-
-/// Selects the contents of `node` within `range` as selectNodeContents() does, for DOM::Range, and answers which
-/// DOMException to throw, if one is thrown.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_select_node_contents(range: &RangeCell, node: &NodeCell) -> RangeException {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    select_node_contents(range.core(), node)
 }
 
 /// The string `range` stringifies to, as a reference that passes to the caller, for DOM::Range.
@@ -1428,6 +1380,76 @@ pub unsafe fn range_intersects_node(this: &RangeCell, node: &NodeCell) -> bool {
     // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
     let node = unsafe { Node::from_cell(node, &main_thread) };
     intersects_node(&main_thread, this.core(), node)
+}
+
+/// A method of Range that sets its boundary points, as the Rust bindings run it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetBoundaryPoints {
+    /// https://dom.spec.whatwg.org/#dom-range-setstart
+    SetStart(u32),
+    /// https://dom.spec.whatwg.org/#dom-range-setend
+    SetEnd(u32),
+    /// setStartBefore(), setStartAfter(), setEndBefore() and setEndAfter().
+    BesideNode(BoundaryPointBesideNode),
+    /// https://dom.spec.whatwg.org/#dom-range-selectnode
+    SelectNode,
+    /// https://dom.spec.whatwg.org/#dom-range-selectnodecontents
+    SelectNodeContents,
+}
+
+/// Runs `method` on `this` with `node`, and tells the range's owner document, selection and highlights that its start
+/// or end was set, as DOM::Range does. Answers which DOMException to throw, if one is thrown, in which case the range
+/// is as it was.
+///
+/// # Safety
+///
+/// The range and node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_set_boundary_points(
+    this: &RangeCell,
+    node: &NodeCell,
+    method: SetBoundaryPoints,
+) -> RangeException {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let exception = {
+        // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
+        let node = unsafe { Node::from_cell(node, &main_thread) };
+        let core = this.core();
+        match method {
+            // The setStart(node, offset) method steps are to set the start of this to boundary point (node, offset).
+            SetBoundaryPoints::SetStart(node_offset) => {
+                set_the_start_or_end(&main_thread, core, node, node_offset, StartOrEnd::Start)
+            }
+            // The setEnd(node, offset) method steps are to set the end of this to boundary point (node, offset).
+            SetBoundaryPoints::SetEnd(node_offset) => {
+                set_the_start_or_end(&main_thread, core, node, node_offset, StartOrEnd::End)
+            }
+            SetBoundaryPoints::BesideNode(which) => set_boundary_point_beside_node(&main_thread, core, node, which),
+            // The selectNode(node) method steps are to select node within this.
+            SetBoundaryPoints::SelectNode => select(core, node),
+            SetBoundaryPoints::SelectNodeContents => select_node_contents(core, node),
+        }
+    };
+    if exception == RangeException::None {
+        hooks::range_boundary_points_set(&mut main_thread, NonNull::from(this));
+    }
+    exception
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-collapse
+///
+/// Tells the range's selection and highlights of the change, as DOM::Range does.
+///
+/// # Safety
+///
+/// The range must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn range_collapse(this: &RangeCell, to_start: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    collapse(this.core(), to_start);
+    hooks::range_collapsed(&mut main_thread, NonNull::from(this));
 }
 
 #[cfg(test)]

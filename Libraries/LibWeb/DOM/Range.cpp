@@ -119,6 +119,18 @@ void RustRangeHooks::range_boundary_points_set(AbstractRange* range)
     static_cast<Range&>(*range).boundary_points_set();
 }
 
+// Tells the selection and the highlights of the range that collapse() set its start or end.
+void Range::boundary_points_collapsed()
+{
+    update_associated_selection();
+    update_associated_highlights(m_owner_document);
+}
+
+void RustRangeHooks::range_collapsed(AbstractRange* range)
+{
+    static_cast<Range&>(*range).boundary_points_collapsed();
+}
+
 void Range::set_associated_selection(Badge<Selection::Selection>, GC::Ptr<Selection::Selection> selection)
 {
     auto had_selection = m_associated_selection != nullptr;
@@ -313,70 +325,12 @@ WebIDL::ExceptionOr<void> Range::set_end(GC::Ref<Node> node, WebIDL::UnsignedLon
     return set_start_or_end(node, offset, StartOrEnd::End);
 }
 
-// https://dom.spec.whatwg.org/#dom-range-setstartbefore
-// https://dom.spec.whatwg.org/#dom-range-setstartafter
-// https://dom.spec.whatwg.org/#dom-range-setendbefore
-// https://dom.spec.whatwg.org/#dom-range-setendafter
-WebIDL::ExceptionOr<void> Range::set_boundary_point_beside_node(GC::Ref<Node> node, RustFFI::BoundaryPointBesideNode which)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    TRY(throw_range_exception(RustFFI::rust_dom_range_set_boundary_point_beside_node(this, node.ptr(), which), 0));
-    boundary_points_set();
-    return {};
-}
-
-WebIDL::ExceptionOr<void> Range::set_start_before(GC::Ref<Node> node)
-{
-    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::StartBefore);
-}
-
-WebIDL::ExceptionOr<void> Range::set_start_after(GC::Ref<Node> node)
-{
-    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::StartAfter);
-}
-
-WebIDL::ExceptionOr<void> Range::set_end_before(GC::Ref<Node> node)
-{
-    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::EndBefore);
-}
-
-WebIDL::ExceptionOr<void> Range::set_end_after(GC::Ref<Node> node)
-{
-    return set_boundary_point_beside_node(node, RustFFI::BoundaryPointBesideNode::EndAfter);
-}
-
-// https://dom.spec.whatwg.org/#concept-range-select
-WebIDL::ExceptionOr<void> Range::select(GC::Ref<Node> node)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    TRY(throw_range_exception(RustFFI::rust_dom_range_select(this, node.ptr()), 0));
-    boundary_points_set();
-    return {};
-}
-
-// https://dom.spec.whatwg.org/#dom-range-selectnode
-WebIDL::ExceptionOr<void> Range::select_node(GC::Ref<Node> node)
-{
-    // The selectNode(node) method steps are to select node within this.
-    return select(node);
-}
-
 // https://dom.spec.whatwg.org/#dom-range-collapse
 void Range::collapse(bool to_start)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
     RustFFI::rust_dom_range_collapse(this, to_start);
-    update_associated_selection();
-    update_associated_highlights(m_owner_document);
-}
-
-// https://dom.spec.whatwg.org/#dom-range-selectnodecontents
-WebIDL::ExceptionOr<void> Range::select_node_contents(GC::Ref<Node> node)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    TRY(throw_range_exception(RustFFI::rust_dom_range_select_node_contents(this, node.ptr()), 0));
-    boundary_points_set();
-    return {};
+    boundary_points_collapsed();
 }
 
 GC::Ref<Range> Range::clone_range() const

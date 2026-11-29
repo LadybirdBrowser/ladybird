@@ -5,15 +5,15 @@ interface Range : AbstractRange {
 
     [ImplementedIn=Rust] readonly attribute Node commonAncestorContainer;
 
-    undefined setStart(Node node, unsigned long offset);
-    undefined setEnd(Node node, unsigned long offset);
-    undefined setStartBefore(Node node);
-    undefined setStartAfter(Node node);
-    undefined setEndBefore(Node node);
-    undefined setEndAfter(Node node);
-    undefined collapse(optional boolean toStart = false);
-    undefined selectNode(Node node);
-    undefined selectNodeContents(Node node);
+    [ImplementedIn=Rust] undefined setStart(Node node, unsigned long offset);
+    [ImplementedIn=Rust] undefined setEnd(Node node, unsigned long offset);
+    [ImplementedIn=Rust] undefined setStartBefore(Node node);
+    [ImplementedIn=Rust] undefined setStartAfter(Node node);
+    [ImplementedIn=Rust] undefined setEndBefore(Node node);
+    [ImplementedIn=Rust] undefined setEndAfter(Node node);
+    [ImplementedIn=Rust] undefined collapse(optional boolean toStart = false);
+    [ImplementedIn=Rust] undefined selectNode(Node node);
+    [ImplementedIn=Rust] undefined selectNodeContents(Node node);
 
     const unsigned short START_TO_START = 0;
     const unsigned short START_TO_END = 1;

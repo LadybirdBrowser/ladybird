@@ -334,6 +334,8 @@ pub struct DomHooks {
     pub live_range_boundary_points_set: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`range_boundary_points_set`].
     pub range_boundary_points_set: unsafe extern "C" fn(range: NonNull<RangeCell>),
+    /// See [`range_collapsed`].
+    pub range_collapsed: unsafe extern "C" fn(range: NonNull<RangeCell>),
     /// See [`call_node_filter`].
     pub call_node_filter: unsafe extern "C" fn(filter: *const c_void, node: RawNodeRef) -> NodeFilterCall,
     /// See [`collection_filter_matches`].
@@ -842,6 +844,16 @@ pub(crate) fn live_range_boundary_points_set(main_thread: &mut MainThread<'_>, d
 pub(crate) fn range_boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
     // SAFETY: The callback is called on the main thread with a live range.
     unsafe { (hooks(main_thread).range_boundary_points_set)(range) }
+}
+
+/// Tells the selection and the highlights of `range` that collapse() has set its start or end, as collapsing it through
+/// the range's methods does.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn range_collapsed(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
+    // SAFETY: The callback is called on the main thread with a live range.
+    unsafe { (hooks(main_thread).range_collapsed)(range) }
 }
 
 /// Calls `filter`, a DOM::TraversalFilter, with `node`: the user object operation "acceptNode" of a traverser's
