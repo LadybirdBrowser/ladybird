@@ -1,18 +1,15 @@
 [
     {
         "name": "glActiveTexture",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "texture"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glAttachShader",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -24,12 +21,10 @@
                 "name": "shader",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBeginQuery",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -40,23 +35,19 @@
                 "name": "id",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBeginTransformFeedback",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "primitiveMode"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindAttribLocation",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -72,12 +63,10 @@
                 "name": "name",
                 "string": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindBuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -88,12 +77,10 @@
                 "name": "buffer",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindBufferBase",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -108,12 +95,10 @@
                 "name": "buffer",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindBufferRange",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -136,12 +121,10 @@
                 "type": "GLsizeiptr",
                 "name": "size"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindFramebuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -153,12 +136,10 @@
                 "object": true,
                 "zero_means_default": "default_framebuffer"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindRenderbuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -170,12 +151,10 @@
                 "object": true,
                 "zero_means_default": "default_renderbuffer"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindSampler",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -186,12 +165,10 @@
                 "name": "sampler",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindTexture",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -202,12 +179,10 @@
                 "name": "texture",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindTransformFeedback",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -218,36 +193,30 @@
                 "name": "id",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindVertexArray",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "array",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBindVertexArrayOES",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "array",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlendColor",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
@@ -265,23 +234,19 @@
                 "type": "GLfloat",
                 "name": "alpha"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlendEquation",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "mode"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlendEquationSeparate",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -291,12 +256,10 @@
                 "type": "GLenum",
                 "name": "modeAlpha"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlendFunc",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -306,12 +269,10 @@
                 "type": "GLenum",
                 "name": "dfactor"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlendFuncSeparate",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -329,12 +290,10 @@
                 "type": "GLenum",
                 "name": "dfactorAlpha"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBlitFramebuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -376,12 +335,10 @@
                 "type": "GLenum",
                 "name": "filter"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBufferData",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -401,12 +358,10 @@
                 "type": "GLenum",
                 "name": "usage"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glBufferSubData",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -425,8 +380,7 @@
                 "name": "data",
                 "payload": "size"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCheckFramebufferStatus",
@@ -441,18 +395,15 @@
     },
     {
         "name": "glClear",
-        "return": "void",
         "args": [
             {
                 "type": "GLbitfield",
                 "name": "mask"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearBufferfi",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -470,12 +421,10 @@
                 "type": "GLint",
                 "name": "stencil"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearBufferfv",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -490,12 +439,10 @@
                 "name": "value",
                 "payload": "(buffer == GL_COLOR ? 4 : 1) * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearBufferiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -510,12 +457,10 @@
                 "name": "value",
                 "payload": "(buffer == GL_COLOR ? 4 : 1) * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearBufferuiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -530,12 +475,10 @@
                 "name": "value",
                 "payload": "(buffer == GL_COLOR ? 4 : 1) * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearColor",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
@@ -553,30 +496,25 @@
                 "type": "GLfloat",
                 "name": "alpha"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearDepthf",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
                 "name": "d"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClearStencil",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
                 "name": "s"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glClientWaitSync",
@@ -601,7 +539,6 @@
     },
     {
         "name": "glColorMask",
-        "return": "void",
         "args": [
             {
                 "type": "GLboolean",
@@ -619,24 +556,20 @@
                 "type": "GLboolean",
                 "name": "alpha"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCompileShader",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "shader",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCompressedTexImage2DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -675,12 +608,10 @@
                 "name": "data",
                 "payload": "bufSize"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCompressedTexImage3DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -723,12 +654,10 @@
                 "name": "data",
                 "payload": "bufSize"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCompressedTexSubImage2DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -771,12 +700,10 @@
                 "name": "data",
                 "payload": "bufSize"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCompressedTexSubImage3DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -827,12 +754,10 @@
                 "name": "data",
                 "payload": "bufSize"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCopyBufferSubData",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -854,12 +779,10 @@
                 "type": "GLsizeiptr",
                 "name": "size"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCopyTexImage2D",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -893,12 +816,10 @@
                 "type": "GLint",
                 "name": "border"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCopyTexSubImage2D",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -932,13 +853,11 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glCreateProgram",
         "return": "GLuint",
-        "args": [],
         "category": "gen"
     },
     {
@@ -954,18 +873,15 @@
     },
     {
         "name": "glCullFace",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "mode"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDeleteBuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -978,12 +894,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteFramebuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -996,12 +910,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteProgram",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1009,12 +921,10 @@
                 "object": true
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteQueries",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1027,12 +937,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteRenderbuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1045,12 +953,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteSamplers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1063,12 +969,10 @@
                 "payload": "count * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteShader",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1076,12 +980,10 @@
                 "object": true
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteSync",
-        "return": "void",
         "args": [
             {
                 "type": "GLsync",
@@ -1089,12 +991,10 @@
                 "object": true
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteTextures",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1107,12 +1007,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteTransformFeedbacks",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1125,12 +1023,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteVertexArrays",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1143,12 +1039,10 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDeleteVertexArraysOES",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1161,34 +1055,28 @@
                 "payload": "n * sizeof(GLuint)"
             }
         ],
-        "category": "command",
         "deletes_objects": true
     },
     {
         "name": "glDepthFunc",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "func"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDepthMask",
-        "return": "void",
         "args": [
             {
                 "type": "GLboolean",
                 "name": "flag"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDepthRangef",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
@@ -1198,12 +1086,10 @@
                 "type": "GLfloat",
                 "name": "f"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDetachShader",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1215,34 +1101,28 @@
                 "name": "shader",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDisable",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "cap"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDisableVertexAttribArray",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "index"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawArrays",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1256,12 +1136,10 @@
                 "type": "GLsizei",
                 "name": "count"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawArraysInstanced",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1279,12 +1157,10 @@
                 "type": "GLsizei",
                 "name": "instancecount"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawArraysInstancedANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1302,12 +1178,10 @@
                 "type": "GLsizei",
                 "name": "primcount"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawBuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1318,12 +1192,10 @@
                 "name": "bufs",
                 "payload": "n * sizeof(GLenum)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawBuffersEXT",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1334,12 +1206,10 @@
                 "name": "bufs",
                 "payload": "n * sizeof(GLenum)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawElements",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1358,12 +1228,10 @@
                 "name": "indices",
                 "offset": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawElementsInstanced",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1386,12 +1254,10 @@
                 "type": "GLsizei",
                 "name": "instancecount"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawElementsInstancedANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1414,12 +1280,10 @@
                 "type": "GLsizei",
                 "name": "primcount"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glDrawRangeElements",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1446,47 +1310,37 @@
                 "name": "indices",
                 "offset": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glEnable",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "cap"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glEnableVertexAttribArray",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "index"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glEndQuery",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "target"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
-        "name": "glEndTransformFeedback",
-        "return": "void",
-        "args": [],
-        "category": "command"
+        "name": "glEndTransformFeedback"
     },
     {
         "name": "glFenceSync",
@@ -1505,19 +1359,13 @@
     },
     {
         "name": "glFinish",
-        "return": "void",
-        "args": [],
         "category": "sync"
     },
     {
-        "name": "glFlush",
-        "return": "void",
-        "args": [],
-        "category": "command"
+        "name": "glFlush"
     },
     {
         "name": "glFramebufferRenderbuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1536,12 +1384,10 @@
                 "name": "renderbuffer",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glFramebufferTexture2D",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1564,12 +1410,10 @@
                 "type": "GLint",
                 "name": "level"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glFramebufferTextureLayer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1592,23 +1436,19 @@
                 "type": "GLint",
                 "name": "layer"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glFrontFace",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "mode"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glGenBuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1623,7 +1463,6 @@
     },
     {
         "name": "glGenFramebuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1638,7 +1477,6 @@
     },
     {
         "name": "glGenQueries",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1653,7 +1491,6 @@
     },
     {
         "name": "glGenRenderbuffers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1668,7 +1505,6 @@
     },
     {
         "name": "glGenSamplers",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1683,7 +1519,6 @@
     },
     {
         "name": "glGenTextures",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1698,7 +1533,6 @@
     },
     {
         "name": "glGenTransformFeedbacks",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1713,7 +1547,6 @@
     },
     {
         "name": "glGenVertexArrays",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1728,7 +1561,6 @@
     },
     {
         "name": "glGenVertexArraysOES",
-        "return": "void",
         "args": [
             {
                 "type": "GLsizei",
@@ -1743,18 +1575,15 @@
     },
     {
         "name": "glGenerateMipmap",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "target"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glGetActiveAttrib",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1795,7 +1624,6 @@
     },
     {
         "name": "glGetActiveUniform",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1836,7 +1664,6 @@
     },
     {
         "name": "glGetActiveUniformBlockName",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1867,7 +1694,6 @@
     },
     {
         "name": "glGetActiveUniformBlockivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1902,7 +1728,6 @@
     },
     {
         "name": "glGetActiveUniformsiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -1950,7 +1775,6 @@
     },
     {
         "name": "glGetBooleanvRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -1976,7 +1800,6 @@
     },
     {
         "name": "glGetBufferParameterivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2007,12 +1830,10 @@
     {
         "name": "glGetError",
         "return": "GLenum",
-        "args": [],
         "category": "sync"
     },
     {
         "name": "glGetFloatv",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2027,7 +1848,6 @@
     },
     {
         "name": "glGetFloatvRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2053,7 +1873,6 @@
     },
     {
         "name": "glGetInteger64vRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2079,7 +1898,6 @@
     },
     {
         "name": "glGetIntegerv",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2094,7 +1912,6 @@
     },
     {
         "name": "glGetIntegervRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2120,7 +1937,6 @@
     },
     {
         "name": "glGetInternalformativRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2154,7 +1970,6 @@
     },
     {
         "name": "glGetProgramInfoLog",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2181,7 +1996,6 @@
     },
     {
         "name": "glGetProgramiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2203,7 +2017,6 @@
     },
     {
         "name": "glGetProgramivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2234,7 +2047,6 @@
     },
     {
         "name": "glGetQueryObjectuivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2265,7 +2077,6 @@
     },
     {
         "name": "glGetRenderbufferParameterivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2295,7 +2106,6 @@
     },
     {
         "name": "glGetShaderInfoLog",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2322,7 +2132,6 @@
     },
     {
         "name": "glGetShaderPrecisionFormat",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2348,35 +2157,7 @@
         "category": "sync"
     },
     {
-        "name": "glGetShaderSource",
-        "return": "void",
-        "args": [
-            {
-                "type": "GLuint",
-                "name": "shader",
-                "object": true
-            },
-            {
-                "type": "GLsizei",
-                "name": "bufSize"
-            },
-            {
-                "type": "GLsizei*",
-                "name": "length",
-                "out": true
-            },
-            {
-                "type": "GLchar*",
-                "name": "source",
-                "out": true,
-                "payload": "bufSize * sizeof(GLchar)"
-            }
-        ],
-        "category": "sync"
-    },
-    {
         "name": "glGetShaderiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2398,7 +2179,6 @@
     },
     {
         "name": "glGetShaderivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2452,7 +2232,6 @@
     },
     {
         "name": "glGetSynciv",
-        "return": "void",
         "args": [
             {
                 "type": "GLsync",
@@ -2483,7 +2262,6 @@
     },
     {
         "name": "glGetTexParameterfvRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2513,7 +2291,6 @@
     },
     {
         "name": "glGetTexParameterivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2543,7 +2320,6 @@
     },
     {
         "name": "glGetUniformfvRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2574,7 +2350,6 @@
     },
     {
         "name": "glGetUniformivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2605,7 +2380,6 @@
     },
     {
         "name": "glGetUniformuivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2653,7 +2427,6 @@
     },
     {
         "name": "glGetUniformIndices",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2714,7 +2487,6 @@
     },
     {
         "name": "glGetVertexAttribPointervRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2757,7 +2529,6 @@
     },
     {
         "name": "glGetVertexAttribIivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2787,7 +2558,6 @@
     },
     {
         "name": "glGetVertexAttribIuivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2817,7 +2587,6 @@
     },
     {
         "name": "glGetVertexAttribfvRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2847,7 +2616,6 @@
     },
     {
         "name": "glGetVertexAttribivRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -2877,7 +2645,6 @@
     },
     {
         "name": "glHint",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2887,12 +2654,10 @@
                 "type": "GLenum",
                 "name": "mode"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glInvalidateFramebuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2907,12 +2672,10 @@
                 "name": "attachments",
                 "payload": "numAttachments * sizeof(GLenum)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glInvalidateSubFramebuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -2943,8 +2706,7 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glIsBuffer",
@@ -3055,26 +2817,22 @@
     },
     {
         "name": "glLineWidth",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
                 "name": "width"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glLinkProgram",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "program",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glMapBufferRange",
@@ -3100,14 +2858,10 @@
         "category": "custom"
     },
     {
-        "name": "glPauseTransformFeedback",
-        "return": "void",
-        "args": [],
-        "category": "command"
+        "name": "glPauseTransformFeedback"
     },
     {
         "name": "glPixelStorei",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3117,12 +2871,10 @@
                 "type": "GLint",
                 "name": "param"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glPolygonOffset",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
@@ -3132,23 +2884,19 @@
                 "type": "GLfloat",
                 "name": "units"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glReadBuffer",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
                 "name": "src"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glReadPixelsRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3199,7 +2947,6 @@
     },
     {
         "name": "glRenderbufferStorage",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3217,12 +2964,10 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glRenderbufferStorageMultisample",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3244,13 +2989,10 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glRequestExtensionANGLE",
-        "return": "void",
-        "category": "command",
         "args": [
             {
                 "type": "GLchar const*",
@@ -3260,14 +3002,10 @@
         ]
     },
     {
-        "name": "glResumeTransformFeedback",
-        "return": "void",
-        "args": [],
-        "category": "command"
+        "name": "glResumeTransformFeedback"
     },
     {
         "name": "glSampleCoverage",
-        "return": "void",
         "args": [
             {
                 "type": "GLfloat",
@@ -3277,12 +3015,10 @@
                 "type": "GLboolean",
                 "name": "invert"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glSamplerParameterf",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -3297,12 +3033,10 @@
                 "type": "GLfloat",
                 "name": "param"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glSamplerParameteri",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -3317,12 +3051,10 @@
                 "type": "GLint",
                 "name": "param"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glScissor",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3340,12 +3072,10 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glShaderSource",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -3379,7 +3109,6 @@
     },
     {
         "name": "glStencilFunc",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3393,12 +3122,10 @@
                 "type": "GLuint",
                 "name": "mask"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glStencilFuncSeparate",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3416,23 +3143,19 @@
                 "type": "GLuint",
                 "name": "mask"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glStencilMask",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "mask"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glStencilMaskSeparate",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3442,12 +3165,10 @@
                 "type": "GLuint",
                 "name": "mask"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glStencilOp",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3461,12 +3182,10 @@
                 "type": "GLenum",
                 "name": "zpass"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glStencilOpSeparate",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3484,12 +3203,10 @@
                 "type": "GLenum",
                 "name": "dppass"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexImage2DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3533,12 +3250,10 @@
                 "payload": "bufSize",
                 "nullable": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexImage3DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3586,12 +3301,10 @@
                 "payload": "bufSize",
                 "nullable": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexParameterf",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3605,12 +3318,10 @@
                 "type": "GLfloat",
                 "name": "param"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexParameteri",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3624,12 +3335,10 @@
                 "type": "GLint",
                 "name": "param"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexStorage2D",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3651,12 +3360,10 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexStorage3D",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3682,12 +3389,10 @@
                 "type": "GLsizei",
                 "name": "depth"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexSubImage2DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3731,12 +3436,10 @@
                 "payload": "bufSize",
                 "nullable": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTexSubImage3DRobustANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLenum",
@@ -3788,12 +3491,10 @@
                 "payload": "bufSize",
                 "nullable": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glTransformFeedbackVaryings",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -3835,7 +3536,6 @@
     },
     {
         "name": "glUniform1f",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3845,12 +3545,10 @@
                 "type": "GLfloat",
                 "name": "v0"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform1fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3865,12 +3563,10 @@
                 "name": "value",
                 "payload": "count * 1 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform1i",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3880,12 +3576,10 @@
                 "type": "GLint",
                 "name": "v0"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform1iv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3900,12 +3594,10 @@
                 "name": "value",
                 "payload": "count * 1 * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform1ui",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3915,12 +3607,10 @@
                 "type": "GLuint",
                 "name": "v0"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform1uiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3935,12 +3625,10 @@
                 "name": "value",
                 "payload": "count * 1 * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2f",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3954,12 +3642,10 @@
                 "type": "GLfloat",
                 "name": "v1"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3974,12 +3660,10 @@
                 "name": "value",
                 "payload": "count * 2 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2i",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -3993,12 +3677,10 @@
                 "type": "GLint",
                 "name": "v1"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2iv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4013,12 +3695,10 @@
                 "name": "value",
                 "payload": "count * 2 * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2ui",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4032,12 +3712,10 @@
                 "type": "GLuint",
                 "name": "v1"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform2uiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4052,12 +3730,10 @@
                 "name": "value",
                 "payload": "count * 2 * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3f",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4075,12 +3751,10 @@
                 "type": "GLfloat",
                 "name": "v2"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4095,12 +3769,10 @@
                 "name": "value",
                 "payload": "count * 3 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3i",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4118,12 +3790,10 @@
                 "type": "GLint",
                 "name": "v2"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3iv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4138,12 +3808,10 @@
                 "name": "value",
                 "payload": "count * 3 * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3ui",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4161,12 +3829,10 @@
                 "type": "GLuint",
                 "name": "v2"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform3uiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4181,12 +3847,10 @@
                 "name": "value",
                 "payload": "count * 3 * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4f",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4208,12 +3872,10 @@
                 "type": "GLfloat",
                 "name": "v3"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4228,12 +3890,10 @@
                 "name": "value",
                 "payload": "count * 4 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4i",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4255,12 +3915,10 @@
                 "type": "GLint",
                 "name": "v3"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4iv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4275,12 +3933,10 @@
                 "name": "value",
                 "payload": "count * 4 * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4ui",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4302,12 +3958,10 @@
                 "type": "GLuint",
                 "name": "v3"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniform4uiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4322,12 +3976,10 @@
                 "name": "value",
                 "payload": "count * 4 * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformBlockBinding",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4342,12 +3994,10 @@
                 "type": "GLuint",
                 "name": "uniformBlockBinding"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix2fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4366,12 +4016,10 @@
                 "name": "value",
                 "payload": "count * 4 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix2x3fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4390,12 +4038,10 @@
                 "name": "value",
                 "payload": "count * 6 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix2x4fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4414,12 +4060,10 @@
                 "name": "value",
                 "payload": "count * 8 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix3fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4438,12 +4082,10 @@
                 "name": "value",
                 "payload": "count * 9 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix3x2fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4462,12 +4104,10 @@
                 "name": "value",
                 "payload": "count * 6 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix3x4fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4486,12 +4126,10 @@
                 "name": "value",
                 "payload": "count * 12 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix4fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4510,12 +4148,10 @@
                 "name": "value",
                 "payload": "count * 16 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix4x2fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4534,12 +4170,10 @@
                 "name": "value",
                 "payload": "count * 8 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUniformMatrix4x3fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4558,8 +4192,7 @@
                 "name": "value",
                 "payload": "count * 12 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glUnmapBuffer",
@@ -4574,31 +4207,26 @@
     },
     {
         "name": "glUseProgram",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "program",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glValidateProgram",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
                 "name": "program",
                 "object": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib1f",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4608,12 +4236,10 @@
                 "type": "GLfloat",
                 "name": "x"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib1fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4624,12 +4250,10 @@
                 "name": "v",
                 "payload": "1 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib2f",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4643,12 +4267,10 @@
                 "type": "GLfloat",
                 "name": "y"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib2fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4659,12 +4281,10 @@
                 "name": "v",
                 "payload": "2 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib3f",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4682,12 +4302,10 @@
                 "type": "GLfloat",
                 "name": "z"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib3fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4698,12 +4316,10 @@
                 "name": "v",
                 "payload": "3 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib4f",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4725,12 +4341,10 @@
                 "type": "GLfloat",
                 "name": "w"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttrib4fv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4741,12 +4355,10 @@
                 "name": "v",
                 "payload": "4 * sizeof(GLfloat)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribDivisor",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4756,12 +4368,10 @@
                 "type": "GLuint",
                 "name": "divisor"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribDivisorANGLE",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4771,12 +4381,10 @@
                 "type": "GLuint",
                 "name": "divisor"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribI4i",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4798,12 +4406,10 @@
                 "type": "GLint",
                 "name": "w"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribI4iv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4814,12 +4420,10 @@
                 "name": "v",
                 "payload": "4 * sizeof(GLint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribI4ui",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4841,12 +4445,10 @@
                 "type": "GLuint",
                 "name": "w"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribI4uiv",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4857,12 +4459,10 @@
                 "name": "v",
                 "payload": "4 * sizeof(GLuint)"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribIPointer",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4885,12 +4485,10 @@
                 "name": "pointer",
                 "offset": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glVertexAttribPointer",
-        "return": "void",
         "args": [
             {
                 "type": "GLuint",
@@ -4917,12 +4515,10 @@
                 "name": "pointer",
                 "offset": true
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glViewport",
-        "return": "void",
         "args": [
             {
                 "type": "GLint",
@@ -4940,12 +4536,10 @@
                 "type": "GLsizei",
                 "name": "height"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "glWaitSync",
-        "return": "void",
         "args": [
             {
                 "type": "GLsync",
@@ -4960,8 +4554,7 @@
                 "type": "GLuint64",
                 "name": "timeout"
             }
-        ],
-        "category": "command"
+        ]
     },
     {
         "name": "SetDrawingBufferSize",
