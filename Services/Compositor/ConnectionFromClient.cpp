@@ -64,10 +64,11 @@ Messages::CompositorControlServer::CreatePresentationConnectionResponse Connecti
 {
     auto paired_transport = MUST(IPC::Transport::create_paired());
     // NB: The capabilities come with the connection, so the first backing stores of a context bound to it match them.
-    auto capabilities = CompositorState::PresentationCapabilities {
+    auto capabilities = RustFFI::FfiPresentationCapabilities {
         .synthesizes_scroll_momentum = synthesizes_scroll_momentum,
         .scrolls_elastically = scrolls_elastically,
-        .gpu_presentation_adapter_luid = gpu_presentation_adapter_luid,
+        .has_gpu_presentation_adapter = gpu_presentation_adapter_luid.has_value(),
+        .gpu_presentation_adapter_luid = gpu_presentation_adapter_luid.value_or(0),
     };
     auto connection = ConnectionFromPresentation::construct(move(paired_transport.local), m_compositor_state, capabilities);
     auto presentation_id = connection->presentation_id().value();

@@ -6,6 +6,7 @@
 endpoint CompositorPresentationClient
 {
     did_allocate_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores) =|
+    // The stores join the ones allocated last, and leave them again once retired.
     did_add_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage> backing_stores) =|
     did_retire_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids) =|
     [RustSender] did_present_frame(Web::CompositorContextId context_id, Gfx::IntRect content_rect, Gfx::IntRect damage_rect, i32 bitmap_id, double device_pixel_ratio) =|

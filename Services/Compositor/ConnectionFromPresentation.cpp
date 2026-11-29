@@ -9,7 +9,7 @@
 
 namespace Compositor {
 
-ConnectionFromPresentation::ConnectionFromPresentation(NonnullOwnPtr<IPC::Transport> transport, NonnullRefPtr<CompositorState> compositor_state, CompositorState::PresentationCapabilities capabilities)
+ConnectionFromPresentation::ConnectionFromPresentation(NonnullOwnPtr<IPC::Transport> transport, NonnullRefPtr<CompositorState> compositor_state, RustFFI::FfiPresentationCapabilities const& capabilities)
     : IPC::ConnectionFromClient<CompositorPresentationClientEndpoint, CompositorPresentationServerEndpoint>(*this, move(transport), 1)
     , m_compositor_state(move(compositor_state))
 {
@@ -32,26 +32,6 @@ void ConnectionFromPresentation::die()
 bool ConnectionFromPresentation::is_bound_to(Web::CompositorContextId context_id) const
 {
     return m_compositor_state->presentation_for_context(context_id) == this;
-}
-
-void ConnectionFromPresentation::did_allocate_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage>&& backing_stores)
-{
-    async_did_allocate_backing_stores(context_id, move(bitmap_ids), move(backing_stores));
-}
-
-void ConnectionFromPresentation::did_add_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids, Vector<Gfx::SharedImage>&& backing_stores)
-{
-    async_did_add_backing_stores(context_id, move(bitmap_ids), move(backing_stores));
-}
-
-void ConnectionFromPresentation::did_retire_backing_stores(Web::CompositorContextId context_id, Vector<i32> bitmap_ids)
-{
-    async_did_retire_backing_stores(context_id, move(bitmap_ids));
-}
-
-void ConnectionFromPresentation::post_message_to_presentation(IPC::MessageBuffer& buffer)
-{
-    (void)post_message(buffer);
 }
 
 ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromPresentation::handle_raw(IPC::RawMessage& message)

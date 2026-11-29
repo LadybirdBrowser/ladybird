@@ -117,10 +117,8 @@ pub extern "C" fn compositor_core_bound_presentation(
 pub struct FfiPresentationCapabilities {
     pub synthesizes_scroll_momentum: bool,
     pub scrolls_elastically: bool,
-    pub scrollbar_track_press_jumps: bool,
     pub has_gpu_presentation_adapter: bool,
     pub gpu_presentation_adapter_luid: u64,
-    pub cannot_present_gpu_images: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -134,12 +132,12 @@ pub extern "C" fn compositor_core_register_presentation(
         PresentationCapabilities {
             synthesizes_scroll_momentum: capabilities.synthesizes_scroll_momentum,
             scrolls_elastically: capabilities.scrolls_elastically,
-            scrollbar_track_press_jumps: capabilities.scrollbar_track_press_jumps,
+            scrollbar_track_press_jumps: false,
             scrollbars_always_shown: false,
             gpu_presentation_adapter_luid: capabilities
                 .has_gpu_presentation_adapter
                 .then_some(capabilities.gpu_presentation_adapter_luid),
-            cannot_present_gpu_images: capabilities.cannot_present_gpu_images,
+            cannot_present_gpu_images: false,
         },
     );
 }

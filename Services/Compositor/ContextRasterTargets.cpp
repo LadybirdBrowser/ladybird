@@ -42,7 +42,7 @@ static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_poin
     return font_database.get("SerenitySans"_fly_string, font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
 }
 
-Optional<OverlayLabel> ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text)
+void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
 {
     RefPtr<Gfx::Font> font;
     if (font_family.has_value())
@@ -50,29 +50,34 @@ Optional<OverlayLabel> ContextRasterTargets::shape_overlay_label(Optional<String
     if (!font)
         font = fallback_font_of_overlay_labels(font_size_in_points);
     if (!font)
-        return {};
+        return;
     auto skia_font = Compositor::skia_font(*font, static_cast<float>(device_pixel_ratio));
     if (!skia_font.has_value())
-        return {};
+        return;
 
-    OverlayLabel label;
     auto glyph_count = skia_font->countText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8);
     Vector<SkGlyphID> glyphs;
     glyphs.resize(glyph_count);
     skia_font->textToGlyphs(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8, { glyphs.data(), glyphs.size() });
-    label.glyph_x_positions.resize(glyph_count);
-    skia_font->getXPos({ glyphs.data(), glyphs.size() }, { label.glyph_x_positions.data(), label.glyph_x_positions.size() });
-    label.glyph_ids.ensure_capacity(glyph_count);
+    Vector<float> glyph_x_positions;
+    glyph_x_positions.resize(glyph_count);
+    skia_font->getXPos({ glyphs.data(), glyphs.size() }, { glyph_x_positions.data(), glyph_x_positions.size() });
+    Vector<u32> glyph_ids;
+    glyph_ids.ensure_capacity(glyph_count);
     for (auto glyph : glyphs)
-        label.glyph_ids.unchecked_append(glyph);
-    label.width = skia_font->measureText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8);
+        glyph_ids.unchecked_append(glyph);
     SkFontMetrics font_metrics;
     skia_font->getMetrics(&font_metrics);
-    label.ascent = font_metrics.fAscent;
-    label.descent = font_metrics.fDescent;
-    label.font_ascent = font->pixel_metrics().ascent;
-    label.font_id = m_overlay_fonts.add(*font).value();
-    return label;
+    RustFFI::FfiOverlayLabel label {
+        .font_id = m_overlay_fonts.add(*font).value(),
+        .glyph_ids = glyph_ids.span(),
+        .glyph_x_positions = glyph_x_positions.span(),
+        .width = skia_font->measureText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8),
+        .ascent = font_metrics.fAscent,
+        .descent = font_metrics.fDescent,
+        .font_ascent = font->pixel_metrics().ascent,
+    };
+    receive(receiver, &label);
 }
 
 bool ContextRasterTargets::set_drawn_video_sinks(ReadonlySpan<u64> handles)

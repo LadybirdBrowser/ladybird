@@ -192,11 +192,6 @@ void ConnectionFromWebContent::notify_compositor_lost()
     async_did_lose_compositor();
 }
 
-void ConnectionFromWebContent::post_message_to_web_content(IPC::MessageBuffer& buffer)
-{
-    (void)post_message(buffer);
-}
-
 void ConnectionFromWebContent::post_message_to_render_clock(IPC::MessageBuffer& buffer)
 {
     if (m_render_clock_connection)
@@ -303,11 +298,6 @@ Messages::CompositorWebContentServer::GetPlaceholderCanvasPixelsResponse Connect
 {
     auto result = m_compositor_state->read_placeholder_canvas_pixels(*this, canvas_id, rect);
     return { move(result.pixels), result.origin_clean };
-}
-
-void ConnectionFromWebContent::placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
-{
-    async_placeholder_canvas_committed(canvas_id, size, origin_clean);
 }
 
 void ConnectionFromWebContent::prepare_remote_descendants_for_screenshot(Web::CompositorContextId context_id, u64 request_id)
