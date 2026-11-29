@@ -28,6 +28,7 @@ public:
 
     Vector<URL::Site> const& sites() const { return m_sites; }
     Vector<UserAgentTransformation> const& user_agent_transformations() const { return m_user_agent_transformations; }
+    Vector<String> const& hide_selectors() const { return m_hide_selectors; }
     Vector<String> const& exposed_interfaces() const { return m_exposed_interfaces; }
 
     bool matches(URL::Site const&) const;
@@ -43,6 +44,7 @@ private:
     Optional<u32> m_max_chromium_major_version;
     Vector<UserAgentTransformation> m_user_agent_transformations;
     Vector<String> m_exposed_interfaces;
+    Vector<String> m_hide_selectors;
 };
 
 class WEBCOMMON_API SiteCompatibilityData {
@@ -53,6 +55,7 @@ public:
 
     Vector<SiteCompatibilityRule> const& rules() const { return m_rules; }
     // Site rules match the top-level or current site. Origin rules match only the current origin.
+    Vector<String> selectors_to_hide(URL::Origin const& top_level_origin, URL::Origin const& origin) const;
     String user_agent_for(URL::Origin const& top_level_origin, URL::Origin const& origin, StringView default_user_agent) const;
     bool exposes_experimental_interface(URL::Origin const& top_level_origin, URL::Origin const& origin, StringView name) const;
 

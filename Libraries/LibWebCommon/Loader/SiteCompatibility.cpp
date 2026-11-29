@@ -58,27 +58,22 @@ static ErrorOr<Vector<UserAgentTransformation>> parse_user_agent_transformations
     return result;
 }
 
-// The names are the ones the IDL bindings gate behind [Experimental]: an interface name for a constructor the global
-// would otherwise hide, or Interface.member for an attribute or operation. A name nothing gates simply never matches.
-static ErrorOr<Vector<String>> parse_exposed_interfaces(JsonObject const& object)
+static ErrorOr<Vector<String>> parse_string_array(JsonObject const& object, StringView key)
 {
-    if (!object.has("expose_experimental_interfaces"sv))
+    if (!object.has(key))
         return Vector<String> {};
 
-    auto names = object.get_array("expose_experimental_interfaces"sv);
-    if (!names.has_value() || names->is_empty())
-        return Error::from_string_literal("Site-compatibility rule 'expose_experimental_interfaces' must be a non-empty array");
+    auto entries = object.get_array(key);
+    if (!entries.has_value() || entries->is_empty())
+        return Error::from_string_literal("Site-compatibility rule must specify a non-empty array of strings");
 
     Vector<String> result;
-    TRY(result.try_ensure_capacity(names->size()));
-
-    for (size_t i = 0; i < names->size(); ++i) {
-        auto const& name = names->at(i);
-        if (!name.is_string() || name.as_string().is_empty())
-            return Error::from_string_literal("Site-compatibility rule 'expose_experimental_interfaces' entries must be non-empty strings");
-        TRY(result.try_append(name.as_string()));
+    TRY(result.try_ensure_capacity(entries->size()));
+    for (auto const& entry : entries->values()) {
+        if (!entry.is_string() || entry.as_string().is_empty())
+            return Error::from_string_literal("Site-compatibility array entries must be non-empty strings");
+        TRY(result.try_append(entry.as_string()));
     }
-
     return result;
 }
 
@@ -89,12 +84,15 @@ ErrorOr<SiteCompatibilityRule> SiteCompatibilityRule::from_json(JsonValue const&
 
     auto const& object = value.as_object();
     auto transformations = TRY(parse_user_agent_transformations(object));
-    auto exposed_interfaces = TRY(parse_exposed_interfaces(object));
+    // The names are the ones the IDL bindings gate behind [Experimental]: an interface name for a constructor the global
+    // would otherwise hide, or Interface.member for an attribute or operation. A name nothing gates simply never matches.
+    auto exposed_interfaces = TRY(parse_string_array(object, "expose_experimental_interfaces"sv));
+    auto hide_selectors = TRY(parse_string_array(object, "hide_selectors"sv));
     auto max_chromium_major_version = object.get_u32("max_chromium_major_version"sv);
     if (object.has("max_chromium_major_version"sv) && max_chromium_major_version.value_or(0) == 0)
         return Error::from_string_literal("Maximum Chromium major version must be a positive integer");
-    if (transformations.is_empty() && exposed_interfaces.is_empty() && !max_chromium_major_version.has_value())
-        return Error::from_string_literal("Site-compatibility rule must change the user agent or expose an interface");
+    if (transformations.is_empty() && exposed_interfaces.is_empty() && !max_chromium_major_version.has_value() && hide_selectors.is_empty())
+        return Error::from_string_literal("Site-compatibility rule must specify a compatibility action");
 
     bool match_origins = object.has("origins"sv);
     if (match_origins == object.has("sites"sv))
@@ -106,6 +104,7 @@ ErrorOr<SiteCompatibilityRule> SiteCompatibilityRule::from_json(JsonValue const&
 
     SiteCompatibilityRule rule { {}, move(transformations), move(exposed_interfaces) };
     rule.m_max_chromium_major_version = max_chromium_major_version;
+    rule.m_hide_selectors = move(hide_selectors);
     for (auto const& target : targets->values()) {
         if (!target.is_string())
             return Error::from_string_literal("Site-compatibility rule match targets must be strings");
@@ -202,6 +201,19 @@ String SiteCompatibilityRule::apply_user_agent_transformations(StringView user_a
 bool SiteCompatibilityRule::applies_to(URL::Site const& top_level_site, URL::Site const& site, URL::Origin const& origin) const
 {
     return matches(top_level_site) || matches(site) || m_origins.contains_slow(origin);
+}
+
+Vector<String> SiteCompatibilityData::selectors_to_hide(URL::Origin const& top_level_origin, URL::Origin const& origin) const
+{
+    auto top_level_site = URL::Site::obtain(top_level_origin);
+    auto site = URL::Site::obtain(origin);
+
+    Vector<String> selectors;
+    for (auto const& rule : m_rules) {
+        if (!rule.hide_selectors().is_empty() && rule.applies_to(top_level_site, site, origin))
+            selectors.extend(rule.hide_selectors());
+    }
+    return selectors;
 }
 
 String SiteCompatibilityData::user_agent_for(URL::Origin const& top_level_origin, URL::Origin const& origin, StringView default_user_agent) const
