@@ -737,7 +737,7 @@ private:
     HashTable<int> m_unrestricted_request_server_clients;
 
     // Whether a RequestServer client may use cookies in the given context for a request for url.
-    bool request_server_client_may_use_cookies_in(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&) const;
+    bool request_server_client_may_use_cookies_in(int client_id, Optional<HTTP::Cookie::PartitionContext> const&) const;
 
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
     OwnPtr<SpellChecker> m_spell_checker;

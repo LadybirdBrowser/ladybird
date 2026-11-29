@@ -76,18 +76,13 @@ void RequestServerSiteBindings::bind_sites_of(RequestServerSiteBindings const& o
         bind(site);
 }
 
-bool RequestServerSiteBindings::may_use_cookies_under(int client_id, Utf16String const& top_level_site, URL::URL const& url) const
+bool RequestServerSiteBindings::may_use_cookies_under(int client_id, Utf16String const& top_level_site) const
 {
     // A client of a site's RequestServer makes requests under that site alone.
     for (auto const& [client_top_level_site, site_client_id] : m_site_client_ids) {
         if (site_client_id == client_id && client_top_level_site != top_level_site)
             return false;
     }
-
-    // FIXME: The process of the document that starts a navigation makes the navigation's requests. Until the UI process
-    //        makes navigation requests itself, a client may use the cookies of a navigation to the request's URL.
-    if (URL::Site::serialize_for_partitioning(url.origin()) == top_level_site)
-        return true;
 
     return any_of(m_sites, [&](Site const& site) { return site.top_level_site == top_level_site; });
 }
@@ -113,10 +108,10 @@ ErrorOr<void> RequestServerSiteBindings::reconnect_lost_clients(RequestServerIns
     return {};
 }
 
-ErrorOr<RequestServerClientConnection> RequestServerSiteBindings::replace_client(Optional<Utf16String> const& top_level_site, bool navigation_authorized)
+ErrorOr<RequestServerClientConnection> RequestServerSiteBindings::replace_client(Optional<Utf16String> const& top_level_site)
 {
-    if (!client_id_for(top_level_site).has_value() && !navigation_authorized)
-        return Error::from_string_literal("No existing client or authorized navigation for this site");
+    if (!client_id_for(top_level_site).has_value())
+        return Error::from_string_literal("No existing client for this site");
 
     auto session = m_session.strong_ref();
     if (!session)

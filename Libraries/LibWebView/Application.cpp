@@ -1314,7 +1314,7 @@ void Application::did_disconnect_request_server_client(int client_id)
     m_unrestricted_request_server_clients.remove(client_id);
 }
 
-bool Application::request_server_client_may_use_cookies_in(int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& context) const
+bool Application::request_server_client_may_use_cookies_in(int client_id, Optional<HTTP::Cookie::PartitionContext> const& context) const
 {
     if (m_unrestricted_request_server_clients.contains(client_id))
         return true;
@@ -1331,7 +1331,7 @@ bool Application::request_server_client_may_use_cookies_in(int client_id, URL::U
     auto check_bindings = [&](RequestServerSiteBindings& bindings) {
         if (!bindings.has_client(client_id))
             return IterationDecision::Continue;
-        may_use_cookies = bindings.may_use_cookies_under(client_id, context->top_level_site, url);
+        may_use_cookies = bindings.may_use_cookies_under(client_id, context->top_level_site);
         return IterationDecision::Break;
     };
     WebContentClient::for_each_client([&](WebContentClient& client) { return check_bindings(client.request_server_site_bindings()); });
@@ -2501,7 +2501,7 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         if (!session)
             return;
 
-        if (the().request_server_client_may_use_cookies_in(client_id, url, partition_context)) {
+        if (the().request_server_client_may_use_cookies_in(client_id, partition_context)) {
             for (auto const& cookie : cookies)
                 session->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, partition_context, same_site_context);
         }
@@ -2514,7 +2514,7 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         auto session = the().session_for_request_server_client(client_id);
         if (!session)
             return {};
-        if (!the().request_server_client_may_use_cookies_in(client_id, url, partition_context))
+        if (!the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
         auto& cookie_jar = *session->cookie_jar;
         if constexpr (!REQUESTSERVER_WIRE_DEBUG)

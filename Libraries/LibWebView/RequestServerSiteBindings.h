@@ -53,15 +53,14 @@ public:
     // Binds the process to every site that another process is bound to, as for a worker that process starts.
     void bind_sites_of(RequestServerSiteBindings const&);
 
-    // Whether the client may use the cookies of top_level_site's partition for a request for url.
-    bool may_use_cookies_under(int client_id, Utf16String const& top_level_site, URL::URL const& url) const;
+    // Whether the client may use the cookies of top_level_site's partition.
+    bool may_use_cookies_under(int client_id, Utf16String const& top_level_site) const;
 
     ErrorOr<void> reconnect_lost_clients(RequestServerInstance&, HashTable<int> const& lost_client_ids);
 
-    // Replaces the client for top_level_site (empty for the server with no site).
-    // A new site requires navigation authorization authenticated by the UI process.
+    // Replaces the client for top_level_site (empty for the server with no site), which the process must have.
     // Returns the connection without calling the connection handler.
-    ErrorOr<RequestServerClientConnection> replace_client(Optional<Utf16String> const& top_level_site, bool navigation_authorized = false);
+    ErrorOr<RequestServerClientConnection> replace_client(Optional<Utf16String> const& top_level_site);
 
     // Sites with clients, excluding the server with no site.
     Vector<Utf16String> top_level_sites() const;

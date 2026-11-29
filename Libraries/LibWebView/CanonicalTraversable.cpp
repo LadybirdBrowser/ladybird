@@ -1946,23 +1946,6 @@ bool CanonicalTraversable::is_handing_navigable_to_another_page(CanonicalNavigab
     return false;
 }
 
-bool CanonicalTraversable::client_populates_a_history_entry_for_site(WebContentClient const& client, Utf16String const& site) const
-{
-    for (auto const& [operation_id, operation] : m_history_operations) {
-        if (!operation->algorithm)
-            continue;
-        for (auto const& changing_navigable : operation->algorithm->changing_navigables()) {
-            if (!changing_navigable->has_pending_job() || !changing_navigable->navigable().is_top_level_traversable())
-                continue;
-            auto endpoint = changing_job_endpoint(*changing_navigable);
-            if (&endpoint->client() == &client
-                && URL::Site::serialize_for_partitioning(changing_navigable->target_entry->url.origin()) == site)
-                return true;
-        }
-    }
-    return false;
-}
-
 RefPtr<WebContentPage> CanonicalTraversable::changing_job_endpoint(CanonicalNavigable const& navigable, CanonicalDocumentState const& target_document_state) const
 {
     if (auto const& populated_document = target_document_state.populated_document; populated_document.has_value() && populated_document->document->host())

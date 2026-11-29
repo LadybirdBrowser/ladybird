@@ -44,7 +44,7 @@ enum class ConnectClient {
 };
 
 struct TestServer {
-    explicit TestServer(ConnectClient connect = ConnectClient::Yes, RequestServer::SiteBinding site_binding = RequestServer::SiteBinding::Bound)
+    explicit TestServer(ConnectClient connect = ConnectClient::Yes)
     {
         static bool libcurl_initialized = [] {
             MUST(RequestServer::initialize_libcurl());
@@ -61,15 +61,15 @@ struct TestServer {
             move(control_pair.local), connections, request_transfer_leases, Optional<HTTP::DiskCache&> {});
 
         if (connect == ConnectClient::Yes)
-            connect_client(site_binding);
+            connect_client();
     }
 
-    void connect_client(RequestServer::SiteBinding site_binding = RequestServer::SiteBinding::Bound)
+    void connect_client()
     {
         auto pair = MUST(IPC::Transport::create_paired());
         remote_transport = MUST(pair.remote_handle.create_transport());
         connection = RequestServer::ConnectionFromClient::construct(
-            move(pair.local), RequestServer::IsPrivate::No, site_binding,
+            move(pair.local), RequestServer::IsPrivate::No, RequestServer::SiteBinding::Bound,
             connections, request_transfer_leases, *disk_cache);
     }
 
@@ -176,40 +176,12 @@ TEST_CASE(bound_client_requests_only_for_its_sites)
     server.start_request(2, "http://localhost:2/"sv, key("https://b.example"sv, "https://c.example"sv));
     EXPECT(server.wait_for_request_finished(2) == Requests::NetworkError::Unknown);
 
-    // A cross-site navigation request may be made for the site of its URL, as the process of the navigating document
-    // makes it.
-    server.start_request(3, "http://127.0.0.1:2/"sv, key("http://127.0.0.1"sv, "http://127.0.0.1"sv, Navigation::CrossSiteTopLevel));
-    EXPECT(server.wait_for_request_finished(3) == Requests::NetworkError::UnableToConnect);
-
-    // ...but a key without the cross-site flag, which the site's own documents use for their subresources, is refused.
-    server.start_request(6, "http://127.0.0.1:2/"sv, key("http://127.0.0.1"sv, "http://127.0.0.1"sv, Navigation::TopLevel));
-    EXPECT(server.wait_for_request_finished(6) == Requests::NetworkError::Unknown);
-
-    // A child navigable's navigation request may be made under a bound top-level site, for the site of its URL.
-    server.start_request(4, "http://127.0.0.1:2/"sv, key("http://localhost"sv, "http://127.0.0.1"sv, Navigation::Subframe));
-    EXPECT(server.wait_for_request_finished(4) == Requests::NetworkError::UnableToConnect);
-
-    // ...but not under a top-level site the client is not bound to.
-    server.start_request(5, "http://127.0.0.1:2/"sv, key("https://b.example"sv, "http://127.0.0.1"sv, Navigation::Subframe));
-    EXPECT(server.wait_for_request_finished(5) == Requests::NetworkError::Unknown);
-}
-
-TEST_CASE(exact_client_requests_only_with_its_bound_keys)
-{
-    TestServer server { ConnectClient::Yes, RequestServer::SiteBinding::Exact };
-    server.bind_to_site("http://localhost"sv, "http://localhost"sv);
-
-    // NB: Port 2 has no listener, so a request the client may make fails to connect, and one it may not make fails
-    //     before that.
-    server.start_request(1, "http://localhost:2/"sv, key("http://localhost"sv, "http://localhost"sv));
-    EXPECT(server.wait_for_request_finished(1) == Requests::NetworkError::UnableToConnect);
-
     // Neither a cross-site navigation request nor a child navigable's navigation request for the site of its URL may
-    // be made outside the bound keys.
-    server.start_request(2, "http://127.0.0.1:2/"sv, key("http://127.0.0.1"sv, "http://127.0.0.1"sv, Navigation::CrossSiteTopLevel));
-    EXPECT(server.wait_for_request_finished(2) == Requests::NetworkError::Unknown);
-    server.start_request(3, "http://127.0.0.1:2/"sv, key("http://localhost"sv, "http://127.0.0.1"sv, Navigation::Subframe));
+    // be made outside the bound keys, as the UI process makes navigation requests.
+    server.start_request(3, "http://127.0.0.1:2/"sv, key("http://127.0.0.1"sv, "http://127.0.0.1"sv, Navigation::CrossSiteTopLevel));
     EXPECT(server.wait_for_request_finished(3) == Requests::NetworkError::Unknown);
+    server.start_request(4, "http://127.0.0.1:2/"sv, key("http://localhost"sv, "http://127.0.0.1"sv, Navigation::Subframe));
+    EXPECT(server.wait_for_request_finished(4) == Requests::NetworkError::Unknown);
 }
 
 TEST_CASE(site_of_a_request_server_arrives_before_any_client)

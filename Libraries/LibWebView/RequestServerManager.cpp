@@ -219,7 +219,7 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(
 ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_client(BrowsingSession& session, Optional<NavigationRequestSites> const& sites, Optional<u64> performance_owner)
 {
     auto instance = sites.has_value() ? TRY(instance_for_site(session, sites->top_level_site)) : TRY(browser_instance(session));
-    auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Exact));
+    auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound));
     if (sites.has_value() && !send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), connection.client_id, sites->top_level_site, sites->frame_site))
         return Error::from_string_literal("Failed to bind a navigation client to its sites");
     instance->m_navigation_clients.set(connection.client_id, { sites.map([](auto const& sites) { return sites.top_level_site; }), performance_owner });
