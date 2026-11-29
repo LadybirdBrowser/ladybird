@@ -108,6 +108,7 @@ set(SOURCES
     WebContentTestClient.cpp
     WebDriverBiDi.cpp
     WebDriverBiDiNetwork.cpp
+    WebDriverBiDiNetworkEvents.cpp
     WebDriverBrowserConnection.cpp
     WebUI.cpp
     WebUI/AboutUI.cpp
