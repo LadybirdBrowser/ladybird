@@ -3378,6 +3378,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
         network_loader->set_disk_cache_enabled_for_testing();
     if (auto const& data = client().site_compatibility_data_for_testing())
         network_loader->set_site_compatibility_data_for_testing(*data);
+    network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {

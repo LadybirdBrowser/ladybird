@@ -27,6 +27,7 @@
 #include <LibDevTools/DevToolsServer.h>
 #include <LibDevTools/FirefoxClient.h>
 #include <LibDevTools/StorageHelpers.h>
+#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
@@ -42,6 +43,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebCommon/CSS/PropertyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
+#include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -916,6 +918,7 @@ ErrorOr<bool> Application::load_content_blocker_lists()
         if (m_content_blocker_list_buffer.has_value() && m_content_blocker_list_buffer->size() == 0)
             return false;
         m_content_blocker_list_buffer = TRY(Core::AnonymousBuffer::create_with_size(0));
+        install_content_blocker_rules_in_ui_process();
         return true;
     }
 
@@ -951,7 +954,24 @@ ErrorOr<bool> Application::load_content_blocker_lists()
         return false;
 
     m_content_blocker_list_buffer = move(blocker_list_buffer);
+    install_content_blocker_rules_in_ui_process();
     return true;
+}
+
+void Application::install_content_blocker_rules_in_ui_process()
+{
+    if (auto result = Web::ContentBlocker::the().set_rules_from_bytes(m_content_blocker_list_buffer->bytes()); result.is_error())
+        warnln("Unable to set the content blocker rules of the UI process: {}", result.error());
+}
+
+HashTable<String> Application::sites_without_content_blocking() const
+{
+    HashTable<String> sites;
+    for (auto const& site : m_settings->content_blocker_disabled_sites()) {
+        if (auto host = Web::canonical_content_blocking_host(site); host.has_value())
+            sites.set(host.release_value());
+    }
+    return sites;
 }
 
 void Application::start_content_blocker_list_update(ContentBlockerListUpdateTrigger trigger, Optional<StringView> requested_identifier)
