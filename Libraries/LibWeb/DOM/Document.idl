@@ -12,8 +12,8 @@ interface Document : Node {
     readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
     readonly attribute DOMString contentType;
 
-    readonly attribute DocumentType? doctype;
-    readonly attribute Element? documentElement;
+    [ImplementedIn=Rust] readonly attribute DocumentType? doctype;
+    [ImplementedIn=Rust] readonly attribute Element? documentElement;
     HTMLCollection getElementsByTagName([FlyString] DOMString tagName);
     HTMLCollection getElementsByTagNameNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
     HTMLCollection getElementsByClassName(DOMString classNames);

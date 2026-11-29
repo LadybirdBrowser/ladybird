@@ -157,6 +157,17 @@ pub(crate) fn child_element_count(this: &DomNode, _: &mut CallContext) -> WebIdl
     Ok(unsafe { dom_bindings::child_element_count(this.cell()) })
 }
 
+/// https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
+#[inline(always)]
+pub(crate) fn get_element_by_id(
+    this: &DomNode,
+    _: &mut CallContext,
+    element_id: Utf16String,
+) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::get_element_by_id(this.cell(), &element_id) }.map(node_of))
+}
+
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
 #[inline(always)]
 pub(crate) fn previous_element_sibling(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
