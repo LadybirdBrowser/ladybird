@@ -11,14 +11,16 @@
 #include <LibTest/TestCase.h>
 #include <LibWebView/Settings.h>
 
-TEST_CASE(always_show_scrollbars_is_off_by_default_and_persists)
+static constexpr bool default_always_show_scrollbars = WebView::Appearance {}.always_show_scrollbars;
+
+TEST_CASE(always_show_scrollbars_defaults_by_platform_and_persists)
 {
     auto path = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("test-scrollbar-settings-{}.json", Core::System::getpid())).string();
     if (FileSystem::exists(path))
         MUST(FileSystem::remove(path, FileSystem::RecursionMode::Disallowed));
     {
         auto settings = WebView::Settings::create(path);
-        EXPECT(!settings.appearance().always_show_scrollbars);
+        EXPECT_EQ(settings.appearance().always_show_scrollbars, default_always_show_scrollbars);
         struct Observer : WebView::SettingsObserver {
             explicit Observer(WebView::Settings& settings)
                 : SettingsObserver(settings)
@@ -28,24 +30,26 @@ TEST_CASE(always_show_scrollbars_is_off_by_default_and_persists)
             size_t changes { 0 };
         } observer(settings);
         auto appearance = settings.appearance();
-        appearance.always_show_scrollbars = true;
+        appearance.always_show_scrollbars = !default_always_show_scrollbars;
         settings.set_appearance(appearance);
         EXPECT_EQ(observer.changes, 1u);
     }
     {
         auto settings = WebView::Settings::create(path);
-        EXPECT(settings.appearance().always_show_scrollbars);
+        EXPECT_EQ(settings.appearance().always_show_scrollbars, !default_always_show_scrollbars);
         auto appearance = settings.appearance();
-        appearance.always_show_scrollbars = false;
+        appearance.always_show_scrollbars = default_always_show_scrollbars;
         settings.set_appearance(appearance);
     }
     auto settings = WebView::Settings::create(path);
-    EXPECT(!settings.appearance().always_show_scrollbars);
+    EXPECT_EQ(settings.appearance().always_show_scrollbars, default_always_show_scrollbars);
     MUST(FileSystem::remove(path, FileSystem::RecursionMode::Disallowed));
 }
 
-TEST_CASE(always_show_scrollbars_ignores_non_boolean_values)
+TEST_CASE(always_show_scrollbars_defaults_when_missing_or_invalid)
 {
-    auto json = MUST(JsonValue::from_string(R"({"alwaysShowScrollbars":"true"})"sv));
-    EXPECT(!WebView::Settings::parse_appearance(json).always_show_scrollbars);
+    for (auto input : { "{}"sv, R"({"alwaysShowScrollbars":"true"})"sv, R"({"alwaysShowScrollbars":"false"})"sv }) {
+        auto json = MUST(JsonValue::from_string(input));
+        EXPECT_EQ(WebView::Settings::parse_appearance(json).always_show_scrollbars, default_always_show_scrollbars);
+    }
 }
