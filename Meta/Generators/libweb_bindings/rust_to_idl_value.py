@@ -670,6 +670,14 @@ def write_union_from_js(out: TextIO, context: GenerationContext, union_type: IDL
                 )
                 continue
             interface = context.interfaces[interface_type.name]
+            if dom_node_interface(interface_type, context) is not None:
+                steps.append(
+                    f"""                if let Some(node) = DomNode::of_wrapper(&value.as_object(), NodeClassId::{node_class_name(interface, context)}) {{
+                    return Ok(Self::{rust_union_variant(interface_type)}(node));
+                }}
+"""
+                )
+                continue
             if rust_interface(interface_type, context) is not None and inheriting_interfaces(interface, context):
                 # NB: A wrapper of the interface wraps an object of the interface or of one that inherits from it,
                 #     which the variant holds as such.

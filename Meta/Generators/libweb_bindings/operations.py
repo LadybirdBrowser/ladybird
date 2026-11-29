@@ -266,7 +266,9 @@ def define_unscopable_members(out: TextIO, includes: GeneratedIncludes, interfac
     for attribute in interface.regular_attributes:
         if "FIXME" not in attribute.extended_attributes and "Unscopable" in attribute.extended_attributes:
             unscopable_names.append(attribute.name)
-    for name, operations in overload_resolution.operation_overload_sets(interface).items():
+    # NB: The Rust bindings define the operations marked [ImplementedIn=Rust], but the prototype object holds
+    #     @@unscopables, so it names them as well.
+    for name, operations in overload_resolution.operation_overload_sets(interface, with_rust_operations=True).items():
         if all("Unscopable" in operation.extended_attributes for operation in operations):
             unscopable_names.append(name)
     if not unscopable_names:
