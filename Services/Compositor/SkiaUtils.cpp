@@ -54,9 +54,21 @@ static_assert(sizeof(FloatPoint) == sizeof(SkPoint));
 
 void draw_tile_image_rect(SkCanvas& canvas, SkImage const& image, SkRect const& source_rect, SkRect const& target_rect, bool filtered, SkPaint const& paint)
 {
-    auto sampling = filtered ? SkSamplingOptions { SkFilterMode::kLinear } : SkSamplingOptions {};
-    auto constraint = filtered ? SkCanvas::kFast_SrcRectConstraint : SkCanvas::kStrict_SrcRectConstraint;
-    canvas.drawImageRect(&image, source_rect, target_rect, sampling, &paint, constraint);
+    if (filtered) {
+        canvas.drawImageRect(&image, source_rect, target_rect, SkSamplingOptions { SkFilterMode::kLinear }, &paint, SkCanvas::kFast_SrcRectConstraint);
+        return;
+    }
+    // On the CPU, Skia copies the pixels of an image drawn at a whole pixel offset, but samples those of a source rect
+    // that does not start at the image's origin one by one through a shader, which is several times slower. A tile's
+    // pixels start inside its border, so the whole image is drawn instead, clipped to the target rect.
+    if (!image.isTextureBacked() && source_rect.width() == target_rect.width() && source_rect.height() == target_rect.height() && canvas.getTotalMatrix().isTranslate()) {
+        canvas.save();
+        canvas.clipRect(target_rect);
+        canvas.drawImage(&image, target_rect.x() - source_rect.x(), target_rect.y() - source_rect.y(), {}, &paint);
+        canvas.restore();
+        return;
+    }
+    canvas.drawImageRect(&image, source_rect, target_rect, {}, &paint, SkCanvas::kStrict_SrcRectConstraint);
 }
 
 SkMatrix to_skia_matrix(AffineTransform const& affine_transform)
