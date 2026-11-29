@@ -98,7 +98,7 @@ ErrorOr<ControlConnectionFromClient::ClientSocket> ControlConnectionFromClient::
 
 static bool is_valid_site_binding(SiteBinding site_binding)
 {
-    return site_binding == SiteBinding::Unrestricted || site_binding == SiteBinding::Bound;
+    return site_binding == SiteBinding::Unrestricted || site_binding == SiteBinding::Bound || site_binding == SiteBinding::Exact;
 }
 
 Messages::RequestServerControl::ConnectNewClientResponse ControlConnectionFromClient::connect_new_client(IsPrivate is_private, SiteBinding site_binding)

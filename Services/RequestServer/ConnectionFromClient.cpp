@@ -273,7 +273,7 @@ bool ConnectionFromClient::may_use_network_isolation_key(HTTP::NetworkIsolationK
     //        will host the new document. Until the UI process makes navigation requests itself, a client may make a
     //        request whose key is that of a navigation to the request's URL. Such keys only reach the partitions of
     //        navigations, never the one a site's own documents use for their subresources.
-    if (request_url) {
+    if (m_site_binding == SiteBinding::Bound && request_url) {
         auto url_site = URL::Site::serialize_for_partitioning(request_url->origin());
         if (url_site.has_value() && key.frame_site == url_site) {
             if (!key.is_subframe_document && key.is_cross_site_main_frame_navigation && key.top_level_site == *url_site)
