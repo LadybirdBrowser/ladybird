@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherWhenDefined = iframe.contentWindow.CustomElementRegistry.prototype.whenDefined;
+        iframe.remove();
+
+        const run = async (name, promise) => {
+            const settled = await promise.then(
+                value => `fulfilled with ${typeof value}`,
+                error => `rejected with ${error.name}`
+            );
+            println(`${name}: promise from this realm: ${promise instanceof Promise}, ${settled}`);
+        };
+
+        customElements.define("defined-element", class extends HTMLElement {});
+        await run("Already defined", otherWhenDefined.call(customElements, "defined-element"));
+
+        const pending = otherWhenDefined.call(customElements, "later-element");
+        customElements.define("later-element", class extends HTMLElement {});
+        await run("Defined later", pending);
+
+        await run("Invalid name", otherWhenDefined.call(customElements, "invalid"));
+
+        done();
+    });
+</script>
