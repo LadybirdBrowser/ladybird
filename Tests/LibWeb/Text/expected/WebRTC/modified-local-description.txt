@@ -1,0 +1,5 @@
+signaling state: have-local-offer
+local description is what was set: true
+transceiver mids: 0, 1
+malformed description: rejected with OperationError
+signaling state after it: stable

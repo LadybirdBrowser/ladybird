@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Pages modify offers to describe simulcast streams.
+asyncTest(async done => {
+    try {
+        const connection = new RTCPeerConnection();
+        connection.addTransceiver("audio");
+        connection.addTransceiver("video");
+        const offer = await connection.createOffer();
+        const sdp = offer.sdp + "a=ssrc-group:SIM 1001 1002 1003\r\n";
+        await connection.setLocalDescription({ type: "offer", sdp });
+        println(`signaling state: ${connection.signalingState}`);
+        println(`local description is what was set: ${connection.localDescription.sdp === sdp}`);
+        println(`transceiver mids: ${connection.getTransceivers().map(transceiver => transceiver.mid).join(", ")}`);
+        connection.close();
+
+        const other = new RTCPeerConnection();
+        other.addTransceiver("audio");
+        await other.createOffer();
+        const outcome = await other.setLocalDescription({ type: "offer", sdp: "not SDP\r\n" }).then(
+            () => "accepted",
+            error => `rejected with ${error.name}`
+        );
+        println(`malformed description: ${outcome}`);
+        println(`signaling state after it: ${other.signalingState}`);
+        other.close();
+    } catch (error) {
+        println(`error: ${error}`);
+    }
+    done();
+});
+</script>
