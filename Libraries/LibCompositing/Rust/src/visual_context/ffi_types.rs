@@ -73,13 +73,3 @@ pub struct FfiCompositorAnimationPublishOutcome {
     pub parameters_changed: bool,
     pub timing_anchors_changed: bool,
 }
-
-/// What a tree reports about the animations it carries, for test introspection.
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct FfiVisualAnimationSummary {
-    pub count: usize,
-    pub local_time_at_anchor_ms_of_first: f64,
-    pub share_timing_anchor: bool,
-    pub targets_are_valid: bool,
-}

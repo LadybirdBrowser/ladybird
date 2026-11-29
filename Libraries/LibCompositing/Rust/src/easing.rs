@@ -5,7 +5,7 @@
  */
 
 //! Easing functions: the flat descriptor a host hands across FFI, an owned form that outlives the
-//! host's storage, and the evaluation both share.
+//! host's storage, and the evaluation of the owned form.
 
 use libipc_rust::wire::{Decode, Encode};
 
@@ -69,25 +69,17 @@ impl Default for Easing {
     }
 }
 
-/// # Safety
-///
-/// The descriptor's linear point range must be live when its kind is linear.
-unsafe fn linear_points(descriptor: &FfiEasingDescriptor) -> &[FfiLinearEasingPoint] {
-    if descriptor.linear_point_count == 0 {
-        return &[];
-    }
-    // SAFETY: The caller guarantees the point range is live for a linear descriptor.
-    unsafe { ak::slice_from_raw_parts(descriptor.linear_points, descriptor.linear_point_count) }
-}
-
 impl Easing {
     /// # Safety
     ///
     /// The descriptor's linear point range must be live when its kind is linear.
     pub unsafe fn from_descriptor(descriptor: &FfiEasingDescriptor) -> Self {
         match descriptor.kind {
+            FfiEasingKind::Linear if descriptor.linear_point_count == 0 => Self::Linear(Vec::new()),
             // SAFETY: The caller guarantees the point range is live for a linear descriptor.
-            FfiEasingKind::Linear => Self::Linear(unsafe { linear_points(descriptor) }.to_vec()),
+            FfiEasingKind::Linear => Self::Linear(
+                unsafe { ak::slice_from_raw_parts(descriptor.linear_points, descriptor.linear_point_count) }.to_vec(),
+            ),
             FfiEasingKind::CubicBezier => Self::CubicBezier {
                 x1: descriptor.x1,
                 y1: descriptor.y1,
@@ -184,30 +176,6 @@ impl Easing {
                 position,
             } => *interval_count > 0 && *position <= MAXIMUM_STEP_POSITION,
         }
-    }
-}
-
-pub fn evaluate_easing_descriptor(descriptor: &FfiEasingDescriptor, input_progress: f64, before_flag: bool) -> f64 {
-    match descriptor.kind {
-        FfiEasingKind::Linear => {
-            // SAFETY: A linear descriptor handed to the style host keeps its points live for the call.
-            let points = unsafe { linear_points(descriptor) };
-            assert!(!points.is_empty());
-            evaluate_linear_easing(points, input_progress, before_flag)
-        }
-        FfiEasingKind::CubicBezier => evaluate_cubic_bezier_easing(
-            descriptor.x1,
-            descriptor.y1,
-            descriptor.x2,
-            descriptor.y2,
-            input_progress,
-        ),
-        FfiEasingKind::Steps => evaluate_steps_easing(
-            descriptor.interval_count,
-            descriptor.step_position,
-            input_progress,
-            before_flag,
-        ),
     }
 }
 
@@ -449,62 +417,34 @@ mod tests {
     }
 
     #[test]
-    fn an_owned_easing_evaluates_like_its_descriptor() {
-        let points = [
-            FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.0,
-            },
-            FfiLinearEasingPoint {
-                input: 1.0,
-                output: 2.0,
-            },
-        ];
-        let descriptors = [
-            FfiEasingDescriptor {
-                kind: FfiEasingKind::Linear,
-                linear_points: points.as_ptr(),
-                linear_point_count: points.len(),
-                x1: 0.0,
-                y1: 0.0,
-                x2: 0.0,
-                y2: 0.0,
-                interval_count: 0,
-                step_position: 0,
-            },
-            FfiEasingDescriptor {
-                kind: FfiEasingKind::CubicBezier,
-                linear_points: std::ptr::null(),
-                linear_point_count: 0,
+    fn an_owned_easing_is_what_its_descriptor_describes() {
+        let easings = [
+            Easing::Linear(vec![
+                FfiLinearEasingPoint {
+                    input: 0.0,
+                    output: 0.0,
+                },
+                FfiLinearEasingPoint {
+                    input: 1.0,
+                    output: 2.0,
+                },
+            ]),
+            Easing::CubicBezier {
                 x1: 0.42,
                 y1: 0.0,
                 x2: 0.58,
                 y2: 1.0,
-                interval_count: 0,
-                step_position: 0,
             },
-            FfiEasingDescriptor {
-                kind: FfiEasingKind::Steps,
-                linear_points: std::ptr::null(),
-                linear_point_count: 0,
-                x1: 0.0,
-                y1: 0.0,
-                x2: 0.0,
-                y2: 0.0,
+            Easing::Steps {
                 interval_count: 4,
-                step_position: 1,
+                position: 1,
             },
         ];
-        for descriptor in &descriptors {
-            let easing = unsafe { Easing::from_descriptor(descriptor) };
+        for easing in &easings {
             assert!(easing.is_valid());
-            assert_eq!(easing.kind(), descriptor.kind);
-            for (progress, before_flag) in [(0.0, true), (0.25, false), (0.5, false), (1.0, false)] {
-                assert_eq!(
-                    easing.evaluate_at(progress, before_flag),
-                    evaluate_easing_descriptor(descriptor, progress, before_flag)
-                );
-            }
+            let descriptor = easing.descriptor();
+            assert_eq!(descriptor.kind, easing.kind());
+            assert_eq!(unsafe { Easing::from_descriptor(&descriptor) }, *easing);
         }
     }
 

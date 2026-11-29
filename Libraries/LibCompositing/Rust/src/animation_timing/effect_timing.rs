@@ -34,37 +34,6 @@ pub enum PlaybackDirection {
     AlternateReverse,
 }
 
-impl TryFrom<u8> for FillMode {
-    type Error = u8;
-
-    /// The fill mode at `index` in IDL order.
-    fn try_from(index: u8) -> Result<Self, u8> {
-        Ok(match index {
-            0 => Self::None,
-            1 => Self::Forwards,
-            2 => Self::Backwards,
-            3 => Self::Both,
-            4 => Self::Auto,
-            _ => return Err(index),
-        })
-    }
-}
-
-impl TryFrom<u8> for PlaybackDirection {
-    type Error = u8;
-
-    /// The playback direction at `index` in IDL order.
-    fn try_from(index: u8) -> Result<Self, u8> {
-        Ok(match index {
-            0 => Self::Normal,
-            1 => Self::Reverse,
-            2 => Self::Alternate,
-            3 => Self::AlternateReverse,
-            _ => return Err(index),
-        })
-    }
-}
-
 /// https://www.w3.org/TR/web-animations-1/#animation-direction
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

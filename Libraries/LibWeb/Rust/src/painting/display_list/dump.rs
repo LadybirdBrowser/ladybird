@@ -186,10 +186,10 @@ pub unsafe extern "C" fn render_state_dump_compositor_animations(
                 (kind, element)
             })
             .collect::<Vec<_>>();
-        let summary = tree.visual_animation_summary();
         (
             lines,
-            u8::from(summary.share_timing_anchor) | (u8::from(summary.targets_are_valid) << 1),
+            u8::from(tree.visual_animations_share_timing_anchor())
+                | (u8::from(tree.visual_animations_target_valid_nodes()) << 1),
         )
     });
     for (kind, element) in lines {
