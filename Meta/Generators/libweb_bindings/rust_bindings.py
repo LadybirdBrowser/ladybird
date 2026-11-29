@@ -2924,6 +2924,27 @@ def write_rust_members_of_cpp_interface_with_handles(
     }}
 """
         )
+    if members.stringifier is not None:
+        write_rust_stringifier(out, members.stringifier.function, members.stringifier.method)
+        out.write(
+            f"""
+    /// Defines {interface.name}.toString(), the stringifier, on the interface prototype object.
+    ///
+    /// # Safety
+    ///
+    /// The pointers must be the VM, a realm and the interface prototype object of the realm.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(
+        vm: *mut c_void,
+        realm: *mut c_void,
+        prototype: *mut c_void,
+    ) {{
+        // SAFETY: The caller passes live pointers.
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        define_operation(vm, realm, prototype, "toString", raw_native!({members.stringifier.function}), 0);
+    }}
+"""
+        )
     out.write("}\n")
 
 
