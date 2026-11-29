@@ -46,7 +46,6 @@ public:
     }
 
     WebIDL::ExceptionOr<GC::Ref<Text>> split_text(size_t offset);
-    Utf16String whole_text();
 
     bool is_password_input() const { return m_text_core.is_password_input; }
     void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { m_text_core.is_password_input = b; }

@@ -1952,24 +1952,6 @@ WebIDL::ExceptionOr<void> Node::replace_with_html(Utf16String const& html, Bindi
     return HTML::filter_and_replace_with_html(*parent, *this, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
 }
 
-// https://dom.spec.whatwg.org/#dom-node-issamenode
-bool Node::is_same_node(GC::Ptr<Node const> other_node) const
-{
-    // The isSameNode(otherNode) method steps are to return true if otherNode is this; otherwise false.
-    return GC::Ref { *this } == other_node;
-}
-
-// https://dom.spec.whatwg.org/#dom-node-isequalnode
-bool Node::is_equal_node(GC::Ptr<Node const> other_node) const
-{
-    // The isEqualNode(otherNode) method steps are to return true if otherNode is non-null and this equals otherNode; otherwise false.
-    if (!other_node)
-        return false;
-
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return RustFFI::rust_dom_is_equal_node(this, other_node.ptr());
-}
-
 Vector<Utf16FlyString> Node::get_in_scope_prefixes() const
 {
     // https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
@@ -2144,11 +2126,6 @@ GC::Ref<Node> Node::get_root_node(RootNodeComposed composed)
 {
     // NB: libweb_rust runs the method steps, see Rust/src/dom/node_interface.rs.
     return const_cast<Node&>(*RustFFI::rust_dom_get_root_node(this, composed == RootNodeComposed::Yes));
-}
-
-GC::Ref<Node> Node::get_root_node(Bindings::GetRootNodeOptions const& options)
-{
-    return get_root_node(options.composed ? RootNodeComposed::Yes : RootNodeComposed::No);
 }
 
 Utf16String Node::debug_description() const

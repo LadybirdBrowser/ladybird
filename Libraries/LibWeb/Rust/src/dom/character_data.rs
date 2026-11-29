@@ -492,18 +492,8 @@ pub unsafe extern "C" fn rust_dom_normalize(node: &NodeCell, nodes: &RootedNodeL
     normalize(&mut main_thread, node, &mut nodes);
 }
 
-/// The raw word of a reference to the string of the Text node's wholeText, which passes to the caller.
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
-///
-/// # Safety
-///
-/// The node must be a live Text node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_whole_text(node: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+pub(super) fn whole_text(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
     // The wholeText getter steps are to return the concatenation of the data of the contiguous Text nodes of this, in
     // tree order.
     // https://dom.spec.whatwg.org/#contiguous-text-nodes
@@ -519,5 +509,5 @@ pub unsafe extern "C" fn rust_dom_whole_text(node: &NodeCell) -> usize {
         current = node.next_sibling().filter(|node| is_text(*node));
         Some(node)
     });
-    concatenated_data(&main_thread, nodes).into_raw()
+    concatenated_data(main_thread, nodes)
 }

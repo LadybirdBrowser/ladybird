@@ -4,7 +4,7 @@ interface Text : CharacterData {
     constructor(optional DOMString data = "");
 
     [NewObject] Text splitText(unsigned long offset);
-    readonly attribute DOMString wholeText;
+    [ImplementedIn=Rust] readonly attribute DOMString wholeText;
 };
 
 Text includes Slottable;

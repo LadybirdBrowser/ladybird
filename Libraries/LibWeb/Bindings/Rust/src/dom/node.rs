@@ -33,6 +33,27 @@ fn node_of(cell: &NodeCell) -> DomNode {
     unsafe { DomNode::from_cell(cell) }
 }
 
+/// https://dom.spec.whatwg.org/#dom-node-ownerdocument
+#[inline(always)]
+pub(crate) fn owner_document(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::owner_document(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-getrootnode
+#[inline(always)]
+pub(crate) fn get_root_node(this: &DomNode, _: &mut CallContext, options: GetRootNodeOptions) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(node_of(unsafe {
+        dom_bindings::get_root_node(this.cell(), options.composed)
+    }))
+}
+
+/// https://dom.spec.whatwg.org/#dictdef-getrootnodeoptions
+pub(crate) struct GetRootNodeOptions {
+    pub(crate) composed: bool,
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-parentnode
 #[inline(always)]
 pub(crate) fn parent_node(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
@@ -67,4 +88,81 @@ pub(crate) fn next_sibling(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
 fn tree_link(this: &DomNode, link: TreeLink) -> Option<DomNode> {
     // SAFETY: The node is live, and the bindings run on the main thread.
     unsafe { dom_bindings::tree_link(this.cell(), link) }.map(node_of)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-parentelement
+#[inline(always)]
+pub(crate) fn parent_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::parent_element(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-haschildnodes
+#[inline(always)]
+pub(crate) fn has_child_nodes(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::has_child_nodes(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-isequalnode
+#[inline(always)]
+pub(crate) fn is_equal_node(this: &DomNode, _: &mut CallContext, other_node: Option<DomNode>) -> WebIdlResult<bool> {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::is_equal_node(this.cell(), other_node.as_ref().map(DomNode::cell)) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-issamenode
+#[inline(always)]
+pub(crate) fn is_same_node(this: &DomNode, _: &mut CallContext, other_node: Option<DomNode>) -> WebIdlResult<bool> {
+    // The isSameNode(otherNode) method steps are to return true if otherNode is this; otherwise false.
+    Ok(other_node == Some(*this))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
+#[inline(always)]
+pub(crate) fn compare_document_position(this: &DomNode, _: &mut CallContext, other: DomNode) -> WebIdlResult<u16> {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::compare_document_position(this.cell(), other.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-contains
+#[inline(always)]
+pub(crate) fn contains(this: &DomNode, _: &mut CallContext, other: Option<DomNode>) -> WebIdlResult<bool> {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::contains(this.cell(), other.as_ref().map(DomNode::cell)) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
+#[inline(always)]
+pub(crate) fn first_element_child(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::first_element_child(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-lastelementchild
+#[inline(always)]
+pub(crate) fn last_element_child(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::last_element_child(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
+#[inline(always)]
+pub(crate) fn child_element_count(this: &DomNode, _: &mut CallContext) -> WebIdlResult<u32> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::child_element_count(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
+#[inline(always)]
+pub(crate) fn previous_element_sibling(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::previous_element_sibling(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
+#[inline(always)]
+pub(crate) fn next_element_sibling(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::next_element_sibling(this.cell()) }.map(node_of))
 }

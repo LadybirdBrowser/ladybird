@@ -39,8 +39,6 @@ public:
 
     Element* owner_element();
     Element const* owner_element() const;
-    // Always returns true: https://dom.spec.whatwg.org/#dom-attr-specified
-    constexpr bool specified() const { return true; }
 
 private:
     friend struct RustNodeObjectHooks;

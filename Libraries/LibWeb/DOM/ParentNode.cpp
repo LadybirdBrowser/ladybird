@@ -79,11 +79,6 @@ GC::Ptr<Element> ParentNode::first_element_child()
     return first_child_of_type<Element>();
 }
 
-GC::Ptr<Element> ParentNode::last_element_child()
-{
-    return last_child_of_type<Element>();
-}
-
 // https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
 u32 ParentNode::child_element_count() const
 {
