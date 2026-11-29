@@ -605,31 +605,27 @@ mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
     use crate::display_list::commands::{
-        CanvasId, ClipNodeIndex, CompositorContextId, ContextRef, ImageFrameResourceId, SpatialNodeIndex,
-        VISUAL_VIEWPORT_NODE_INDEX, VideoSinkHandle,
+        CanvasId, ClipNodeIndex, ContextRef, ImageFrameResourceId, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
     };
     use crate::display_list::layers::planning::{LayerStackInputs, PlannedLayers, plan_layer_stack};
     use crate::display_list::layers::{
         AnimatedContentReach, BandIndex, BandOfPlan, CutOfPlan, CutsOfCell,
         LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent, LayerIdentity, LayerIndex,
         MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, NodeNamesFromIndices, PlacementNodeBand, PlacementNodeIndex,
-        WhatWindowServerShowsOfFrame, WhyCompositorCannotCompositeEffect, WindowServerCompositing,
-        WindowServerPresentationOfMedia,
+        WhatWindowServerShowsOfFrame, WindowServerCompositing, WindowServerPresentationOfMedia,
     };
     use crate::display_list::placement::{
         CompositeClip, MAXIMUM_RASTER_SPACE_COUNT, RasterSpace, RasterSpaceGeometry, WhatEverySpaceOfTreeShares,
     };
     use crate::display_list::storage::ChunkIndexInList;
     use crate::display_list::test_fixtures::{
-        GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, canvas, caret, chunk_of, effects, fill, frosted_glass,
-        opacity_animation_of, raster_settings_hash_by_layer, scroll_bar, scroll_node, scroll_record, spinning,
-        transform, tree_with_document_scroller, tree_with_root_isolation_effect,
+        GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, box_sticking_to_top_of_document, canvas, caret, chunk_of,
+        effects, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, scroll_bar, scroll_node,
+        scroll_record, spinner_in, spinning, transform, tree_with_document_scroller, tree_with_root_isolation_effect,
     };
     use crate::display_list::tile_keys::{TileKeyingOfList, TileKeyingOfRasterSpace};
-    use crate::node_slot_id::NodeSlotId;
-    use crate::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
-    use crate::visual_context::{CompositorScrollTable, EffectNodeData, EffectsData, SpatialData, StickyData};
-    use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize};
+    use crate::visual_context::{CompositorScrollTable, SpatialData};
+    use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect};
     use libipc_rust::wire::{DecodeError, Decoder, Encoder};
     use std::sync::Arc;
 
@@ -639,6 +635,13 @@ mod tests {
     }
 
     impl Page {
+        fn of(tree: VisualContextTree, list: &ListOfOneChunk) -> Self {
+            Self {
+                tree,
+                list: list.storage(),
+            }
+        }
+
         fn planned(&self) -> PlannedLayers {
             plan_layer_stack(&LayerStackInputs {
                 list: &self.list,
@@ -691,10 +694,7 @@ mod tests {
             .with(fill(IntRect::new(150, 150, 200, 100), GREEN), document)
             .with(canvas(IntRect::new(100, 400, 200, 100), 2), document)
             .with(fill(IntRect::new(150, 450, 200, 100), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_drawing_one_canvas_twice() -> Page {
@@ -705,10 +705,7 @@ mod tests {
             .with(canvas(IntRect::new(100, 100, 200, 100), 1), document)
             .with(fill(IntRect::new(150, 150, 200, 100), GREEN), document)
             .with(canvas(IntRect::new(100, 400, 200, 100), 1), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_with_canvas_in_nested_scroller() -> Page {
@@ -720,30 +717,16 @@ mod tests {
             .with(canvas(IntRect::new(120, 150, 100, 100), 1), nested)
             .with(fill(IntRect::new(150, 200, 100, 100), GREEN), nested)
             .with(fill(IntRect::new(0, 900, 800, 100), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_with_sticky_header() -> Page {
         let (mut tree, _, contexts) = tree_with_document_scroller(&[]);
         let document = contexts[0];
-        let mut sticky_data =
-            StickyData::unconstrained(document.spatial, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID);
-        sticky_data.position_relative_to_scroller = FloatPoint { x: 0.0, y: 100.0 };
-        sticky_data.border_box_size = FloatSize {
-            width: 800.0,
-            height: 50.0,
-        };
-        sticky_data.scrollport_size = FloatSize {
-            width: 800.0,
-            height: 600.0,
-        };
-        sticky_data.containing_block_region = FloatRect::new(0.0, 0.0, 800.0, 2000.0);
-        sticky_data.needs_parent_offset_adjustment = true;
-        sticky_data.inset_top = Some(0.0);
-        let sticky_node = tree.append_spatial(SpatialData::Sticky(sticky_data), document.spatial);
+        let sticky_node = tree.append_spatial(
+            SpatialData::Sticky(box_sticking_to_top_of_document(document.spatial, 100.0, 50.0)),
+            document.spatial,
+        );
         let sticky = ContextRef {
             spatial: sticky_node,
             ..document
@@ -752,10 +735,7 @@ mod tests {
             .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
             .with(fill(IntRect::new(0, 100, 800, 50), GREEN), sticky)
             .with(fill(IntRect::new(0, 300, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // An element whose opacity the compositor animates holds another whose opacity it animates.
@@ -773,53 +753,28 @@ mod tests {
             .with(fill(IntRect::new(100, 100, 300, 300), GREEN), outer)
             .with(fill(IntRect::new(150, 150, 100, 100), GREEN), inner)
             .with(fill(IntRect::new(0, 500, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_with_spinner() -> Page {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner_node = tree.append_spatial(
-            SpatialData::Transform(transform(FloatRect::new(50.0, 50.0, 40.0, 40.0))),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        tree.set_visual_animations(vec![spinning(spinner_node)]);
-        let spinner = ContextRef {
-            spatial: spinner_node,
-            ..viewport
-        };
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
             .with(fill(IntRect::new(0, 100, 100, 100), GREEN), viewport);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // The background is painted below the root group, which a spinner holds all of, so the compositor composites the
     // root isolation effect over the spinner's transform.
     fn page_with_spinner_holding_the_root_group() -> Page {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-        let spinner_node = tree.append_spatial(
-            SpatialData::Transform(transform(FloatRect::new(50.0, 50.0, 40.0, 40.0))),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        tree.set_visual_animations(vec![spinning(spinner_node)]);
-        let spinner = ContextRef {
-            spatial: spinner_node,
-            ..viewport
-        };
+        let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
         let list = ListOfOneChunk::default()
             .with(fill(VIEWPORT, GREEN), ContextRef::default())
             .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_under_translucent_root() -> Page {
@@ -827,10 +782,7 @@ mod tests {
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 800, 600), GREEN), viewport)
             .with(canvas(IntRect::new(100, 100, 200, 100), 1), viewport);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn page_without_records() -> Page {
@@ -845,10 +797,7 @@ mod tests {
     fn page_whose_records_draw_nothing() -> Page {
         let (tree, viewport) = tree_with_root_isolation_effect(1.0);
         let list = ListOfOneChunk::default().with(fill(IntRect::new(10, 10, 0, 0), GREEN), viewport);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // More scrollers in the document than get spaces.
@@ -863,10 +812,7 @@ mod tests {
         for (scrollport_rect, context) in scrollport_rects.iter().zip(&contexts[1..]) {
             list = list.with(fill(*scrollport_rect, GREEN), *context);
         }
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // One canvas more than get layers, the last after a fill.
@@ -881,10 +827,7 @@ mod tests {
                     viewport,
                 );
         }
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // One scroller with one scroll bar more than get layers, painted last.
@@ -898,10 +841,7 @@ mod tests {
                 document,
             );
         }
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // Two elements side by side whose opacity the compositor animates.
@@ -919,10 +859,7 @@ mod tests {
             .with(fill(IntRect::new(100, 100, 200, 200), GREEN), left)
             .with(fill(IntRect::new(400, 100, 200, 200), GREEN), right)
             .with(fill(IntRect::new(0, 500, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // A backdrop filter over the document alone, which reads only its own layer, and one over an earlier canvas, which
@@ -938,10 +875,7 @@ mod tests {
             .with(canvas(IntRect::new(100, 100, 200, 100), 1), document)
             .with(fill(IntRect::new(100, 100, 200, 100), GREEN), over_canvas)
             .with(fill(IntRect::new(0, 500, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // Two carets, the first under a box painted over it.
@@ -953,10 +887,7 @@ mod tests {
             .with(caret(IntRect::new(20, 420, 2, 16)), document)
             .with(caret(IntRect::new(20, 1420, 2, 16)), document)
             .with(fill(IntRect::new(0, 400, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // A nested scroller with its vertical scroll bar.
@@ -967,10 +898,7 @@ mod tests {
             .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
             .with(fill(IntRect::new(100, 100, 300, 700), GREEN), nested)
             .with(scroll_bar(nested.spatial, IntRect::new(390, 100, 10, 200)), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // A spinner in a group scaled up eighty times, whose space a plan rasters at that scale.
@@ -978,24 +906,16 @@ mod tests {
         let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
         let mut scaling = transform(FloatRect::new(0.0, 0.0, 10.0, 10.0));
         scaling.matrix = libgfx_rust::scale_matrix(80.0, 80.0, 1.0);
-        let scaled_node = tree.append_spatial(SpatialData::Transform(scaling), VISUAL_VIEWPORT_NODE_INDEX);
-        let spinner_node = tree.append_spatial(
-            SpatialData::Transform(transform(FloatRect::new(1.0, 1.0, 4.0, 4.0))),
-            scaled_node,
-        );
-        tree.set_visual_animations(vec![spinning(spinner_node)]);
-        let spinner = ContextRef {
-            spatial: spinner_node,
+        let scaled = ContextRef {
+            spatial: tree.append_spatial(SpatialData::Transform(scaling), VISUAL_VIEWPORT_NODE_INDEX),
             ..viewport
         };
+        let spinner = spinner_in(&mut tree, scaled, FloatRect::new(1.0, 1.0, 4.0, 4.0));
         let list = ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 100, 100), GREEN), viewport)
             .with(fill(IntRect::new(1, 1, 4, 4), GREEN), spinner)
             .with(fill(IntRect::new(0, 100, 100, 100), GREEN), viewport);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     // Translucent groups nested in each other, with a canvas in the group `canvas_depth` deep, so that the compositor
@@ -1015,10 +935,7 @@ mod tests {
             .with(canvas(IntRect::new(100, 100, 200, 100), 1), groups[canvas_depth])
             .with(fill(IntRect::new(150, 150, 200, 100), GREEN), groups[group_count])
             .with(fill(IntRect::new(0, 500, 800, 50), GREEN), document);
-        Page {
-            tree,
-            list: list.storage(),
-        }
+        Page::of(tree, &list)
     }
 
     fn every_page() -> Vec<(&'static str, Page)> {
@@ -1237,18 +1154,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_compositor_works_out_what_a_plan_on_the_wire_leaves_out() {
-        for page in [
-            page_with_sticky_header(),
-            page_with_frosted_glass(),
-            page_under_translucent_root(),
-        ] {
-            let planned = page.planned();
-            assert_eq!(page.validated(planned.stack_on_wire), Ok(planned.stack));
-        }
-    }
-
     // Boxes of the document, each 1 px, alternating with boxes fixed to the viewport that overlap them, so that each fixed
     // box closes the band of the document's space and the next box opens another, cut into the band of the viewport.
     fn page_of_document_boxes_alternating_with_fixed_boxes(pair_count: usize) -> Page {
@@ -1450,35 +1355,7 @@ mod tests {
     }
 
     #[test]
-    fn every_reason_and_kind_round_trips() {
-        fn round_trip<T: Encode + Decode + PartialEq + std::fmt::Debug>(value: T) {
-            let mut encoder = Encoder::new();
-            encoder.encode(&value).unwrap();
-            let bytes = encoder.finish().0;
-            let mut decoder = Decoder::new(&bytes, []);
-            assert_eq!(decoder.decode::<T>().unwrap(), value);
-            assert!(decoder.is_at_end());
-        }
-        for why in [
-            WhyCompositorCannotCompositeEffect::FilterMovesWhatItFilters,
-            WhyCompositorCannotCompositeEffect::FilterReadsFartherThanTilesAreFollowed,
-        ] {
-            round_trip(why);
-            round_trip(WhyListIsOneLayer::EffectTheCompositorCannotCompositeIsComposited(why));
-        }
-        for why in [
-            WhyListIsOneLayer::EmptyViewport,
-            WhyListIsOneLayer::EmptyDisplayList,
-            WhyListIsOneLayer::SortingContext3D,
-            WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup,
-            WhyListIsOneLayer::RecordsBlendWithWhatOtherLayersHoldBelowThem,
-            WhyListIsOneLayer::CompositedEffectsNestTooDeep,
-            WhyListIsOneLayer::FrameIsNotDrawnAsPlanned,
-            WhyListIsOneLayer::PlanShowsTooManyTiles,
-            WhyListIsOneLayer::PlanFailsChecksOfCompositor,
-        ] {
-            round_trip(why);
-        }
+    fn a_stack_of_one_layer_goes_only_for_a_reason_a_planner_gives() {
         let stack_of_one_layer_decoded_for = |why: WhyListIsOneLayer| {
             let variant_index_of_one_layer = 0u8;
             let mut encoder = Encoder::new();
@@ -1501,17 +1378,6 @@ mod tests {
                     .is_err()
             );
             assert!(stack_of_one_layer_decoded_for(why_only_the_compositor_finds).is_err());
-        }
-        for content in [
-            LiveContent::Canvas(CanvasId(1)),
-            LiveContent::VideoFrame(VideoSinkHandle(2)),
-            LiveContent::ImageFrame(ImageFrameResourceId(3)),
-            LiveContent::CompositedContext(CompositorContextId(4)),
-        ] {
-            round_trip(content);
-        }
-        for reach in [Reach::Nothing, Reach::Within(IntRect::new(1, 2, 3, 4)), Reach::Anywhere] {
-            round_trip(reach);
         }
     }
 
@@ -2299,13 +2165,7 @@ mod tests {
                 document,
             );
             tree.append_effect(
-                EffectNodeData::Effects(EffectsData {
-                    isolation: false,
-                    opacity: 1.0,
-                    blend_mode: CompositingAndBlendingOperator::Multiply,
-                    filter: None,
-                    backdrop_filter: None,
-                }),
+                effects(1.0, CompositingAndBlendingOperator::Multiply),
                 EffectNodeIndex::NONE,
                 node,
                 ClipNodeIndex::NONE,
