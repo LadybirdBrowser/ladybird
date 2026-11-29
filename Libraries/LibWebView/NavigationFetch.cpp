@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/MimeData.h>
@@ -32,6 +33,7 @@
 #include <LibThreading/ThreadPool.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
+#include <LibWebCommon/Loader/FileResponseHeaders.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HSTSStore.h>
@@ -245,21 +247,27 @@ void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadReq
     // NB: The UI process reads the file off its main thread, and answers on the loop the fetch runs on.
     auto path = request.url()->file_path();
     Threading::ThreadPool::the().submit([path = move(path), event_loop = Core::EventLoop::current_weak(), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
-        auto read_local_file = [&] -> ErrorOr<ByteBuffer> {
-            auto file = TRY(Core::File::adopt_fd(TRY(open_local_file_for_renderer(path)).take_fd(), Core::File::OpenMode::Read));
-            return TRY(file->read_until_eof());
+        struct LocalFile {
+            ByteBuffer contents;
+            time_t modified_time { 0 };
         };
-        auto data = read_local_file();
-        event_loop->deferred_invoke([path = move(path), data = move(data), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
-            if (data.is_error()) {
-                auto error = ByteString::formatted("{}", data.error());
+        auto read_local_file = [&] -> ErrorOr<LocalFile> {
+            auto file = TRY(Core::File::adopt_fd(TRY(open_local_file_for_renderer(path)).take_fd(), Core::File::OpenMode::Read));
+            if (TRY(Core::Directory::is_valid_directory(file->fd())))
+                return Error::from_errno(EISDIR);
+            auto stat = TRY(file->stat());
+            return LocalFile { TRY(file->read_until_eof()), stat.st_mtime };
+        };
+        auto local_file = read_local_file();
+        event_loop->deferred_invoke([path = move(path), local_file = move(local_file), on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)] mutable {
+            if (local_file.is_error()) {
+                auto error = ByteString::formatted("{}", local_file.error());
                 on_complete(false, {}, error, {});
                 return;
             }
-            auto headers = HTTP::HeaderList::create();
-            headers->append({ "Content-Type"sv, Core::guess_mime_type_based_on_filename(path) });
+            auto headers = Web::response_headers_for_file(path, local_file.value().contents.size(), local_file.value().modified_time);
             on_headers_received(nullptr, *headers, {}, {}, Requests::CacheState::NotCached);
-            on_data_received(nullptr, Requests::ResponseData::from_bytes(data.value()));
+            on_data_received(nullptr, Requests::ResponseData::from_bytes(local_file.value().contents));
             on_complete(true, {}, {}, {});
         });
     });

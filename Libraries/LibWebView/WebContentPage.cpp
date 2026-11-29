@@ -3285,7 +3285,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navi
     return source;
 }
 
-RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, NavigationParamsCreation::CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
 {
     auto const& fetch_client = request.source_snapshot_params.fetch_client;
     auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
@@ -3294,7 +3294,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto content_blocking = Application::the().content_blocking_enabled() ? NavigationNetworkLoader::ContentBlocking::Enabled : NavigationNetworkLoader::ContentBlocking::Disabled;
     auto* performance_view = view_if_exists();
     auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-    auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
+    auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, may_read_local_file);
     if (Application::web_content_options().proxy_autoconfig_url.has_value())
         network_loader->set_uses_proxy_autoconfig();
     if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
@@ -3343,13 +3343,14 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         Application::the().allocate_ui_process_cross_process_id());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
-    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request), NavigationLoader::MayReadLocalFile::Yes) };
+    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request)) };
     auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
     // The source of a navigation another page requested is in the process of that page.
     auto& source_process = ongoing_navigation->source_page ? ongoing_navigation->source_page->client() : client();
     auto const& fetch_client = creating.loader->request().source_snapshot_params.fetch_client;
     auto source = fetch_client.has_value() ? find_source_of_navigation(source_process, fetch_client->id) : Optional<SourceOfNavigation> {};
-    creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source, AllowPOST::Yes,
+    // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
+    creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source, AllowPOST::Yes, MayReadLocalFile::Yes,
         [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
             page->did_create_navigation_params(navigable_id, navigation_id, move(result));
         });

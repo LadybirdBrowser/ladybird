@@ -470,43 +470,6 @@ TEST_CASE(download_of_response_body_with_no_client_recorded_is_refused)
     expect_refused(population_without_adopter);
 }
 
-// The UI process reads the file of a navigation to a file: URL for the process creating the document, if the navigation
-// may read local files, and the navigation gets an error document otherwise.
-TEST_CASE(ui_process_reads_the_local_file_of_a_navigation)
-{
-    TestFixture fixture;
-    auto view = fixture.create_view();
-
-    auto path = LexicalPath::join(fixture.directory(), "local.html"sv).string();
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
-    MUST(file->write_until_depleted("<p>The local file.</p>"sv.bytes()));
-    file->close();
-    auto local_file_url = URL::create_with_file_scheme(path).release_value();
-
-    auto acquire = [&](WebView::NavigationLoader::MayReadLocalFile may_read_local_file) {
-        auto loader = WebView::NavigationLoader::create(population_request_for(*view, local_file_url, Utf16String::from_utf8(generate_random_uuid())), may_read_local_file);
-        auto result = result_with_response_body_of(0, 0);
-        auto& navigation_params = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-        navigation_params.response.url_list = { local_file_url };
-        navigation_params.response.body = Empty {};
-        loader->did_finish_navigation_params_creation(move(result));
-
-        Optional<bool> acquired;
-        loader->acquire_response_body_fetched_through(nullptr, [&](bool succeeded) { acquired = succeeded; });
-        Core::EventLoop::current().spin_until([&] { return acquired.has_value(); });
-        EXPECT(*acquired);
-        return loader->take_result().navigation_params;
-    };
-
-    auto navigation_params = acquire(WebView::NavigationLoader::MayReadLocalFile::Yes);
-    VERIFY(navigation_params.has<Web::HTML::NavigationParamsDescriptor>());
-    auto const& response = navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
-    EXPECT_EQ(StringView { response.body.get<ByteBuffer>() }, "<p>The local file.</p>"sv);
-    EXPECT_EQ(HTTP::HeaderList::create(response.headers)->get("Content-Type"sv).value_or({}), "text/html"sv);
-
-    EXPECT(acquire(WebView::NavigationLoader::MayReadLocalFile::No).has<Web::HTML::NavigationParamsNullOrError>());
-}
-
 // The URLs a navigation's params name for its response name its document and the process that hosts it. The UI process
 // acquires the response body only if they are the URL that RequestServer fetched, apart from the fragment.
 TEST_CASE(reported_response_url_is_the_url_requestserver_fetched)

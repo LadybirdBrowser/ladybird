@@ -38,6 +38,7 @@ namespace {
 
 using Web::Fetch::Infrastructure::Request;
 using Web::Fetch::Infrastructure::Response;
+using WebView::MayReadLocalFile;
 using WebView::NavigationFetch;
 using WebView::NavigationNetworkLoader;
 using WebView::NavigationRequestSites;
@@ -186,7 +187,7 @@ struct Clients {
     Vector<Optional<NavigationRequestSites>> sites;
     Vector<NonnullOwnPtr<StandInRequestServer>> request_servers;
 
-    NonnullRefPtr<NavigationNetworkLoader> loader(NavigationNetworkLoader::ContentBlocking content_blocking = NavigationNetworkLoader::ContentBlocking::Disabled, NavigationNetworkLoader::MayReadLocalFile may_read_local_file = NavigationNetworkLoader::MayReadLocalFile::No)
+    NonnullRefPtr<NavigationNetworkLoader> loader(NavigationNetworkLoader::ContentBlocking content_blocking = NavigationNetworkLoader::ContentBlocking::Disabled, MayReadLocalFile may_read_local_file = MayReadLocalFile::No)
     {
         auto provider = [this](Optional<NavigationRequestSites> const& requested_sites) -> ErrorOr<NonnullRefPtr<WebView::NavigationRequestServerClient>> {
             sites.append(requested_sites);
@@ -554,7 +555,7 @@ TEST_CASE(a_request_under_a_site_without_content_blocking_is_not_filtered)
     EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://blocked.test"sv) }));
 }
 
-TEST_CASE(a_local_file_is_read_only_when_the_navigation_may_read_it)
+TEST_CASE(a_navigation_to_a_local_file_reads_it_only_when_it_may)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchFile"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
@@ -565,21 +566,31 @@ TEST_CASE(a_local_file_is_read_only_when_the_navigation_may_read_it)
     TRY_OR_FAIL(file->write_until_depleted("<p>local</p>"sv.bytes()));
     file->close();
     auto url = ByteString::formatted("file://{}", path);
+    auto directory_url = ByteString::formatted("file://{}", directory.path().string());
 
-    auto fetch_with = [&](NavigationNetworkLoader::MayReadLocalFile may_read_local_file) {
+    auto create_with = [&](StringView url, MayReadLocalFile may_read_local_file) {
+        WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+        (void)give_active_document(traversable, URL::Origin::create_opaque());
+
         Clients clients;
-        auto outcome = make_ref_counted<Outcome>();
-        auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request(url), clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), recording(outcome));
-        spin_until([&] { return outcome->responses.size() == 1; });
+        Vector<Web::HTML::NavigationPopulationResult> results;
+        auto request = population_request(traversable, url);
+        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), [&results](auto result) { results.append(move(result)); });
+        spin_until([&] { return results.size() == 1; });
         EXPECT(clients.sites.is_empty());
-        return outcome->responses[0];
+        return move(results[0].navigation_params);
     };
 
-    auto allowed = fetch_with(NavigationNetworkLoader::MayReadLocalFile::Yes);
-    EXPECT(!allowed->is_network_error());
-    EXPECT_EQ(allowed->header_list()->get("Content-Type"sv), Optional<ByteString> { "text/html"sv });
+    auto allowed = create_with(url, MayReadLocalFile::Yes);
+    auto const* params = allowed.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(params);
+    EXPECT_EQ(StringView { params->response.body.get<ByteBuffer>().bytes() }, "<p>local</p>"sv);
+    auto headers = HTTP::HeaderList::create(params->response.headers);
+    EXPECT_EQ(headers->get("Content-Type"sv), Optional<ByteString> { "text/html"sv });
+    EXPECT(headers->get("Last-Modified"sv).has_value());
 
-    EXPECT(fetch_with(NavigationNetworkLoader::MayReadLocalFile::No)->is_network_error());
+    EXPECT(create_with(url, MayReadLocalFile::No).has<Web::HTML::NavigationParamsNullOrError>());
+    EXPECT(create_with(directory_url, MayReadLocalFile::Yes).has<Web::HTML::NavigationParamsNullOrError>());
 }
 
 TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)

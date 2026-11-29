@@ -94,6 +94,7 @@ class WebContentPage;
 
 enum class AllowPOST : u8;
 enum class IsPrivate : u8;
+enum class MayReadLocalFile : u8;
 enum class UpdateCheckTrigger : u8;
 
 }

@@ -5,21 +5,16 @@
  */
 
 #include <AK/AnyOf.h>
-#include <LibCore/Directory.h>
-#include <LibCore/EventLoop.h>
-#include <LibCore/File.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestControlClient.h>
-#include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
-#include <LibWebCommon/Loader/FileResponseHeaders.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -31,7 +26,6 @@
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
-#include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WorkerAgentManager.h>
@@ -235,13 +229,6 @@ void NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRe
     m_completion_steps = move(completion_steps);
 
     auto const* body_handle = response_body_handle(*m_result);
-    if (auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>(); navigation_params && !body_handle) {
-        auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
-        if (response_url.scheme() == "file"sv) {
-            read_local_file_for_response();
-            return;
-        }
-    }
     if (!body_handle) {
         did_acquire(true);
         return;
@@ -274,50 +261,6 @@ void NavigationLoader::adopt_response_body(Web::HTML::NavigationResponseBodyHand
     request->set_body_delivery_paused(true);
     set_response_body_callbacks(*request);
     m_response_body_request = request;
-}
-
-// NB: The UI process reads the file off its main thread.
-void NavigationLoader::read_local_file_for_response()
-{
-    if (m_may_read_local_file == MayReadLocalFile::No || m_requested_url.scheme() != "file"sv) {
-        did_read_local_file_for_response(Error::from_errno(EACCES));
-        return;
-    }
-
-    Threading::ThreadPool::the().submit([weak_this = make_weak_ptr(), path = m_requested_url.file_path(), event_loop = Core::EventLoop::current_weak()] mutable {
-        auto read_local_file = [&] -> ErrorOr<LocalFile> {
-            auto file = TRY(Core::File::adopt_fd(TRY(open_local_file_for_renderer(path)).take_fd(), Core::File::OpenMode::Read));
-            if (TRY(Core::Directory::is_valid_directory(file->fd())))
-                return Error::from_errno(EISDIR);
-            auto stat = TRY(file->stat());
-            return LocalFile { TRY(file->read_until_eof()), stat.st_mtime };
-        };
-        auto local_file = read_local_file();
-
-        event_loop->deferred_invoke([weak_this = move(weak_this), local_file = move(local_file)] mutable {
-            if (auto* loader = weak_this.ptr())
-                loader->did_read_local_file_for_response(move(local_file));
-        });
-    });
-}
-
-void NavigationLoader::did_read_local_file_for_response(ErrorOr<LocalFile> local_file)
-{
-    if (!m_completion_steps)
-        return;
-
-    // NB: A file the UI process cannot read creates an error document, as a network error does.
-    if (local_file.is_error()) {
-        m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { Utf16String::formatted("{}", local_file.error()) };
-        did_acquire(true);
-        return;
-    }
-
-    auto& response = m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
-    auto header_list = Web::response_headers_for_file(m_requested_url.file_path(), local_file.value().contents.size(), local_file.value().modified_time);
-    response.headers = header_list->headers();
-    response.body = move(local_file.value().contents);
-    did_acquire(true);
 }
 
 // NB: The process that fetched a navigation's response reports the URLs it reached: the history entry's URL, and the
