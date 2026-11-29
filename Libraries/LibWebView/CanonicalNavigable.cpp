@@ -1825,8 +1825,11 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
     VERIFY(index.has_value());
     auto ended_navigation = m_navigations.take(*index);
 
-    // The page checking if unloading is canceled holds the navigation until it is told to continue it.
-    if (auto worker = navigation.worker(); worker && worker->is_open() && navigation.state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>())
+    // The page that started the navigation holds it until it is told to continue it, or that it creates no document.
+    auto waits_for_navigation_params = navigation.state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>()
+        || navigation.state.has<CanonicalNavigation::CreatingNavigationParams>()
+        || navigation.state.has<CanonicalNavigation::AcquiringResponseBody>();
+    if (auto worker = navigation.worker(); worker && worker->is_open() && waits_for_navigation_params)
         worker->async_cancel_navigation_params_creation(id(), navigation.navigation_id);
 
     // The document populated for an ended navigation is not going to be activated.

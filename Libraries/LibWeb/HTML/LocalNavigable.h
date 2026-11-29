@@ -200,7 +200,6 @@ public:
     void set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
     void clear_ongoing_history_traversal();
 
-    // Stops the navigation parked for its navigation params, which are not coming.
     void cancel_navigation_parked_for_population(Utf16String const& navigation_id);
     // The navigation keeps delaying load events while it is the ongoing navigation.
     void navigation_params_creation_started(Utf16String const& navigation_id);

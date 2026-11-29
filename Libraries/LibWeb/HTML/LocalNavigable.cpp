@@ -2630,8 +2630,10 @@ void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_i
 
 void LocalNavigable::cancel_navigation_parked_for_population(Utf16String const& navigation_id)
 {
-    if (take_navigation_parked_for_population(navigation_id).has_value())
-        stop_delaying_load_events_for_navigation(navigation_id);
+    (void)take_navigation_parked_for_population(navigation_id);
+    if (ongoing_navigation() == navigation_id)
+        set_ongoing_navigation({});
+    stop_delaying_load_events_for_navigation(navigation_id);
 }
 
 void LocalNavigable::navigation_params_creation_started(Utf16String const& navigation_id)
