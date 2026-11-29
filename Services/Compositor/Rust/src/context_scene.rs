@@ -654,28 +654,26 @@ mod tests {
     const VIEWPORT: IntRect = IntRect::new(0, 0, 800, 600);
     const DISPLAY_LIST_ID: u64 = 7;
 
+    fn fill_of(rect: IntRect) -> FillRect {
+        FillRect {
+            rect,
+            color: Color::from_rgb(0, 128, 0),
+            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+            background_color_animation_effect: EffectNodeIndex::NONE,
+        }
+    }
+
     fn list_of_rects(tree: &Arc<VisualContextTree>, rect_count: usize) -> Arc<DisplayListStorage> {
         let mut builder = DisplayListBuilder::new();
         for _ in 0..rect_count {
-            builder.append(
-                &FillRect {
-                    rect: IntRect::new(10, 10, 100, 100),
-                    color: Color::from_rgb(0, 128, 0),
-                    compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-                    background_color_animation_effect: EffectNodeIndex::NONE,
-                },
-                &[],
-                ContextRef::default(),
-            );
+            builder.append(&fill_of(IntRect::new(10, 10, 100, 100)), &[], ContextRef::default());
         }
         DisplayListStorage::recorded(&builder.finish(), tree.clone())
     }
 
-    fn scene_with_one_rect() -> (ContextScene, Arc<DisplayListStorage>, Arc<VisualContextTree>) {
-        let tree = Arc::new(VisualContextTree::create_identity());
-        let list = list_of_rects(&tree, 1);
+    fn scene_installing(list: Arc<DisplayListStorage>, tree: Arc<VisualContextTree>) -> ContextScene {
         let display_list = DisplayList::new(
-            list.clone(),
+            list,
             DISPLAY_LIST_ID,
             tree.structural_epoch,
             None,
@@ -685,10 +683,16 @@ mod tests {
         let mut scene = ContextScene::default();
         scene.install(
             Rc::new(display_list),
-            AccumulatedVisualContextTree::from_arc(tree.clone()),
+            AccumulatedVisualContextTree::from_arc(tree),
             MonotonicTime::default(),
         );
-        (scene, list, tree)
+        scene
+    }
+
+    fn scene_with_one_rect() -> (ContextScene, Arc<DisplayListStorage>, Arc<VisualContextTree>) {
+        let tree = Arc::new(VisualContextTree::create_identity());
+        let list = list_of_rects(&tree, 1);
+        (scene_installing(list.clone(), tree.clone()), list, tree)
     }
 
     // A plan as the compositor receives it from WebContent.
@@ -778,19 +782,17 @@ mod tests {
     const BOX_BELOW_SCREEN: IntRect = IntRect::new(100, 1500, 50, 50);
     const RUNS_FOREVER: f64 = f64::INFINITY;
 
-    fn fill_of(rect: IntRect) -> FillRect {
-        FillRect {
-            rect,
-            color: Color::from_rgb(0, 128, 0),
-            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
-            background_color_animation_effect: EffectNodeIndex::NONE,
-        }
-    }
-
     // A box of the document that an animation of one-second iterations, from time zero, fades out.
     struct FadingBox {
         rect: IntRect,
         iteration_count: f64,
+    }
+
+    const fn fading_forever(rect: IntRect) -> FadingBox {
+        FadingBox {
+            rect,
+            iteration_count: RUNS_FOREVER,
+        }
     }
 
     // A scene of a document that scrolls by up to 2000 px and holds `boxes`, with the plan of its layers where
@@ -868,20 +870,7 @@ mod tests {
         tree.set_visual_animations(animations);
         let tree = Arc::new(tree);
         let list = DisplayListStorage::recorded(&builder.finish(), tree.clone());
-        let display_list = DisplayList::new(
-            list.clone(),
-            DISPLAY_LIST_ID,
-            tree.structural_epoch,
-            None,
-            None,
-            Default::default(),
-        );
-        let mut scene = ContextScene::default();
-        scene.install(
-            Rc::new(display_list),
-            AccumulatedVisualContextTree::from_arc(tree.clone()),
-            MonotonicTime::default(),
-        );
+        let mut scene = scene_installing(list.clone(), tree.clone());
         if takes_plan {
             let planned = InputsOfLayerPlan::new(list, tree, &[], VIEWPORT).plan();
             assert_eq!(planned.stack.why_list_is_one_layer, None);
@@ -891,6 +880,13 @@ mod tests {
             );
         }
         scene
+    }
+
+    fn view_through(scene: &mut ContextScene, visual_viewport: FloatMatrix4x4) {
+        scene.set_async_visual_viewport_transform(TransformWithOrigin {
+            matrix: visual_viewport,
+            origin: FloatPoint::default(),
+        });
     }
 
     fn needs_frame(scene: &ContextScene, document_scrolled_by: f32, viewport_size: IntSize, now_ns: i64) -> bool {
@@ -908,10 +904,7 @@ mod tests {
 
     #[test]
     fn every_active_animation_needs_frames_without_a_plan_made_for_the_viewport() {
-        let box_below_screen = [FadingBox {
-            rect: BOX_BELOW_SCREEN,
-            iteration_count: RUNS_FOREVER,
-        }];
+        let box_below_screen = [fading_forever(BOX_BELOW_SCREEN)];
         assert!(needs_frame(
             &scene_with_fading_boxes(&box_below_screen, false),
             0.0,
@@ -931,58 +924,31 @@ mod tests {
 
     #[test]
     fn an_animation_below_the_viewport_needs_frames_once_scrolled_into_view() {
-        let scene = scene_with_fading_boxes(
-            &[FadingBox {
-                rect: BOX_BELOW_SCREEN,
-                iteration_count: RUNS_FOREVER,
-            }],
-            true,
-        );
+        let scene = scene_with_fading_boxes(&[fading_forever(BOX_BELOW_SCREEN)], true);
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
         assert!(needs_frame(&scene, 1200.0, VIEWPORT_SIZE, 0));
     }
 
     #[test]
     fn a_zoomed_in_visual_viewport_needs_frames_only_for_animations_it_shows() {
-        let mut scene = scene_with_fading_boxes(
-            &[FadingBox {
-                rect: BOX_ON_SCREEN,
-                iteration_count: RUNS_FOREVER,
-            }],
-            true,
-        );
+        let mut scene = scene_with_fading_boxes(&[fading_forever(BOX_ON_SCREEN)], true);
         assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
         // Zoomed in on the top left quarter of the layout viewport, away from the box.
-        scene.set_async_visual_viewport_transform(TransformWithOrigin {
-            matrix: scale_matrix(2.0, 2.0, 1.0),
-            origin: FloatPoint::default(),
-        });
+        view_through(&mut scene, scale_matrix(2.0, 2.0, 1.0));
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
         // Panned to the bottom right quarter, which shows the box.
         let mut panned = scale_matrix(2.0, 2.0, 1.0);
         panned.elements[0][3] = -800.0;
         panned.elements[1][3] = -600.0;
-        scene.set_async_visual_viewport_transform(TransformWithOrigin {
-            matrix: panned,
-            origin: FloatPoint::default(),
-        });
+        view_through(&mut scene, panned);
         assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
     }
 
     #[test]
     fn a_zoomed_out_visual_viewport_needs_frames_for_every_active_animation() {
-        let mut scene = scene_with_fading_boxes(
-            &[FadingBox {
-                rect: BOX_BELOW_SCREEN,
-                iteration_count: RUNS_FOREVER,
-            }],
-            true,
-        );
+        let mut scene = scene_with_fading_boxes(&[fading_forever(BOX_BELOW_SCREEN)], true);
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
-        scene.set_async_visual_viewport_transform(TransformWithOrigin {
-            matrix: scale_matrix(0.5, 0.5, 1.0),
-            origin: FloatPoint::default(),
-        });
+        view_through(&mut scene, scale_matrix(0.5, 0.5, 1.0));
         assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, 0));
     }
 
@@ -994,10 +960,7 @@ mod tests {
                     rect: BOX_ON_SCREEN,
                     iteration_count: 1.0,
                 },
-                FadingBox {
-                    rect: BOX_BELOW_SCREEN,
-                    iteration_count: RUNS_FOREVER,
-                },
+                fading_forever(BOX_BELOW_SCREEN),
             ],
             true,
         );

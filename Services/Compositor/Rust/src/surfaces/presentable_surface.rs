@@ -475,63 +475,49 @@ mod tests {
     const SIZE: IntSize = IntSize { width: 8, height: 8 };
     const BACKEND: *const c_void = 0x10 as *const c_void;
 
+    fn surface_of_size(pool: &mut PresentableSurfacePool, size: IntSize) -> Rc<PresentableSurface> {
+        pool.surface_for_next_content(size, BACKEND, || Some(presentable_surface(size)))
+            .unwrap()
+    }
+
+    fn reused_surface(pool: &mut PresentableSurfacePool) -> Option<Rc<PresentableSurface>> {
+        pool.surface_for_next_content(SIZE, BACKEND, || panic!("no new surface"))
+    }
+
     #[test]
     fn pool_reuses_its_latest_surface_while_nothing_holds_it() {
         let mut pool = PresentableSurfacePool::default();
-        let first = pool
-            .surface_for_next_content(SIZE, BACKEND, || Some(presentable_surface(SIZE)))
-            .unwrap();
-        let again = pool
-            .surface_for_next_content(SIZE, BACKEND, || panic!("no new surface"))
-            .unwrap();
+        let first = surface_of_size(&mut pool, SIZE);
+        let again = reused_surface(&mut pool).unwrap();
         assert!(Rc::ptr_eq(&first, &again));
     }
 
     #[test]
     fn pool_adds_a_surface_while_the_others_are_leased() {
         let mut pool = PresentableSurfacePool::default();
-        let first = pool
-            .surface_for_next_content(SIZE, BACKEND, || Some(presentable_surface(SIZE)))
-            .unwrap();
+        let first = surface_of_size(&mut pool, SIZE);
         let lease = first.lease();
-        let second = pool
-            .surface_for_next_content(SIZE, BACKEND, || Some(presentable_surface(SIZE)))
-            .unwrap();
+        let second = surface_of_size(&mut pool, SIZE);
         assert!(!Rc::ptr_eq(&first, &second));
         drop(lease);
-        let reused = pool
-            .surface_for_next_content(SIZE, BACKEND, || panic!("no new surface"))
-            .unwrap();
+        let reused = reused_surface(&mut pool).unwrap();
         assert!(Rc::ptr_eq(&second, &reused));
     }
 
     #[test]
     fn pool_stops_growing_when_every_surface_is_busy() {
         let mut pool = PresentableSurfacePool::default();
-        let mut leases = Vec::new();
-        for _ in 0..MAXIMUM_SURFACE_COUNT_OF_POOL {
-            let surface = pool
-                .surface_for_next_content(SIZE, BACKEND, || Some(presentable_surface(SIZE)))
-                .unwrap();
-            leases.push(surface.lease());
-        }
-        assert!(
-            pool.surface_for_next_content(SIZE, BACKEND, || panic!("no new surface"))
-                .is_none()
-        );
+        let _leases: Vec<_> = (0..MAXIMUM_SURFACE_COUNT_OF_POOL)
+            .map(|_| surface_of_size(&mut pool, SIZE).lease())
+            .collect();
+        assert!(reused_surface(&mut pool).is_none());
     }
 
     #[test]
     fn pool_drops_idle_surfaces_of_another_size() {
         let mut pool = PresentableSurfacePool::default();
-        let small = pool
-            .surface_for_next_content(SIZE, BACKEND, || Some(presentable_surface(SIZE)))
-            .unwrap();
-        let weak = Rc::downgrade(&small);
-        drop(small);
-        let larger = IntSize { width: 16, height: 16 };
-        pool.surface_for_next_content(larger, BACKEND, || Some(presentable_surface(larger)))
-            .unwrap();
+        let weak = Rc::downgrade(&surface_of_size(&mut pool, SIZE));
+        surface_of_size(&mut pool, IntSize { width: 16, height: 16 });
         assert!(weak.upgrade().is_none());
     }
 }
