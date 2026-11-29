@@ -437,12 +437,12 @@ Utf16String Range::to_string() const
 WebIDL::ExceptionOr<GC::Ptr<DocumentFragment>> Range::change_contents(RustFFI::RangeContentsMethod method, GC::Ptr<Node> node)
 {
     // NB: libweb_rust runs the steps, see Rust/src/dom/range_contents.rs. The list holds the nodes they collect.
-    CloneScope scope { .fallback_registry = nullptr, .exception = {} };
+    RustFFI::HookException exception {};
     RootedNodeList nodes;
     GC::Ptr<Node> fragment;
-    auto outcome = RustFFI::rust_dom_range_change_contents(this, method, node.ptr(), &scope, &nodes.core(), &fragment);
+    auto outcome = RustFFI::rust_dom_range_change_contents(this, method, node.ptr(), &exception, &nodes.core(), &fragment);
     if (outcome.exception == RustFFI::RangeException::CloneThrew)
-        return scope.exception.release_value();
+        return take_hook_exception(exception);
     TRY(throw_range_exception(outcome.exception, outcome.argument));
     return as_if<DocumentFragment>(fragment.ptr());
 }

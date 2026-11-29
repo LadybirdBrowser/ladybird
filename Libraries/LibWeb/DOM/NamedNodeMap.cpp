@@ -105,15 +105,15 @@ WebIDL::ExceptionOr<GC::Ptr<Attr>> NamedNodeMap::set_named_item(Attr& attribute)
 {
     // The setNamedItem(attr) and setNamedItemNS(attr) method steps are to return the result of setting an attribute
     // given attr and element.
-    TrustedTypesScope scope;
+    RustFFI::HookException exception {};
     GC::Ptr<Node> old_attribute;
-    switch (RustFFI::rust_dom_set_an_attribute(&associated_element(), &attribute, &scope, &old_attribute)) {
+    switch (RustFFI::rust_dom_set_an_attribute(&associated_element(), &attribute, &exception, &old_attribute)) {
     case RustFFI::SetAnAttributeResult::Done:
         return static_cast<Attr*>(old_attribute.ptr());
     case RustFFI::SetAnAttributeResult::InUseAttribute:
         return WebIDL::InUseAttributeError::create("Attribute must not already be in use"_utf16);
     case RustFFI::SetAnAttributeResult::Thrown:
-        return scope.exception.release_value();
+        return take_hook_exception(exception);
     }
     VERIFY_NOT_REACHED();
 }

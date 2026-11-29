@@ -360,9 +360,9 @@ WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& ma
     // NB: libweb_rust runs the setter steps, see Rust/src/dom/node_interface.rs, with the nodes that replacing all
     //     collects rooted by the list. Setting the value of an Attr node can throw.
     RootedNodeList nodes;
-    TrustedTypesScope scope;
-    if (!RustFFI::rust_dom_set_text_content(this, maybe_content.has_value() ? maybe_content->raw_identity() : 0, &nodes.core(), &scope))
-        return scope.exception.release_value();
+    RustFFI::HookException exception {};
+    if (!RustFFI::rust_dom_set_text_content(this, maybe_content.has_value() ? maybe_content->raw_identity() : 0, &nodes.core(), &exception))
+        return take_hook_exception(exception);
     return {};
 }
 
@@ -421,9 +421,9 @@ WebIDL::ExceptionOr<void> Node::set_node_value(Optional<Utf16String> const& mayb
 {
     // NB: libweb_rust runs the setter steps, see Rust/src/dom/node_interface.rs. Setting the value of an Attr node can
     //     throw.
-    TrustedTypesScope scope;
-    if (!RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0, &scope))
-        return scope.exception.release_value();
+    RustFFI::HookException exception {};
+    if (!RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0, &exception))
+        return take_hook_exception(exception);
     return {};
 }
 
@@ -471,6 +471,28 @@ bool Node::is_browsing_context_connected() const
     // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is non-null.
     // NB: A connected node's shadow-including root is its node document.
     return is_connected() && document().browsing_context();
+}
+
+// NB: Rust lays out the slot, and C++ alone makes and destroys the exception in its storage.
+static_assert(sizeof(WebIDL::Exception) <= sizeof(RustFFI::HookException::storage));
+static_assert(alignof(WebIDL::Exception) <= alignof(RustFFI::HookException));
+
+void store_hook_exception(RustFFI::HookException& slot, WebIDL::Exception exception)
+{
+    VERIFY(!slot.holds_exception);
+    new (slot.storage) WebIDL::Exception(move(exception));
+    slot.holds_exception = true;
+}
+
+WebIDL::Exception take_hook_exception(RustFFI::HookException& slot)
+{
+    VERIFY(slot.holds_exception);
+    auto* stored_exception = reinterpret_cast<WebIDL::Exception*>(slot.storage);
+    auto exception = move(*stored_exception);
+    using StoredException = WebIDL::Exception;
+    stored_exception->~StoredException();
+    slot.holds_exception = false;
+    return exception;
 }
 
 // The exception libweb_rust's validity checks (see Rust/src/dom/pre_insert.rs) say to throw.
@@ -740,12 +762,12 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
 
     // NB: libweb_rust runs the rest, see Rust/src/dom/clone.rs. The list holds the nodes whose children it clones,
     //     and their copies.
-    CloneScope scope { .fallback_registry = fallback_registry, .exception = {} };
+    RustFFI::HookException exception {};
     RootedNodeList copies;
     GC::Ptr<Node> copy;
-    TRY(throw_if_not_valid(RustFFI::rust_dom_clone_a_node(this, document.ptr(), subtree, parent.ptr(), &scope, fallback_registry != nullptr, &copies.core(), &copy)));
+    TRY(throw_if_not_valid(RustFFI::rust_dom_clone_a_node(this, document.ptr(), subtree, parent.ptr(), &exception, fallback_registry.ptr(), &copies.core(), &copy)));
     if (!copy)
-        return scope.exception.release_value();
+        return take_hook_exception(exception);
     return GC::Ref { *copy };
 }
 
@@ -3208,11 +3230,11 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
-    static bool clone_single_node(CloneScope* scope, Node* document, Node* node, bool uses_fallback_registry, bool subtree, GC::Ptr<Node>* copy)
+    static bool clone_single_node(RustFFI::HookException* exception, Node* document, Node* node, HTML::CustomElementRegistry* fallback_registry, bool subtree, GC::Ptr<Node>* copy)
     {
-        auto result = node->clone_single_node(as<Document>(*document), uses_fallback_registry ? scope->fallback_registry : nullptr);
+        auto result = node->clone_single_node(as<Document>(*document), fallback_registry);
         if (result.is_error()) {
-            scope->exception = result.release_error();
+            store_hook_exception(*exception, result.release_error());
             return false;
         }
         *copy = result.value();
@@ -3223,13 +3245,13 @@ public:
         // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree
         //    as parameters.
         if (auto cloned = node->cloned(**copy, subtree); cloned.is_error()) {
-            scope->exception = cloned.release_error();
+            store_hook_exception(*exception, cloned.release_error());
             return false;
         }
         return true;
     }
 
-    static bool run_element_cloning_steps(CloneScope* scope, Node* node, Node* copy, bool subtree)
+    static bool run_element_cloning_steps(RustFFI::HookException* exception, Node* node, Node* copy, bool subtree)
     {
         // https://dom.spec.whatwg.org/#clone-a-single-node
         // INTEROP: The copy takes the inline style declarations of node instead of having Content Security Policy
@@ -3240,14 +3262,14 @@ public:
         // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree
         //    as parameters.
         if (auto cloned = node->cloned(*copy, subtree); cloned.is_error()) {
-            scope->exception = cloned.release_error();
+            store_hook_exception(*exception, cloned.release_error());
             return false;
         }
         return true;
     }
 
     // https://dom.spec.whatwg.org/#concept-node-clone
-    static bool attach_shadow_root_copy(CloneScope* scope, Node* node, Node* copy, GC::Ptr<Node>* shadow_root_copy)
+    static bool attach_shadow_root_copy(RustFFI::HookException* exception, Node* node, Node* copy, GC::Ptr<Node>* shadow_root_copy)
     {
         // 6. If node is an element, node is a shadow host, and node’s shadow root’s clonable is true:
         auto& node_element = static_cast<Element&>(*node);
@@ -3270,7 +3292,7 @@ public:
         // 4. Attach a shadow root with copy, node’s shadow root’s mode, true, node’s shadow root’s serializable,
         //    node’s shadow root’s delegates focus, node’s shadow root’s slot assignment, and shadowRootRegistry.
         if (auto attached = copy_element.attach_a_shadow_root(node_element.shadow_root()->mode(), true, node_element.shadow_root()->serializable(), node_element.shadow_root()->delegates_focus(), node_element.shadow_root()->slot_assignment(), shadow_root_registry); attached.is_error()) {
-            scope->exception = attached.release_error();
+            store_hook_exception(*exception, attached.release_error());
             return false;
         }
 
@@ -3542,6 +3564,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .selection_range = RustCharacterDataHooks::selection_range,
     .custom_element_definition_disables_shadow = RustDOMHooks::custom_element_definition_disables_shadow,
     .construct_shadow_root = RustDOMHooks::construct_shadow_root,
+    .drop_hook_exception = [](RustFFI::HookException* exception) { (void)take_hook_exception(*exception); },
 };
 
 static struct RustDOMHooksRegistration {
