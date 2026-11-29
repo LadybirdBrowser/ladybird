@@ -5789,8 +5789,8 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     auto value_or_empty = value.has_value() ? value->utf16_view() : u""sv;
 
     if (local_name == HTML::AttributeNames::id) {
-        // NB: libweb_rust has already kept the element's new ID, see Rust/src/dom/attributes.rs, so the old one is
-        //     worked out from the old value.
+        // NB: libweb_rust has already kept the element's new ID, and staged it with the style engine, see
+        //     Rust/src/dom/attributes.rs, so the old one is worked out from the old value.
         Optional<Utf16FlyString> old_id;
         if (old_value.has_value() && !old_value->is_empty())
             old_id = Utf16FlyString::from_utf16(old_value->utf16_view());

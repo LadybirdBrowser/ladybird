@@ -3267,10 +3267,7 @@ void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> c
         return;
     }
 
-    // NB: `getElementById` is case-sensitive in every mode, so the engine finds the element by its ID as it is written
-    //     rather than as a quirks-mode selector folds it.
-    style_engine->record_element_id_change(element, !element.initial_style_features_pending());
-
+    // NB: libweb_rust has staged the element's new ID with the engine, see Rust/src/dom/attributes.rs.
     if (element.is_svg_geometry_element())
         style_engine->record_derived_element_style_input_change(element.style_node_id(), StyleEngine::PublishedStyle | StyleEngine::RecomputeStyle);
 }

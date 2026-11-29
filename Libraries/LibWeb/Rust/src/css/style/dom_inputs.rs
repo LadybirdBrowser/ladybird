@@ -21,6 +21,7 @@ use super::index::{AttributeFact, StyleAtomID};
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use crate::dom::element::Element;
+use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_core::NodeType;
 use crate::dom::strings::{FlyStringField, StringField};
@@ -484,27 +485,20 @@ fn stage_local_feature(host: &DocumentHost, is_published: bool, delta: &FfiLocal
     first
 }
 
-/// Stages the element `element`, whose identity is `node`, taking the ID its core holds now: as the fact its selectors
-/// test, folded where `fold_ids_and_classes`, where `is_published` says its initial features are, and as the ID the
-/// engine finds it by. Answers whether this staged the host's first input since its last barrier.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `element` a live element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_id_change(
-    host: &DocumentHost,
-    element: &NodeCell,
-    node: u32,
-    is_published: bool,
-    fold_ids_and_classes: bool,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { Node::from_cell(element, &main_thread) }
-        .as_element()
-        .expect("an element changes its ID");
+/// Whether the initial features of the element are published, as they say what it is until they are.
+fn initial_features_are_published(element: Element<'_>) -> bool {
+    element.core().flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0
+}
+
+/// Stages the element `element` taking the ID its core holds now, where the style engine of its document has identified
+/// it: as the fact its selectors test, folded where its document is in quirks mode, where its initial features are
+/// published, and as the ID the engine finds it by. Answers whether this staged the host's first input since its last
+/// barrier.
+pub(crate) fn record_element_id_change(element: Element<'_>) -> bool {
+    let Some((host, node)) = identified(element.node()) else {
+        return false;
+    };
+    let fold_ids_and_classes = element.node().document_core().in_quirks_mode();
     let id = element.id().map(|id| {
         // SAFETY: The element's ID lives for the call.
         let name = unsafe { host_atoms::intern(host, id.raw_identity()) };
@@ -517,9 +511,9 @@ pub unsafe extern "C" fn style_engine_stage_element_id_change(
     });
     let first = stage_local_feature(
         host,
-        is_published,
+        initial_features_are_published(element),
         &FfiLocalFeatureDelta {
-            node,
+            node: node.raw(),
             feature_kind: FfiFeatureKind::Id,
             name_atom: 0,
             new_kind: id.map_or(FfiFeatureValueKind::Absent, |_| FfiFeatureValueKind::Atom),
@@ -527,12 +521,10 @@ pub unsafe extern "C" fn style_engine_stage_element_id_change(
         },
     );
     // NB: The engine finds an element by its ID as it is written, in every mode.
-    if let Some(node) = StyleNodeID::from_raw(node) {
-        host.queue_change(ArenaChange::Engine(EngineWrite::ElementIdName {
-            node,
-            name: id.map_or(StyleAtomID::NONE, |(_, name)| name),
-        }));
-    }
+    host.queue_change(ArenaChange::Engine(EngineWrite::ElementIdName {
+        node,
+        name: id.map_or(StyleAtomID::NONE, |(_, name)| name),
+    }));
     first
 }
 

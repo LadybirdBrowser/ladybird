@@ -398,6 +398,8 @@ pub struct DomHooks {
     ),
     /// The range of the document's selection, or null. Runs no script.
     pub selection_range: unsafe extern "C" fn(document: RawNodeRef) -> Option<NonNull<RangeCell>>,
+    /// See [`style_engine_staged_first_input`].
+    pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`custom_element_definition_disables_shadow`].
     pub custom_element_definition_disables_shadow: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`construct_shadow_root`].
@@ -1150,6 +1152,16 @@ pub(crate) fn character_data_replaced(
 pub(crate) fn selection_range(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<RangeCell>> {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).selection_range)(document) }
+}
+
+/// Has the style engine that tracks the tree of `document` request a frame, as the input the DOM algorithms just staged
+/// with it is the first since its last barrier, unless an arrival it awaits requests one.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).style_engine_staged_first_input)(document) }
 }
 
 /// Whether `element`'s local name is a valid custom element name, or its is value is not null, and the custom element

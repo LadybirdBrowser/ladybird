@@ -50,6 +50,7 @@ use super::qualified_name::QualifiedNameImpl;
 use super::slots;
 use super::slots::IsSlotName;
 use super::strings::BorrowedString;
+use super::strings::FlyStringField;
 use super::strings::ascii_lowercase_short_raw;
 use super::strings::is_short_raw;
 use super::strings::raw_strings_equal;
@@ -61,6 +62,7 @@ use super::strings::units_equal_ascii_lowercased;
 use super::strings::units_start_with_ascii;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::css::style::dom_inputs;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 
@@ -429,15 +431,23 @@ pub(super) fn handle_attribute_changes(
     //    namespace.
     // NB: The attribute change steps of every element keep the element's ID, see set_id(), which C++ reads. A
     //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
-    //     id_map.rs. Both happen before C++ hears of the change, whose steps for the id only tell the systems keyed by
-    //     the ID.
+    //     id_map.rs, and the style engine hears of its new ID. All of these happen before C++ hears of the change,
+    //     whose steps for the id only tell the other systems keyed by the ID.
     if value_changed
         && parts.namespace().is_none()
         && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"id"))
     {
-        set_id(element, new_value);
+        let old_id = set_id(element, new_value);
         if element.is_connected() {
             id_map::element_id_changing(main_thread, element, old_value, new_value);
+        }
+        // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
+        let new_id = element.element_core().expect("only an element has an ID").id();
+        if old_id.as_ref().map(ak::Utf16FlyString::raw_identity) != new_id.map(FlyStringField::raw_identity) {
+            let element_read = element.read(main_thread).as_element().expect("only an element has an ID");
+            if dom_inputs::record_element_id_change(element_read) {
+                hooks::style_engine_staged_first_input(main_thread, element.document());
+            }
         }
     }
     // NB: The style engine hears of a change to an attribute of an element that is connected or that it styles, which
@@ -535,9 +545,10 @@ pub(super) fn fly_string_of(string: BorrowedString) -> ak::Utf16FlyString {
     ak::Utf16FlyString::from_utf16_string(&string.to_utf16_string())
 }
 
-/// Keeps the element's ID for the value `value` of its id attribute, as the attribute change steps of every element do.
+/// Keeps the element's ID for the value `value` of its id attribute, as the attribute change steps of every element do,
+/// and answers the ID it had.
 /// https://dom.spec.whatwg.org/#concept-id
-fn set_id(element: NodeRef, value: Option<usize>) {
+fn set_id(element: NodeRef, value: Option<usize>) -> Option<ak::Utf16FlyString> {
     // SAFETY: The caller borrows the value for the call.
     let value = value.map(|value| unsafe { BorrowedString::from_raw(value) });
     // An element's unique identifier (ID) is its id attribute's value, if it has one and its value is not the empty
@@ -545,7 +556,7 @@ fn set_id(element: NodeRef, value: Option<usize>) {
     let id = value.filter(|value| !units_are_empty(value.units())).map(fly_string_of);
     let core = element.element_core().expect("only an element has an ID");
     // SAFETY: Nothing borrows the element's ID across the change.
-    drop(unsafe { core.id_field().replace(id) });
+    unsafe { core.id_field().replace(id) }
 }
 
 /// Sets the element's classes to the tokens of the value `value`, of its class attribute, and adds them to the subtree
