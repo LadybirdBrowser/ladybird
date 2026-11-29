@@ -294,27 +294,6 @@ EventTarget::ClonedEventListeners EventTarget::event_listener_list_matching(Utf1
     return list;
 }
 
-// https://dom.spec.whatwg.org/#default-passive-value
-static bool default_passive_value(Utf16FlyString const& type, EventTarget* event_target)
-{
-    // 1. Return true if all of the following are true:
-    //    - type is one of "touchstart", "touchmove", "wheel", or "mousewheel".
-    //    - eventTarget is a Window object, or is a node whose node document is eventTarget, or is a node whose node document’s document element is eventTarget,
-    //      or is a node whose node document’s body element is eventTarget.
-    if (AK::first_is_one_of(type, u"touchstart"sv, u"touchmove"sv, u"wheel"sv, u"mousewheel"sv)) {
-        if (is<HTML::Window>(event_target))
-            return true;
-
-        if (auto* node = as_if<Node>(event_target)) {
-            if (&node->document() == event_target || node->document().document_element() == event_target || node->document().body() == event_target)
-                return true;
-        }
-    }
-
-    // 2. Return false.
-    return false;
-}
-
 static void invalidate_compositor_keyboard_scroll_state(EventTarget& target, DOMEventListener const& listener)
 {
     if (!AK::first_is_one_of(listener.type, u"keydown"sv, u"keypress"sv))
@@ -488,28 +467,10 @@ void EventTarget::add_an_event_listener(DOMEventListener& listener)
     if (listener.signal && listener.signal->aborted())
         return;
 
-    // 3. If listener’s callback is null, then return.
-    if (!listener.callback)
+    // NB: libweb_rust runs steps 3 to 5, see Rust/src/dom/event_listeners.rs, and the steps that follow from appending
+    //     the listener, see run_event_listener_list_changed_steps().
+    if (!RustFFI::rust_dom_add_an_event_listener(this, &listener))
         return;
-
-    // 4. If listener’s passive is null, then set it to the default passive value given listener’s type and eventTarget.
-    if (!listener.passive().has_value()) {
-        listener.set_passive(default_passive_value(listener.type, this));
-    }
-
-    // 5. If eventTarget’s event listener list does not contain an event listener whose type is listener’s type, callback is listener’s callback,
-    //    and capture is listener’s capture, then append listener to eventTarget’s event listener list.
-    // NB: libweb_rust looks for the listener, appends it, and sets the bit of its type in the listener type summaries.
-    if (RustFFI::rust_dom_append_event_listener_if_absent(this, &listener)) {
-        prepare_to_observe_css_animation_events(*this, listener);
-        invalidate_compositor_keyboard_scroll_state(*this, listener);
-        invalidate_compositor_wheel_event_listener_state(*this, listener);
-        wake_animation_frame_pump_for_animation_event_listener(*this, listener);
-        update_needs_beforeunload_check(*this, listener);
-        event_listener_list_changed();
-        notify_page_that_window_listens_for_gamepad_events(*this, listener);
-        connect_storage_for_storage_event_listener(*this, listener);
-    }
 
     // 6. If listener’s signal is not null, then add the following abort steps to it:
     if (listener.signal) {
@@ -529,30 +490,31 @@ void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<IDLE
 
     // 2. If this’s event listener list contains an event listener whose type is type, callback is callback, and capture is capture,
     //    then remove an event listener with this and that event listener.
-    // NB: libweb_rust looks for the listener and runs step 2 of "remove an event listener" for it, see
-    //     remove_an_event_listener().
-    if (auto* listener = RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture))
-        run_event_listener_removal_steps(*listener);
+    // NB: libweb_rust looks for the listener and removes it, see Rust/src/dom/event_listeners.rs.
+    RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture);
 }
 
 // https://dom.spec.whatwg.org/#remove-an-event-listener
 void EventTarget::remove_an_event_listener(DOMEventListener& listener)
 {
-    // FIXME: 1. If eventTarget is a ServiceWorkerGlobalScope object and its service worker’s set of event types to handle contains type,
-    //           then report a warning to the console that this might not give the expected results. [SERVICE-WORKERS]
-
-    // 2. Set listener’s removed to true and remove listener from eventTarget’s event listener list.
-    // NB: libweb_rust does, and works out the listener type summaries again from the listeners that are left.
-    if (RustFFI::rust_dom_remove_an_event_listener(this, &listener))
-        run_event_listener_removal_steps(listener);
+    // NB: libweb_rust runs the steps, see Rust/src/dom/event_listeners.rs.
+    RustFFI::rust_dom_remove_an_event_listener(this, &listener);
 }
 
-void EventTarget::run_event_listener_removal_steps(DOMEventListener const& listener)
+void EventTarget::run_event_listener_list_changed_steps(DOMEventListener const& listener, bool added)
 {
+    if (added)
+        prepare_to_observe_css_animation_events(*this, listener);
     invalidate_compositor_keyboard_scroll_state(*this, listener);
     invalidate_compositor_wheel_event_listener_state(*this, listener);
+    if (added)
+        wake_animation_frame_pump_for_animation_event_listener(*this, listener);
     update_needs_beforeunload_check(*this, listener);
     event_listener_list_changed();
+    if (added) {
+        notify_page_that_window_listens_for_gamepad_events(*this, listener);
+        connect_storage_for_storage_event_listener(*this, listener);
+    }
 }
 
 // https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
@@ -939,12 +901,8 @@ void EventTarget::deactivate_event_handler(Utf16FlyString const& name)
 // https://dom.spec.whatwg.org/#remove-all-event-listeners
 void EventTarget::remove_all_event_listeners()
 {
-    if (!m_data)
-        return;
-
-    // For each listener of eventTarget's event listener list, remove an event listener with eventTarget and listener.
-    while (!event_listeners().is_empty())
-        remove_an_event_listener(*event_listeners().first());
+    // NB: libweb_rust runs the steps, see Rust/src/dom/event_listeners.rs.
+    RustFFI::rust_dom_remove_all_event_listeners(this);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers

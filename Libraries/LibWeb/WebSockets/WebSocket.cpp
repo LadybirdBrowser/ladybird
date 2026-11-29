@@ -139,6 +139,7 @@ WebSocket::WebSocket(GC::Ref<DOM::EventTarget> relevant_global_object)
     : EventTarget()
     , m_global_object(relevant_global_object)
 {
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS);
 }
 
 WebSocket::~WebSocket() = default;

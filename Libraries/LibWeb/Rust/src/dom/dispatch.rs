@@ -22,6 +22,7 @@ use super::event::EventCell;
 use super::event::EventPathItem;
 use super::event::EventRef;
 use super::event::RawEventRef;
+use super::event_listeners;
 use super::event_listeners::ClonedListeners;
 use super::event_listeners::EventListenerRef;
 use super::event_listeners::RawEventListenerRef;
@@ -84,9 +85,9 @@ pub struct EventHooks {
         invocation_target_in_shadow_tree: bool,
         legacy_output_did_listeners_throw: &mut bool,
     ),
-    /// See [`run_event_listener_removal_steps`].
-    pub run_event_listener_removal_steps:
-        unsafe extern "C" fn(target: RawEventTargetRef, listener: RawEventListenerRef),
+    /// See [`event_listener_list_changed`].
+    pub event_listener_list_changed:
+        unsafe extern "C" fn(target: RawEventTargetRef, listener: RawEventListenerRef, added: bool),
     /// See [`set_event_type`].
     pub set_event_type: unsafe extern "C" fn(event: RawEventRef, event_type: usize),
     /// See [`get_the_parent_of_object`].
@@ -167,17 +168,19 @@ fn run_listener(
     }
 }
 
-/// The steps that follow from removing `listener` from `target`'s event listener list, which C++ owns: telling the
-/// page and the target's class of the change.
+/// The steps that follow from adding `listener` to `target`'s event listener list, if `added`, or from removing it,
+/// which C++ owns: telling the page and the target's class of the change. event_listeners.rs calls this only where
+/// there are any.
 ///
 /// Runs no script.
-fn run_event_listener_removal_steps(
+pub(super) fn event_listener_list_changed(
     main_thread: &mut MainThread<'_>,
     target: EventTargetRef,
     listener: EventListenerRef,
+    added: bool,
 ) {
     // SAFETY: The callback is called on the main thread with a live target and listener.
-    unsafe { (hooks(main_thread).run_event_listener_removal_steps)(target, listener) };
+    unsafe { (hooks(main_thread).event_listener_list_changed)(target, listener, added) };
 }
 
 /// Sets `event`'s type attribute value to the interned string whose raw word is `event_type`, which C++ keeps.
@@ -1044,7 +1047,7 @@ fn inner_invoke(
         // 5. If listener's once is true, then remove an event listener given event's currentTarget attribute value and
         //    listener.
         if fields.once() && remove_an_event_listener(current_target, listener) {
-            run_event_listener_removal_steps(main_thread, current_target, listener);
+            event_listeners::event_listener_list_changed(main_thread, current_target, listener, false);
         }
 
         // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's
