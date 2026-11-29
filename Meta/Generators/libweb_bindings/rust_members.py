@@ -52,6 +52,8 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "ReturnsJSValue",
     "SameObject",
     "SecureContext",
+    # NB: See SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES.
+    "Unscopable",
 }
 SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "CreatesPromise",
@@ -605,6 +607,8 @@ def rust_members(interface: Interface) -> RustMembers:
             fail(f"its attribute {attribute.name} is [CachedAccessor] and not read only")
         if "PutForwards" in attribute.extended_attributes and not attribute.readonly:
             fail(f"its attribute {attribute.name} is [PutForwards] and not read only")
+        if "Unscopable" in attribute.extended_attributes and is_implemented_in_rust(interface):
+            fail(f"its attribute {attribute.name} is [Unscopable], which only a member of a C++ interface can be")
         if attribute.type.name in ("EventHandler", "EventHandlerNonNull"):
             rust_attribute = event_handler_attribute(attribute)
         else:
