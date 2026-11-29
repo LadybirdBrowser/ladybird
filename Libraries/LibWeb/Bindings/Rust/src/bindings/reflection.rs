@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The IDL attributes of the HTML element interfaces that reflect a content attribute,
+//! The IDL attributes of the HTML, SVG and MathML element interfaces that reflect a content attribute,
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 //!
 //! The generated bindings describe each in a line of the table REFLECTED_ATTRIBUTES, and its getter and setter are
