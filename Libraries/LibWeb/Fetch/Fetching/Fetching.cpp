@@ -46,7 +46,6 @@
 #include <LibWeb/Fetch/Infrastructure/PortBlocking.h>
 #include <LibWeb/Fetch/Infrastructure/PreflightCache.h>
 #include <LibWeb/HTML/PolicyContainers.h>
-#include <LibWeb/HighResolutionTime/Clocks.h>
 #include <LibWeb/Loader/LoaderConfig.h>
 #include <LibWeb/MixedContent/AbstractOperations.h>
 #include <LibWeb/ReferrerPolicy/AbstractOperations.h>
@@ -57,6 +56,7 @@
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/FileAPI/BlobURLStore.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 

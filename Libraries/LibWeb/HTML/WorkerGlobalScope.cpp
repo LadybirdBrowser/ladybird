@@ -10,8 +10,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventHandler.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -27,6 +25,8 @@
 #include <LibWeb/HTML/WorkerNavigator.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 
 namespace Web::HTML {

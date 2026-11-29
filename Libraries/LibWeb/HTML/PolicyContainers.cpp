@@ -6,10 +6,10 @@
  */
 
 #include <LibURL/URL.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Names.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
 #include <LibWeb/HTML/PolicyContainers.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/SerializedPolicyContainer.h>
 

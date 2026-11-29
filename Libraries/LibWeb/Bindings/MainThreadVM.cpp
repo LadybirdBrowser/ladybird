@@ -45,8 +45,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/KeywordSources.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RootedNodeList.h>
@@ -86,6 +84,8 @@
 #include <LibWeb/WebAssembly/WebAssembly.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 
 namespace Web::Bindings {

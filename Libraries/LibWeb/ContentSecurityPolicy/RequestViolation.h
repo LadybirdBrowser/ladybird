@@ -12,9 +12,9 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibURL/URL.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
 #include <LibWeb/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
 #include <LibWeb/HTML/Scripting/RemoteClientNavigation.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 
 namespace Web::Fetch::Infrastructure {

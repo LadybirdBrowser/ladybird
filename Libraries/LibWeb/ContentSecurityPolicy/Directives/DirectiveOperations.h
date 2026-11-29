@@ -13,7 +13,7 @@
 #include <AK/Utf16View.h>
 #include <AK/Vector.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
 namespace Web::Fetch::Infrastructure {
 

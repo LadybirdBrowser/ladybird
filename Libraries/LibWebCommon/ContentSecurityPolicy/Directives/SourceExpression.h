@@ -9,6 +9,7 @@
 #include <AK/Optional.h>
 #include <AK/Utf16View.h>
 #include <AK/Vector.h>
+#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
 
@@ -30,6 +31,6 @@ enum class Production {
     HashSource,
 };
 
-Optional<SourceExpressionParseResult> parse_source_expression(Production, Utf16View);
+WEBCOMMON_API Optional<SourceExpressionParseResult> parse_source_expression(Production, Utf16View);
 
 }

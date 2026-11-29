@@ -13,11 +13,11 @@
 #include <LibGC/Root.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/NavigateParams.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy::Directives::KeywordSources {
 
@@ -22,7 +23,7 @@ namespace Web::ContentSecurityPolicy::Directives::KeywordSources {
     __ENUMERATE_KEYWORD_SOURCE(TrustedTypesEval, "'trusted-types-eval'")         \
     __ENUMERATE_KEYWORD_SOURCE(WasmUnsafeEval, "'wasm-unsafe-eval'")
 
-#define __ENUMERATE_KEYWORD_SOURCE(name, value) extern Utf16FlyString const& name;
+#define __ENUMERATE_KEYWORD_SOURCE(name, value) extern WEBCOMMON_API Utf16FlyString const& name;
 ENUMERATE_KEYWORD_SOURCES
 #undef __ENUMERATE_KEYWORD_SOURCE
 

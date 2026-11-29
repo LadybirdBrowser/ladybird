@@ -9,12 +9,13 @@
 
 #include <AK/NonnullRefPtr.h>
 #include <AK/Vector.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
+#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy {
 
 // https://w3c.github.io/webappsec-csp/#csp-list
-class PolicyList {
+class WEBCOMMON_API PolicyList {
 public:
     PolicyList() = default;
     explicit PolicyList(Vector<SerializedPolicy> const&);

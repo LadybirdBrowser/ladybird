@@ -5,7 +5,6 @@
  */
 
 #include <AK/NeverDestroyed.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/HTML/Focus.h>
@@ -17,6 +16,7 @@
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/SVG/SVGElement.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 namespace Web::HTML {

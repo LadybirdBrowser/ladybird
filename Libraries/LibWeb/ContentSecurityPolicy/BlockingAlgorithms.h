@@ -9,10 +9,10 @@
 #include <AK/Utf16View.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWeb/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibWeb/ContentSecurityPolicy/RequestViolation.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
 
 namespace Web::ContentSecurityPolicy {

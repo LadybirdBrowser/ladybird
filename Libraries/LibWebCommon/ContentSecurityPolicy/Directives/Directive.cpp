@@ -6,7 +6,7 @@
  */
 
 #include <AK/Atomic.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/SerializedDirective.h>
 
 namespace Web::ContentSecurityPolicy::Directives {

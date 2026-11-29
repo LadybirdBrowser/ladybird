@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
 namespace Web::Fetch::Infrastructure {
 

@@ -7,8 +7,8 @@
 
 #pragma once
 
-#include <LibWeb/ContentSecurityPolicy/Directives/Directive.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
 

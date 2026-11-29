@@ -5,8 +5,8 @@
  */
 
 #include <AK/GenericLexer.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/KeywordSources.h>
-#include <LibWeb/ContentSecurityPolicy/Directives/SourceExpression.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/SourceExpression.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
 

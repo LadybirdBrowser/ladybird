@@ -7,10 +7,8 @@
 #include <AK/GenericLexer.h>
 #include <AK/String.h>
 #include <LibTextCodec/Decoder.h>
-#include <LibWeb/ContentSecurityPolicy/Policy.h>
-#include <LibWeb/ContentSecurityPolicy/PolicyList.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/SerializedDirective.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 
@@ -89,59 +87,6 @@ NonnullRefPtr<Policy> Policy::parse_a_serialized_csp(Utf16View serialized, Sourc
 {
     auto serialized_utf8 = MUST(serialized.to_utf8());
     return parse_a_serialized_csp(serialized_utf8, source, disposition);
-}
-
-// https://w3c.github.io/webappsec-csp/#abstract-opdef-parse-a-responses-content-security-policies
-PolicyList Policy::parse_a_responses_content_security_policies(Fetch::Infrastructure::Response const& response)
-{
-    // To parse a response’s Content Security Policies given a response response, execute the following steps.
-    // This algorithm returns a list of Content Security Policy objects. If the policies cannot be parsed,
-    // the returned list will be empty.
-
-    // 1. Let policies be an empty list.
-    Vector<NonnullRefPtr<Policy>> policies;
-
-    // 2. For each token returned by extracting header list values given Content-Security-Policy and response’s header
-    //    list:
-    auto enforce_policy_tokens_or_failure = response.header_list()->extract_header_list_values("Content-Security-Policy"sv);
-
-    if (auto const* enforce_policy_tokens = enforce_policy_tokens_or_failure.get_pointer<Vector<ByteString>>()) {
-        for (auto const& enforce_policy_token : *enforce_policy_tokens) {
-            // 1. Let policy be the result of parsing token, with a source of "header", and a disposition of "enforce".
-            auto policy = parse_a_serialized_csp(enforce_policy_token, Policy::Source::Header, Policy::Disposition::Enforce);
-
-            // 2. If policy’s directive set is not empty, append policy to policies.
-            if (!policy->m_directives.is_empty())
-                policies.append(policy);
-        }
-    }
-
-    // 3. For each token returned by extracting header list values given Content-Security-Policy-Report-Only and
-    //    response’s header list:
-    auto report_policy_tokens_or_failure = response.header_list()->extract_header_list_values("Content-Security-Policy-Report-Only"sv);
-
-    if (auto const* report_policy_tokens = report_policy_tokens_or_failure.get_pointer<Vector<ByteString>>()) {
-        for (auto const& report_policy_token : *report_policy_tokens) {
-            // 1. Let policy be the result of parsing token, with a source of "header", and a disposition of "report".
-            auto policy = parse_a_serialized_csp(report_policy_token, Policy::Source::Header, Policy::Disposition::Report);
-
-            // 2. If policy’s directive set is not empty, append policy to policies.
-            if (!policy->m_directives.is_empty())
-                policies.append(policy);
-        }
-    }
-
-    // 4. For each policy of policies:
-    for (auto& policy : policies) {
-        // 1. Set policy’s self-origin to response’s url's origin.
-        policy->m_self_origin = response.url()->origin();
-    }
-
-    // 5. Return policies.
-    PolicyList policy_list;
-    for (auto& policy : policies)
-        policy_list.enforce_policy(move(policy));
-    return policy_list;
 }
 
 NonnullRefPtr<Policy> Policy::create_from_serialized_policy(SerializedPolicy const& serialized_policy)
