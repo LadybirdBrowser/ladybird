@@ -36,7 +36,7 @@ struct SessionFixture {
                                                  buffers = ready_buffers;
                                                  ++times_ready; },
                                              .on_frame = [this](u32 buffer_index, AK::Duration) { frames.append(buffer_index); },
-                                             .on_ended = [this] { ++times_ended; },
+                                             .on_ended = [this](Camera::CaptureFailure) { ++times_ended; },
                                          },
               request))
     {

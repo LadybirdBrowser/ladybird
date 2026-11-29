@@ -166,7 +166,7 @@ public:
 
     // Ties a microphone track to the MediaDevices that made it, which ends the track, and any clone of it, with the
     // permission.
-    void set_media_devices(Badge<MediaDevices>, MediaDevices&);
+    void set_media_devices(Badge<MediaDevices>, MediaDevices&, Utf16String platform_device_id);
 
     bool is_audio() const;
     bool is_video() const;
@@ -234,6 +234,7 @@ private:
 
     MediaTrackConstraints m_constraints;
     MediaTrackSettings m_settings;
+    Optional<Utf16String> m_platform_device_id;
 
     u64 m_provider_id { 0 };
     GC::Weak<MediaDevices> m_media_devices;

@@ -29,7 +29,7 @@ public:
     struct Callbacks {
         Function<void(u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> const&)> on_ready;
         Function<void(u32 buffer_index, AK::Duration timestamp)> on_frame;
-        Function<void()> on_ended;
+        Function<void(Camera::CaptureFailure)> on_ended;
     };
 
     static NonnullRefPtr<CaptureSession> create(Callbacks, Camera::StreamRequest = {});
@@ -39,7 +39,7 @@ public:
 
     virtual void format_decided(u32 width, u32 height, u32 frame_rate) override;
     virtual void frame_arrived(RawFrame const&) override;
-    virtual void ended() override;
+    virtual void ended(Camera::CaptureFailure = Camera::CaptureFailure::DeviceUnavailable) override;
 
 private:
     bool update_frame_interval_while_locked(u32 camera_frame_rate);

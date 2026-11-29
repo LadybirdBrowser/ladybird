@@ -33,6 +33,11 @@ asyncTest(async done => {
             }
         }
         println(`audio packets received: ${received > 0}`);
+        const receiver = b.getReceivers()[0];
+        await waitForCondition(() => receiver.getSynchronizationSources().length > 0);
+        const [source] = receiver.getSynchronizationSources();
+        println(`audio source has a timestamp and RTP identifiers: ${source.timestamp >= performance.timeOrigin && source.timestamp <= performance.timeOrigin + performance.now() && Number.isInteger(source.source) && Number.isInteger(source.rtpTimestamp)}`);
+        println(`unmixed audio has no contributing sources: ${receiver.getContributingSources().length === 0}`);
     } catch (error) {
         println(`FAIL: ${error.name}: ${error.message}`);
     } finally {

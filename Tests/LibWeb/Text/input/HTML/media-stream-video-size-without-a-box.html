@@ -10,12 +10,15 @@ asyncTest(async done => {
     const stream = canvas.captureStream();
 
     const sized = (video, what) => new Promise(resolve => {
+        const onResize = () => finish(`${video.videoWidth}x${video.videoHeight}`);
         const finish = result => {
+            clearTimeout(timeout);
+            video.removeEventListener("resize", onResize);
             println(`${what}: ${result}`);
             resolve();
         };
-        video.addEventListener("resize", () => finish(`${video.videoWidth}x${video.videoHeight}`), { once: true });
-        setTimeout(() => finish("no size"), 10000);
+        const timeout = setTimeout(() => finish("no size"), 10000);
+        video.addEventListener("resize", onResize);
     });
 
     const detached = document.createElement("video");

@@ -497,12 +497,32 @@ fn candidate_needs_name_resolution(candidate: &str) -> bool {
     address.parse::<IpAddr>().is_err() && !address.to_ascii_lowercase().ends_with(".local")
 }
 
-/// Drops the candidates in a remote description that only a DNS lookup could resolve.
-fn remove_candidates_needing_name_resolution(sdp: &str) -> String {
+fn should_ignore_remote_candidate(candidate: &str) -> bool {
+    if candidate_needs_name_resolution(candidate) {
+        return true;
+    }
+    let candidate = candidate.strip_prefix("a=").unwrap_or(candidate);
+    let candidate = candidate.strip_prefix("candidate:").unwrap_or(candidate);
+    if !candidate
+        .split_ascii_whitespace()
+        .nth(2)
+        .is_some_and(|transport| transport.eq_ignore_ascii_case("ssltcp"))
+    {
+        return false;
+    }
+
+    // Legacy SSLTCP candidates have TCP syntax. Validate the fields without passing the address to the ICE agent.
+    let mut fields: Vec<_> = candidate.split_ascii_whitespace().collect();
+    fields[2] = "tcp";
+    fields.get(6) == Some(&"typ")
+        && webrtc::ice::candidate::candidate_base::unmarshal_candidate(&fields.join(" ")).is_ok()
+}
+
+/// Omits remote candidates that the ICE agent cannot use.
+fn remove_unusable_candidates(sdp: &str) -> String {
     let mut result = String::with_capacity(sdp.len());
     for line in sdp.split_inclusive('\n') {
-        if line.starts_with("a=candidate:") && candidate_needs_name_resolution(line.trim_end()) {
-            log::debug!("ignoring a remote candidate with a host name: {}", line.trim_end());
+        if line.starts_with("a=candidate:") && should_ignore_remote_candidate(line.trim_end()) {
             continue;
         }
         result.push_str(line);
@@ -787,8 +807,7 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
         }
         Message::AddIceCandidate(req) => {
             let candidate = to_string(req.candidate);
-            let event = if candidate_needs_name_resolution(&candidate) {
-                log::debug!("ignoring a remote candidate with a host name: {candidate}");
+            let event = if should_ignore_remote_candidate(&candidate) {
                 Client::OnAddIceCandidateResult {
                     pc_id: req.pc_id,
                     request_id: req.request_id,
@@ -1590,7 +1609,7 @@ async fn apply_description(
     let sdp = if is_local {
         sdp
     } else {
-        remove_candidates_needing_name_resolution(&sdp)
+        remove_unusable_candidates(&sdp)
     };
     let extracted_candidates = if !is_local {
         extract_candidate_lines(&sdp)
@@ -1931,6 +1950,10 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
             if kind == "audio" {
                 let writer = writer.clone();
                 tokio::spawn(async move {
+                    let parameters = track.params();
+                    let extension_id = |uri: &str| parameters.header_extensions.iter().find(|ext| ext.uri == uri).and_then(|ext| u8::try_from(ext.id).ok());
+                    let ssrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:ssrc-audio-level");
+                    let csrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:csrc-audio-level");
                     let mut pkt_count: u64 = 0;
                     let mut ssrcs_seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
                     loop {
@@ -1964,6 +1987,9 @@ fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
                                         pc_id,
                                         receiver_id,
                                         ssrc,
+                                        csrcs: packet.header.csrc.clone(),
+                                        audio_level: ssrc_level_id.and_then(|id| packet.header.get_extension(id)).and_then(|data| data.first().map(|level| level & 0x7f)),
+                                        csrc_levels: csrc_level_id.and_then(|id| packet.header.get_extension(id)).filter(|data| data.len() == packet.header.csrc.len()).map_or_else(Vec::new, |data| data.iter().map(|level| level & 0x7f).collect()),
                                         rtp_timestamp: packet.header.timestamp,
                                         sequence_number: packet.header.sequence_number,
                                         payload_type: packet.header.payload_type,
@@ -2113,6 +2139,7 @@ async fn forward_video_track(
                     pc_id,
                     receiver_id,
                     ssrc,
+                    csrcs: frame.csrcs,
                     rtp_timestamp: frame.rtp_timestamp,
                     payload_type,
                     codec: assembler.codec().name().into(),
@@ -2227,6 +2254,17 @@ mod tests {
     }
 
     #[test]
+    fn remote_sdp_omits_only_usable_syntax_for_legacy_ssltcp() {
+        let udp = "a=candidate:1 1 udp 1 192.0.2.1 9 typ host\r\n";
+        let ssltcp = "a=candidate:2 1 ssltcp 1 192.0.2.2 443 typ host\r\n";
+        let malformed = "a=candidate:2 1 ssltcp 1 192.0.2.2 bad typ host\r\n";
+        assert_eq!(
+            remove_unusable_candidates(&format!("{udp}{ssltcp}{malformed}")),
+            format!("{udp}{malformed}")
+        );
+    }
+
+    #[test]
     fn candidates_with_host_names_are_dropped() {
         assert!(candidate_needs_name_resolution(
             "candidate:1 1 udp 2130706431 media.example.com 3478 typ host"
@@ -2239,7 +2277,7 @@ mod tests {
         ));
         let sdp = "v=0\r\na=candidate:1 1 udp 1 media.example.com 3478 typ host\r\na=candidate:2 1 udp 1 192.0.2.1 3478 typ host\r\n";
         assert_eq!(
-            remove_candidates_needing_name_resolution(sdp),
+            remove_unusable_candidates(sdp),
             "v=0\r\na=candidate:2 1 udp 1 192.0.2.1 3478 typ host\r\n"
         );
     }

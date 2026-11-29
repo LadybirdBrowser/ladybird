@@ -1861,7 +1861,7 @@ static Optional<Media::CodecID> video_codec_from_name(StringView name)
     return {};
 }
 
-void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
+void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
 {
     if (m_is_closed)
         return;
@@ -1879,6 +1879,7 @@ void RTCPeerConnection::on_encoded_video_frame_received(u64 receiver_id, u32 ssr
         return;
     }
 
+    (*receiver)->received_frame(ssrc, rtp_timestamp, move(csrcs));
     EncodedFrame frame {
         .payload = move(payload),
         .ssrc = ssrc,
@@ -1954,6 +1955,7 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     RefPtr source = (*receiver)->encoded_video_source();
     if (!source)
         return;
+    (*receiver)->delivered_frame(frame.ssrc, frame.rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_global_object()) + HighResolutionTime::current_high_resolution_time(relevant_global_object()));
     source->deliver({
         .codec_id = video.codec,
         .is_key_frame = video.is_key_frame,
@@ -1962,25 +1964,26 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     });
 }
 
-void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssrc, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
+void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
 {
     auto receiver_iter = m_remote_receivers_by_id.get(receiver_id);
     if (!receiver_iter.has_value())
         return;
     auto receiver = *receiver_iter;
+    receiver->received_frame(ssrc, rtp_timestamp, move(csrcs), audio_level, move(csrc_levels));
 
     auto transform = receiver->transform();
     auto* script_transform_ref = transform.get_pointer<GC::Ref<RTCRtpScriptTransform>>();
     if (!script_transform_ref) {
         if (transform.has<Empty>())
-            feed_decoded_audio(receiver_id, payload_type, move(payload), rtp_timestamp);
+            feed_decoded_audio(receiver_id, ssrc, payload_type, move(payload), rtp_timestamp);
         return;
     }
     auto& script_transform = **script_transform_ref;
     m_receiver_audio_ssrcs.set(receiver_id, ssrc);
     deliver_frames_written_by(script_transform, receiver_id, [](RTCPeerConnection& self, u64 receiver_id, EncodedFrame frame) {
         if (self.m_receiver_audio_ssrcs.get(receiver_id) == frame.ssrc)
-            self.feed_decoded_audio(receiver_id, frame.payload_type, move(frame.payload), frame.rtp_timestamp);
+            self.feed_decoded_audio(receiver_id, frame.ssrc, frame.payload_type, move(frame.payload), frame.rtp_timestamp);
     });
 
     script_transform.enqueue_encoded_frame({
@@ -1994,7 +1997,7 @@ void RTCPeerConnection::on_encoded_audio_frame_received(u64 receiver_id, u32 ssr
 }
 
 // Decode one decrypted audio packet and deliver the PCM through the receiver's track.
-void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u8 payload_type, ByteBuffer payload, u32 rtp_timestamp)
+void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload_type, ByteBuffer payload, u32 rtp_timestamp)
 {
     if (m_is_closed)
         return;
@@ -2037,6 +2040,7 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u8 payload_type, Byt
     m_decoded_audio_scratch.resize(block.sample_count());
     block.copy_to_interleaved(m_decoded_audio_scratch.span());
     dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: decoded audio receiver={} frames={} spec={}", receiver_id, block.frame_count(), block.sample_specification());
+    (*receiver)->delivered_frame(ssrc, rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_global_object()) + HighResolutionTime::current_high_resolution_time(relevant_global_object()));
     (*receiver)->track()->deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate());
 }
 

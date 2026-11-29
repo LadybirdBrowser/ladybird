@@ -80,16 +80,16 @@ void Client::on_track_ended(u64 pc_id, u64 receiver_id)
         on_track_ended_event(pc_id, receiver_id);
 }
 
-void Client::on_encoded_audio_frame(u64 pc_id, u64 receiver_id, u32 ssrc, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
+void Client::on_encoded_audio_frame(u64 pc_id, u64 receiver_id, u32 ssrc, Vector<u32> csrcs, Optional<u8> audio_level, Vector<u8> csrc_levels, u32 rtp_timestamp, u16 sequence_number, u8 payload_type, ByteBuffer payload)
 {
     if (on_encoded_audio_frame_event)
-        on_encoded_audio_frame_event(pc_id, receiver_id, ssrc, rtp_timestamp, sequence_number, payload_type, move(payload));
+        on_encoded_audio_frame_event(pc_id, receiver_id, ssrc, move(csrcs), audio_level, move(csrc_levels), rtp_timestamp, sequence_number, payload_type, move(payload));
 }
 
-void Client::on_encoded_video_frame(u64 pc_id, u64 receiver_id, u32 ssrc, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
+void Client::on_encoded_video_frame(u64 pc_id, u64 receiver_id, u32 ssrc, Vector<u32> csrcs, u32 rtp_timestamp, u8 payload_type, String codec, bool is_key_frame, ByteBuffer payload)
 {
     if (on_encoded_video_frame_event)
-        on_encoded_video_frame_event(pc_id, receiver_id, ssrc, rtp_timestamp, payload_type, move(codec), is_key_frame, move(payload));
+        on_encoded_video_frame_event(pc_id, receiver_id, ssrc, move(csrcs), rtp_timestamp, payload_type, move(codec), is_key_frame, move(payload));
 }
 
 void Client::on_audio_track_added(u64 pc_id, u64 sender_id, u32 ssrc)
