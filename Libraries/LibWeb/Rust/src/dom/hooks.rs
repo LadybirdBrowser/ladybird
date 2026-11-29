@@ -105,8 +105,8 @@ pub struct MoveScope {
 }
 
 /// What the C++ side of cloning a node keeps across the clone, opaque to Rust: DOM::CloneScope, which lives in the C++
-/// frame below the Rust code that clones the node. It holds the document and the fallback registry the copies are made
-/// with, and the exception a callback threw.
+/// frame below the Rust code that clones the node. It holds the fallback registry the copies are made with, and the
+/// exception a callback threw.
 #[repr(C)]
 pub struct CloneScope {
     _private: [u8; 0],
@@ -129,6 +129,7 @@ pub struct CloneHooks {
     /// See [`clone_single_node`].
     pub clone_single_node: unsafe extern "C" fn(
         scope: &mut CloneScope,
+        document: RawNodeRef,
         node: RawNodeRef,
         uses_fallback_registry: bool,
         subtree: bool,
@@ -270,6 +271,8 @@ pub struct DomHooks {
     pub slots: SlotHooks,
     /// See [`live_range_boundary_points_set`].
     pub live_range_boundary_points_set: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`range_boundary_points_set`].
+    pub range_boundary_points_set: unsafe extern "C" fn(range: NonNull<RangeCell>),
     /// See [`call_node_filter`].
     pub call_node_filter: unsafe extern "C" fn(filter: *const c_void, node: RawNodeRef) -> NodeFilterCall,
     /// See [`collection_filter_matches`].
@@ -719,6 +722,16 @@ pub(crate) fn live_range_boundary_points_set(main_thread: &mut MainThread<'_>, d
     unsafe { (hooks(main_thread).live_range_boundary_points_set)(document) }
 }
 
+/// Tells the owner document, the selection and the highlights of `range` that a range method has set its start or end,
+/// as setting them through the range's methods does.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn range_boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
+    // SAFETY: The callback is called on the main thread with a live range.
+    unsafe { (hooks(main_thread).range_boundary_points_set)(range) }
+}
+
 /// Calls `filter`, a DOM::TraversalFilter, with `node`: the user object operation "acceptNode" of a traverser's
 /// filter, step 6 of filtering. Answers the result, or that it threw, in which case C++ keeps the exception.
 /// https://dom.spec.whatwg.org/#concept-node-filter
@@ -838,8 +851,8 @@ pub(crate) fn transient_registered_observer_added(
     unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
 }
 
-/// Steps 1 to 4 and 6 of cloning a single node `node` with the document and, where `uses_fallback_registry` says so,
-/// the fallback registry of `scope`: makes the copy, and gives it the state of `node` that its interface has but for an
+/// Steps 1 to 4 and 6 of cloning a single node `node` with `document` and, where `uses_fallback_registry` says so, the
+/// fallback registry of `scope`: makes the copy, and gives it the state of `node` that its interface has but for an
 /// element's attributes, which the caller copies. For a node that is no element, also runs the cloning steps of
 /// cloning a node with `subtree`, step 3 of it. Answers the copy, or none where a step threw, whose exception `scope`
 /// then holds.
@@ -852,14 +865,22 @@ pub(crate) fn transient_registered_observer_added(
 pub(crate) fn clone_single_node(
     main_thread: &mut MainThread<'_>,
     scope: &mut CloneScope,
+    document: NodeRef,
     node: NodeRef,
     uses_fallback_registry: bool,
     subtree: bool,
 ) -> Option<NodeRef> {
     let mut copy = NullableNodeRef::from(None);
-    // SAFETY: The callback is called on the main thread with a live node and the scope of the clone.
+    // SAFETY: The callback is called on the main thread with live nodes and the scope of the clone.
     let ok = unsafe {
-        (hooks(main_thread).cloning.clone_single_node)(scope, node, uses_fallback_registry, subtree, &mut copy)
+        (hooks(main_thread).cloning.clone_single_node)(
+            scope,
+            document,
+            node,
+            uses_fallback_registry,
+            subtree,
+            &mut copy,
+        )
     };
     ok.then(|| Option::from(copy).expect("a callback that does not throw makes a copy"))
 }

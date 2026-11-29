@@ -303,29 +303,32 @@ pub unsafe extern "C" fn rust_dom_split_text(node: &NodeCell, offset: usize) -> 
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    split_text_after_checking_offset(&mut main_thread, node, offset).map(|new_node| NonNull::from(new_node.cell()))
+}
 
+/// Steps 3 to 9 of splitting the Text node `node` at `offset`, which the caller checked against its length, see
+/// rust_dom_split_text(). Answers none where step 8 throws an IndexSizeError.
+/// https://dom.spec.whatwg.org/#concept-text-split
+pub(super) fn split_text_after_checking_offset(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    offset: usize,
+) -> Option<NodeRef> {
     // 3. Let count be length minus offset.
-    let data = node.read(&main_thread).data();
+    let data = node.read(main_thread).data();
     let count = units_length(&data.units()) - offset;
 
     // 4. Let new data be the result of substringing data with node node, offset offset, and count count.
     let new_data = substring_of_data(data, offset, count);
 
     // 5. Let new node be a new Text node, with the same node document as node. Set new node's data to new data.
-    let new_node = create_text(&mut main_thread, node.document(), new_data);
+    let new_node = create_text(main_thread, node.document(), new_data);
 
     // 6. Let parent be node's parent.
     // 7. If parent is not null, then:
     if let Some(parent) = node.parent() {
         // 1. Insert new node into parent before node's next sibling.
-        insert(
-            &mut main_thread,
-            new_node,
-            &[new_node],
-            parent,
-            node.next_sibling(),
-            false,
-        );
+        insert(main_thread, new_node, &[new_node], parent, node.next_sibling(), false);
 
         // 2. For each live range whose start node is node and start offset is greater than offset, set its start node
         //    to new node and decrease its start offset by offset.
@@ -336,28 +339,21 @@ pub unsafe extern "C" fn rust_dom_split_text(node: &NodeCell, offset: usize) -> 
         // 5. For each live range whose end node is parent and end offset is equal to the index of node plus 1, increase
         //    its end offset by 1.
         adjust_live_ranges_for_split_text(
-            &main_thread,
-            node.read(&main_thread),
-            new_node.read(&main_thread),
+            main_thread,
+            node.read(main_thread),
+            new_node.read(main_thread),
             offset,
-            parent.read(&main_thread),
+            parent.read(main_thread),
         );
     }
 
     // 8. Replace data with node node, offset offset, count count, and data the empty string.
-    if !replace_data(
-        &mut main_thread,
-        node,
-        offset,
-        count,
-        Utf16StringUnits::Ascii(&[]),
-        None,
-    ) {
+    if !replace_data(main_thread, node, offset, count, Utf16StringUnits::Ascii(&[]), None) {
         return None;
     }
 
     // 9. Return new node.
-    Some(NonNull::from(new_node.cell()))
+    Some(new_node)
 }
 
 /// Whether `node` is an exclusive Text node, a Text node that is not a CDATASection node.

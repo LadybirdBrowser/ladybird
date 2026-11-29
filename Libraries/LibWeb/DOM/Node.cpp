@@ -727,15 +727,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::replace_child(GC::Ref<Node> node, GC::R
     return child;
 }
 
-// The C++ state of cloning a node, which libweb_rust's "clone a node" (see Rust/src/dom/clone.rs) hands to each of its
-// callbacks. It lives in the frame of Node::clone_node(), below the Rust code.
-struct CloneScope {
-    GC::Ref<Document> document;
-    GC::Ptr<HTML::CustomElementRegistry> fallback_registry;
-    // The exception a callback threw, which ends the clone.
-    Optional<WebIDL::Exception> exception;
-};
-
 // https://dom.spec.whatwg.org/#concept-node-clone
 WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, bool subtree, GC::Ptr<Node> parent, GC::Ptr<HTML::CustomElementRegistry> fallback_registry) const
 {
@@ -750,7 +741,7 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
 
     // NB: libweb_rust runs the rest, see Rust/src/dom/clone.rs. The list holds the nodes whose children it clones,
     //     and their copies.
-    CloneScope scope { .document = *document, .fallback_registry = fallback_registry, .exception = {} };
+    CloneScope scope { .fallback_registry = fallback_registry, .exception = {} };
     RootedNodeList copies;
     GC::Ptr<Node> copy;
     TRY(throw_if_not_valid(RustFFI::rust_dom_clone_a_node(this, document.ptr(), subtree, parent.ptr(), &scope, fallback_registry != nullptr, &copies.core(), &copy)));
@@ -3249,9 +3240,9 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#clone-a-single-node
-    static bool clone_single_node(CloneScope* scope, Node* node, bool uses_fallback_registry, bool subtree, GC::Ptr<Node>* copy)
+    static bool clone_single_node(CloneScope* scope, Node* document, Node* node, bool uses_fallback_registry, bool subtree, GC::Ptr<Node>* copy)
     {
-        auto result = node->clone_single_node(scope->document, uses_fallback_registry ? scope->fallback_registry : nullptr);
+        auto result = node->clone_single_node(as<Document>(*document), uses_fallback_registry ? scope->fallback_registry : nullptr);
         if (result.is_error()) {
             scope->exception = result.release_error();
             return false;
@@ -3304,8 +3295,9 @@ public:
 
         // 3. If shadowRootRegistry is a global custom element registry, then set shadowRootRegistry to document’s
         //    effective global custom element registry.
+        // NB: The copy's node document is document.
         if (is_a_global_custom_element_registry(shadow_root_registry))
-            shadow_root_registry = scope->document->effective_global_custom_element_registry();
+            shadow_root_registry = copy_element.document().effective_global_custom_element_registry();
 
         // 4. Attach a shadow root with copy, node’s shadow root’s mode, true, node’s shadow root’s serializable,
         //    node’s shadow root’s delegates focus, node’s shadow root’s slot assignment, and shadowRootRegistry.
@@ -3568,6 +3560,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .shadow_root_needs_slot_assignment = RustDOMHooks::shadow_root_needs_slot_assignment,
     },
     .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
+    .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
     .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,

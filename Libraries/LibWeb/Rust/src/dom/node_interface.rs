@@ -49,7 +49,7 @@ fn data(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
 
 /// "Replace data" with node `node`, a CharacterData node, offset 0, count its length, and data `string`.
 /// https://dom.spec.whatwg.org/#concept-cd-replace
-fn replace_all_data(main_thread: &mut MainThread<'_>, node: NodeRef, string: BorrowedString) {
+pub(super) fn replace_all_data(main_thread: &mut MainThread<'_>, node: NodeRef, string: BorrowedString) {
     let length = node.read(main_thread).length();
     let replaced = replace_data(main_thread, node, 0, length, string.units(), Some(string));
     debug_assert!(replaced, "replacing all of the data throws nothing");
