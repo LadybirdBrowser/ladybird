@@ -373,12 +373,9 @@ set(SOURCES
     HTML/HTMLBRElement.cpp
     HTML/HTMLButtonElement.cpp
     HTML/HTMLCanvasElement.cpp
-    HTML/HTMLDataElement.cpp
     HTML/HTMLDataListElement.cpp
     HTML/HTMLDetailsElement.cpp
     HTML/HTMLDialogElement.cpp
-    HTML/HTMLDirectoryElement.cpp
-    HTML/HTMLDListElement.cpp
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
     HTML/HTMLEmbedElement.cpp
@@ -388,7 +385,6 @@ set(SOURCES
     HTML/HTMLFormElement.cpp
     HTML/HTMLFrameElement.cpp
     HTML/HTMLFrameSetElement.cpp
-    HTML/HTMLHeadElement.cpp
     HTML/HTMLHeadingElement.cpp
     HTML/HTMLHtmlElement.cpp
     HTML/HTMLHyperlinkElementUtils.cpp
@@ -405,10 +401,8 @@ set(SOURCES
     HTML/HTMLMarqueeElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
-    HTML/HTMLMenuElement.cpp
     HTML/HTMLMetaElement.cpp
     HTML/HTMLMeterElement.cpp
-    HTML/HTMLModElement.cpp
     HTML/HTMLObjectElement.cpp
     HTML/HTMLOListElement.cpp
     HTML/HTMLOptGroupElement.cpp
@@ -417,16 +411,12 @@ set(SOURCES
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLOrSVGScriptElement.cpp
     HTML/HTMLOutputElement.cpp
-    HTML/HTMLParamElement.cpp
-    HTML/HTMLPictureElement.cpp
     HTML/HTMLProgressElement.cpp
-    HTML/HTMLQuoteElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLSelectedContentElement.cpp
     HTML/HTMLSelectElement.cpp
     HTML/HTMLSlotElement.cpp
     HTML/HTMLSourceElement.cpp
-    HTML/HTMLSpanElement.cpp
     HTML/HTMLStyleElement.cpp
     HTML/HTMLSummaryElement.cpp
     HTML/HTMLTableCellElement.cpp
@@ -436,7 +426,6 @@ set(SOURCES
     HTML/HTMLTableSectionElement.cpp
     HTML/HTMLTemplateElement.cpp
     HTML/HTMLTextAreaElement.cpp
-    HTML/HTMLTimeElement.cpp
     HTML/HTMLTitleElement.cpp
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
@@ -993,6 +982,26 @@ sync_rust_crate_ffi_headers(
         DOM/RustFFI.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        HTML/HTMLDListElement.h
+        HTML/HTMLDataElement.h
+        HTML/HTMLDirectoryElement.h
+        HTML/HTMLDivElement.h
+        HTML/HTMLHRElement.h
+        HTML/HTMLHeadElement.h
+        HTML/HTMLMenuElement.h
+        HTML/HTMLModElement.h
+        HTML/HTMLParagraphElement.h
+        HTML/HTMLParamElement.h
+        HTML/HTMLPictureElement.h
+        HTML/HTMLPreElement.h
+        HTML/HTMLQuoteElement.h
+        HTML/HTMLSpanElement.h
+        HTML/HTMLTableCaptionElement.h
+        HTML/HTMLTimeElement.h
+        HTML/HTMLUListElement.h
+        HTML/HTMLUnknownElement.h
+        MathML/MathMLMiElement.h
+        MathML/MathMLMspaceElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
