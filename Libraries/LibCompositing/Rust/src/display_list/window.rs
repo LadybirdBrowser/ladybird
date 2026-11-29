@@ -276,20 +276,11 @@ impl<'a> PlacedSpaces<'a> {
 mod tests {
     use super::*;
     use crate::node_slot_id::NodeSlotId;
-    use crate::visual_context::{StickyData, TransformData, TransformDataRole};
+    use crate::visual_context::{StickyData, test_nodes};
     use libgfx_rust::FloatMatrix4x4;
 
     fn transform(matrix: FloatMatrix4x4) -> SpatialData {
-        SpatialData::Transform(TransformData {
-            matrix,
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        })
+        SpatialData::Transform(test_nodes::transform(matrix))
     }
 
     fn scroller(state_slot: usize) -> SpatialData {
@@ -300,10 +291,7 @@ mod tests {
     }
 
     fn empty_tree() -> VisualContextTree {
-        let SpatialData::Transform(identity) = transform(FloatMatrix4x4::identity()) else {
-            unreachable!()
-        };
-        VisualContextTree::create(identity)
+        VisualContextTree::create(test_nodes::transform(FloatMatrix4x4::identity()))
     }
 
     const VIEWPORT: IntSize = IntSize {

@@ -869,43 +869,12 @@ mod tests {
 
     fn inline_clip_entries(builder: &DisplayListBuilder, record_offset: usize) -> Vec<DisplayListInlineClip> {
         let header = read_header(&builder.bytes()[record_offset..]);
-        let payload =
-            &builder.bytes()[record_offset + HEADER_SIZE..record_offset + HEADER_SIZE + header.payload_size as usize];
-        let count = header.inline_clip_count as usize;
-        let entries_offset = payload.len() - count * INLINE_CLIP_ENTRY_SIZE;
-        (0..count)
-            .map(|index| {
-                let entry_bytes = &payload[entries_offset + index * INLINE_CLIP_ENTRY_SIZE..];
-                let reader = HeaderReader { bytes: entry_bytes };
-                DisplayListInlineClip {
-                    clip_rect_or_path_device_bounds: FloatRect {
-                        x: f32::from_ne_bytes(entry_bytes[0..4].try_into().unwrap()),
-                        y: f32::from_ne_bytes(entry_bytes[4..8].try_into().unwrap()),
-                        width: f32::from_ne_bytes(entry_bytes[8..12].try_into().unwrap()),
-                        height: f32::from_ne_bytes(entry_bytes[12..16].try_into().unwrap()),
-                    },
-                    corner_radii: CornerRadii::default(),
-                    path_data: DisplayListDataSpan {
-                        offset: reader.u32_at(std::mem::offset_of!(DisplayListInlineClip, path_data)),
-                        size: reader.u32_at(std::mem::offset_of!(DisplayListInlineClip, path_data) + 4),
-                    },
-                    path_winding_rule: WindingRule::Nonzero,
-                    kind: match reader.u8_at(std::mem::offset_of!(DisplayListInlineClip, kind)) {
-                        0 => InlineClipKind::Rect,
-                        1 => InlineClipKind::RoundedRect,
-                        _ => InlineClipKind::Path,
-                    },
-                    mode: if reader.u8_at(std::mem::offset_of!(DisplayListInlineClip, mode)) == 0 {
-                        ClipMode::Intersect
-                    } else {
-                        ClipMode::Difference
-                    },
-                    has_own_space: reader.u8_at(std::mem::offset_of!(DisplayListInlineClip, has_own_space)) != 0,
-                    space: SpatialNodeIndex(reader.u32_at(std::mem::offset_of!(DisplayListInlineClip, space))),
-                    padding: 0,
-                }
-            })
-            .collect()
+        let payload_start = record_offset + HEADER_SIZE;
+        inline_clips_of(
+            &header,
+            &builder.bytes()[payload_start..payload_start + header.payload_size as usize],
+        )
+        .collect()
     }
 
     fn bounding_rect_of_record_at(builder: &DisplayListBuilder, record_offset: usize) -> Option<IntRect> {
