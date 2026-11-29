@@ -21,7 +21,8 @@ use super::clone::CloneError;
 use super::clone::Cloning;
 use super::clone::clone_a_node;
 use super::hooks;
-use super::hooks::CloneScope;
+use super::hooks::FallbackRegistry;
+use super::hooks::HookException;
 use super::node::Node;
 use super::node_core::NodeType;
 use super::node_interface::replace_all_data;
@@ -196,10 +197,10 @@ impl RangeRef {
     }
 }
 
-/// What the steps of one range method work with: the C++ scope of the clones they make, and the list that holds the
-/// nodes they collect and those of the algorithms they run.
+/// What the steps of one range method work with: the slot of the exception a step of the clones they make throws, and
+/// the list that holds the nodes they collect and those of the algorithms they run.
 struct Contents<'a, 'b> {
-    scope: &'a mut CloneScope,
+    exception: &'a mut HookException,
     list: &'a mut RootedNodes<'b>,
 }
 
@@ -214,7 +215,8 @@ impl Contents<'_, '_> {
     ) -> Result<NodeRef, RangeOutcome> {
         // NB: Cloning a node without a document clones it into node's node document, with a null fallbackRegistry.
         let mut cloning = Cloning {
-            scope: &mut *self.scope,
+            exception: &mut *self.exception,
+            fallback_registry: FallbackRegistry::null(),
             document: node.document(),
         };
         Ok(clone_a_node(
@@ -1009,19 +1011,19 @@ fn surround_contents(
 /// Runs `method` on `range`, with `node` as the argument of insertNode() and surroundContents(), for DOM::Range, and
 /// answers which DOMException to throw, if one is thrown. Sets `fragment` to the fragment extractContents() and
 /// cloneContents() return. Where a step of cloning a node that C++ runs throws, answers RangeException::CloneThrew, and
-/// `scope` holds the exception. `list` holds the nodes the steps collect.
+/// `exception` holds the exception. `list` holds the nodes the steps collect.
 ///
 /// # Safety
 ///
-/// The range must be live, `node` a live node for insertNode() and surroundContents(), `scope` a DOM::CloneScope and
-/// `list` the core of an empty DOM::RootedNodeList that live for the call, and the call must be made on the main
-/// thread.
+/// The range must be live, `node` a live node for insertNode() and surroundContents(), `exception` a slot that holds no
+/// exception and `list` the core of an empty DOM::RootedNodeList that live for the call, and the call must be made on
+/// the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_range_change_contents(
     range: &RangeCell,
     method: RangeContentsMethod,
     node: RawNullableNodeRef,
-    scope: &mut CloneScope,
+    exception: &mut HookException,
     list: &RootedNodeListCore,
     fragment: &mut NullableNodeRef,
 ) -> RangeOutcome {
@@ -1033,7 +1035,10 @@ pub unsafe extern "C" fn rust_dom_range_change_contents(
     let node: Option<NodeRef> = node.into();
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
-    let mut contents = Contents { scope, list: &mut list };
+    let mut contents = Contents {
+        exception,
+        list: &mut list,
+    };
     let main_thread = &mut main_thread;
     let result = match method {
         // The extractContents() method steps are to return the result of extracting this.

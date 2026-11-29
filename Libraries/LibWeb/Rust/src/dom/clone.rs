@@ -10,8 +10,8 @@
 //! Rust runs "clone a node": it walks the subtree, copies the attributes of each element, and appends each copy to the
 //! copy of its parent. It makes the copy of a node of a class whose objects it defines itself, see node_objects.rs. C++
 //! makes every other copy, which is "clone a single node" but for the attributes, runs the cloning steps of other
-//! specifications, and attaches a shadow root to the copy of a shadow host, through the clone hooks, which keep the
-//! fallback registry and a thrown exception in a DOM::CloneScope.
+//! specifications, and attaches a shadow root to the copy of a shadow host, through the clone hooks, which get the
+//! fallback registry, and put a thrown exception in the HookException slot of the caller of the clone.
 //!
 //! The spec clones the descendants by recursing into each child, and into the children of each clonable shadow root.
 //! The walk here clones them in the same order, and runs the same steps for each, without recursing, so neither a deep
@@ -22,7 +22,8 @@
 use super::attributes::copy_attributes;
 use super::element_objects;
 use super::hooks;
-use super::hooks::CloneScope;
+use super::hooks::FallbackRegistry;
+use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_objects;
@@ -37,22 +38,34 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// What every step of one clone works with: the C++ scope of the clone, and the document it clones into.
+/// What every step of one clone works with: the slot of the exception a step that C++ runs throws, the fallback
+/// registry, and the document it clones into.
 pub(super) struct Cloning<'a> {
-    pub(super) scope: &'a mut CloneScope,
+    pub(super) exception: &'a mut HookException,
+    pub(super) fallback_registry: FallbackRegistry,
     pub(super) document: NodeRef,
+}
+
+impl Cloning<'_> {
+    /// The fallback registry a copy is made with, which is null where `uses_fallback_registry` says so.
+    fn fallback_registry(&self, uses_fallback_registry: bool) -> FallbackRegistry {
+        match uses_fallback_registry {
+            true => self.fallback_registry,
+            false => FallbackRegistry::null(),
+        }
+    }
 }
 
 /// Why cloning a node threw.
 pub(super) enum CloneError {
-    /// A step that C++ runs threw, and the scope of the clone holds the exception.
+    /// A step that C++ runs threw, and the exception slot of the clone holds the exception.
     Threw,
     /// Appending a copy to its parent threw this exception.
     Append(PreInsertValidity),
 }
 
-/// "Clone a node" given `node`, the document of `cloning`, `subtree`, `parent`, and the fallback registry of the scope
-/// of `cloning` where `uses_fallback_registry` says so, or null. `copies` holds the nodes whose children the walk
+/// "Clone a node" given `node`, the document of `cloning`, `subtree`, `parent`, and the fallback registry of `cloning`
+/// where `uses_fallback_registry` says so, or null. `copies` holds the nodes whose children the walk
 /// clones and their copies, above the nodes it holds as the call starts, which it holds again as it returns where
 /// nothing throws.
 /// https://dom.spec.whatwg.org/#concept-node-clone
@@ -122,10 +135,10 @@ fn clone_and_append(
             }
             None => hooks::clone_single_node(
                 main_thread,
-                cloning.scope,
+                cloning.exception,
                 cloning.document,
                 node,
-                uses_fallback_registry,
+                cloning.fallback_registry(uses_fallback_registry),
                 subtree,
             )
             .ok_or(CloneError::Threw)?,
@@ -140,7 +153,8 @@ fn clone_and_append(
 
         // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and
         //    subtree as parameters.
-        if runs_cloning_steps && !hooks::run_element_cloning_steps(main_thread, cloning.scope, node, copy, subtree) {
+        if runs_cloning_steps && !hooks::run_element_cloning_steps(main_thread, cloning.exception, node, copy, subtree)
+        {
             return Err(CloneError::Threw);
         }
     }
@@ -250,7 +264,7 @@ fn clone_children_and_shadow_roots(
             //    6. Set copy's shadow root's keep custom element registry null to node's shadow root's keep custom
             //       element registry null.
             if let Some(shadow_root_copy) =
-                hooks::attach_shadow_root_copy(main_thread, cloning.scope, parent, parent_copy)
+                hooks::attach_shadow_root_copy(main_thread, cloning.exception, parent, parent_copy)
                     .map_err(|()| CloneError::Threw)?
             {
                 // 7. For each child of node's shadow root's children, in tree order: clone a node given child with
@@ -278,25 +292,25 @@ fn clone_children_and_shadow_roots(
     }
 }
 
-/// "Clone a node" given `node`, `document`, `subtree`, `parent`, and the fallback registry of `scope`, which
-/// `has_fallback_registry` says is non-null, for DOM::Node. `copies` is the core of an empty DOM::RootedNodeList that
-/// the caller makes for the call. Sets `copy` to the copy and answers PreInsertValidity::Valid
-/// where nothing throws. Answers which DOMException to throw where appending a copy throws, and leaves `copy` null
-/// where a step that C++ runs throws, whose exception `scope` then holds.
+/// "Clone a node" given `node`, `document`, `subtree`, `parent`, and `fallback_registry`, for DOM::Node. `copies` is
+/// the core of an empty DOM::RootedNodeList that the caller makes for the call. Sets `copy` to the copy and answers
+/// PreInsertValidity::Valid where nothing throws. Answers which DOMException to throw where appending a copy throws,
+/// and leaves `copy` null where a step that C++ runs throws, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#concept-node-clone
 ///
 /// # Safety
 ///
-/// The nodes must be live, `scope` a DOM::CloneScope and `copies` the core of a DOM::RootedNodeList that live for the
-/// call, and the call must be made on the main thread.
+/// The nodes must be live, `fallback_registry` null or a live HTML::CustomElementRegistry, `exception` a slot that
+/// holds no exception and `copies` the core of a DOM::RootedNodeList that live for the call, and the call must be made
+/// on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_clone_a_node(
     node: &NodeCell,
     document: &NodeCell,
     subtree: bool,
     parent: RawNullableNodeRef,
-    scope: &mut CloneScope,
-    has_fallback_registry: bool,
+    exception: &mut HookException,
+    fallback_registry: FallbackRegistry,
     copies: &RootedNodeListCore,
     copy: &mut NullableNodeRef,
 ) -> PreInsertValidity {
@@ -310,11 +324,15 @@ pub unsafe extern "C" fn rust_dom_clone_a_node(
     let mut copies = unsafe { RootedNodes::from_core(copies) };
     match clone_a_node(
         &mut main_thread,
-        &mut Cloning { scope, document },
+        &mut Cloning {
+            exception,
+            fallback_registry,
+            document,
+        },
         node,
         subtree,
         parent.into(),
-        has_fallback_registry,
+        !fallback_registry.is_null(),
         &mut copies,
     ) {
         Ok(node_copy) => {

@@ -427,12 +427,12 @@ void RustAttributeHooks::synchronize_style_attribute(Node* node)
     static_cast<Element&>(*node).synchronize_style_attribute();
 }
 
-bool RustAttributeHooks::trusted_types_compliant_attribute_value(TrustedTypesScope* scope, Node* node, QualifiedName::Impl* name_parts, size_t value, size_t* verified_value)
+bool RustAttributeHooks::trusted_types_compliant_attribute_value(RustFFI::HookException* exception, Node* node, QualifiedName::Impl* name_parts, size_t value, size_t* verified_value)
 {
     QualifiedName name { *name_parts };
     auto result = TrustedTypes::get_trusted_types_compliant_attribute_value(name.local_name(), name.namespace_(), static_cast<Element&>(*node), Utf16String::from_raw(value));
     if (result.is_error()) {
-        scope->exception = result.release_error();
+        store_hook_exception(*exception, result.release_error());
         return false;
     }
     *verified_value = result.release_value().into_raw();

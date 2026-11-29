@@ -27,7 +27,7 @@ use hashbrown::HashSet;
 
 use super::attributes;
 use super::hooks;
-use super::hooks::TrustedTypesScope;
+use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_core::ElementMember;
 use super::node_core::NodePointer;
@@ -338,13 +338,13 @@ fn trusted_type_data_can_exist(name: &QualifiedNameImpl) -> bool {
 }
 
 /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of `element`, given `value`, or
-/// none where it threw, whose exception `scope` then holds.
+/// none where it threw, whose exception `exception` then holds.
 /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
 ///
 /// `name` is a name the caller holds a reference to. Can run script.
 fn get_trusted_types_compliant_attribute_value(
     main_thread: &mut MainThread<'_>,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
     value: ak::Utf16String,
@@ -355,7 +355,7 @@ fn get_trusted_types_compliant_attribute_value(
     if !trusted_type_data_can_exist(unsafe { name.as_ref() }) {
         return Some(value);
     }
-    hooks::trusted_types_compliant_attribute_value(main_thread, scope, element, name, &value)
+    hooks::trusted_types_compliant_attribute_value(main_thread, exception, element, name, &value)
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change
@@ -385,10 +385,10 @@ fn change_attribute_node(
 
 /// https://dom.spec.whatwg.org/#set-an-existing-attribute-value
 ///
-/// Answers false where it threw, whose exception `scope` then holds. Can run script.
+/// Answers false where it threw, whose exception `exception` then holds. Can run script.
 pub(super) fn set_an_existing_attribute_value(
     main_thread: &mut MainThread<'_>,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
     attribute: NodeRef,
     value: ak::Utf16String,
 ) -> bool {
@@ -406,7 +406,7 @@ pub(super) fn set_an_existing_attribute_value(
     //    name, attribute’s namespace, element, and value.
     // NB: The name is held for the callback, which can run script.
     let name = attributes::hold_qualified_name(core_of(&attribute).qualified_name.parts());
-    let verified_value = get_trusted_types_compliant_attribute_value(main_thread, scope, element, name, value);
+    let verified_value = get_trusted_types_compliant_attribute_value(main_thread, exception, element, name, value);
     attributes::release_qualified_name(main_thread, name);
     let Some(verified_value) = verified_value else {
         return false;
@@ -432,7 +432,7 @@ pub enum SetAnAttributeResult {
     Done,
     /// An "InUseAttributeError" DOMException: the attribute's element is neither null nor the element.
     InUseAttribute,
-    /// Getting the Trusted Types-compliant attribute value threw, the exception of which the scope holds.
+    /// Getting the Trusted Types-compliant attribute value threw, the exception of which the slot holds.
     Thrown,
 }
 
@@ -441,7 +441,7 @@ pub enum SetAnAttributeResult {
 /// `name` is the name of `attr`, which the caller holds a reference to. Can run script.
 fn set_an_attribute(
     main_thread: &mut MainThread<'_>,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
     attr: NodeRef,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
@@ -451,7 +451,7 @@ fn set_an_attribute(
     // 1. Let verifiedValue be the result of calling get Trusted Types-compliant attribute value with attr’s local name,
     //    attr’s namespace, element, and attr’s value.
     let value = attr_value(main_thread, core_of(&attr));
-    let verified_value = get_trusted_types_compliant_attribute_value(main_thread, scope, element, name, value)
+    let verified_value = get_trusted_types_compliant_attribute_value(main_thread, exception, element, name, value)
         .ok_or(SetAnAttributeResult::Thrown)?;
 
     // 2. If attr’s element is neither null nor element, throw an "InUseAttributeError" DOMException.
@@ -500,13 +500,13 @@ fn set_an_attribute(
 ///
 /// # Safety
 ///
-/// The nodes must be live, `attr` an Attr node, `element` an element with a NamedNodeMap, `scope` a
-/// DOM::TrustedTypesScope that lives for the call, and the call must be made on the main thread.
+/// The nodes must be live, `attr` an Attr node, `element` an element with a NamedNodeMap, `exception`
+/// a slot that holds no exception and lives for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_an_attribute(
     element: &NodeCell,
     attr: &NodeCell,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
     old_attr: &mut NullableNodeRef,
 ) -> SetAnAttributeResult {
     // SAFETY: Guaranteed by the caller.
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute(
     let (element, attr) = (reference(element), reference(attr));
     // NB: The name is held for the callback, which can run script.
     let name = attributes::hold_qualified_name(core_of(&attr).qualified_name.parts());
-    let result = set_an_attribute(&mut main_thread, scope, attr, element, name);
+    let result = set_an_attribute(&mut main_thread, exception, attr, element, name);
     attributes::release_qualified_name(&mut main_thread, name);
     match result {
         Ok(node) => {
@@ -528,18 +528,18 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute(
 }
 
 /// Sets the existing attribute value of the Attr node `attr` to the string whose reference `value` passes to the call,
-/// for DOM::Attr, and answers false where it threw, whose exception `scope` then holds.
+/// for DOM::Attr, and answers false where it threw, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#set-an-existing-attribute-value
 ///
 /// # Safety
 ///
-/// `attr` must be a live Attr node, `value` a reference to a string, `scope` a DOM::TrustedTypesScope that lives for
-/// the call, and the call must be made on the main thread.
+/// `attr` must be a live Attr node, `value` a reference to a string, `exception` a slot that holds no exception and
+/// lives for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_an_existing_attribute_value(
     attr: &NodeCell,
     value: usize,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -547,7 +547,7 @@ pub unsafe extern "C" fn rust_dom_set_an_existing_attribute_value(
     let attr = unsafe { NodeRef::from_cell(attr, &main_thread) };
     // SAFETY: The caller passes its reference to the value.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    set_an_existing_attribute_value(&mut main_thread, scope, attr, value)
+    set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }
 
 /// The Attr node for the attribute at `index` of the element's attribute list, if it has one there, for

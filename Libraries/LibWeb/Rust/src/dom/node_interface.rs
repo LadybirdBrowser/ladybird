@@ -10,7 +10,7 @@
 use super::attr::attr_value;
 use super::attr::set_an_existing_attribute_value;
 use super::character_data::replace_data;
-use super::hooks::TrustedTypesScope;
+use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node::heap_region_base_copy;
 use super::node_core::NodeType;
@@ -109,10 +109,10 @@ fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::U
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
-/// Answers false where setting the value of an Attr node threw, whose exception `scope` then holds. Can run script.
+/// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds. Can run script.
 fn set_text_content(
     main_thread: &mut MainThread<'_>,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
     node: NodeRef,
     value: BorrowedString,
     list: &mut RootedNodes<'_>,
@@ -134,7 +134,7 @@ fn set_text_content(
         // Attr
         //     Set an existing attribute value with this and the given value.
         NodeType::ATTRIBUTE_NODE => {
-            if !set_an_existing_attribute_value(main_thread, scope, node, value.to_utf16_string()) {
+            if !set_an_existing_attribute_value(main_thread, exception, node, value.to_utf16_string()) {
                 return false;
             }
         }
@@ -207,20 +207,20 @@ pub unsafe extern "C" fn rust_dom_text_content(node: &NodeCell) -> usize {
 }
 
 /// The textContent setter on the node, with the string whose raw word is `value`, or null where it is 0, which answers
-/// false where it threw, whose exception `scope` then holds.
+/// false where it threw, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
 /// # Safety
 ///
 /// The node must be live, `value` 0 or the raw word of a live string, `list` the core of an empty DOM::RootedNodeList
-/// that lives for the call, `scope` a DOM::TrustedTypesScope that lives for the call, and the call must be made on the
-/// main thread.
+/// that lives for the call, `exception` a slot that holds no exception and lives for the call, and the call must be
+/// made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_set_text_content(
     node: &NodeCell,
     value: usize,
     list: &RootedNodeListCore,
-    scope: &mut TrustedTypesScope,
+    exception: &mut HookException,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
     let value = unsafe { string_or_empty(value, &empty) };
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
-    set_text_content(&mut main_thread, scope, node, value, &mut list)
+    set_text_content(&mut main_thread, exception, node, value, &mut list)
 }
 
 /// The raw word of a reference to the result of the nodeValue getter on the node, which passes to the caller, or 0 for
@@ -251,15 +251,15 @@ pub unsafe extern "C" fn rust_dom_node_value(node: &NodeCell) -> usize {
 }
 
 /// The nodeValue setter on the node, with the string whose raw word is `value`, or null where it is 0, which answers
-/// false where it threw, whose exception `scope` then holds.
+/// false where it threw, whose exception `exception` then holds.
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
 ///
 /// # Safety
 ///
-/// The node must be live, `value` 0 or the raw word of a live string, `scope` a DOM::TrustedTypesScope that lives for
-/// the call, and the call must be made on the main thread.
+/// The node must be live, `value` 0 or the raw word of a live string, `exception` a slot that holds no exception and
+/// lives for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_node_value(node: &NodeCell, value: usize, scope: &mut TrustedTypesScope) -> bool {
+pub unsafe extern "C" fn rust_dom_set_node_value(node: &NodeCell, value: usize, exception: &mut HookException) -> bool {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn rust_dom_set_node_value(node: &NodeCell, value: usize, 
         // Attr
         //     Set an existing attribute value with this and the given value.
         NodeType::ATTRIBUTE_NODE => {
-            set_an_existing_attribute_value(&mut main_thread, scope, node, value.to_utf16_string())
+            set_an_existing_attribute_value(&mut main_thread, exception, node, value.to_utf16_string())
         }
         // CharacterData
         //     Replace data with node this, offset 0, count this’s length, and data the given value.
