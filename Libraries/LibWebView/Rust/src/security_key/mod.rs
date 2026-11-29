@@ -16,7 +16,7 @@ pub mod pin_protocol;
 pub mod session;
 
 #[cfg(test)]
-mod fake_key;
+pub(crate) mod fake_key;
 #[cfg(test)]
 mod tests;
 

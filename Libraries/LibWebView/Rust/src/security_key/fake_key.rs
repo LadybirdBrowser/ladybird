@@ -216,6 +216,21 @@ impl FakeKey {
         }
     }
 
+    /// Gives the key a CTAP2 request as a transport without packets does, and the response of the key to it. The user
+    /// touches the key when it waits for that.
+    pub fn transact(&mut self, request: &[u8]) -> Vec<u8> {
+        self.receive_message(self.channel_id, ctaphid::COMMAND_CBOR, request);
+        self.touch();
+        let first = self.outgoing.pop_front().unwrap();
+        let size = usize::from(u16::from_be_bytes([first[5], first[6]]));
+        let mut response = first[7..].to_vec();
+        while response.len() < size {
+            response.extend_from_slice(&self.outgoing.pop_front().unwrap()[5..]);
+        }
+        response.truncate(size);
+        response
+    }
+
     fn respond(&mut self, status: u8, value: Option<Value>) {
         let mut payload = vec![status];
         if let Some(value) = value {
