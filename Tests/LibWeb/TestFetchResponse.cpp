@@ -4,21 +4,21 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Fetching/PendingResponse.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/Runtime/GlobalObject.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Fetching/PendingResponse.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
-#include <LibWeb/Fetch/Infrastructure/FetchParams.h>
-#include <LibWeb/Fetch/Infrastructure/FetchTimingInfo.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 
 namespace {
 

@@ -8,6 +8,7 @@
 #include <AK/CharacterTypes.h>
 #include <AK/NumericLimits.h>
 #include <AK/QuickSort.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
@@ -21,7 +22,6 @@
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Navigator.h>

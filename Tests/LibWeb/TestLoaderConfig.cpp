@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibTest/TestCase.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 
 TEST_CASE(a_change_leaves_a_snapshot_already_taken_as_it_was)
 {

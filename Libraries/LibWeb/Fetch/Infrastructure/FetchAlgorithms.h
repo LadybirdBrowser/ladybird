@@ -8,11 +8,11 @@
 
 #include <AK/Optional.h>
 #include <LibCore/ImmutableBytes.h>
+#include <LibFetch/Fetch/Engine/BodyIntent.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Engine/BodyIntent.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Fetch::Infrastructure {

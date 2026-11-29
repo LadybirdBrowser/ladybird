@@ -5,11 +5,11 @@
  */
 
 #include <AK/NeverDestroyed.h>
+#include <LibFetch/Fetch/Engine/EngineEvent.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibGC/Testing.h>
 #include <LibTest/TestCase.h>
-#include <LibWeb/Fetch/Engine/EngineEvent.h>
 #include <LibWeb/Fetch/Fetching/FetchEventSink.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>

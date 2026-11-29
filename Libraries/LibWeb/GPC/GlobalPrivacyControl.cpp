@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/GPC/GlobalPrivacyControl.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 
 namespace Web::GlobalPrivacyControl {
 

@@ -7,11 +7,11 @@
 #pragma once
 
 #include <AK/Vector.h>
+#include <LibFetch/Fetch/Engine/FetchExecutor.h>
+#include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibGC/Root.h>
 #include <LibJS/Forward.h>
 #include <LibJS/Runtime/Agent.h>
-#include <LibWeb/Fetch/Engine/FetchExecutor.h>
-#include <LibWeb/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>

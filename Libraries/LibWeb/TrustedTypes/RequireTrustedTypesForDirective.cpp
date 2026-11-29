@@ -7,13 +7,13 @@
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 
 #include <AK/Utf16StringBuilder.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/KeywordTrustedTypes.h>
 #include <LibWeb/ContentSecurityPolicy/Violation.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>

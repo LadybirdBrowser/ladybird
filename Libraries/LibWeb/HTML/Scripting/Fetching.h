@@ -7,9 +7,9 @@
 #pragma once
 
 #include <AK/Utf16String.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWeb/HTML/Scripting/ImportMap.h>

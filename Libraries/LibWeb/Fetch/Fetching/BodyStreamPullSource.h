@@ -8,10 +8,10 @@
 
 #include <AK/DistinctNumeric.h>
 #include <LibCore/EventLoop.h>
+#include <LibFetch/Fetch/Engine/FetchByteChannel.h>
 #include <LibGC/CellAllocator.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Engine/FetchByteChannel.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Forward.h>
 

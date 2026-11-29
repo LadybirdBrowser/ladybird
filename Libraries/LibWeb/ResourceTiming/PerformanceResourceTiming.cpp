@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibWeb/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 

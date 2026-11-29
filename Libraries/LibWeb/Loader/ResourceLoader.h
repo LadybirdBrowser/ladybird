@@ -14,6 +14,9 @@
 #include <AK/Utf16String.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/ImmutableBytes.h>
+#include <LibFetch/Fetch/Engine/Ids.h>
+#include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
+#include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibGC/Function.h>
 #include <LibGC/Root.h>
 #include <LibHTTP/HeaderList.h>
@@ -24,9 +27,6 @@
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Fetch/Engine/Ids.h>
-#include <LibWeb/Fetch/Engine/NetworkLoadRequest.h>
-#include <LibWeb/Fetch/Engine/NetworkLoader.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 

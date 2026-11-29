@@ -9,12 +9,12 @@
 
 #include <AK/Forward.h>
 #include <AK/RefPtr.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibGC/Forward.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
 #include <LibRequests/RequestTransferLease.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Fetching/EngineFetching.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 

@@ -8,10 +8,10 @@
 // stand-in RequestServer client's, which start at 0 in each case.
 
 #include "FetchTestFixtures.h"
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibGC/Testing.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
-#include <LibWeb/Fetch/Infrastructure/FetchParams.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>

@@ -8,10 +8,10 @@
 #include <AK/ByteString.h>
 #include <AK/StringBuilder.h>
 #include <AK/Utf16StringBuilder.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP.h>
 #include <LibWeb/HTML/NavigatorID.h>
-#include <LibWeb/Loader/LoaderConfig.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 

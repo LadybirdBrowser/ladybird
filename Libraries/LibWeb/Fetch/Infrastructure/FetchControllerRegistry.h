@@ -11,14 +11,14 @@
 #include <AK/Noncopyable.h>
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
+#include <LibFetch/Fetch/Engine/FetchEngineRecord.h>
+#include <LibFetch/Fetch/Engine/Ids.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/Fetch/Engine/FetchEngineRecord.h>
-#include <LibWeb/Fetch/Engine/Ids.h>
-#include <LibWeb/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Fetch::Infrastructure {

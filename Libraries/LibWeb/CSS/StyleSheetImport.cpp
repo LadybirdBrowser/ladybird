@@ -10,6 +10,8 @@
 
 #include <AK/Debug.h>
 #include <AK/ScopeGuard.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibJS/HostClassBuilder.h>
@@ -24,10 +26,8 @@
 #include <LibWeb/CSS/Supports.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/ReferrerPolicy/AbstractOperations.h>
 
 namespace Web::CSS {
 
