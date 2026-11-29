@@ -28,6 +28,8 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
+use super::steps::children_changed_steps_do_nothing;
+use super::steps::element_has_list_owner;
 use super::traversal::NodeFilterCall;
 use crate::stage::MainThread;
 
@@ -208,9 +210,6 @@ pub const SLOT_CHANGE_INVALIDATE: u8 = 1 << 2;
 /// The callbacks of one kind of insertion, see InsertionKind.
 #[repr(C)]
 pub struct InsertionHooks {
-    /// See [`inserted_into_children`].
-    pub inserted_into_children:
-        unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, any_node_has_post_connection_steps: &mut bool),
     /// See [`run_insertion_steps`].
     pub run_insertion_steps: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`end_insertion`].
@@ -227,6 +226,9 @@ pub struct DomHooks {
     pub parser_insertion: InsertionHooks,
     /// See [`begin_insertion`].
     pub begin_insertion: unsafe extern "C" fn(parent: RawNodeRef, node: RawNullableNodeRef),
+    /// See [`inserted_into_connected_children`].
+    pub inserted_into_connected_children:
+        unsafe extern "C" fn(parent: RawNodeRef, node: RawNodeRef, any_node_has_post_connection_steps: &mut bool),
     /// See [`run_post_connection_steps`].
     pub run_post_connection_steps: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`schedule_list_item_renumbering`].
@@ -392,6 +394,14 @@ fn insertion_hooks<I: Inserter>(main_thread: &mut MainThread<'_>) -> &'static In
     }
 }
 
+/// Whether `document` has an editing history to tell of a mutation, or its style engine may have deferred a style change
+/// event to consume before one.
+#[inline(always)]
+fn document_has_editing_history_or_deferred_style_change_event(document: NodeRef) -> bool {
+    document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
+        || document.document_core().may_have_deferred_style_change_event()
+}
+
 #[inline]
 fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
@@ -422,15 +432,11 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
 pub(crate) fn begin_insertion(main_thread: &mut MainThread<'_>, parent: NodeRef, node: Option<NodeRef>) {
     // OPTIMIZATION: The document flags tell when there is neither an editing history to tell nor a deferred style
     //               change event to consume.
-    let has_work = |document: NodeRef| {
-        document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
-            || document.document_core().may_have_deferred_style_change_event()
-    };
     let parent_document = parent.document();
     let node_document = node
         .map(|node| node.document())
         .filter(|&document| document != parent_document);
-    if !has_work(parent_document)
+    if !document_has_editing_history_or_deferred_style_change_event(parent_document)
         && !node_document.is_some_and(|document| document.document_core().may_have_deferred_style_change_event())
     {
         return;
@@ -462,13 +468,14 @@ pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, n
     unsafe { (hooks(main_thread).schedule_list_item_renumbering)(ak::Span::new(nodes)) }
 }
 
-/// What inserting nodes does for `node` after steps 7.2 to 7.6, which have inserted it into `parent`'s children, or not
-/// where `parent` does not allow it: records the arrival of the subtree for the style engine, and runs step 7.7 through
+/// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,
+/// which is connected, or not where `parent` does not allow it: brings the state of the focused area to the ancestors
+/// of a subtree that holds it, records the arrival of the subtree for the style engine, and runs step 7.7 through
 /// rust_dom_run_insertion_steps(), inside a C++ scope that serves the insertion steps of the subtree.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn inserted_into_children<I: Inserter>(
+pub(crate) fn inserted_into_connected_children(
     main_thread: &mut MainThread<'_>,
     parent: NodeRef,
     node: NodeRef,
@@ -476,7 +483,7 @@ pub(crate) fn inserted_into_children<I: Inserter>(
 ) {
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe {
-        (insertion_hooks::<I>(main_thread).inserted_into_children)(parent, node, any_node_has_post_connection_steps);
+        (hooks(main_thread).inserted_into_connected_children)(parent, node, any_node_has_post_connection_steps);
     }
 }
 
@@ -500,6 +507,13 @@ pub(crate) fn end_insertion<I: Inserter>(
     node: NodeRef,
     nodes: &[NodeRef],
 ) {
+    // OPTIMIZATION: The callback runs the children changed steps, which can have nothing to do, see
+    //               children_changed_steps_do_nothing(). For the DOM's insertions, it then marks the layout tree for
+    //               a parent that is connected, which it checks after those steps. A parent that is not connected
+    //               before them stays so where they do nothing.
+    if !(I::KIND == InsertionKind::Dom && parent.is_connected()) && children_changed_steps_do_nothing(parent) {
+        return;
+    }
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
     unsafe { (insertion_hooks::<I>(main_thread).end_insertion)(parent, node, ak::Span::new(nodes)) }
 }
@@ -511,6 +525,15 @@ pub(crate) fn end_insertion<I: Inserter>(
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) -> ChildrenRemoval {
+    // OPTIMIZATION: The callback tells the editing history, which only a document with one has, consumes the deferred
+    //               style change event, which only a document whose style engine may have deferred one has, and finds
+    //               whether a child holds the focused area of the document, which is connected.
+    if !parent.is_connected() && !document_has_editing_history_or_deferred_style_change_event(parent.document()) {
+        return ChildrenRemoval {
+            a_child_holds_a_propagating_state_source: false,
+            list_owner_renumber_scheduled: false,
+        };
+    }
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).begin_removing_all_children)(parent) }
 }
@@ -521,6 +544,10 @@ pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, pare
 /// Can run script, allocate and change the tree.
 #[inline]
 pub(crate) fn end_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) {
+    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing().
+    if children_changed_steps_do_nothing(parent) {
+        return;
+    }
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).end_removing_all_children)(parent) }
 }
@@ -541,6 +568,26 @@ pub(crate) fn prepare_removal(
     parent: NodeRef,
     children_removal: Option<&mut ChildrenRemoval>,
 ) -> RemovalFacts {
+    // OPTIMIZATION: What the callback does, and when it does it:
+    //               - For a node removed on its own, it tells the editing history, which only a document with one
+    //                 has, and consumes the deferred style change event, which only a document whose style engine may
+    //                 have deferred one has.
+    //               - It tells the page of the removal of a connected node, and reports the removal of a node the style
+    //                 engine tracks, which is connected, to layout and the style engine.
+    //               - It finds whether the subtree holds the focused area of the document, which is connected.
+    //               - It schedules the renumbering of the list of an element's list owner, which an element without
+    //                 one has none of, see element_has_list_owner().
+    //               Where it does none of that, the facts it answers are all false.
+    if !node.is_connected()
+        && (children_removal.is_some() || !document_has_editing_history_or_deferred_style_change_event(node.document()))
+        && !element_has_list_owner(node)
+    {
+        return RemovalFacts {
+            was_connected: false,
+            was_tracked_by_style_engine: false,
+            holds_a_propagating_state_source: false,
+        };
+    }
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe { (hooks(main_thread).prepare_removal)(node, parent, children_removal) }
 }
@@ -574,6 +621,10 @@ pub(crate) fn finish_removal(
     parent: NodeRef,
     old_previous_sibling: Option<NodeRef>,
 ) {
+    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing().
+    if children_changed_steps_do_nothing(parent) {
+        return;
+    }
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe { (hooks(main_thread).finish_removal)(node, parent, old_previous_sibling.into()) }
 }

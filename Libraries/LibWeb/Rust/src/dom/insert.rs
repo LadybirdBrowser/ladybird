@@ -196,10 +196,25 @@ fn insert_nodes<I: Inserter>(
             assign_slots_after_linking(main_thread, parent, node);
         }
 
-        // NB: The callback records the arrival of the subtree for the style engine, and then calls
-        //     rust_dom_run_insertion_steps() for the walk below, inside a C++ scope that serves the insertion steps of
-        //     the subtree.
-        hooks::inserted_into_children::<I>(main_thread, parent, node, &mut any_node_has_post_connection_steps);
+        // NB: For the DOM's insertions into a connected parent, the callback does what they do for the subtree
+        //     beside the walk of step 7.7, and then calls rust_dom_run_insertion_steps() for the walk, see
+        //     hooks::inserted_into_connected_children().
+        // OPTIMIZATION: What the callback does, and when it does it:
+        //               - It brings the state of the focused area of the document, which is connected, to the
+        //                 ancestors of a subtree that holds it, which a subtree that joins a parent that is not
+        //                 connected does not.
+        //               - It records the arrival of the subtree for the style engine, where the style engine tracks
+        //                 the parent, which is then connected.
+        //               - It serves the insertion steps of the subtree with a scope that remembers the form and
+        //                 fieldset ancestors of the parent as they first ask, which the insertion steps of a subtree
+        //                 that is not connected leave as they are, so that the scope gives the answers they would find
+        //                 without it.
+        //               The parser's insertions do none of it.
+        if I::KIND == InsertionKind::Dom && parent.is_connected() {
+            hooks::inserted_into_connected_children(main_thread, parent, node, &mut any_node_has_post_connection_steps);
+        } else {
+            run_insertion_steps_for_subtree::<I>(main_thread, node, &mut any_node_has_post_connection_steps);
+        }
     }
 
     // 8. If suppressObservers is false, then queue a tree mutation record for parent with nodes, « », previousSibling,
@@ -392,21 +407,4 @@ pub unsafe extern "C" fn rust_dom_run_insertion_steps(node: &NodeCell, any_node_
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
     run_insertion_steps_for_subtree::<DomInserter>(&mut main_thread, node, any_node_has_post_connection_steps);
-}
-
-/// rust_dom_run_insertion_steps() for the callback of InsertionKind::Parser.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_parser_insertion_steps(
-    node: &NodeCell,
-    any_node_has_post_connection_steps: &mut bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    run_insertion_steps_for_subtree::<ParserInserter>(&mut main_thread, node, any_node_has_post_connection_steps);
 }

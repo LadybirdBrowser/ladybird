@@ -2969,17 +2969,9 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
-    template<RustFFI::InsertionKind kind>
-    static void inserted_into_children(Node* parent, Node* node, bool* any_node_has_post_connection_steps)
+    // NB: Only the DOM's insertions into a connected parent call this, see Rust/src/dom/insert.rs.
+    static void inserted_into_connected_children(Node* parent, Node* node, bool* any_node_has_post_connection_steps)
     {
-        // NB: The parser's insertions leave out the style engine's records, see RustFFI::InsertionKind::Parser.
-        if constexpr (kind == RustFFI::InsertionKind::Parser) {
-            // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
-            //    order:
-            RustFFI::rust_dom_run_parser_insertion_steps(node, any_node_has_post_connection_steps);
-            return;
-        }
-
         // And a subtree holding the focused or hovered node brings `:focus-within` and `:hover` to
         // the chain it lands under.
         CSS::Invalidation::invalidate_style_after_subtree_place_changed(*node, nullptr);
@@ -3525,7 +3517,6 @@ public:
 
 template<RustFFI::InsertionKind kind>
 static constexpr RustFFI::InsertionHooks s_rust_insertion_hooks {
-    .inserted_into_children = RustDOMHooks::inserted_into_children<kind>,
     .run_insertion_steps = RustDOMHooks::run_insertion_steps<kind>,
     .end_insertion = RustDOMHooks::end_insertion<kind>,
 };
@@ -3534,6 +3525,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
     .begin_insertion = RustDOMHooks::begin_insertion,
+    .inserted_into_connected_children = RustDOMHooks::inserted_into_connected_children,
     .run_post_connection_steps = RustDOMHooks::run_post_connection_steps,
     .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,

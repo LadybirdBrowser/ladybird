@@ -91,6 +91,9 @@ pub const NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 4;
 /// Whether the class overrides has_activation_behavior(), which only then can answer true.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
 pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u8 = 1 << 5;
+/// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
+/// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
+pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u8 = 1 << 6;
 
 #[cfg(not(test))]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
