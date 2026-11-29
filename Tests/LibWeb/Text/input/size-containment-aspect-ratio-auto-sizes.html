@@ -1,0 +1,122 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    .outer {
+        position: relative;
+        width: 400px;
+        height: 300px;
+    }
+
+    .contained {
+        contain: size;
+        aspect-ratio: 2;
+    }
+
+    .ratio {
+        aspect-ratio: 2;
+    }
+
+    .abspos {
+        position: absolute;
+        left: 0;
+        right: 0;
+    }
+
+    .percentage-height {
+        height: 100%;
+    }
+
+    .wide-content {
+        width: 1000px;
+        height: 1000px;
+    }
+</style>
+
+<!-- Ways to get size containment. -->
+<div class="outer"><div class="contained" id="contain-size"></div></div>
+<div class="outer"><div class="ratio" id="contain-strict" style="contain: strict"></div></div>
+<div class="outer"><div class="ratio" id="contain-size-layout" style="contain: size layout"></div></div>
+<div class="outer"><div class="ratio" id="container-type-size" style="container-type: size"></div></div>
+<div class="outer"><div class="ratio" id="content-visibility-hidden" style="content-visibility: hidden"></div></div>
+<div class="outer"><div class="ratio" id="contain-inline-size" style="contain: inline-size"></div></div>
+<div class="outer"><div class="ratio" id="container-type-inline-size" style="container-type: inline-size"></div></div>
+<div class="outer"><div class="ratio" id="no-containment"></div></div>
+<div class="outer"><div class="contained" id="aspect-ratio-auto-and-ratio" style="aspect-ratio: auto 2"></div></div>
+
+<!-- Inner display types. -->
+<div class="outer"><div class="contained" id="display-flow-root" style="display: flow-root"></div></div>
+<div class="outer"><div class="contained" id="display-flex" style="display: flex"></div></div>
+<div class="outer"><div class="contained" id="display-grid" style="display: grid"></div></div>
+<div class="outer"><div class="contained" id="display-list-item" style="display: list-item"></div></div>
+<div class="outer"><div class="ratio" id="grid-size-container-with-children" style="display: grid; container-type: size"><div style="width: min(100cqw, 200cqh); aspect-ratio: 2"></div></div></div>
+
+<!-- Contents are ignored. -->
+<div class="outer"><div class="contained" id="with-wide-content"><div class="wide-content"></div></div></div>
+
+<!-- Explicit intrinsic inner sizes. -->
+<div class="outer"><div class="contained" id="contain-intrinsic-size" style="contain-intrinsic-size: 100px 20px"></div></div>
+<div class="outer"><div class="contained" id="contain-intrinsic-width" style="contain-intrinsic-width: 100px"></div></div>
+<div class="outer"><div class="contained" id="contain-intrinsic-height" style="contain-intrinsic-height: 20px"></div></div>
+
+<!-- Box model and min/max sizes. -->
+<div class="outer"><div class="contained" id="padding-and-border" style="padding: 10px; border: 5px solid"></div></div>
+<div class="outer"><div class="contained" id="padding-and-border-border-box" style="padding: 10px; border: 5px solid; box-sizing: border-box"></div></div>
+<div class="outer"><div class="contained" id="margins" style="margin: 0 50px"></div></div>
+<div class="outer"><div class="contained" id="max-width" style="max-width: 200px"></div></div>
+<div class="outer"><div class="contained" id="min-height" style="min-height: 250px"></div></div>
+<div class="outer"><div class="contained" id="max-height" style="max-height: 100px"></div></div>
+<div class="outer"><div class="contained" id="explicit-width" style="width: 300px"></div></div>
+<div class="outer"><div class="contained" id="explicit-height" style="height: 100px"></div></div>
+<div class="outer"><div class="contained" id="percentage-width" style="width: 50%"></div></div>
+
+<!-- Absolute positioning. -->
+<div class="outer"><div class="contained" id="abspos-left-right" style="position: absolute; left: 0; right: 0"></div></div>
+<div class="outer"><div class="contained" id="abspos-inset" style="position: absolute; inset: 0"></div></div>
+<div class="outer"><div class="contained" id="abspos-left-only" style="position: absolute; left: 0"></div></div>
+<div class="outer"><div class="contained" id="abspos-left-right-intrinsic-size" style="position: absolute; left: 0; right: 0; contain-intrinsic-size: 100px 20px"></div></div>
+
+<!-- Shrink-to-fit boxes use the zero intrinsic size. -->
+<div class="outer"><div class="contained" id="float" style="float: left"></div></div>
+<div class="outer"><div class="contained" id="inline-block" style="display: inline-block"></div></div>
+<div class="outer"><div class="contained" id="inline-block-intrinsic-size" style="display: inline-block; contain-intrinsic-size: 100px 20px"></div></div>
+<div class="outer"><div class="contained" id="fit-content-width" style="width: fit-content"></div></div>
+
+<!-- Flex and grid items. -->
+<div class="outer" style="display: flex; flex-direction: column"><div class="contained" id="column-flex-item"></div></div>
+<div class="outer" style="display: flex; flex-direction: column; align-items: start"><div class="contained" id="column-flex-item-align-start"></div></div>
+<div class="outer" style="display: flex; height: auto"><div class="contained" id="row-flex-item-growing" style="flex-grow: 1"></div></div>
+<div class="outer" style="display: grid"><div class="contained" id="grid-item"></div></div>
+<div class="outer" style="display: grid"><div class="contained" id="grid-item-justify-start" style="justify-self: start"></div></div>
+
+<!-- Writing modes. -->
+<div class="outer" style="writing-mode: vertical-rl"><div class="contained" id="vertical-writing-mode"></div></div>
+
+<!-- Replaced elements have zero natural sizes and no natural aspect ratio under size containment. -->
+<div class="outer"><img class="contained" id="image" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/>"></div>
+<div class="outer"><img class="contained" id="image-intrinsic-size" style="contain-intrinsic-size: 100px 20px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/>"></div>
+<div class="outer"><img class="contained" id="image-block" style="display: block" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'/>"></div>
+
+<!-- The block size transferred through the aspect ratio is a percentage basis for the contents. -->
+<div class="outer"><div class="contained"><div class="percentage-height" id="percentage-height-child"></div></div></div>
+<div class="outer"><div class="contained" style="display: flex; flex-direction: column"><div class="percentage-height" id="percentage-height-flex-child"></div></div></div>
+<div class="outer"><div class="contained" style="display: grid"><div class="percentage-height" id="percentage-height-grid-child"></div></div></div>
+<div class="outer"><div class="contained abspos"><div class="percentage-height" id="percentage-height-abspos-child"></div></div></div>
+<div class="outer"><div class="contained abspos" style="display: flow-root"><div class="percentage-height" id="percentage-height-abspos-flow-root-child"></div></div></div>
+<div class="outer"><div class="ratio abspos" style="display: flow-root"><div class="percentage-height" id="percentage-height-uncontained-abspos-child"></div></div></div>
+
+<!-- A calc-size() height applies once to the block size transferred through the aspect ratio. -->
+<div class="outer"><div class="contained" id="calc-size-height" style="height: calc-size(auto, size + 20px)"></div></div>
+<div class="outer"><div class="contained abspos" id="calc-size-height-abspos" style="height: calc-size(auto, size + 20px)"></div></div>
+<div class="outer"><div class="ratio abspos" id="calc-size-height-uncontained-abspos" style="height: calc-size(auto, size + 20px)"></div></div>
+
+<script>
+    asyncTest(done => {
+        window.onload = () => {
+            for (const element of document.querySelectorAll(".outer [id]")) {
+                const rect = element.getBoundingClientRect();
+                println(`${element.id}: ${rect.width}x${rect.height}`);
+            }
+            done();
+        };
+    });
+</script>
