@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::{Cell, OnceCell};
+use core::cell::Cell;
 use core::ops::Deref;
 
 use ak::Utf16String;
@@ -23,6 +23,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ObjectMethods, StackFrameInfo, allocate_object};
 use crate::runtime::realm::Realm;
+use crate::runtime::value_storage;
 
 #[repr(C)]
 #[derive(Trace)]
@@ -36,17 +37,28 @@ pub struct BoundFunction {
     bound_arguments: BoundArguments,               // [[BoundArguments]]
 }
 
-/// The bound arguments of a bound function, which never change once they are set.
-struct BoundArguments(OnceCell<Box<[Value]>>);
+// NB: The bound arguments are in value storage, so the sweep frees dead bound functions without reading them.
+const _: () = assert!(!core::mem::needs_drop::<BoundFunction>());
 
-// SAFETY: Visits every bound argument.
+/// The bound arguments of a bound function, which never change once they are set: `count` values in value storage, or
+/// none and a null pointer.
+struct BoundArguments {
+    values: Cell<*mut Value>,
+    count: Cell<u32>,
+}
+
+// SAFETY: Visits every bound argument, and the cell they are in.
 unsafe impl Trace for BoundArguments {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        if let Some(arguments) = self.0.get() {
-            // SAFETY: The arguments are the function's own, which nothing changes once they are set, and only its
-            //         destructor frees.
-            unsafe { visitor.visit_owned_values(arguments) };
+        let values = self.values.get();
+        if values.is_null() {
+            return;
         }
+        // SAFETY: The storage holds `count` values, which nothing changes once they are set.
+        visitor.visit_values(unsafe { ak::slice_from_raw_parts(values, self.count.get() as usize) });
+        // SAFETY: The values are storage that value_storage::allocate() returned.
+        let storage = unsafe { value_storage::cell(values) };
+        visitor.visit_interior_pointer(&self.values, storage);
     }
 }
 
@@ -146,17 +158,20 @@ impl BoundFunction {
             inline_named_storage: [const { Cell::new(Value::UNDEFINED) }; FUNCTION_LENGTH_AND_NAME_SLOTS],
             bound_target_function: Member::new(target_function),
             bound_this: Cell::new(bound_this),
-            bound_arguments: BoundArguments(OnceCell::new()),
+            bound_arguments: BoundArguments {
+                values: Cell::new(core::ptr::null_mut()),
+                count: Cell::new(0),
+            },
         });
-        // The caller keeps the bound arguments alive until the function that does holds them, and nothing allocates
-        // from the heap in between.
-        if object
-            .bound_arguments
-            .0
-            .set(bound_arguments.to_vec().into_boxed_slice())
-            .is_err()
-        {
-            unreachable!("the bound arguments are set once");
+        // NB: The caller keeps the bound arguments alive until the function holds them, and allocating value storage
+        //     never collects garbage.
+        if !bound_arguments.is_empty() {
+            let count = u32::try_from(bound_arguments.len()).expect("the bound argument count fits in u32");
+            let values = value_storage::allocate(vm.heap(), count, Value::UNDEFINED);
+            // SAFETY: The new storage has room for `count` values, and is other memory than the arguments.
+            unsafe { core::ptr::copy_nonoverlapping(bound_arguments.as_ptr(), values, bound_arguments.len()) };
+            object.bound_arguments.values.set(values);
+            object.bound_arguments.count.set(count);
         }
 
         // 10. Return obj.
@@ -190,10 +205,13 @@ impl BoundFunction {
     }
 
     pub fn bound_arguments(&self) -> &[Value] {
-        self.bound_arguments
-            .0
-            .get()
-            .expect("a bound function has its bound arguments")
+        let values = self.bound_arguments.values.get();
+        if values.is_null() {
+            return &[];
+        }
+        // SAFETY: The storage holds `count` values, which nothing changes once they are set, and lives as long as the
+        //         function.
+        unsafe { ak::slice_from_raw_parts(values, self.bound_arguments.count.get() as usize) }
     }
 
     /// args is the list-concatenation of boundArgs and argumentsList, made in place in the callee's frame, whose
