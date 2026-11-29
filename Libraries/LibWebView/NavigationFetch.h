@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
@@ -57,6 +58,9 @@ public:
 
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
 
+    // The content blocker does not filter a request whose top-level creation URL's site is one of these hosts.
+    void set_sites_without_content_blocking(HashTable<String> sites) { m_sites_without_content_blocking = move(sites); }
+
     // The settings its fetches read: the UI process's, with the site compatibility data a test gave, if any.
     NonnullRefPtr<Web::LoaderConfigSnapshot const> loader_config() const;
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
@@ -70,6 +74,7 @@ public:
 private:
     NavigationNetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
 
+    bool content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const&) const;
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
     void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
@@ -81,6 +86,7 @@ private:
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
+    HashTable<String> m_sites_without_content_blocking;
 };
 
 // The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing

@@ -10,7 +10,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Timer.h>
-#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibIPC/Transport.h>
 #include <LibRequests/RequestClient.h>
@@ -494,9 +493,8 @@ TEST_CASE(a_blocked_request_gets_no_client)
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchBlocked"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
-    auto& blocker = Web::ContentBlocker::the();
-    TRY_OR_FAIL(blocker.set_patterns(Array { "||blocked.test^"_string }));
-    ScopeGuard clear_patterns = [&] { MUST(blocker.set_patterns({})); };
+    WebView::Application::settings().set_custom_content_blocker_filters("||blocked.test^"_string);
+    ScopeGuard clear_filters = [] { WebView::Application::settings().set_custom_content_blocker_filters({}); };
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
@@ -521,6 +519,29 @@ TEST_CASE(a_request_under_a_proxy_autoconfig_fails_without_a_client)
 
     EXPECT(outcome->responses[0]->is_network_error());
     EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(a_request_under_a_site_without_content_blocking_is_not_filtered)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchUnblockedSite"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::Application::settings().set_custom_content_blocker_filters("||blocked.test^"_string);
+    ScopeGuard clear_filters = [] { WebView::Application::settings().set_custom_content_blocker_filters({}); };
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    Clients clients;
+    auto loader = clients.loader(NavigationNetworkLoader::ContentBlocking::Enabled);
+    HashTable<String> sites_without_content_blocking;
+    sites_without_content_blocking.set("blocked.test"_string);
+    loader->set_sites_without_content_blocking(move(sites_without_content_blocking));
+
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), canonical_navigation_request(traversable, population_request(traversable, "http://blocked.test/"sv)), loader, recording(outcome));
+    (void)clients.wait_for_request_server(0).wait_for_request("GET"sv);
+    EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://blocked.test"sv) }));
 }
 
 TEST_CASE(a_local_file_is_read_only_when_the_navigation_may_read_it)

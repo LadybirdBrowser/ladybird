@@ -31,6 +31,7 @@
 #include <LibRequests/Request.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
+#include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HSTSStore.h>
@@ -112,12 +113,21 @@ NavigationNetworkLoader::ClientProvider NavigationNetworkLoader::client_provider
     };
 }
 
+bool NavigationNetworkLoader::content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const& request) const
+{
+    auto const& top_level_creation_url = request.top_level_creation_url();
+    if (!top_level_creation_url.has_value())
+        return true;
+    auto site = Web::content_blocking_site(*top_level_creation_url);
+    return !site.has_value() || !m_sites_without_content_blocking.contains(*site);
+}
+
 RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
 {
     auto const& url = request.url().value();
     request.start_timer();
 
-    if (m_content_blocking == ContentBlocking::Enabled) {
+    if (m_content_blocking == ContentBlocking::Enabled && content_blocking_applies_to(request)) {
         auto source_url = request.source_url().value_or(url);
         if (Web::ContentBlocker::the().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode())) {
             on_complete(false, {}, "Request was blocked"sv, {});
