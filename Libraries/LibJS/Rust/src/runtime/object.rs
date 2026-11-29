@@ -3808,7 +3808,7 @@ impl Object {
         self.write_direct(index, value);
     }
 
-    fn inline_named_storage_pointer(&self) -> *mut Value {
+    pub(crate) fn inline_named_storage_pointer(&self) -> *mut Value {
         // Cell<Value> is a transparent UnsafeCell, so the inline storage may be written through this pointer.
         core::ptr::from_ref(&self.inline_named_storage)
             .cast::<Value>()

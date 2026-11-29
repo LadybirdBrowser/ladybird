@@ -27,6 +27,7 @@ use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::shape::Shape;
 use crate::runtime::value::{TriState, is_less_than};
 use crate::utf16::Utf16View;
 
@@ -39,6 +40,19 @@ pub struct Array {
 }
 
 const _: () = assert!(size_of::<Array>() == 32);
+
+/// The named properties the arrays of create_with_premade_shape() hold in their cell, in its size classes.
+const ARRAY_INLINE_NAMED_CAPACITIES: [u32; 1] = [3];
+const ARRAY_CELL_SIZES: [u32; ARRAY_INLINE_NAMED_CAPACITIES.len()] = {
+    let mut cell_sizes = [0; ARRAY_INLINE_NAMED_CAPACITIES.len()];
+    let mut index = 0;
+    while index < cell_sizes.len() {
+        cell_sizes[index] =
+            size_of::<Array>() as u32 + ARRAY_INLINE_NAMED_CAPACITIES[index] * size_of::<Value>() as u32;
+        index += 1;
+    }
+    cell_sizes
+};
 
 pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_own_property: Array::internal_get_own_property,
@@ -129,6 +143,32 @@ impl Array {
 
         // 7. Return A.
         Ok(array)
+    }
+
+    /// ArrayCreate(0) for an array that gets the named properties of `shape`, a shape of %Array.prototype% objects,
+    /// right away, all of them undefined.
+    /// OPTIMIZATION: The array has room for the properties in its cell, so they need no storage of their own.
+    pub fn create_with_premade_shape(vm: &Vm, realm: Gc<Realm>, shape: Gc<Shape>) -> Gc<Array> {
+        let property_count = shape.property_count();
+        let Some(size_class) = ARRAY_INLINE_NAMED_CAPACITIES
+            .iter()
+            .position(|&capacity| property_count <= capacity)
+        else {
+            let array = Self::create(vm, realm, 0, None).must();
+            array.unsafe_set_shape(shape);
+            return array;
+        };
+        let base = Object::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
+        base.inline_named_capacity
+            .set(ARRAY_INLINE_NAMED_CAPACITIES[size_class] as u8);
+        let array = Self { base };
+        array.base.set_has_magical_length_property();
+        let size_class_allocator = vm.heap().size_classes(Self::CLASS, &ARRAY_CELL_SIZES)[size_class];
+        let cell = vm
+            .heap()
+            .allocate_with_size_class(size_class_allocator, |_| array, Value::UNDEFINED);
+        cell.base.named_properties.set(cell.base.inline_named_storage_pointer());
+        cell
     }
 
     // 7.3.18 CreateArrayFromList ( elements ), https://tc39.es/ecma262/#sec-createarrayfromlist

@@ -413,8 +413,7 @@ fn regexp_builtin_exec(
     let n_capture_groups = compiled_regex.capture_count();
     let named_groups = compiled_regex.named_groups();
 
-    let array = Array::create(vm, realm, 0, None).must();
-    array.unsafe_set_shape(realm.intrinsics().regexp_builtin_exec_array_shape());
+    let array = Array::create_with_premade_shape(vm, realm, realm.intrinsics().regexp_builtin_exec_array_shape());
     // OPTIMIZATION: The match and the captures are consecutive default data properties, so they are written into
     //               packed indexed storage of the final length directly.
     array.set_indexed_property_elements_to_undefined(n_capture_groups + 1);
