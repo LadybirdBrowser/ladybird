@@ -25,7 +25,11 @@ struct NavigationSourceSnapshots {
     URL::URL initiator_base_url_snapshot;
     Utf16String navigation_id;
 };
-WEB_API NavigationSourceSnapshots snapshot_navigation_source(GC::Ptr<DOM::Document> source_document);
+WEB_API NavigationSourceSnapshots snapshot_navigation_source(GC::Ptr<DOM::Document> source_document, Optional<Utf16String> navigation_id = {});
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+// Step 7, which generates navigationId.
+WEB_API Utf16String generate_a_navigation_id();
 
 WEB_API PreparedNavigationDescriptor prepare_navigation_from_document(DOM::Document& source_document, URL::URL, ReferrerPolicy::ReferrerPolicy);
 

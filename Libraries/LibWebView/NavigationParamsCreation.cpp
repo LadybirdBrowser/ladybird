@@ -554,6 +554,15 @@ void NavigationParamsCreation::finish()
     auto source_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(m_population_request.source_snapshot_params.source_policy_container);
     auto result_policy_container = Web::HTML::determine_navigation_params_policy_container(*m_response->url(), history_policy_container, source_policy_container, {}, m_response_policy_container);
 
+    // 26. If navigable's container is an iframe, and response's timing allow passed flag is set, then set navigable's
+    //     container's pending resource-timing start time to null.
+    // NB: The container is in the process of the container document.
+    auto const& hosted_state = m_navigable.hosted_state();
+    if (m_navigable.parent() && hosted_state.has_value() && hosted_state->container.local_name.has_value() && *hosted_state->container.local_name == "iframe"sv && m_response->timing_allow_passed()) {
+        if (m_other_process_steps.clear_container_pending_resource_timing_start_time)
+            m_other_process_steps.clear_container_pending_resource_timing_start_time(m_population_request.navigation_id);
+    }
+
     // 27. Return a new navigation params, with
     //     id: navigationId
     //     navigable: navigable
