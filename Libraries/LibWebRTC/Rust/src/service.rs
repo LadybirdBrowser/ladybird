@@ -895,6 +895,69 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
                 transceiver.set_direction(direction).await;
             }
         }
+        Message::SetCodecPreferences(req) => {
+            let transceiver = state
+                .registry
+                .lock()
+                .await
+                .transceivers
+                .get(&req.transceiver_id)
+                .cloned();
+            if let Some((owner, transceiver)) = transceiver
+                && owner == req.pc_id
+            {
+                // Reset preferences to recover the default codecs with their payload types and RTCP feedback.
+                transceiver.set_codec_preferences(Vec::new()).await?;
+                let available = transceiver.sender().await.get_parameters().await.rtp_parameters.codecs;
+                // Expand the page's single RFC 4588 preference into an RTX entry beside each preferred codec.
+                let is_retransmission = |mime_type: &str| mime_type.to_ascii_lowercase().ends_with("/rtx");
+                let retransmission_for = |payload_type: u8| {
+                    let apt = format!("apt={payload_type}");
+                    available.iter().find(|candidate| {
+                        is_retransmission(&candidate.capability.mime_type)
+                            && same_format_parameters(&candidate.capability.sdp_fmtp_line, &apt)
+                    })
+                };
+                let codecs: Vec<_> = req
+                    .codecs
+                    .into_iter()
+                    .map(|codec| {
+                        (
+                            to_string(codec.mime_type),
+                            codec.clock_rate,
+                            codec.channels.unwrap_or(0),
+                            to_optional_string(codec.sdp_fmtp_line).unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                let with_retransmission = codecs.iter().any(|(mime_type, ..)| is_retransmission(mime_type));
+                let mut preferred = Vec::new();
+                for (mime_type, clock_rate, channels, sdp_fmtp_line) in &codecs {
+                    if is_retransmission(mime_type) {
+                        continue;
+                    }
+                    let found = available.iter().find(|candidate| {
+                        let capability = &candidate.capability;
+                        capability.mime_type.eq_ignore_ascii_case(mime_type)
+                            && capability.clock_rate == *clock_rate
+                            && capability.channels == *channels
+                            && same_format_parameters(&capability.sdp_fmtp_line, sdp_fmtp_line)
+                    });
+                    let Some(found) = found else {
+                        log::warn!("SetCodecPreferences: nothing offers {mime_type} {sdp_fmtp_line}");
+                        continue;
+                    };
+                    if preferred.contains(found) {
+                        continue;
+                    }
+                    preferred.push(found.clone());
+                    if with_retransmission && let Some(retransmission) = retransmission_for(found.payload_type) {
+                        preferred.push(retransmission.clone());
+                    }
+                }
+                transceiver.set_codec_preferences(preferred).await?;
+            }
+        }
         Message::StopTransceiver(req) => {
             let transceiver = state
                 .registry
@@ -1353,6 +1416,20 @@ async fn write_encoded_frame(state: &Arc<State>, sender_id: u64, duration_micros
     if let Err(error) = result {
         log::debug!("write_sample failed for sender_id={sender_id}: {error}");
     }
+}
+
+/// Compare format parameters ("a=1;b=2") regardless of order.
+fn same_format_parameters(first: &str, second: &str) -> bool {
+    fn parameters(line: &str) -> Vec<String> {
+        let mut parameters: Vec<String> = line
+            .split(';')
+            .map(|parameter| parameter.trim().to_ascii_lowercase())
+            .filter(|parameter| !parameter.is_empty())
+            .collect();
+        parameters.sort();
+        parameters
+    }
+    parameters(first) == parameters(second)
 }
 
 async fn find_pc(state: &Arc<State>, pc_id: u64) -> Option<Arc<RTCPeerConnection>> {

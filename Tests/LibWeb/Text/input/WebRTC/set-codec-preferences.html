@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    const codecsOffered = async connection => {
+        const offer = await connection.createOffer();
+        return offer.sdp
+            .split("\r\n")
+            .filter(line => line.startsWith("m=") || line.startsWith("a=rtpmap:"))
+            .map(line => (line.startsWith("m=") ? `[${line.split(" ")[0].substring(2)}]` : line.split(" ")[1]))
+            .join(" ");
+    };
+    try {
+        const connection = new RTCPeerConnection();
+        const audio = connection.addTransceiver("audio");
+        const video = connection.addTransceiver("video");
+        println(`by default: ${await codecsOffered(connection)}`);
+
+        const audioCodecs = RTCRtpReceiver.getCapabilities("audio").codecs;
+        const videoCodecs = RTCRtpReceiver.getCapabilities("video").codecs;
+        const named = (codecs, mimeType) => codecs.filter(codec => codec.mimeType === mimeType);
+        audio.setCodecPreferences(named(audioCodecs, "audio/opus"));
+        video.setCodecPreferences([
+            ...named(videoCodecs, "video/VP9"),
+            ...named(videoCodecs, "video/VP8"),
+            ...named(videoCodecs, "video/VP9"),
+        ]);
+        println(`with preferences: ${await codecsOffered(connection)}`);
+
+        video.setCodecPreferences([...named(videoCodecs, "video/rtx"), ...named(videoCodecs, "video/VP9")]);
+        println(`with retransmission: ${await codecsOffered(connection)}`);
+        try {
+            video.setCodecPreferences(named(videoCodecs, "video/rtx"));
+            println("only retransmission: accepted");
+        } catch (error) {
+            println(`only retransmission: ${error.name}`);
+        }
+
+        const refused = {
+            "an unknown codec": [{ mimeType: "video/AV1", clockRate: 90000 }],
+            "another clock rate": [{ mimeType: "video/VP8", clockRate: 8000 }],
+            "other parameters": [{ mimeType: "video/VP9", clockRate: 90000, sdpFmtpLine: "profile-id=2" }],
+            "a codec of the other kind": named(audioCodecs, "audio/opus"),
+        };
+        for (const [what, codecs] of Object.entries(refused)) {
+            try {
+                video.setCodecPreferences(codecs);
+                println(`${what}: accepted`);
+            } catch (error) {
+                println(`${what}: ${error.name}`);
+            }
+        }
+        println(`after refusals: ${await codecsOffered(connection)}`);
+
+        audio.setCodecPreferences([]);
+        video.setCodecPreferences([{ mimeType: "video/vp8", clockRate: 90000 }]);
+        println(`audio reset: ${await codecsOffered(connection)}`);
+        await connection.setLocalDescription(await connection.createOffer());
+        println(`applied: ${connection.signalingState}`);
+        connection.close();
+    } catch (error) {
+        println(`error: ${error}`);
+    }
+    done();
+});
+</script>

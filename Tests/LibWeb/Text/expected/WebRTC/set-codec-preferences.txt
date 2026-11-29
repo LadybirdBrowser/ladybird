@@ -1,0 +1,11 @@
+by default: [audio] opus/48000/2 PCMU/8000 PCMA/8000 [video] VP8/90000 rtx/90000 VP9/90000 rtx/90000 H264/90000 rtx/90000 H264/90000 rtx/90000 H264/90000 rtx/90000 H264/90000 rtx/90000 H264/90000 rtx/90000
+with preferences: [audio] opus/48000/2 [video] VP9/90000 VP8/90000
+with retransmission: [audio] opus/48000/2 [video] VP9/90000 rtx/90000
+only retransmission: InvalidModificationError
+an unknown codec: InvalidModificationError
+another clock rate: InvalidModificationError
+other parameters: InvalidModificationError
+a codec of the other kind: InvalidModificationError
+after refusals: [audio] opus/48000/2 [video] VP9/90000 rtx/90000
+audio reset: [audio] opus/48000/2 PCMU/8000 PCMA/8000 [video] VP8/90000
+applied: have-local-offer
