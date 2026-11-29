@@ -86,16 +86,26 @@ mod platform {
         let _ = (address, size);
     }
 
-    /// Whether the range is made of whole pages. Advice applies to whole pages, and where a page is larger than a
-    /// block, as on systems with 64 KiB pages, it also holds other blocks, which may be in use.
-    fn is_whole_pages(address: NonNull<u8>, size: usize) -> bool {
+    /// The whole pages within the range, if any. Advice applies to whole pages, and where a page is larger than a
+    /// block, as on systems with 64 KiB pages, a page that the range covers only in part also holds other blocks,
+    /// which may be in use.
+    fn whole_pages_within(address: NonNull<u8>, size: usize) -> Option<(NonNull<u8>, usize)> {
         static PAGE_SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let page_size = *PAGE_SIZE.get_or_init(|| {
             // SAFETY: Reading a system configuration value has no preconditions.
             let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
             usize::try_from(page_size).expect("the page size is known")
         });
-        address.as_ptr().addr().is_multiple_of(page_size) && size.is_multiple_of(page_size)
+        let start = address.as_ptr().addr();
+        let first = start.next_multiple_of(page_size);
+        let end = (start + size) / page_size * page_size;
+        if first >= end {
+            return None;
+        }
+        Some((
+            address.map_addr(|_| core::num::NonZeroUsize::new(first).expect("a page address is not null")),
+            end - first,
+        ))
     }
 
     fn madvise(address: NonNull<u8>, size: usize, advice: i32, what: &str) {
@@ -108,10 +118,10 @@ mod platform {
     ///
     /// The range must be committed memory whose contents nothing needs any more.
     pub unsafe fn discard(address: NonNull<u8>, size: usize) {
-        // NB: Where pages hold more than one block, the pages of a free block stay as they are.
-        if !is_whole_pages(address, size) {
+        // NB: Where pages hold more than one block, the pages that the range covers only in part stay as they are.
+        let Some((address, size)) = whole_pages_within(address, size) else {
             return;
-        }
+        };
         // NB: macOS has a paired protocol for this, which its accounting of resident memory understands.
         #[cfg(target_os = "macos")]
         madvise(address, size, libc::MADV_FREE_REUSABLE, "madvise(MADV_FREE_REUSABLE)");
@@ -133,9 +143,9 @@ mod platform {
     /// The range must be committed memory whose contents nothing needs any more.
     pub unsafe fn return_to_system(address: NonNull<u8>, size: usize) {
         // NB: As in discard().
-        if !is_whole_pages(address, size) {
+        let Some((address, size)) = whole_pages_within(address, size) else {
             return;
-        }
+        };
         #[cfg(any(target_os = "linux", target_os = "android"))]
         madvise(address, size, libc::MADV_DONTNEED, "madvise(MADV_DONTNEED)");
         // SAFETY: Forwarded from the caller.

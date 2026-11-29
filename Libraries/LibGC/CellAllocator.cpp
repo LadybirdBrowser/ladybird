@@ -77,7 +77,10 @@ BlockAllocator& CellAllocatorDescriptorBase::block_allocator() const
     static AK::NeverDestroyed<Mutex> mutex;
     static AK::NeverDestroyed<HashMap<BlockPoolKey, NonnullOwnPtr<BlockAllocator>>> pools;
 
-    BlockPoolKey key { m_foreign_type ? m_foreign_type : this, cell_size() };
+    // NB: Large cells take runs of blocks, which only fit other large cells. Runs are split and joined, so for these the
+    //     guarantee above holds for the type only: a stale pointer into a large cell finds another large cell of the
+    //     type, but not necessarily at the same offsets.
+    BlockPoolKey key { m_foreign_type ? m_foreign_type : this, m_large ? NumericLimits<size_t>::max() : cell_size() };
     MutexLocker locker { *mutex };
     return *pools->ensure(key, [] { return make<BlockAllocator>(); });
 }
@@ -125,6 +128,7 @@ CellAllocator::CellAllocator(Heap& heap, CellAllocatorDescriptorBase& descriptor
         .cell_size = static_cast<u32>(cell_size()),
         .traced_on_owner_thread_only = descriptor.trace_thread() == TraceThread::OwnerThreadOnly,
         .movable = descriptor.is_movable(),
+        .large = descriptor.is_large(),
         .context = this,
         .initialize_block = initialize_block,
         .free_cell = free_cell,
@@ -161,6 +165,21 @@ Cell* CellAllocator::allocate_cell_slow(Heap& heap)
         heap.did_sweep_blocks_for_allocation({}, stats.swept_blocks, MonotonicTime::now().nanoseconds() - start_ns);
     ASAN_UNPOISON_MEMORY_REGION(cell, cell_size());
     return cell;
+}
+
+Cell* CellAllocator::allocate_large_cell(Heap& heap, size_t size)
+{
+    VERIFY(is_large());
+    if (!m_list_node.is_in_list())
+        heap.register_cell_allocator({}, *this);
+    auto* cell = static_cast<Cell*>(FFI::rust_gc_allocator_allocate_large(m_allocator, size));
+    ASAN_UNPOISON_MEMORY_REGION(cell, size);
+    return cell;
+}
+
+size_t CellAllocator::block_bytes() const
+{
+    return FFI::rust_gc_allocator_block_bytes(m_allocator);
 }
 
 void CellAllocator::give_back_local_free_list(Badge<Heap>)

@@ -179,6 +179,13 @@ GC_API void gc_allocator_set_traced_on_owner_thread_only(GCAllocator*);
 // may only be movable if everything that keeps its address without visiting it as a slot either pins it or forgets it
 // (see gc_cell_will_move()). It must be called before the allocator allocates a cell.
 GC_API void gc_allocator_set_movable(GCAllocator*);
+// Makes the allocator hand out large cells, each of its own size, through gc_heap_allocate_large_storage_cell() only.
+// The cell size of its type info is then the smallest size of its cells. Each large cell takes blocks of its own, which
+// go back to the pool of the allocator's type once it dies, and never moves. It must be called before the allocator
+// allocates a cell, and never together with gc_allocator_set_movable().
+GC_API void gc_allocator_set_large(GCAllocator*);
+// How many bytes a large cell of at least `size` bytes has room for, as it takes whole blocks.
+GC_API size_t gc_large_cell_capacity(size_t size);
 
 // Returns uninitialized storage for one cell.
 GC_API GCCell* gc_heap_allocate_cell(GCHeap*, GCAllocator*);
@@ -187,6 +194,8 @@ GC_API GCCell* gc_heap_allocate_cell(GCHeap*, GCAllocator*);
 // to anything across the growth. It still counts towards the next collection, which the next allocation that may
 // collect starts.
 GC_API GCCell* gc_heap_allocate_storage_cell(GCHeap*, GCAllocator*);
+// Like gc_heap_allocate_storage_cell(), for a large cell of `size` bytes from an allocator of large cells.
+GC_API GCCell* gc_heap_allocate_large_storage_cell(GCHeap*, GCAllocator*, size_t size);
 // Each allocator takes the free cells of one block at a time into the heap, as a local free list of the cells that were
 // freed and a range of cells that were never allocated, so that allocating is usually popping that list or bumping
 // the cursor of that range, and code that allocates cells itself (like the Rust heap) does either inline:

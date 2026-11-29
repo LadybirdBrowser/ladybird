@@ -135,6 +135,12 @@ struct CAPI {
         return cell;
     }
 
+    // NB: A large cell has blocks of its own, which the incremental sweep never has pending, so it needs no marking.
+    static Cell* allocate_large_storage_cell(Heap& heap, CellAllocatorDescriptorBase& descriptor, size_t size)
+    {
+        return heap.allocate_large_cell(descriptor, size, Heap::TriggersCollection::No);
+    }
+
     static_assert(sizeof(Heap::m_allocated_bytes_since_last_gc) == sizeof(size_t));
     static_assert(sizeof(Heap::m_gc_bytes_threshold) == sizeof(size_t));
     static_assert(sizeof(Heap::m_total_allocated_bytes) == sizeof(size_t));
@@ -377,7 +383,20 @@ void gc_allocator_set_traced_on_owner_thread_only(GCAllocator* allocator)
 
 void gc_allocator_set_movable(GCAllocator* allocator)
 {
+    VERIFY(!reinterpret_cast<CAPICellAllocator*>(allocator)->is_large());
     reinterpret_cast<CAPICellAllocator*>(allocator)->set_movable();
+}
+
+void gc_allocator_set_large(GCAllocator* allocator)
+{
+    VERIFY(!reinterpret_cast<CAPICellAllocator*>(allocator)->is_movable());
+    reinterpret_cast<CAPICellAllocator*>(allocator)->set_large();
+}
+
+size_t gc_large_cell_capacity(size_t size)
+{
+    VERIFY(size <= NumericLimits<size_t>::max() - HeapBlock::cells_offset() - HeapBlock::BLOCK_SIZE);
+    return round_up_to_power_of_two(HeapBlock::cells_offset() + size, HeapBlock::BLOCK_SIZE) - HeapBlock::cells_offset();
 }
 
 GCCell* gc_heap_allocate_cell(GCHeap* heap, GCAllocator* allocator)
@@ -392,6 +411,12 @@ GCCell* gc_heap_allocate_storage_cell(GCHeap* heap, GCAllocator* allocator)
     return as_gc_cell(CAPI::allocate_storage_cell(as_heap(heap), descriptor));
 }
 
+GCCell* gc_heap_allocate_large_storage_cell(GCHeap* heap, GCAllocator* allocator, size_t size)
+{
+    auto& descriptor = *reinterpret_cast<CAPICellAllocator*>(allocator);
+    return as_gc_cell(CAPI::allocate_large_storage_cell(as_heap(heap), descriptor, size));
+}
+
 GCCell** gc_heap_allocator_local_free_list(GCHeap* heap, GCAllocator* allocator)
 {
 #ifdef HAS_ADDRESS_SANITIZER
@@ -400,6 +425,9 @@ GCCell** gc_heap_allocator_local_free_list(GCHeap* heap, GCAllocator* allocator)
     return nullptr;
 #else
     auto& descriptor = *reinterpret_cast<CAPICellAllocator*>(allocator);
+    // NB: Large cells only come from gc_heap_allocate_large_storage_cell().
+    if (descriptor.is_large())
+        return nullptr;
     return reinterpret_cast<GCCell**>(CAPI::local_free_cells(as_heap(heap), descriptor));
 #endif
 }

@@ -61,6 +61,11 @@ public:
     bool is_movable() const { return m_movable; }
     void set_movable() { m_movable = true; }
 
+    // Whether the allocator hands out large cells, each of its own size in blocks of its own, see
+    // gc_allocator_set_large(). The cell size is then the smallest size of its cells.
+    bool is_large() const { return m_large; }
+    void set_large() { m_large = true; }
+
     // Where each heap keeps its allocator for this descriptor, see Heap::cell_allocator_for().
     size_t index() const { return m_index; }
 
@@ -81,6 +86,7 @@ private:
     size_t m_index { 0 };
     TraceThread m_trace_thread { TraceThread::OwnerThreadOnly };
     bool m_movable { false };
+    bool m_large { false };
 };
 
 // The cells of one type in one heap. LibGC's Rust core keeps the allocator's blocks, hands out their free cells in runs
@@ -134,6 +140,9 @@ public:
         return allocate_cell_slow(heap);
     }
 
+    // A large cell of `size` bytes, from an allocator of large cells.
+    Cell* allocate_large_cell(Heap&, size_t size);
+
     // Hands the local free cells back to the local block.
     void give_back_local_free_list(Badge<Heap>);
 
@@ -151,6 +160,9 @@ public:
     }
 
     size_t block_count() const;
+    // How many bytes the blocks take, which a large cell counts all of its blocks for.
+    size_t block_bytes() const;
+    bool is_large() const { return m_descriptor.is_large(); }
     bool is_local_block(HeapBlock const&) const;
     bool has_blocks_pending_sweep() const;
 
