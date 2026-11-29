@@ -6,7 +6,6 @@ partial interface mixin WindowOrWorkerGlobalScope {
 // https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory
 [Exposed=(Window,Worker), ImplementedIn=Rust]
 interface TrustedTypePolicyFactory {
-    [NeedsCallerRealm]
     TrustedTypePolicy createPolicy(
         DOMString policyName, optional TrustedTypePolicyOptions policyOptions = {});
     boolean isHTML(any value);
