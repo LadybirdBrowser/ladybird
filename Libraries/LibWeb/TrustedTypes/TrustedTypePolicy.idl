@@ -5,9 +5,9 @@ typedef (TrustedHTML or TrustedScript or TrustedScriptURL) TrustedType;
 [Exposed=(Window,Worker), ImplementedIn=Rust]
 interface TrustedTypePolicy {
     readonly attribute DOMString name;
-    [NeedsCallerRealm] TrustedHTML createHTML(DOMString input, any... arguments);
-    [NeedsCallerRealm] TrustedScript createScript(DOMString input, any... arguments);
-    [NeedsCallerRealm] TrustedScriptURL createScriptURL(DOMString input, any... arguments);
+    TrustedHTML createHTML(DOMString input, any... arguments);
+    TrustedScript createScript(DOMString input, any... arguments);
+    TrustedScriptURL createScriptURL(DOMString input, any... arguments);
     [Exposed=Window] TrustedHTMLParserOptions createParserOptions(optional SetHTMLUnsafeOptions options = {}, any... arguments);
 };
 
