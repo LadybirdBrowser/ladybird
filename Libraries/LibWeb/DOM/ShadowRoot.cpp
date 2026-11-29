@@ -45,7 +45,7 @@ ShadowRoot::ShadowRoot(RustMadePrefix prefix)
 {
     // NB: libweb_rust reads a shadow root as the ShadowRootPrefix it starts with.
     static_assert(offsetof(ShadowRoot, m_shadow_root_core) == offsetof(RustFFI::ShadowRootPrefix, core));
-    static_assert(offsetof(ShadowRoot, m_delegates_focus) == sizeof(RustFFI::ShadowRootPrefix));
+    static_assert(offsetof(ShadowRoot, m_user_agent_internal) == sizeof(RustFFI::ShadowRootPrefix));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.

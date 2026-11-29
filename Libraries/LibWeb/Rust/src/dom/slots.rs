@@ -267,6 +267,16 @@ impl SlotCore {
 
 /// Whether a slot of the shadow tree has SLOT_NEEDS_ASSIGNMENT.
 pub const SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT: u8 = 1 << 0;
+/// https://dom.spec.whatwg.org/#shadowroot-delegates-focus
+pub const SHADOW_ROOT_DELEGATES_FOCUS: u8 = 1 << 1;
+/// https://dom.spec.whatwg.org/#shadowroot-available-to-element-internals
+pub const SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS: u8 = 1 << 2;
+/// https://dom.spec.whatwg.org/#shadowroot-declarative
+pub const SHADOW_ROOT_DECLARATIVE: u8 = 1 << 3;
+/// https://dom.spec.whatwg.org/#shadowroot-clonable
+pub const SHADOW_ROOT_CLONABLE: u8 = 1 << 4;
+/// https://dom.spec.whatwg.org/#shadowroot-serializable
+pub const SHADOW_ROOT_SERIALIZABLE: u8 = 1 << 5;
 
 /// The values of a shadow root's slot assignment, as C++'s Bindings::SlotAssignmentMode has them.
 /// https://dom.spec.whatwg.org/#shadowroot-slot-assignment
@@ -324,6 +334,27 @@ impl ShadowRootCore {
         self.slots.free();
         self.slots_needing_assignment.free();
         self.ids.release(main_thread);
+    }
+
+    /// The SHADOW_ROOT_* flags.
+    #[inline(always)]
+    pub(super) fn flags(&self) -> u8 {
+        self.flags.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn add_flags(&self, flags: u8) {
+        self.flags.set(self.flags.get() | flags);
+    }
+
+    #[inline(always)]
+    pub(super) fn remove_flags(&self, flags: u8) {
+        self.flags.set(self.flags.get() & !flags);
+    }
+
+    #[inline(always)]
+    pub(super) fn set_slot_assignment(&self, slot_assignment: u8) {
+        self.slot_assignment.set(slot_assignment);
     }
 
     #[inline(always)]

@@ -350,6 +350,10 @@ impl ParentNodePrefix {
 pub(super) const CUSTOM_ELEMENT_STATE_UNDEFINED: u8 = 0;
 /// CustomElementState::Uncustomized.
 pub(super) const CUSTOM_ELEMENT_STATE_UNCUSTOMIZED: u8 = 2;
+/// CustomElementState::Precustomized.
+pub(super) const CUSTOM_ELEMENT_STATE_PRECUSTOMIZED: u8 = 3;
+/// CustomElementState::Custom.
+pub(super) const CUSTOM_ELEMENT_STATE_CUSTOM: u8 = 4;
 /// The state that C++ gives the contenteditable attribute of a new HTML element, ContentEditableState::Inherit.
 const CONTENT_EDITABLE_STATE_INHERIT: u8 = 3;
 

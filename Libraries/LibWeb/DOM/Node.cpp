@@ -65,6 +65,7 @@
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -3468,6 +3469,29 @@ public:
         (void)node->ensure_rare_data();
     }
 
+    // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
+    static bool custom_element_definition_disables_shadow(Node* node)
+    {
+        auto& element = static_cast<Element&>(*node);
+
+        // 3. If element’s local name is a valid custom element name, or element’s is value is not null:
+        if (!HTML::is_valid_custom_element_name(element.local_name()) && !element.is_value().has_value())
+            return false;
+
+        // 1. Let definition be the result of looking up a custom element definition given element’s custom element
+        //    registry, its namespace, its local name, and its is value.
+        auto definition = HTML::look_up_a_custom_element_definition(element.custom_element_registry(), element.namespace_uri(), element.local_name(), element.is_value());
+
+        // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
+        //    DOMException.
+        return definition && definition->disable_shadow();
+    }
+
+    static void construct_shadow_root(Node* shadow_root)
+    {
+        (void)GC::CellConstructionHook<ShadowRoot>::construct_payload(*shadow_root);
+    }
+
     static Utf16FlyString const& mutation_record_type(RustFFI::MutationRecordType type)
     {
         switch (type) {
@@ -3623,6 +3647,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
     .selection_range = RustCharacterDataHooks::selection_range,
+    .custom_element_definition_disables_shadow = RustDOMHooks::custom_element_definition_disables_shadow,
+    .construct_shadow_root = RustDOMHooks::construct_shadow_root,
 };
 
 static struct RustDOMHooksRegistration {

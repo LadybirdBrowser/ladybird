@@ -93,7 +93,6 @@
 #include <LibWeb/Geometry/DOMRectList.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
-#include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactions.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -1903,92 +1902,36 @@ ReadonlySpan<Utf16FlyString> Element::part_names() const
     return rare_data->parts;
 }
 
-// https://dom.spec.whatwg.org/#valid-shadow-host-name
-static bool is_valid_shadow_host_name(Utf16FlyString const& name)
-{
-    // A valid shadow host name is:
-    // - a valid custom element name
-    // - "article", "aside", "blockquote", "body", "div", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "nav", "p", "section", or "span"
-    if (!HTML::is_valid_custom_element_name(name)
-        && !name.is_one_of(HTML::TagNames::article, HTML::TagNames::aside, HTML::TagNames::blockquote, HTML::TagNames::body, HTML::TagNames::div, HTML::TagNames::footer, HTML::TagNames::h1, HTML::TagNames::h2, HTML::TagNames::h3, HTML::TagNames::h4, HTML::TagNames::h5, HTML::TagNames::h6, HTML::TagNames::header, HTML::TagNames::main, HTML::TagNames::nav, HTML::TagNames::p, HTML::TagNames::section, HTML::TagNames::span)) {
-        return false;
-    }
-    return true;
-}
-
 // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
 WebIDL::ExceptionOr<void> Element::attach_a_shadow_root(ShadowRootMode mode, bool clonable, bool serializable, bool delegates_focus, SlotAssignmentMode slot_assignment, GC::Ptr<HTML::CustomElementRegistry> registry)
 {
-    // 1. If element’s namespace is not the HTML namespace, then throw a "NotSupportedError" DOMException.
-    if (namespace_uri() != Namespace::HTML)
-        return WebIDL::NotSupportedError::create("Element's namespace is not the HTML namespace"_utf16);
-
-    // 2. If element’s local name is not a valid shadow host name, then throw a "NotSupportedError" DOMException.
-    if (!is_valid_shadow_host_name(local_name()))
-        return WebIDL::NotSupportedError::create("Element's local name is not a valid shadow host name"_utf16);
-
-    // 3. If element’s local name is a valid custom element name, or element’s is value is not null:
-    if (HTML::is_valid_custom_element_name(local_name()) || is_value().has_value()) {
-        // 1. Let definition be the result of looking up a custom element definition given element’s custom element
-        //    registry, its namespace, its local name, and its is value.
-        auto definition = HTML::look_up_a_custom_element_definition(custom_element_registry(), namespace_uri(), local_name(), is_value());
-
-        // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
-        //    DOMException.
-        if (definition && definition->disable_shadow())
-            return WebIDL::NotSupportedError::create("Cannot attach a shadow root to a custom element that has disabled shadow roots"_utf16);
-    }
-
-    // 4. If element is a shadow host:
-    if (is_shadow_host()) {
-        // 1. Let currentShadowRoot be element’s shadow root.
-        auto current_shadow_root = shadow_root();
-
-        // 2. If any of the following are true:
-        // - currentShadowRoot’s declarative is false; or
-        // - currentShadowRoot’s mode is not mode,
-        // then throw a "NotSupportedError" DOMException.
-        if (!current_shadow_root->declarative() || current_shadow_root->mode() != mode) {
-            return WebIDL::NotSupportedError::create("Element already is a shadow host"_utf16);
-        }
-
-        // 3. Otherwise:
-        //    1. Remove all of currentShadowRoot’s children, in tree order.
-        current_shadow_root->remove_all_children();
-
-        //    2. Set currentShadowRoot’s declarative to false.
-        current_shadow_root->set_declarative(false);
-
-        //    3. Return.
+    // NB: libweb_rust runs steps 1 to 11, see Rust/src/dom/shadow_root.rs.
+    RustFFI::AttachShadowRootOptions const options {
+        .closed = mode == ShadowRootMode::Closed,
+        .clonable = clonable,
+        .serializable = serializable,
+        .delegates_focus = delegates_focus,
+        .slot_assignment = to_underlying(slot_assignment),
+    };
+    GC::Ptr<Node> new_shadow;
+    switch (RustFFI::rust_dom_attach_a_shadow_root(this, &options, &new_shadow)) {
+    case RustFFI::AttachShadowRootResult::Created:
+        break;
+    case RustFFI::AttachShadowRootResult::Reused:
         return {};
+    case RustFFI::AttachShadowRootResult::NotHtmlNamespace:
+        return WebIDL::NotSupportedError::create("Element's namespace is not the HTML namespace"_utf16);
+    case RustFFI::AttachShadowRootResult::InvalidShadowHostName:
+        return WebIDL::NotSupportedError::create("Element's local name is not a valid shadow host name"_utf16);
+    case RustFFI::AttachShadowRootResult::ShadowDisabled:
+        return WebIDL::NotSupportedError::create("Cannot attach a shadow root to a custom element that has disabled shadow roots"_utf16);
+    case RustFFI::AttachShadowRootResult::AlreadyShadowHost:
+        return WebIDL::NotSupportedError::create("Element already is a shadow host"_utf16);
     }
-
-    // 5. Let shadow be a new shadow root whose node document is element’s node document, host is this, and mode is
-    //    mode.
-    auto shadow = ShadowRoot::create(document(), *this, mode);
-
-    // 6. Set shadow’s delegates focus to delegatesFocus.
-    shadow->set_delegates_focus(delegates_focus);
-
-    // 7. If element’s custom element state is "precustomized" or "custom", then set shadow’s available to element
-    //    internals to true.
-    if (m_custom_element_state == CustomElementState::Precustomized || m_custom_element_state == CustomElementState::Custom)
-        shadow->set_available_to_element_internals(true);
-
-    // 8. Set shadow’s slot assignment to slotAssignment.
-    shadow->set_slot_assignment(slot_assignment);
-
-    // 9. Set shadow’s declarative to false.
-    shadow->set_declarative(false);
-
-    // 10. Set shadow’s clonable to clonable.
-    shadow->set_clonable(clonable);
-
-    // 11. Set shadow’s serializable to serializable.
-    shadow->set_serializable(serializable);
+    auto& shadow = as<ShadowRoot>(*new_shadow);
 
     // 12. Set shadow’s custom element registry to registry.
-    shadow->set_custom_element_registry(registry);
+    shadow.set_custom_element_registry(registry);
 
     // NB: A shadow root with no slots yet takes the host's children out of the flat tree, and with them any chain of a
     //     state that propagates along it.
@@ -2151,38 +2094,28 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
 {
     if (m_element_core.shadow_root == shadow_root)
         return;
-    if (m_element_core.shadow_root) {
-        if (auto count = m_element_core.shadow_root->associated_animation_count_in_subtree())
-            RustFFI::rust_dom_change_associated_animation_count(this, -static_cast<i32>(count));
-        if (is_connected()) {
-            m_element_core.shadow_root->detach_remaining_layout_nodes_for_removal();
-            CSS::record_subtree_disconnecting(*m_element_core.shadow_root);
-        }
-        m_element_core.shadow_root->set_host(nullptr);
-        m_element_core.shadow_root->set_is_connected(false);
-        // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
-        //     connected in the first place)
-        if (is_connected()) {
-            m_element_core.shadow_root->for_each_shadow_including_descendant([&](DOM::Node& descendant) {
-                descendant.removed_from(IsSubtreeRoot::No, m_element_core.shadow_root.ptr(), *m_element_core.shadow_root);
-                return TraversalDecision::Continue;
-            });
-        }
+    GC::Ptr<ShadowRoot> old_shadow_root = m_element_core.shadow_root;
+    bool const was_connected = is_connected();
+    if (old_shadow_root && was_connected) {
+        old_shadow_root->detach_remaining_layout_nodes_for_removal();
+        CSS::record_subtree_disconnecting(*old_shadow_root);
     }
-    m_element_core.shadow_root = move(shadow_root);
-    if (m_element_core.shadow_root) {
-        // NB: Children shouldn't be set on shadow roots until the shadow root is attached to a host so that they
-        //     correctly inherit connectedness.
-        VERIFY(!m_element_core.shadow_root->has_children());
 
-        m_element_core.shadow_root->set_host(this);
-        m_element_core.shadow_root->set_is_connected(is_connected());
-        // A root attached to a connected host takes its StyleNodeID now rather than when a child
-        // first needs it, so that a root that stays empty is named too.
-        CSS::record_shadow_root_connected(*m_element_core.shadow_root);
-        if (auto count = m_element_core.shadow_root->associated_animation_count_in_subtree())
-            RustFFI::rust_dom_change_associated_animation_count(this, static_cast<i32>(count));
+    // NB: libweb_rust links the shadow root, see Rust/src/dom/shadow_root.rs.
+    RustFFI::rust_dom_set_shadow_root(this, shadow_root.ptr());
+
+    // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
+    //     connected in the first place)
+    if (old_shadow_root && was_connected) {
+        old_shadow_root->for_each_shadow_including_descendant([&](DOM::Node& descendant) {
+            descendant.removed_from(IsSubtreeRoot::No, old_shadow_root.ptr(), *old_shadow_root);
+            return TraversalDecision::Continue;
+        });
     }
+    // A root attached to a connected host takes its StyleNodeID now rather than when a child
+    // first needs it, so that a root that stays empty is named too.
+    if (shadow_root)
+        CSS::record_shadow_root_connected(*shadow_root);
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ElementSetShadowRoot);
 }
 
