@@ -8,14 +8,16 @@ use libcompositing_rust::scrolling::wheel_gesture_identity::{
     TouchpadGestureEnd, WHEEL_GESTURE_POSITION_SLOP_IN_CSS_PIXELS, WheelGestureIdentity,
 };
 use libcompositing_rust::scrolling::{
-    AccumulatedVisualContextTree, AsyncScrollNodeStableID, AsyncScrollTree, AsyncScrollingState, CompositorContextId,
-    InputRoutingDecision, MouseEvent, ScrollGesturePhase, SpatialNodeIndex, WheelRoutingAdmission,
+    AsyncScrollNodeStableID, AsyncScrollTree, AsyncScrollingState, CompositorContextId, InputRoutingDecision,
+    MouseEvent, ScrollGesturePhase, SpatialNodeIndex, WheelRoutingAdmission,
     input_routing_decision_for_wheel_step_not_admitted_by, wheel_routing_admission_for_with_generation,
 };
 use libcompositing_rust::time::MonotonicTime;
+use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::FloatPoint;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Default)]
 pub struct WheelGestureIdAllocator {
@@ -304,7 +306,7 @@ impl WheelGestureRouting {
     pub fn resolve_latch(
         &mut self,
         async_scroll_tree: &AsyncScrollTree,
-        current_visual_context_tree: Option<&AccumulatedVisualContextTree>,
+        current_visual_context_tree: Option<&Arc<VisualContextTree>>,
         scroll_gesture_phase: ScrollGesturePhase,
         gesture_id: Option<u64>,
     ) -> ResolvedLatch {

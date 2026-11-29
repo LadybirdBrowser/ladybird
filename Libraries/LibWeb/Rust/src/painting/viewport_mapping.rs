@@ -18,7 +18,7 @@ use crate::painting::visual_context::{
 };
 use crate::painting::visual_context::{basic_shapes, node_values};
 use crate::render_state::DocumentHost;
-use libcompositing_rust::scrolling::{AccumulatedVisualContextTree, ScrollStateSnapshot};
+use libcompositing_rust::scrolling::ScrollStateSnapshot;
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -351,7 +351,7 @@ impl FfiViewportMapping<'_> {
         else {
             return ResolvedViewportMapping { transforms: None };
         };
-        let tree = AccumulatedVisualContextTree::from_arc(tree);
+        let tree = tree;
         let scroll_state = host.scroll_state();
         let world_transforms = scroll_state.world_transforms(&tree);
         ResolvedViewportMapping {
@@ -366,7 +366,7 @@ impl FfiViewportMapping<'_> {
 }
 
 struct ResolvedTransforms {
-    tree: AccumulatedVisualContextTree,
+    tree: Arc<VisualContextTree>,
     scroll_state: Rc<ScrollStateSnapshot>,
     world_transforms: Arc<WorldTransforms>,
     device_pixels_per_css_pixel: f32,
@@ -382,7 +382,7 @@ impl ResolvedViewportMapping {
     pub(crate) fn mapping(&self) -> ViewportMapping<'_> {
         match &self.transforms {
             Some(transforms) => ViewportMapping::new(
-                transforms.tree.as_arc(),
+                &transforms.tree,
                 &transforms.world_transforms,
                 transforms.scroll_state.device_offsets(),
                 transforms.device_pixels_per_css_pixel,
@@ -407,8 +407,7 @@ fn viewport_mapping_through(
         trees.tree(visual_animation_sample_time_ns)
     };
     if let Some(mapped_tree) = mapped_tree {
-        host.scroll_state()
-            .world_transforms(&AccumulatedVisualContextTree::from_arc(mapped_tree));
+        host.scroll_state().world_transforms(&mapped_tree);
     }
     FfiViewportMapping {
         host: Some(host),

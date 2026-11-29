@@ -42,11 +42,13 @@ use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimati
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
 use libcompositing_rust::scrolling::*;
 use libcompositing_rust::time::{Duration, MonotonicTime};
+use libcompositing_rust::visual_context::VisualContextTree;
 use libcompositing_rust::visual_context::{ClipNodeData, EffectNodeData};
 use libgfx_rust::{FloatPoint, IntRect, IntSize, Orientation};
 use scroller_moves::{ScrollerMoveCause, VisualViewportMoveCause};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A wheel step that goes to a context nested in this one: the first step of a gesture over the content of the
 /// nested context, or a step of a gesture latched to a context nested here.
@@ -475,9 +477,7 @@ impl ContextState {
             None => Vec::new(),
         };
         if let Some(visual_context_tree) = self.scene.visual_context_tree() {
-            visual_context_tree
-                .as_arc()
-                .for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
+            visual_context_tree.for_each_effects_filter_image_frame_id(&mut |id| image_frame_ids.push(id));
         }
         image_frame_ids
     }
@@ -487,7 +487,6 @@ impl ContextState {
             return Vec::new();
         };
         visual_context_tree
-            .as_arc()
             .clip_nodes
             .iter()
             .filter_map(|node| match &node.data {
@@ -502,7 +501,7 @@ impl ContextState {
         let Some(visual_context_tree) = self.scene.visual_context_tree() else {
             return Vec::new();
         };
-        let tree = visual_context_tree.as_arc();
+        let tree = visual_context_tree;
         tree.effect_nodes
             .iter()
             .enumerate()
@@ -762,16 +761,16 @@ impl ContextState {
     pub fn install_display_list_update(
         &mut self,
         display_list: Rc<DisplayList>,
-        visual_context_tree: AccumulatedVisualContextTree,
+        visual_context_tree: Arc<VisualContextTree>,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,
     ) -> bool {
         assert_eq!(
             display_list.compatible_visual_context_tree_structural_epoch(),
-            visual_context_tree.structural_epoch()
+            visual_context_tree.structural_epoch
         );
-        let async_scrolling_state = async_scrolling_state_from(&display_list, visual_context_tree.as_arc());
+        let async_scrolling_state = async_scrolling_state_from(&display_list, &visual_context_tree);
         if !scroll_state_snapshot.has_only_finite_offsets()
             || !async_scrolling_state.has_only_numbers_scrolls_can_be_calculated_with()
         {
@@ -782,7 +781,7 @@ impl ContextState {
         self.keyboard_scroll_controller.forget_target();
         self.scroll_state_snapshot = scroll_state_snapshot;
         self.scroll_state_snapshot
-            .set_node_count(self.scene.visual_context_tree().as_ref().unwrap().spatial_node_count());
+            .set_node_count(self.scene.visual_context_tree().as_ref().unwrap().spatial_nodes.len());
         let display_list = self.scene.display_list().as_ref().unwrap().clone();
         self.restart_caret_blink_for(&display_list, now);
         // The visual viewport of another document is where that document's visual context tree has it.
@@ -890,7 +889,7 @@ impl ContextState {
     /// scroll state that pairs with it.
     pub fn update_visual_context_tree(
         &mut self,
-        visual_context_tree: AccumulatedVisualContextTree,
+        visual_context_tree: Arc<VisualContextTree>,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,
@@ -901,13 +900,12 @@ impl ContextState {
             return false;
         }
         let compositor_scroll_table_changed = previous_visual_context_tree.is_some_and(|previous| {
-            previous.as_arc().compositor_scroll_table()
+            previous.compositor_scroll_table()
                 != self
                     .scene
                     .visual_context_tree()
                     .as_ref()
                     .unwrap()
-                    .as_arc()
                     .compositor_scroll_table()
         });
         self.update_scroll_state_with_known_offsets(
@@ -931,7 +929,7 @@ impl ContextState {
             .scene
             .visual_context_tree()
             .as_ref()
-            .is_none_or(|tree| tree.structural_epoch() != visual_context_tree_structural_epoch)
+            .is_none_or(|tree| tree.structural_epoch != visual_context_tree_structural_epoch)
         {
             return false;
         }
@@ -958,7 +956,7 @@ impl ContextState {
             self.scene
                 .visual_context_tree()
                 .as_ref()
-                .map_or(0, |tree| tree.spatial_node_count()),
+                .map_or(0, |tree| tree.spatial_nodes.len()),
         );
         if !self.has_async_scrolling_state {
             return;
@@ -966,7 +964,7 @@ impl ContextState {
         if compositor_scroll_table_changed {
             let async_scrolling_state = async_scrolling_state_from(
                 self.scene.display_list().as_ref().unwrap(),
-                self.scene.visual_context_tree().as_ref().unwrap().as_arc(),
+                self.scene.visual_context_tree().as_ref().unwrap(),
             );
             self.adopt_scrolling_state(async_scrolling_state, scroll_offsets_of_known_nodes);
         } else {
@@ -993,7 +991,7 @@ impl ContextState {
             .scene
             .visual_context_tree()
             .as_ref()
-            .map_or(0, |tree| tree.structural_epoch());
+            .map_or(0, |tree| tree.structural_epoch);
         if self
             .keyboard_scroll_controller
             .adopt_state(state, visual_context_tree_structural_epoch)

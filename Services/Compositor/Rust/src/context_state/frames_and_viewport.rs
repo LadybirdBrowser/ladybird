@@ -397,7 +397,7 @@ impl ContextState {
             .asks_for_display_list_where_scrolled(&ShownOfDisplayList {
                 display_list_id: display_list.id(),
                 window,
-                visual_context_tree: visual_context_tree.as_arc(),
+                visual_context_tree,
                 scroll_state_snapshot: &self.scroll_state_snapshot,
                 viewport_size: self.viewport_size,
             });

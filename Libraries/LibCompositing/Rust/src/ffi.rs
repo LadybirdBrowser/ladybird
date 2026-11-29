@@ -8,7 +8,7 @@
 //! animations, and the scroll queries of recorded display lists.
 
 use crate::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
-use crate::scrolling::{AccumulatedVisualContextTree, DisplayList, FirstWheelStepRouteForTesting, ScrollAnimationKind};
+use crate::scrolling::{DisplayList, FirstWheelStepRouteForTesting, ScrollAnimationKind};
 use crate::time::Duration;
 use libgfx_rust::FloatPoint;
 use std::sync::Arc;
@@ -108,14 +108,13 @@ fn recorded_scroll_tree_of(
     newest_wheel_event_listener_state_generation: u64,
 ) -> (
     crate::scrolling::AsyncScrollTree,
-    AccumulatedVisualContextTree,
+    Arc<crate::visual_context::VisualContextTree>,
     crate::scrolling::ScrollStateSnapshot,
     crate::scrolling::WheelRoutingAdmission,
 ) {
-    let visual_context_tree = AccumulatedVisualContextTree::from_arc(visual_context_tree.clone());
-    snapshot.set_node_count(visual_context_tree.spatial_node_count());
-    let async_scrolling_state =
-        crate::scrolling::async_scrolling_state_from(display_list, visual_context_tree.as_arc());
+    let visual_context_tree = visual_context_tree.clone();
+    snapshot.set_node_count(visual_context_tree.spatial_nodes.len());
+    let async_scrolling_state = crate::scrolling::async_scrolling_state_from(display_list, &visual_context_tree);
     let admission = crate::scrolling::wheel_routing_admission_for_with_generation(
         &async_scrolling_state,
         newest_wheel_event_listener_state_generation,

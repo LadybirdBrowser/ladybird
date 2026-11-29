@@ -6,8 +6,8 @@
 
 //! Device-pixel offsets keyed by SpatialNodeIndex: the scroll containers' offsets as produced by the document, plus the sticky nodes' offsets derived from them and the tree (by the document's scroll state refresh in process, by resolve_sticky_offsets() in the compositor).
 
-use super::{AccumulatedVisualContextTree, SpatialNodeIndex};
-use crate::visual_context::WorldTransforms;
+use super::SpatialNodeIndex;
+use crate::visual_context::{VisualContextTree, WorldTransforms};
 use libgfx_rust::FloatPoint;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use std::cell::RefCell;
@@ -18,7 +18,7 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct WorldTransformsCache {
     // The cache retains the tree, so the tree it describes cannot change under it: a write to a shared tree copies it.
-    cached: RefCell<Option<(AccumulatedVisualContextTree, Arc<WorldTransforms>)>>,
+    cached: RefCell<Option<(Arc<VisualContextTree>, Arc<WorldTransforms>)>>,
 }
 
 impl Clone for WorldTransformsCache {
@@ -28,19 +28,15 @@ impl Clone for WorldTransformsCache {
 }
 
 impl WorldTransformsCache {
-    pub fn get_or_build(
-        &self,
-        tree: &AccumulatedVisualContextTree,
-        device_offsets: &[FloatPoint],
-    ) -> Arc<WorldTransforms> {
+    pub fn get_or_build(&self, tree: &Arc<VisualContextTree>, device_offsets: &[FloatPoint]) -> Arc<WorldTransforms> {
         let mut cached = self.cached.borrow_mut();
         if let Some((retained_tree, world)) = cached.as_ref()
-            && Arc::ptr_eq(retained_tree.as_arc(), tree.as_arc())
+            && Arc::ptr_eq(retained_tree, tree)
         {
             return world.clone();
         }
         *cached = None;
-        let world = Arc::new(WorldTransforms::new(tree.as_arc(), device_offsets, None));
+        let world = Arc::new(WorldTransforms::new(tree, device_offsets, None));
         *cached = Some((tree.clone(), world.clone()));
         world
     }
@@ -57,7 +53,7 @@ impl WorldTransformsCache {
 // The dense store must never grow past the spatial node count. A compromised WebContent renderer controls the
 // indices that reach it — both as decoded wire pairs and as scroll-node indices replayed from the display list. So,
 // set_device_offset_for_index() drops any index at or past m_node_count. The compositor supplies that bound from the
-// AccumulatedVisualContextTree that owns these nodes. Until it does, the bound is unlimited — which is what the
+// visual context tree that owns these nodes. Until it does, the bound is unlimited — which is what the
 // trusted in-process snapshot built from live scroll nodes needs.
 #[derive(Clone)]
 pub struct ScrollStateSnapshot {
@@ -98,7 +94,7 @@ impl ScrollStateSnapshot {
     }
 
     // The world transforms of the tree under these offsets, in the layout viewport's space, kept until either changes.
-    pub fn world_transforms(&self, tree: &AccumulatedVisualContextTree) -> Arc<WorldTransforms> {
+    pub fn world_transforms(&self, tree: &Arc<VisualContextTree>) -> Arc<WorldTransforms> {
         self.world_transforms_cache.get_or_build(tree, &self.device_offsets)
     }
 
@@ -123,7 +119,7 @@ impl ScrollStateSnapshot {
         self.device_offsets[index] = offset;
     }
 
-    // Bind the snapshot to the authoritative node count from the AccumulatedVisualContextTree that owns these nodes.
+    // Bind the snapshot to the authoritative node count from the visual context tree that owns these nodes.
     // Wire-decoded offsets are staged rather than densified. So, this is where a decoded index is first validated:
     // staged pairs are applied through the bounded setter above, dropping any whose index is at or past the node count.
     // And any offset already stored past the count is discarded. Every later mutation stays bounded by the count.

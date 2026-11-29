@@ -1044,12 +1044,12 @@ mod tests {
                 }),
                 VISUAL_VIEWPORT_NODE_INDEX,
             );
-            let tree = AccumulatedVisualContextTree::from_arc(Arc::new(tree));
-            context.scroll_state_snapshot.set_node_count(tree.spatial_node_count());
+            let tree = Arc::new(tree);
+            context.scroll_state_snapshot.set_node_count(tree.spatial_nodes.len());
             let display_list = DisplayList::new(
                 DisplayListStorage::empty(),
                 1,
-                tree.structural_epoch(),
+                tree.structural_epoch,
                 None,
                 None,
                 Default::default(),
@@ -1148,7 +1148,7 @@ mod tests {
     #[test]
     fn a_scroll_state_built_for_another_visual_context_tree_is_dropped() {
         let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
-        let installed_epoch = test.context.scene.current_visual_context_tree().structural_epoch();
+        let installed_epoch = test.context.scene.current_visual_context_tree().structural_epoch;
         let offset = FloatPoint { x: 0.0, y: 50.0 };
 
         assert!(!test.context.update_scroll_state(
@@ -1183,17 +1183,11 @@ mod tests {
     #[test]
     fn the_scroll_state_of_a_refused_visual_context_tree_is_dropped_with_it() {
         let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
-        let mut tree_of_another_structure = test
-            .context
-            .scene
-            .current_visual_context_tree()
-            .as_arc()
-            .as_ref()
-            .clone();
+        let mut tree_of_another_structure = test.context.scene.current_visual_context_tree().as_ref().clone();
         tree_of_another_structure.structural_epoch += 1;
 
         assert!(!test.context.update_visual_context_tree(
-            AccumulatedVisualContextTree::from_arc(Arc::new(tree_of_another_structure)),
+            Arc::new(tree_of_another_structure),
             scroll_state_with_offset(test.node_index, FloatPoint { x: 0.0, y: 50.0 }),
             keyboard_scroll_state_targeting_element(),
             MonotonicTime::default(),
