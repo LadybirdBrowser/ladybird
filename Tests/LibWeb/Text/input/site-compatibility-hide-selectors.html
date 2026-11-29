@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="warning" role="banner" style="display: flex !important"><a href="/help">Help</a></div>
+<div id="other" role="banner"></div>
+<script>
+    test(() => {
+        spoofCurrentURL("https://video.example.com/");
+        const display = id => getComputedStyle(document.getElementById(id)).display;
+        const rule = {
+            origins: ["https://video.example.com"],
+            hide_selectors: ["div[", '[role="banner"]:has(a[href="/help"])'],
+        };
+        try {
+            internals.setContentBlockingEnabled(false);
+            println(`Before rule: ${display("warning")}`);
+            internals.setSiteCompatibilityData(JSON.stringify([rule]));
+            println(`Matching banner: ${display("warning")}`);
+            println(`Other banner: ${display("other")}`);
+            document.querySelector("a").setAttribute("href", "/contact");
+            println(`After changing the link: ${display("warning")}`);
+            document.querySelector("a").setAttribute("href", "/help");
+            println(`After restoring the link: ${display("warning")}`);
+            spoofCurrentURL("https://accounts.example.com/");
+            println(`Sibling origin: ${display("warning")}`);
+            spoofCurrentURL("https://video.example.com/");
+            internals.setSiteCompatibilityData("[]");
+            println(`After removing the rule: ${display("warning")}`);
+        } finally {
+            internals.setSiteCompatibilityData("[]");
+            internals.setContentBlockingEnabled(true);
+        }
+    });
+</script>

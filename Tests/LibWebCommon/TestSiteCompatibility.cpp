@@ -212,6 +212,11 @@ TEST_CASE(invalid_rules_are_rejected)
         EXPECT(Web::SiteCompatibilityRule::from_json(MUST(JsonValue::from_string(json))).is_error());
     }
 
+    for (auto selectors : { "null"sv, R"(".notice")"sv, "[]"sv, "[42]"sv, R"([""])"sv }) {
+        auto json = MUST(String::formatted(R"({{ "sites": ["https://example.com"], "max_chromium_major_version": 121, "hide_selectors": {} }})", selectors));
+        EXPECT(Web::SiteCompatibilityRule::from_json(MUST(JsonValue::from_string(json))).is_error());
+    }
+
     auto old_format = Web::SiteCompatibilityRule::from_json(MUST(JsonValue::from_string(R"(
         { "matches": ["https://example.com/*"], "user_agent": ["hide_Ladybird"] }
     )"sv)));

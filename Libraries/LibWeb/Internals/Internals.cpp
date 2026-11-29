@@ -1658,6 +1658,7 @@ WebIDL::ExceptionOr<void> Internals::set_site_compatibility_data(Utf16String con
 
     Web::set_site_compatibility_data(data.release_value());
     page().client().page_did_set_site_compatibility_data_for_testing(json.value());
+    page().invalidate_user_style();
     return {};
 }
 
