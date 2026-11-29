@@ -865,6 +865,7 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     navigation.initiator_origin_snapshot = source_document.origin();
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source_document.allows_downloading();
+    navigation.source_page_id = source_page->id();
 
     target->begin_navigation(move(navigation), move(source_page));
 }
@@ -1124,6 +1125,7 @@ static Optional<Web::HTML::PreparedNavigationDescriptor> navigation_from_page(We
     navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source->allows_downloading;
+    navigation.source_page_id = source->page->id();
     return navigation;
 }
 
@@ -3244,6 +3246,8 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     }
 
     auto retry = prepare_navigation_to_retry(*start_request);
+    if (source.has_value())
+        retry.source_page_id = source->page->id();
     target_navigable->set_ongoing_navigation(CanonicalNavigation::Start {
         .url = move(url),
         .navigation_id = navigation_id,
@@ -3287,6 +3291,16 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .allows_downloading = navigable.active_document().allows_downloading(),
     };
+}
+
+RefPtr<WebContentPage> WebContentPage::page_with_id(Web::PageId page_id)
+{
+    RefPtr<WebContentPage> found;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        found = client.page(page_id);
+        return found ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return found;
 }
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navigation(WebContentClient& process, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)

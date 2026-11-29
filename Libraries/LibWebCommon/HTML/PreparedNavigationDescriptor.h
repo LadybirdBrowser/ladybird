@@ -19,6 +19,7 @@
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
+#include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
 namespace Web::HTML {
@@ -36,6 +37,8 @@ struct PreparedNavigationDescriptor {
     NavigationSourceSnapshot source_snapshot_params;
     URL::Origin initiator_origin_snapshot;
     URL::URL initiator_base_url_snapshot;
+    // The page hosting the source document, which the UI process sets.
+    Optional<PageId> source_page_id;
 };
 
 }

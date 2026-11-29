@@ -113,6 +113,7 @@ Web::HTML::PreparedNavigationDescriptor prepare_navigation_to_retry(Web::HTML::N
         .source_snapshot_params = request.source_snapshot_params,
         .initiator_origin_snapshot = request.initiator_origin,
         .initiator_base_url_snapshot = request.initiator_base_url.value_or(URL::about_blank()),
+        .source_page_id = {},
     });
 }
 
@@ -179,6 +180,7 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
         .source_snapshot_params = move(source_snapshot_params),
         .initiator_origin_snapshot = move(initiator_origin_snapshot),
         .initiator_base_url_snapshot = move(initiator_base_url_snapshot),
+        .source_page_id = {},
     };
 }
 
@@ -336,6 +338,8 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .directive_state_value = {},
     };
     auto retry = prepare_navigation_to_retry(start_request);
+    if (source.has_value())
+        retry.source_page_id = source->page->id();
     set_ongoing_navigation({
         .url = url,
         .navigation_id = navigation_id,

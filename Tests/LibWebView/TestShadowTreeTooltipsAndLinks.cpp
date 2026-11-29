@@ -5,9 +5,11 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -18,7 +20,7 @@
 
 namespace {
 
-// A view that records the URL each tab it opens is loaded with.
+// A view that records the URL of each document that a tab it opens finishes loading.
 class TestWebView final : public WebView::HeadlessWebView {
 public:
     static NonnullOwnPtr<TestWebView> create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size)
@@ -28,7 +30,8 @@ public:
         return view;
     }
 
-    Vector<URL::URL> const& new_tab_urls() const { return m_new_tab_urls; }
+    Vector<URL::URL> const& new_tab_loaded_urls() const { return m_new_tab_loaded_urls; }
+    WebView::ViewImplementation* last_new_tab() const { return m_last_new_tab; }
 
 private:
     TestWebView(Core::AnonymousBuffer theme, Web::DevicePixelSize viewport_size)
@@ -39,11 +42,13 @@ private:
     virtual WebView::ViewImplementation* create_view_for_new_tab_or_window(WebView::IsPrivate is_private) override
     {
         auto* view = HeadlessWebView::create_view_for_new_tab_or_window(is_private);
-        view->on_url_change = [this](auto const& url) { m_new_tab_urls.append(url); };
+        view->on_load_finish = [this](auto const& url) { m_new_tab_loaded_urls.append(url); };
+        m_last_new_tab = view;
         return view;
     }
 
-    Vector<URL::URL> m_new_tab_urls;
+    Vector<URL::URL> m_new_tab_loaded_urls;
+    WebView::ViewImplementation* m_last_new_tab { nullptr };
 };
 
 void move_mouse_to(WebView::ViewImplementation& view, Web::DevicePixelPoint position)
@@ -186,7 +191,7 @@ document.getElementById("carriage-returns").setAttribute("title", "One\r\nTwo\rT
     // A middle-click on it opens that link in a new tab.
     middle_click_at(*view, { 20, 50 });
     Core::EventLoop::current().spin_until([&]() {
-        return view->new_tab_urls().contains_slow(URL::Parser::basic_parse("data:text/html,around-host"sv).release_value());
+        return view->new_tab_loaded_urls().contains_slow(URL::Parser::basic_parse("data:text/html,around-host"sv).release_value());
     });
 
     // An element assigned to a slot: The title and the link around the slot apply to it.
@@ -224,4 +229,55 @@ document.getElementById("carriage-returns").setAttribute("title", "One\r\nTwo\rT
     VERIFY(tooltip == "One\nTwo\nThree"sv);
 
     outln("PASS: titles and links apply across shadow trees and slots, and an empty title is no advisory information");
+}
+
+TEST_CASE(a_stopped_link_in_a_new_tab_reloads_from_its_opener)
+{
+    Test::HeadlessTestEnvironment environment { "TestStoppedNewTabLinkReloads"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    size_t target_requests = 0;
+    ByteString opener_page;
+    Test::PageServer server { [&](StringView path) -> Test::PageResponse {
+        if (path != "/target"sv)
+            return { .body = opener_page };
+        if (++target_requests == 1)
+            return { .hold = true };
+        return { .body = "<!DOCTYPE html><script>document.title = 'referrer ' + document.referrer</script>"sv };
+    } };
+    auto target_url = server.url("localhost"sv, "/target"sv);
+    opener_page = ByteString::formatted(R"~~~(<!DOCTYPE html><style>body {{ margin: 0 }}</style><a href="{}" style="display: block; height: 600px">Link</a>)~~~", target_url);
+
+    auto view = TestWebView::create(move(theme), { 800, 600 });
+
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+    Core::EventLoop::current().spin_until([&] { return loads_finished >= 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/opener"sv));
+    Core::EventLoop::current().spin_until([&] { return loads_finished >= 2; });
+
+    middle_click_at(*view, { 20, 50 });
+    Core::EventLoop::current().spin_until([&] { return target_requests == 1 && view->last_new_tab(); });
+
+    auto& new_tab = *view->last_new_tab();
+    Vector<ByteString> titles;
+    new_tab.on_title_change = [&](auto const& title) { titles.append(title.to_utf8().to_byte_string()); };
+    new_tab.stop_loading();
+    new_tab.reload();
+    Core::EventLoop::current().spin_until([&] { return view->new_tab_loaded_urls().contains_slow(target_url); });
+    VERIFY(target_requests == 2);
+
+    // The reload's request is the opener's, whose origin it gives as its referrer.
+    auto expected_title = ByteString::formatted("referrer {}", server.url("127.0.0.1"sv, "/"sv).serialize());
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return titles.contains_slow(expected_title) || !deadline->is_active(); });
+    if (!titles.contains_slow(expected_title)) {
+        warnln("FAIL: expected title '{}', got [{}]", expected_title, ByteString::join(", "sv, titles));
+        VERIFY_NOT_REACHED();
+    }
 }
