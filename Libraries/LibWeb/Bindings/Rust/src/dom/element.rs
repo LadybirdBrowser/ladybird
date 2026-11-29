@@ -13,8 +13,8 @@ use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
 use crate::animations::animatable::{self, GetAnimationsOptions, UnrestrictedDoubleOrKeyframeAnimationOptions};
 use crate::animations::animation::AnyAnimation;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::node::NodeCell;
@@ -90,7 +90,7 @@ pub(crate) fn is_valid_attribute_local_name(name: &Utf16String) -> bool {
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-getanimations
 pub(crate) fn get_animations<'vm>(
-    this: &CppInterface,
+    this: &DomNode,
     cx: &mut CallContext<'vm>,
     options: GetAnimationsOptions,
 ) -> WebIdlResult<MarkedVec<'vm, AnyAnimation>> {
@@ -99,7 +99,7 @@ pub(crate) fn get_animations<'vm>(
 
 /// https://drafts.csswg.org/web-animations-1/#dom-animatable-animate
 pub(crate) fn animate(
-    this: &CppInterface,
+    this: &DomNode,
     cx: &mut CallContext,
     keyframes: Option<Gc<Object>>,
     options: UnrestrictedDoubleOrKeyframeAnimationOptions,

@@ -76,7 +76,6 @@ void web_animation_effect_set_target(RustFFI::AnimationEffectCell const*, DOM::E
 void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const*, RustFFI::KeyframeSet const*);
 DOM::Element* web_animation_element_of_wrapper(JSObject*);
 JSObject* web_animation_wrap_element(void* realm, DOM::Element*);
-DOM::Document* web_animation_document_of_wrapper(JSObject* document_wrapper);
 }
 
 void EffectRef::visit_edges(GC::Cell::Visitor& visitor) const
@@ -143,11 +142,6 @@ static JSObject* wrap_in_realm(void* realm, GC::Ref<Bindings::Wrappable> object)
 JSObject* web_animation_wrap_element(void* realm, DOM::Element* element)
 {
     return wrap_in_realm(realm, *element);
-}
-
-DOM::Document* web_animation_document_of_wrapper(JSObject* document_wrapper)
-{
-    return Bindings::impl_from<DOM::Document>(JS::HostABI::object_from_abi(document_wrapper));
 }
 
 AnimationUpdateContext::~AnimationUpdateContext()

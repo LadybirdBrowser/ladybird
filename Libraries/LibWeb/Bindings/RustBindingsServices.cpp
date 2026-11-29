@@ -155,10 +155,10 @@ GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper);
 bool web_bindings_object_is_window_proxy(JSObject* object);
 JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* realm);
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
+void* web_bindings_wrap_wrappable(void* realm, void* cell);
 JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
-void* web_css_wrap_object(void* realm, void* cell);
 void* web_css_realm_document(void* realm);
 
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
@@ -181,7 +181,7 @@ void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper)
     host_defined_wrapper_world(*static_cast<JS::Realm*>(realm)).set_rust_wrapper(*static_cast<RustInterfaceCell*>(cell), host_object);
 }
 
-void* web_css_wrap_object(void* realm, void* cell)
+void* web_bindings_wrap_wrappable(void* realm, void* cell)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto& wrappable = *static_cast<GCAllocatedWrappable*>(static_cast<GC::Cell*>(cell));

@@ -1,0 +1,153 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! DOM nodes as the bindings of the members of the node interfaces that are implemented in Rust hold them: the C++
+//! object behind a wrapper, found and checked without calling into C++, as the C++ bindings find it with impl_from(),
+//! and handed to libweb_rust's entry points for the bindings, libweb_rust::dom::bindings.
+
+use core::ptr::NonNull;
+
+use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
+
+use crate::bindings::CallContext;
+use crate::bindings::conversions::ToJs;
+use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
+use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::services::web_bindings_wrap_wrappable;
+
+/// A node that a binding runs on, receives or returns, as the start of its cell.
+///
+/// NB: A DomNode lives only on the stack, where the conservative scan recognizes the start of the node's cell and
+///     keeps the node alive, as it does for a GC::Ref<DOM::Node> in C++. Nothing that the collector does not scan holds
+///     one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DomNode(NonNull<NodeCell>);
+
+impl DomNode {
+    /// The node whose cell starts at `cell`.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be the start of a live node.
+    #[inline(always)]
+    pub(crate) unsafe fn from_cell(cell: &NodeCell) -> Self {
+        Self(NonNull::from(cell))
+    }
+
+    #[inline(always)]
+    pub(crate) fn cell(&self) -> &NodeCell {
+        // SAFETY: A DomNode holds a live node, see above.
+        unsafe { self.0.as_ref() }
+    }
+
+    /// The node of the class `class`, or of one that descends from it, that the object wraps, if it is a wrapper of
+    /// one.
+    #[inline(always)]
+    pub(crate) fn of_wrapper(object: &Object, class: NodeClassId) -> Option<Self> {
+        let wrappable = wrappable_of(object)?;
+        // SAFETY: The wrappable slot of a platform object holds a live Bindings::Wrappable, which its wrapper keeps
+        //         alive.
+        let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
+        class_id.is_a(class).then(|| Self(wrappable.cast()))
+    }
+}
+
+/// The node an attribute or an operation of a node interface runs on, if the this value is a wrapper of a node of
+/// `class`, the class of the interface, with the wrapper's realm. A nullish this value stands for the global object of
+/// the current realm. https://webidl.spec.whatwg.org/#implementation-check-an-object
+#[inline(always)]
+pub(crate) fn this_node(
+    vm: &Vm,
+    class: NodeClassId,
+    name: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(DomNode, Gc<Realm>)> {
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        let current_realm = vm.current_realm().expect("a native function runs in a realm");
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if let Some(node) = DomNode::of_wrapper(&object, class) {
+            return Ok((node, object.shape().realm()));
+        }
+    }
+    this_is_not_a_node(vm, this_value, name, identifier, check_type)
+}
+
+#[cold]
+#[inline(never)]
+fn this_is_not_a_node(
+    vm: &Vm,
+    this_value: Value,
+    name: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(DomNode, Gc<Realm>)> {
+    // NB: This runs after the check above, which no Window or Location object passes.
+    perform_a_security_check(vm, this_value, identifier, check_type)?;
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
+}
+
+/// A node of `class`, the class of the interface `name`, converted from a JS value,
+/// https://webidl.spec.whatwg.org/#js-interface
+#[inline(always)]
+pub(crate) fn to_dom_node(vm: &Vm, value: Value, class: NodeClassId, name: &str) -> ThrowCompletionOr<DomNode> {
+    // 1. If V implements I, then return the IDL interface type value that represents a reference to that platform
+    //    object.
+    if value.is_object()
+        && let Some(node) = DomNode::of_wrapper(&value.as_object(), class)
+    {
+        return Ok(node);
+    }
+    // 2. Throw a TypeError.
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
+}
+
+/// The wrapper of the node in the wrapper world of the realm of the call context, as Web::Bindings::wrap() finds or
+/// creates it. Only a node without a wrapper in the main world, or one wrapped in another world, takes a call into
+/// C++.
+#[inline(always)]
+pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
+    // SAFETY: The node is live.
+    if let Some(wrapper) = unsafe { dom_bindings::main_world_wrapper(node.cell()) } {
+        // SAFETY: The weak reference holds a live wrapper.
+        let wrapper = unsafe { Gc::<Object>::from_non_null(wrapper.cast()) };
+        // NB: A wrapper in the main world is in a realm of the main world, so a call in the wrapper's own realm needs
+        //     no look at the world of the call's realm.
+        if wrapper.shape().realm() == cx.realm() || wrapper_world_of(cx.vm(), cx.realm()).is_main_world() {
+            return wrapper;
+        }
+    }
+    wrap_node_in_cpp(cx, node)
+}
+
+#[inline(never)]
+fn wrap_node_in_cpp(cx: &CallContext, node: DomNode) -> Gc<Object> {
+    // SAFETY: The realm and the node are live, and a node is a Bindings::GCAllocatedWrappable.
+    let wrapper = unsafe {
+        web_bindings_wrap_wrappable(
+            cx.realm().as_ptr().cast(),
+            core::ptr::from_ref(node.cell()).cast_mut().cast(),
+        )
+    };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the node");
+    // SAFETY: LibWeb returns a live wrapper.
+    unsafe { Gc::from_non_null(wrapper) }
+}
+
+/// https://webidl.spec.whatwg.org/#js-interface
+impl ToJs for DomNode {
+    #[inline(always)]
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        Ok(Value::from_object(wrap_node(cx, self)))
+    }
+}

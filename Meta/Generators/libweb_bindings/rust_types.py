@@ -8,6 +8,8 @@
 import re
 
 from collections.abc import Iterable
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import FrozenSet
@@ -189,6 +191,46 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
     while ancestor is not None and is_implemented_in_rust(ancestor):
         ancestor = context.interfaces.get(ancestor.parent_name)
     return ancestor
+
+
+def node_class_name(interface: Optional[Interface], context: GenerationContext) -> Optional[str]:
+    """The name of the DOM::NodeClassId of the nodes of the interface, if it is Node or inherits from it: the C++
+    class of an interface's nodes has the interface's name (DOM/NodeClasses.json)."""
+    ancestor = interface
+    while ancestor is not None:
+        if ancestor.name == "Node":
+            assert interface is not None
+            return interface.name
+        ancestor = context.interfaces.get(ancestor.parent_name)
+    return None
+
+
+# Whether the bindings being written hold the nodes of the node interfaces as DomNode handles, which they do in the
+# bindings of the members of a node interface that are implemented in Rust (see dom_node_handles()).
+_holds_dom_node_handles = False
+
+
+@contextmanager
+def dom_node_handles() -> Iterator[None]:
+    """While the bindings of the members of a node interface are written, the values of a node interface are
+    DomNode handles, the nodes themselves, rather than wrappers that only C++ can look behind."""
+    global _holds_dom_node_handles
+    previous = _holds_dom_node_handles
+    _holds_dom_node_handles = True
+    try:
+        yield
+    finally:
+        _holds_dom_node_handles = previous
+
+
+def dom_node_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:
+    """The node interface that the type names, if the bindings being written hold its nodes as DomNode handles."""
+    if not _holds_dom_node_handles:
+        return None
+    interface = cpp_interface(idl_type, context)
+    if interface is None or node_class_name(interface, context) is None:
+        return None
+    return interface
 
 
 def resolved_dictionary(idl_type: IDLType, context: GenerationContext) -> Optional[Dictionary]:
@@ -517,6 +559,8 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
             #     that an implementation returns is one of exactly the interface, whose cell it created.
             return rust_any_interface_path(interface)
         return f"Ref<{rust_interface_path(interface)}>"
+    if dom_node_interface(idl_type, context) is not None:
+        return "DomNode"
     if (
         is_window_proxy(idl_type)
         or cpp_interface(idl_type, context) is not None

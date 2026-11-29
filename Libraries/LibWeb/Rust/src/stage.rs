@@ -178,6 +178,7 @@ ffi_entry!(crate::dom::element_core::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attr::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_objects::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_objects::MainThreadFfiEntry);
+ffi_entry!(crate::dom::bindings::MainThreadFfiEntry);
 
 #[cfg(test)]
 mod tests {
