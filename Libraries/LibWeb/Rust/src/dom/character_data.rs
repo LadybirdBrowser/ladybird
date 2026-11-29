@@ -270,7 +270,7 @@ pub unsafe extern "C" fn rust_dom_substring_data(node: &NodeCell, offset: usize,
 
 /// Steps 3 and 4 of "substring data" of the data `data` with `offset`, which is at most its length, and `count`.
 /// https://dom.spec.whatwg.org/#concept-cd-substring
-fn substring_of_data(data: &StringField, offset: usize, count: usize) -> ak::Utf16String {
+pub(super) fn substring_of_data(data: &StringField, offset: usize, count: usize) -> ak::Utf16String {
     let units = data.units();
     let length = units_length(&units);
     // 3. If offset + count is greater than length, return a string whose value is the code units from the offsetth
