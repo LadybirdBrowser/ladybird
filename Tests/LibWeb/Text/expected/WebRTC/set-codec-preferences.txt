@@ -4,6 +4,7 @@ with retransmission: [audio] opus/48000/2 [video] VP9/90000 rtx/90000
 only retransmission: InvalidModificationError
 an unknown codec: InvalidModificationError
 another clock rate: InvalidModificationError
+spaces around the equals sign: InvalidModificationError
 other parameters: InvalidModificationError
 a codec of the other kind: InvalidModificationError
 after refusals: [audio] opus/48000/2 [video] VP9/90000 rtx/90000
