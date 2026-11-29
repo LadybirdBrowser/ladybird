@@ -273,33 +273,9 @@ mod tests {
     use crate::easing::Easing;
     use crate::host::FfiVisualAnimationTransformOperationKind;
     use crate::visual_animation::{VisualAnimationKeyframe, VisualAnimationTransformOperation};
-    use crate::visual_context::{
-        ClipNodeIndex, EffectsData, TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX,
-    };
-    use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, translation_matrix};
-
-    fn transform_data(matrix: FloatMatrix4x4) -> TransformData {
-        TransformData {
-            matrix,
-            origin: FloatPoint { x: 0.0, y: 0.0 },
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: libgfx_rust::FloatRect::default(),
-        }
-    }
-
-    fn opacity_effect() -> EffectNodeData {
-        EffectNodeData::Effects(EffectsData {
-            isolation: false,
-            opacity: 1.0,
-            blend_mode: CompositingAndBlendingOperator::Normal,
-            filter: None,
-            backdrop_filter: None,
-        })
-    }
+    use crate::visual_context::test_nodes::{effects, transform};
+    use crate::visual_context::{ClipNodeIndex, TransformData, VISUAL_VIEWPORT_NODE_INDEX};
+    use libgfx_rust::{FloatMatrix4x4, FloatPoint, translation_matrix};
 
     fn keyframe(offset: f64, value: VisualAnimationValue) -> VisualAnimationKeyframe {
         VisualAnimationKeyframe {
@@ -322,12 +298,12 @@ mod tests {
 
     #[test]
     fn sampling_derives_a_tree_and_leaves_the_source_untouched() {
-        let mut tree = VisualContextTree::create(transform_data(FloatMatrix4x4::identity()));
+        let mut tree = VisualContextTree::create_identity();
         let spatial = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity())),
+            SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let effect = tree.append_effect(opacity_effect(), EffectNodeIndex::NONE, spatial, ClipNodeIndex::NONE);
+        let effect = tree.append_effect(effects(1.0), EffectNodeIndex::NONE, spatial, ClipNodeIndex::NONE);
         tree.set_visual_animations(vec![
             VisualAnimation {
                 target_kind: FfiVisualAnimationTargetKind::Transform,
@@ -377,9 +353,9 @@ mod tests {
 
     #[test]
     fn a_dormant_animation_leaves_its_node_as_published() {
-        let mut tree = VisualContextTree::create(transform_data(FloatMatrix4x4::identity()));
+        let mut tree = VisualContextTree::create_identity();
         let spatial = tree.append_spatial(
-            SpatialData::Transform(transform_data(translation_matrix(5.0, 0.0, 0.0))),
+            SpatialData::Transform(transform(translation_matrix(5.0, 0.0, 0.0))),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         tree.set_visual_animations(vec![VisualAnimation {
@@ -405,12 +381,12 @@ mod tests {
 
     #[test]
     fn a_running_transform_animation_covers_a_point_in_the_bounds_it_moves() {
-        let mut tree = VisualContextTree::create(transform_data(FloatMatrix4x4::identity()));
+        let mut tree = VisualContextTree::create_identity();
         // A box from x 150 to 1150 slides 150 pixels a second to the left: it covers x 50 from 2/3 s to 7 1/3 s in.
         let spatial = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 bounds: libgfx_rust::FloatRect::new(150.0, 0.0, 1000.0, 100.0),
-                ..transform_data(FloatMatrix4x4::identity())
+                ..transform(FloatMatrix4x4::identity())
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
@@ -441,12 +417,12 @@ mod tests {
 
     #[test]
     fn animations_report_whether_they_share_an_anchor_and_target_valid_nodes() {
-        let mut tree = VisualContextTree::create(transform_data(FloatMatrix4x4::identity()));
+        let mut tree = VisualContextTree::create_identity();
         assert!(tree.visual_animations_share_timing_anchor());
         assert!(tree.visual_animations_target_valid_nodes());
 
         let spatial = tree.append_spatial(
-            SpatialData::Transform(transform_data(FloatMatrix4x4::identity())),
+            SpatialData::Transform(transform(FloatMatrix4x4::identity())),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
         let animation = VisualAnimation {

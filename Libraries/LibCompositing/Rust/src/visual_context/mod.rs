@@ -1668,18 +1668,13 @@ impl VisualContextNodeSink for VisualContextTree {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_nodes {
     use super::*;
-    use crate::node_slot_id::NodeSlotId;
-    use libgfx_rust::translation_matrix;
 
-    fn transform(translation: f32) -> TransformData {
+    pub(crate) fn transform(matrix: FloatMatrix4x4) -> TransformData {
         TransformData {
-            matrix: translation_matrix(translation, translation, 0.0),
-            origin: FloatPoint {
-                x: translation,
-                y: translation,
-            },
+            matrix,
+            origin: FloatPoint::default(),
             sorting_context_root_index: None,
             flattens_inherited_transform: false,
             role: TransformDataRole::CssTransform,
@@ -1689,26 +1684,99 @@ mod tests {
         }
     }
 
-    fn tree() -> VisualContextTree {
-        VisualContextTree::create(transform(0.0))
-    }
-
-    fn effects() -> EffectNodeData {
-        EffectNodeData::Effects(EffectsData {
-            isolation: false,
-            opacity: 1.0,
-            blend_mode: CompositingAndBlendingOperator::Normal,
-            filter: None,
-            backdrop_filter: None,
+    pub(crate) fn scroll() -> SpatialData {
+        SpatialData::Scroll(ScrollData {
+            state_slot: NO_SCROLL_STATE_SLOT,
+            owner_paintable: NodeSlotId::INVALID,
         })
     }
 
-    fn clip(rect: FloatRect, mode: ClipMode) -> ClipNodeData {
+    pub(crate) fn unconstrained_sticky(
+        scroller: SpatialNodeIndex,
+        parent_sticky: Option<SpatialNodeIndex>,
+    ) -> SpatialData {
+        SpatialData::Sticky(StickyData::unconstrained(
+            scroller,
+            parent_sticky,
+            NO_SCROLL_STATE_SLOT,
+            NodeSlotId::INVALID,
+        ))
+    }
+
+    pub(crate) fn backface_visibility(plane_root_index: SpatialNodeIndex) -> SpatialData {
+        SpatialData::BackfaceVisibility(BackfaceVisibilityData {
+            plane_root_index,
+            flattens_inherited_transform: false,
+        })
+    }
+
+    pub(crate) fn perspective(distance: f32) -> SpatialData {
+        SpatialData::Perspective(PerspectiveData {
+            matrix: libgfx_rust::perspective_matrix(distance),
+            flattens_inherited_transform: false,
+        })
+    }
+
+    pub(crate) fn anchor_scroll_shift(scroll_node_index: SpatialNodeIndex) -> SpatialData {
+        SpatialData::AnchorScrollShift(AnchorScrollShift {
+            scroll_node_index,
+            negate: false,
+            compensate_horizontal_scroll: true,
+            compensate_vertical_scroll: true,
+        })
+    }
+
+    pub(crate) fn size(width: f32, height: f32) -> FloatSize {
+        FloatSize { width, height }
+    }
+
+    pub(crate) fn clip(rect: FloatRect, mode: ClipMode) -> ClipNodeData {
         ClipNodeData::Rect(ClipData {
             rect,
             corner_radii: CornerRadii::default(),
             mode,
         })
+    }
+
+    pub(crate) fn effects(opacity: f32) -> EffectNodeData {
+        EffectNodeData::Effects(EffectsData {
+            isolation: false,
+            opacity,
+            blend_mode: CompositingAndBlendingOperator::Normal,
+            filter: None,
+            backdrop_filter: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_nodes::{
+        anchor_scroll_shift, backface_visibility, clip, effects, perspective, scroll, size, unconstrained_sticky,
+    };
+    use super::*;
+    use libgfx_rust::translation_matrix;
+
+    fn transform(translation: f32) -> TransformData {
+        TransformData {
+            origin: FloatPoint {
+                x: translation,
+                y: translation,
+            },
+            ..test_nodes::transform(translation_matrix(translation, translation, 0.0))
+        }
+    }
+
+    fn tree() -> VisualContextTree {
+        VisualContextTree::create(transform(0.0))
+    }
+
+    fn unit_clip() -> ClipNodeData {
+        clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect)
+    }
+
+    fn append_viewport_effect(tree: &mut VisualContextTree, parent: EffectNodeIndex) -> EffectNodeIndex {
+        tree.append_effect(effects(1.0), parent, VISUAL_VIEWPORT_NODE_INDEX, ClipNodeIndex::NONE)
     }
 
     fn sorting_transform(root: SpatialNodeIndex) -> TransformData {
@@ -1728,13 +1796,7 @@ mod tests {
     #[test]
     fn accumulated_matrix_composes_the_root_path_and_may_leave_out_the_visual_viewport() {
         let mut tree = VisualContextTree::create(scaled(2.0));
-        let scroll = tree.append_spatial(
-            SpatialData::Scroll(ScrollData {
-                state_slot: NO_SCROLL_STATE_SLOT,
-                owner_paintable: NodeSlotId::INVALID,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let scroll = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let child = tree.append_spatial(SpatialData::Transform(scaled(3.0)), scroll);
         let scroll_offsets = [FloatPoint::default(), FloatPoint { x: -10.0, y: -20.0 }];
 
@@ -1752,17 +1814,11 @@ mod tests {
 
         assert_eq!(
             world.accumulated_2d_scale(child, IncludeVisualViewportTransform::No),
-            FloatSize {
-                width: 3.0,
-                height: 3.0
-            }
+            size(3.0, 3.0)
         );
         assert_eq!(
             world.accumulated_2d_scale(child, IncludeVisualViewportTransform::Yes),
-            FloatSize {
-                width: 6.0,
-                height: 6.0
-            }
+            size(6.0, 6.0)
         );
     }
 
@@ -1782,36 +1838,18 @@ mod tests {
         assert_eq!(matrix.map_vector4([0.0, 0.0, 0.0, 1.0]), [-50.0, -50.0, 0.0, 1.0]);
         assert_eq!(
             world.accumulated_2d_scale(child, IncludeVisualViewportTransform::No),
-            FloatSize {
-                width: 2.0,
-                height: 2.0
-            }
+            size(2.0, 2.0)
         );
-    }
-
-    fn viewport_scroll() -> SpatialData {
-        SpatialData::Scroll(ScrollData {
-            state_slot: NO_SCROLL_STATE_SLOT,
-            owner_paintable: NodeSlotId::INVALID,
-        })
     }
 
     #[test]
     fn spatial_dependency_order_puts_every_reference_before_its_referrer() {
         let mut tree = tree();
-        let scroll = tree.append_spatial(viewport_scroll(), VISUAL_VIEWPORT_NODE_INDEX);
+        let scroll = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let child = tree.append_spatial(SpatialData::Transform(transform(0.0)), VISUAL_VIEWPORT_NODE_INDEX);
         let parent = tree.append_spatial(SpatialData::Transform(transform(0.0)), scroll);
         tree.spatial_nodes[child.0 as usize].parent = parent;
-        let sticky = tree.append_spatial(
-            SpatialData::Sticky(StickyData::unconstrained(
-                scroll,
-                None,
-                NO_SCROLL_STATE_SLOT,
-                NodeSlotId::INVALID,
-            )),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let sticky = tree.append_spatial(unconstrained_sticky(scroll, None), VISUAL_VIEWPORT_NODE_INDEX);
         let order = tree.spatial_dependency_order();
         let position = |index: SpatialNodeIndex| order.iter().position(|entry| *entry == index.0).unwrap();
         assert_eq!(order.len(), 5);
@@ -1824,32 +1862,15 @@ mod tests {
     #[test]
     fn clip_and_effect_dependency_orders_follow_parents_only() {
         let mut tree = tree();
-        let root_effect = tree.append_effect(
-            effects(),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            ClipNodeIndex::NONE,
-        );
-        let child = tree.append_effect(effects(), root_effect, VISUAL_VIEWPORT_NODE_INDEX, ClipNodeIndex::NONE);
-        let parent = tree.append_effect(effects(), root_effect, VISUAL_VIEWPORT_NODE_INDEX, ClipNodeIndex::NONE);
+        let root_effect = append_viewport_effect(&mut tree, EffectNodeIndex::NONE);
+        let child = append_viewport_effect(&mut tree, root_effect);
+        let parent = append_viewport_effect(&mut tree, root_effect);
         tree.effect_nodes[child.0 as usize].parent = parent;
         assert_eq!(tree.effect_dependency_order(), vec![root_effect.0, parent.0, child.0]);
 
-        let outer = tree.append_clip(
-            clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-            ClipNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        let inner_child = tree.append_clip(
-            clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-            outer,
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        let inner = tree.append_clip(
-            clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-            outer,
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let outer = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
+        let inner_child = tree.append_clip(unit_clip(), outer, VISUAL_VIEWPORT_NODE_INDEX);
+        let inner = tree.append_clip(unit_clip(), outer, VISUAL_VIEWPORT_NODE_INDEX);
         tree.clip_nodes[inner_child.0 as usize].parent = inner;
         assert_eq!(
             tree.clip_dependency_order_with_back_edges().order,
@@ -1860,12 +1881,11 @@ mod tests {
     #[test]
     fn the_lowest_common_clip_ancestor_is_the_deepest_shared_clip() {
         let mut tree = tree();
-        let rect = || clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect);
-        let root = tree.append_clip(rect(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
-        let left = tree.append_clip(rect(), root, VISUAL_VIEWPORT_NODE_INDEX);
-        let left_leaf = tree.append_clip(rect(), left, VISUAL_VIEWPORT_NODE_INDEX);
-        let right = tree.append_clip(rect(), root, VISUAL_VIEWPORT_NODE_INDEX);
-        let other_root = tree.append_clip(rect(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
+        let root = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
+        let left = tree.append_clip(unit_clip(), root, VISUAL_VIEWPORT_NODE_INDEX);
+        let left_leaf = tree.append_clip(unit_clip(), left, VISUAL_VIEWPORT_NODE_INDEX);
+        let right = tree.append_clip(unit_clip(), root, VISUAL_VIEWPORT_NODE_INDEX);
+        let other_root = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
         let depths = tree.clip_depths();
         let common_ancestor = |a, b| {
             clip_lowest_common_ancestor_with_depths(
@@ -1890,8 +1910,8 @@ mod tests {
     fn contexts_name_spatial_clip_and_effect_nodes_directly() {
         let mut tree = tree();
         let root = ContextRef::spatial_only(VISUAL_VIEWPORT_NODE_INDEX);
-        let clipped = tree.append_clip_node_under(root, clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect));
-        let layered = tree.append_effect_node_under(clipped, effects());
+        let clipped = tree.append_clip_node_under(root, unit_clip());
+        let layered = tree.append_effect_node_under(clipped, effects(1.0));
         assert_eq!(layered.spatial, root.spatial);
         assert_eq!(layered.clip, clipped.clip);
         assert_eq!(clipped.effect, EffectNodeIndex::NONE);
@@ -1911,15 +1931,8 @@ mod tests {
         assert_eq!(order.order.len(), 3);
 
         let mut self_referencing = self::tree();
-        let anchored = self_referencing.append_spatial(
-            SpatialData::AnchorScrollShift(AnchorScrollShift {
-                scroll_node_index: SpatialNodeIndex(1),
-                negate: false,
-                compensate_horizontal_scroll: true,
-                compensate_vertical_scroll: true,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let anchored =
+            self_referencing.append_spatial(anchor_scroll_shift(SpatialNodeIndex(1)), VISUAL_VIEWPORT_NODE_INDEX);
         let order = self_referencing.spatial_dependency_order_with_back_edges();
         assert_eq!(order.back_edges, vec![(anchored.0, anchored.0)]);
     }
@@ -1927,13 +1940,7 @@ mod tests {
     #[test]
     fn a_reference_out_of_range_is_reported_as_dangling() {
         let mut tree = tree();
-        let marker = tree.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: SpatialNodeIndex(9),
-                flattens_inherited_transform: false,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let marker = tree.append_spatial(backface_visibility(SpatialNodeIndex(9)), VISUAL_VIEWPORT_NODE_INDEX);
         let order = tree.spatial_dependency_order_with_back_edges();
         assert_eq!(order.dangling_references, vec![(marker.0, 9)]);
         assert!(order.back_edges.is_empty());
@@ -1998,7 +2005,7 @@ mod tests {
             ClipNodeIndex::NONE,
             transform,
         );
-        let effect = tree.append_effect(effects(), EffectNodeIndex::NONE, transform, empty_clip);
+        let effect = tree.append_effect(effects(1.0), EffectNodeIndex::NONE, transform, empty_clip);
         assert_eq!(tree.live_spatial_node_count(), 2);
         assert_eq!(tree.live_clip_node_count(), 1);
         assert_eq!(tree.live_effect_node_count(), 1);
@@ -2053,18 +2060,8 @@ mod tests {
     #[test]
     fn released_slots_are_reused_before_the_arrays_grow() {
         let mut tree = tree();
-        let first = tree.append_effect(
-            effects(),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            ClipNodeIndex::NONE,
-        );
-        let second = tree.append_effect(
-            effects(),
-            EffectNodeIndex::NONE,
-            VISUAL_VIEWPORT_NODE_INDEX,
-            ClipNodeIndex::NONE,
-        );
+        let first = append_viewport_effect(&mut tree, EffectNodeIndex::NONE);
+        let second = append_viewport_effect(&mut tree, EffectNodeIndex::NONE);
 
         assert!(tree.tombstone_effect_slot(first));
         assert!(tree.tombstone_effect_slot(second));
@@ -2083,11 +2080,7 @@ mod tests {
     fn dead_node_count_counts_free_and_quarantined_slots() {
         let mut tree = tree();
         let transform_node = tree.append_spatial(SpatialData::Transform(transform(0.0)), VISUAL_VIEWPORT_NODE_INDEX);
-        let clip_node = tree.append_clip(
-            clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-            ClipNodeIndex::NONE,
-            transform_node,
-        );
+        let clip_node = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, transform_node);
 
         assert!(tree.tombstone_clip_slot(clip_node));
         tree.release_quarantined_slots_after_recording();
@@ -2099,11 +2092,7 @@ mod tests {
         assert!(reused);
         assert!(!tree.replace_clip_node(
             slot,
-            ClipNode::new(
-                clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-                ClipNodeIndex::NONE,
-                VISUAL_VIEWPORT_NODE_INDEX
-            )
+            ClipNode::new(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX)
         ));
         assert_eq!(tree.dead_node_count(), 1);
         tree.debug_assert_slot_accounting();
@@ -2114,12 +2103,8 @@ mod tests {
         let mut tree = tree();
         let stale = tree.append_spatial(SpatialData::Transform(transform(0.0)), VISUAL_VIEWPORT_NODE_INDEX);
         let other = tree.append_spatial(SpatialData::Transform(transform(0.0)), VISUAL_VIEWPORT_NODE_INDEX);
-        let effect = tree.append_effect(effects(), EffectNodeIndex::NONE, other, ClipNodeIndex::NONE);
-        let clip_node = tree.append_clip(
-            clip(FloatRect::new(0.0, 0.0, 1.0, 1.0), ClipMode::Intersect),
-            ClipNodeIndex::NONE,
-            other,
-        );
+        let effect = tree.append_effect(effects(1.0), EffectNodeIndex::NONE, other, ClipNodeIndex::NONE);
+        let clip_node = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, other);
         assert!(tree.tombstone_spatial_slot(stale));
         assert!(tree.tombstone_effect_slot(effect));
         assert!(tree.tombstone_clip_slot(clip_node));
@@ -2135,13 +2120,7 @@ mod tests {
     fn a_live_node_referencing_a_tombstone_dangles() {
         let mut tree = tree();
         let plane_root = tree.append_spatial(SpatialData::Transform(transform(0.0)), VISUAL_VIEWPORT_NODE_INDEX);
-        let marker = tree.append_spatial(
-            SpatialData::BackfaceVisibility(BackfaceVisibilityData {
-                plane_root_index: plane_root,
-                flattens_inherited_transform: false,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let marker = tree.append_spatial(backface_visibility(plane_root), VISUAL_VIEWPORT_NODE_INDEX);
         assert!(tree.tombstone_spatial_slot(plane_root));
         let order = tree.spatial_dependency_order_with_back_edges();
         assert_eq!(order.dangling_references, vec![(marker.0, plane_root.0)]);
@@ -2201,14 +2180,14 @@ mod tests {
         assert_eq!(contexts.outermost_context_of(inner_context), outer_context);
     }
 
+    fn plane_depth_at_25_50(tree: &VisualContextTree, plane: SpatialNodeIndex) -> Option<f32> {
+        WorldTransforms::new(tree, &[], None).plane_depth_at_point_for_hit_test(plane, FloatPoint { x: 25.0, y: 50.0 })
+    }
+
     #[test]
     fn an_untransformed_plane_has_zero_depth() {
         let tree = tree();
-        assert_eq!(
-            WorldTransforms::new(&tree, &[], None)
-                .plane_depth_at_point_for_hit_test(VISUAL_VIEWPORT_NODE_INDEX, FloatPoint { x: 25.0, y: 50.0 }),
-            Some(0.0)
-        );
+        assert_eq!(plane_depth_at_25_50(&tree, VISUAL_VIEWPORT_NODE_INDEX), Some(0.0));
     }
 
     #[test]
@@ -2221,23 +2200,13 @@ mod tests {
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        assert_eq!(
-            WorldTransforms::new(&tree, &[], None)
-                .plane_depth_at_point_for_hit_test(plane, FloatPoint { x: 25.0, y: 50.0 }),
-            Some(75.0)
-        );
+        assert_eq!(plane_depth_at_25_50(&tree, plane), Some(75.0));
     }
 
     #[test]
     fn a_perspective_chain_projects_the_plane_depth() {
         let mut tree = tree();
-        let perspective = tree.append_spatial(
-            SpatialData::Perspective(PerspectiveData {
-                matrix: libgfx_rust::perspective_matrix(1000.0),
-                flattens_inherited_transform: false,
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
+        let perspective = tree.append_spatial(perspective(1000.0), VISUAL_VIEWPORT_NODE_INDEX);
         let plane = tree.append_spatial(
             SpatialData::Transform(TransformData {
                 matrix: translation_matrix(0.0, 0.0, 100.0),
@@ -2245,9 +2214,7 @@ mod tests {
             }),
             perspective,
         );
-        let depth = WorldTransforms::new(&tree, &[], None)
-            .plane_depth_at_point_for_hit_test(plane, FloatPoint { x: 25.0, y: 50.0 })
-            .unwrap();
+        let depth = plane_depth_at_25_50(&tree, plane).unwrap();
         assert!((depth - 1000.0 / 9.0).abs() < 0.0001);
     }
 
@@ -2261,11 +2228,7 @@ mod tests {
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        assert_eq!(
-            WorldTransforms::new(&tree, &[], None)
-                .plane_depth_at_point_for_hit_test(plane, FloatPoint { x: 25.0, y: 50.0 }),
-            None
-        );
+        assert_eq!(plane_depth_at_25_50(&tree, plane), None);
     }
 
     fn resolve_matrices(parents: &[u32], roots: &[Option<u32>], locals: &[FloatMatrix4x4]) -> Vec<FloatMatrix4x4> {
