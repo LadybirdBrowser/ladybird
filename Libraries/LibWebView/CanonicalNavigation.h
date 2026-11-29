@@ -54,7 +54,6 @@ public:
         // The creation of the navigation params, once it has started.
         RefPtr<NavigationParamsCreation> creation {};
     };
-    // NB: The worker hands the response body over to the host.
     struct AcquiringResponseBody {
         static constexpr auto runs_in = RunsIn::Worker;
         NonnullRefPtr<NavigationLoader> loader;

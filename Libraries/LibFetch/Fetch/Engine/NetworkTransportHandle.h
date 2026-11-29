@@ -26,6 +26,7 @@ public:
     virtual ~NetworkTransportHandle() override;
 
     [[nodiscard]] RequestId request_id() const { return RequestId { m_request->id() }; }
+    [[nodiscard]] NonnullRefPtr<Requests::Request> const& request() const { return m_request; }
     [[nodiscard]] TransportId id() const { return m_id; }
 
     // The key another client adopts the request by, while this process holds its lease.

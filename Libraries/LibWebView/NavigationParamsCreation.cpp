@@ -170,6 +170,13 @@ NavigationParamsCreation::~NavigationParamsCreation()
     cancel();
 }
 
+RefPtr<Requests::Request> NavigationParamsCreation::response_body_request() const
+{
+    if (!m_response || !m_response->network_transport().has_value())
+        return {};
+    return m_response->network_transport()->handle->request();
+}
+
 void NavigationParamsCreation::cancel()
 {
     if (m_cancelled || !m_completion_steps)

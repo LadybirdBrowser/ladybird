@@ -1465,20 +1465,15 @@ void CanonicalTraversable::did_create_history_navigation_params(Web::HTML::Cross
     if (!creating || !creating->creation)
         return;
     auto response_body_client = creating->creation->response_body_client();
+    auto response_body_request = creating->creation->response_body_request();
     auto loader = creating->loader;
     changing_navigable->population = ChangingNavigable::AcquiringResponseBody { loader };
     loader->did_finish_navigation_params_creation(move(result));
-    loader->acquire_response_body_fetched_through(move(response_body_client), [this, operation_id, navigable_id](bool succeeded) {
-        auto* operation = find_history_operation(operation_id);
-        auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
-        if (!changing_navigable)
-            return;
-        if (!succeeded) {
-            did_fail_history_navigation_population(*operation, *changing_navigable);
-            return;
-        }
-        continue_history_navigation_population(*operation, *changing_navigable);
-    });
+    if (!loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request))) {
+        did_fail_history_navigation_population(*operation, *changing_navigable);
+        return;
+    }
+    continue_history_navigation_population(*operation, *changing_navigable);
 }
 
 void CanonicalTraversable::ongoing_navigation_changed(CanonicalNavigable const& navigable)

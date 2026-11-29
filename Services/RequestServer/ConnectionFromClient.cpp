@@ -365,14 +365,14 @@ void ConnectionFromClient::adopt_request(int source_client_id, u64 source_reques
     auto may_adopt = [&] {
         if (!transfer_lease.has_value())
             return false;
-        // The UI process adopts from the owner it names, or from itself when it names the client it designated. A bound
-        // client adopts only what it was designated for.
+        // The UI process adopts from the owner it names, or from the lease's owner when it names the client it
+        // designated, which has not adopted it. A bound client adopts only what it was designated for.
         if (m_site_binding == SiteBinding::Unrestricted) {
             if (!owner_client_id.has_value())
                 return false;
             if (*owner_client_id == transfer_lease->owner->client_id())
                 return true;
-            return transfer_lease->owner.ptr() == this && transfer_lease->adopter_client_id == *owner_client_id;
+            return transfer_lease->adopter_client_id == *owner_client_id;
         }
         return transfer_lease->adopter_client_id == client_id();
     }();
