@@ -19,6 +19,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::collection::CollectionCell;
+use super::element_steps::FfiPresentationalHint;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
@@ -406,6 +407,23 @@ pub struct DomHooks {
     pub construct_shadow_root: unsafe extern "C" fn(shadow_root: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: unsafe extern "C" fn(exception: &mut HookException),
+    /// See [`PresentationalHintHooks`].
+    pub presentational_hints: PresentationalHintHooks,
+}
+
+/// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
+/// them, see element_steps.rs, and the list of hints that C++ collects.
+#[repr(C)]
+pub struct PresentationalHintHooks {
+    /// Whether an attribute of the element whose qualified name is the string whose raw word is `name` is a
+    /// presentational hint for it, as its C++ class says. Runs no script.
+    pub is_presentational_hint: unsafe extern "C" fn(element: RawNodeRef, name: usize) -> bool,
+    /// Appends the presentational hints that the C++ class of the element maps its attributes to, to `list`. Runs no
+    /// script.
+    pub apply_presentational_hints: unsafe extern "C" fn(element: RawNodeRef, list: *mut c_void),
+    /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
+    pub append_presentational_hints:
+        unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
 }
 
 // What the character_data_replaced hook runs, a bit each in its steps byte.
@@ -480,6 +498,7 @@ fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
 /// No node may exist yet, and the call must be made on the main thread, before any other thread starts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
+    super::element_steps::verify_steps_are_not_in_cxx_too();
     // SAFETY: Guaranteed by the caller.
     unsafe { *HOOKS.0.get() = Some(hooks) };
 }
@@ -1184,4 +1203,37 @@ pub(crate) fn custom_element_definition_disables_shadow(main_thread: &mut MainTh
 pub(crate) fn construct_shadow_root(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live shadow root, whose payload nothing constructed.
     unsafe { (hooks(main_thread).construct_shadow_root)(shadow_root) }
+}
+
+/// Whether an attribute of `element` whose qualified name is the string whose raw word is `name` is a presentational
+/// hint for it, as its C++ class says.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn is_presentational_hint(main_thread: &mut MainThread<'_>, element: NodeRef, name: usize) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element, and the caller holds the string.
+    unsafe { (hooks(main_thread).presentational_hints.is_presentational_hint)(element, name) }
+}
+
+/// Appends the presentational hints that the C++ class of `element` maps its attributes to, to the C++ list `list`.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn apply_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef, list: *mut c_void) {
+    // SAFETY: The callback is called on the main thread with a live element, and the caller passes on the list C++
+    //         gave it.
+    unsafe { (hooks(main_thread).presentational_hints.apply_presentational_hints)(element, list) }
+}
+
+/// Appends `hints` to the C++ list `list`, which takes the references to their values.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn append_presentational_hints(
+    main_thread: &mut MainThread<'_>,
+    list: *mut c_void,
+    hints: &[FfiPresentationalHint],
+) {
+    // SAFETY: The callback is called on the main thread, and the caller passes on the list C++ gave it.
+    unsafe { (hooks(main_thread).presentational_hints.append_presentational_hints)(list, ak::Span::new(hints)) }
 }

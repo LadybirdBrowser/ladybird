@@ -50,8 +50,8 @@ static CSS::InstalledStyle declared_only_style(Layout::BegunRead const& read, CS
     for (auto const& hint : hints) {
         declarations.unchecked_append({
             .property_id = to_underlying(hint.property_id),
-            .important = hint.important == CSS::Important::Yes,
-            .value = hint.value->rust_style_value_data(),
+            .important = false,
+            .value = hint.value.data(),
             .name = {},
         });
     }

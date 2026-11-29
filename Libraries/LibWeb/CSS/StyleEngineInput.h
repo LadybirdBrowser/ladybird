@@ -8,8 +8,8 @@
 
 #include <AK/Function.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
+#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PseudoClass.h>
-#include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -154,7 +154,7 @@ WEB_API void record_element_construction_facts(DOM::Element&);
 WEB_API void record_element_box_kind(DOM::Element&);
 // Called where what an element gives the natural size of its replaced content moves.
 WEB_API void record_element_replaced_content_input(DOM::Element&);
-WEB_API bool record_element_presentational_hint_properties(DOM::Element&, ReadonlySpan<StyleProperty>);
+WEB_API bool record_element_presentational_hint_properties(DOM::Element&, ReadonlySpan<PresentationalHint>);
 // Publish the element's hints again, after something they are mapped from beside its own attributes moved.
 WEB_API void republish_presentational_hints(DOM::Element&);
 // Called where an effect takes keyframes or a target: ahead of the read that samples it, as an attr() in the keyframes

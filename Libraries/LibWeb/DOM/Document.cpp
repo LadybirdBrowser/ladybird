@@ -2295,7 +2295,7 @@ void Document::respond_to_base_url_changes(URL::URL const& old_document_url, URL
     if (!base_url_unchanged) {
         for_each_shadow_including_descendant([&](Node& node) {
             if (auto* element = as_if<Element>(node); element && element->has_attribute(HTML::AttributeNames::background)
-                && element->is_presentational_hint(HTML::AttributeNames::background))
+                && element->attribute_is_presentational_hint(HTML::AttributeNames::background))
                 CSS::republish_presentational_hints(*element);
             return TraversalDecision::Continue;
         });

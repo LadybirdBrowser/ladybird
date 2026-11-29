@@ -26,6 +26,7 @@
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
+#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -3433,6 +3434,29 @@ public:
         // 8. Queue a mutation observer microtask.
         queue_mutation_observer_microtask(surrounding_agent);
     }
+
+    static bool is_presentational_hint(Node* element, size_t name)
+    {
+        return as<Element>(*element).is_presentational_hint(Utf16FlyString::from_raw(name));
+    }
+
+    static void apply_presentational_hints(Node* element, void* list)
+    {
+        Vector<CSS::StyleProperty> properties;
+        as<Element>(*element).apply_presentational_hints(properties);
+        auto& hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
+        hints.ensure_capacity(hints.size() + properties.size());
+        for (auto const& property : properties)
+            hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
+    }
+
+    static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
+    {
+        auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
+        list_hints.ensure_capacity(list_hints.size() + hints.size());
+        for (auto const& hint : hints)
+            list_hints.unchecked_append({ static_cast<CSS::PropertyID>(hint.property_id), CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(hint.value) } });
+    }
 };
 
 template<RustFFI::InsertionKind kind>
@@ -3489,6 +3513,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .custom_element_definition_disables_shadow = RustDOMHooks::custom_element_definition_disables_shadow,
     .construct_shadow_root = RustDOMHooks::construct_shadow_root,
     .drop_hook_exception = [](RustFFI::HookException* exception) { (void)take_hook_exception(*exception); },
+    .presentational_hints = {
+        .is_presentational_hint = RustDOMHooks::is_presentational_hint,
+        .apply_presentational_hints = RustDOMHooks::apply_presentational_hints,
+        .append_presentational_hints = RustDOMHooks::append_presentational_hints,
+    },
 };
 
 static struct RustDOMHooksRegistration {

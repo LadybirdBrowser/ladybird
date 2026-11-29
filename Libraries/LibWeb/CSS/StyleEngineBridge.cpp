@@ -189,15 +189,15 @@ void StyleEngine::set_element_inline_style_properties(StyleNodeID node, Parser::
         note_css_transitions_may_observe_style_changes();
 }
 
-void StyleEngine::set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind kind, ReadonlySpan<StyleProperty> properties)
+void StyleEngine::set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind kind, ReadonlySpan<PresentationalHint> hints)
 {
     Vector<Parser::ValueParserFFI::FfiDeclaredProperty> declarations;
-    declarations.ensure_capacity(properties.size());
-    for (auto const& property : properties) {
+    declarations.ensure_capacity(hints.size());
+    for (auto const& hint : hints) {
         declarations.unchecked_append({
-            .property_id = to_underlying(property.property_id),
-            .important = property.important == Important::Yes,
-            .value = property.value->rust_style_value_data(),
+            .property_id = to_underlying(hint.property_id),
+            .important = false,
+            .value = hint.value.data(),
             .name = {},
         });
     }

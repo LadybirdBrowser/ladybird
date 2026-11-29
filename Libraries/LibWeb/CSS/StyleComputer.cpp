@@ -811,7 +811,7 @@ void StyleComputer::compose_installed_engine_record(Layout::BegunRead const& rea
     context.publish();
 }
 
-static Optional<double> collect_dimension_attribute(Vector<StyleProperty>& properties, DOM::Element const& element, Utf16FlyString const& attribute_name, CSS::PropertyID property_id)
+static Optional<double> collect_dimension_attribute(Vector<PresentationalHint>& properties, DOM::Element const& element, Utf16FlyString const& attribute_name, CSS::PropertyID property_id)
 {
     auto attribute = element.attribute(attribute_name);
     if (!attribute.has_value())
@@ -822,7 +822,7 @@ static Optional<double> collect_dimension_attribute(Vector<StyleProperty>& prope
     if (!parsed_value)
         return {};
 
-    properties.append({ .property_id = property_id, .value = *parsed_value });
+    properties.append({ property_id, RustStyleValueHandle::retained(parsed_value->rust_style_value_data()) });
     // NB: The ratio uses the parsed number, rather than the clamped layout dimension. Values beyond the numeric
     //     representation's range cannot form a finite ratio hint, but keep their ordinary dimension mapping.
     if (!parsed_value->is_length() || !__builtin_isfinite(unclamped_value))
@@ -831,7 +831,7 @@ static Optional<double> collect_dimension_attribute(Vector<StyleProperty>& prope
 }
 
 // https://html.spec.whatwg.org/multipage/rendering.html#map-to-the-aspect-ratio-property-(using-dimension-rules)
-static void collect_aspect_ratio_from_dimension_values(Vector<StyleProperty>& properties, Optional<double> width, Optional<double> height)
+static void collect_aspect_ratio_from_dimension_values(Vector<PresentationalHint>& properties, Optional<double> width, Optional<double> height)
 {
     // if element has both attributes w and h, and parsing those attributes' values using the rules for parsing
     // dimension values doesn't generate an error or return a percentage for either,
@@ -848,7 +848,7 @@ static void collect_aspect_ratio_from_dimension_values(Vector<StyleProperty>& pr
                 CSS::NumberStyleValue::create(*height)),
         },
         CSS::StyleValueList::Separator::Space);
-    properties.append({ .property_id = CSS::PropertyID::AspectRatio, .value = aspect_ratio });
+    properties.append({ CSS::PropertyID::AspectRatio, RustStyleValueHandle::retained(aspect_ratio->rust_style_value_data()) });
 }
 
 // The whole transition step for an element's record, run once the record is installed.
@@ -1091,14 +1091,14 @@ void StyleComputer::set_style_engine_sheet_id_for(StyleSheetState& sheet, SheetI
         sheet.set_style_engine_sheet_id(sheet_id);
 }
 
-Vector<StyleProperty> StyleComputer::collect_presentational_hint_properties(DOM::AbstractElement abstract_element)
+Vector<PresentationalHint> StyleComputer::collect_presentational_hint_properties(DOM::AbstractElement abstract_element)
 {
-    Vector<StyleProperty> properties;
+    Vector<PresentationalHint> properties;
     if (abstract_element.pseudo_element().has_value())
         return properties;
 
     auto& element = abstract_element.element();
-    element.apply_presentational_hints(properties);
+    element.append_presentational_hints(properties);
     if (element.supports_dimension_attributes()) {
         auto const& dimension_source = is<HTML::HTMLImageElement>(element)
             ? static_cast<HTML::HTMLImageElement const&>(element).dimension_attribute_source()

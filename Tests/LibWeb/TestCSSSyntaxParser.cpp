@@ -9,6 +9,7 @@
 #include <LibThreading/Thread.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
+#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/RustPageSelectors.h>
@@ -375,11 +376,14 @@ TEST_CASE(style_engine_expands_presentation_hint_shorthands_in_rust)
     StyleEngine engine;
     auto node = engine.mint_style_node();
     auto inherited = parse_native_declaration_block(u"color: inherit"sv);
-    Vector<StyleProperty> hints { StyleProperty { Important::No, PropertyID::Border, inherited.properties()[0].value } };
+    Vector<PresentationalHint> hints { PresentationalHint { PropertyID::Border, RustStyleValueHandle::retained(inherited.properties()[0].value->rust_style_value_data()) } };
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, hints);
     EXPECT(!engine.css_transitions_may_observe_style_changes());
     auto transitions = parse_native_declaration_block(u"transition-duration: 1s"sv);
-    engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, transitions.properties());
+    Vector<PresentationalHint> transition_hints;
+    for (auto const& property : transitions.properties())
+        transition_hints.append({ property.property_id, RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
+    engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, transition_hints);
     EXPECT(engine.css_transitions_may_observe_style_changes());
     engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, {});
 }

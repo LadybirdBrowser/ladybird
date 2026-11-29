@@ -1069,8 +1069,22 @@ CSS::ElementBoxKind Element::box_kind() const
     return CSS::ElementBoxKind::FromDisplay;
 }
 
-void Element::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
+bool Element::attribute_is_presentational_hint(Utf16FlyString const& name) const
 {
+    return RustFFI::rust_dom_element_is_presentational_hint(this, name.raw_identity());
+}
+
+bool Element::has_presentational_hint_attribute() const
+{
+    return RustFFI::rust_dom_element_has_presentational_hint_attribute(this);
+}
+
+void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints) const
+{
+    auto append_link_color = [&](Color color) {
+        hints.append({ CSS::PropertyID::Color, CSS::RustStyleValueHandle::retained(CSS::ColorStyleValue::create_from_color(color, CSS::ColorSyntax::Legacy)->rust_style_value_data()) });
+    };
+
     // https://html.spec.whatwg.org/multipage/rendering.html#the-page
     // When a body element has a link attribute, its value is expected to be parsed using the rules for parsing a legacy
     // color value, and if that does not return failure, the user agent is expected to treat the attribute as a
@@ -1078,7 +1092,7 @@ void Element::apply_presentational_hints(Vector<CSS::StyleProperty>& properties)
     // to the resulting color.
     if (matches_link_pseudo_class()) {
         if (auto const& link_color = document().normal_link_color(); link_color.has_value())
-            properties.append({ .property_id = CSS::PropertyID::Color, .value = CSS::ColorStyleValue::create_from_color(*link_color, CSS::ColorSyntax::Legacy) });
+            append_link_color(*link_color);
     }
 
     // When a body element has a vlink attribute, its value is expected to be parsed using the rules for parsing a
@@ -1087,7 +1101,7 @@ void Element::apply_presentational_hints(Vector<CSS::StyleProperty>& properties)
     // pseudo-class to the resulting color.
     if (matches_visited_pseudo_class()) {
         if (auto const& visited_link_color = document().visited_link_color(); visited_link_color.has_value())
-            properties.append({ .property_id = CSS::PropertyID::Color, .value = CSS::ColorStyleValue::create_from_color(*visited_link_color, CSS::ColorSyntax::Legacy) });
+            append_link_color(*visited_link_color);
     }
 
     // When a body element has an alink attribute, its value is expected to be parsed using the rules for parsing a
@@ -1096,11 +1110,13 @@ void Element::apply_presentational_hints(Vector<CSS::StyleProperty>& properties)
     // and either the :link pseudo-class or the :visited pseudo-class to the resulting color.
     if (is_being_activated() && (matches_link_pseudo_class() || matches_visited_pseudo_class())) {
         if (auto const& active_link_color = document().active_link_color(); active_link_color.has_value())
-            properties.append({ .property_id = CSS::PropertyID::Color, .value = CSS::ColorStyleValue::create_from_color(*active_link_color, CSS::ColorSyntax::Legacy) });
+            append_link_color(*active_link_color);
     }
+
+    RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
 }
 
-bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::StyleProperty> properties) const
+bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::PresentationalHint> properties) const
 {
     if (m_published_presentational_hint_properties.size() == properties.size()) {
         bool properties_are_unchanged = true;
@@ -1113,7 +1129,7 @@ bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::
     return true;
 }
 
-void Element::did_publish_presentational_hint_properties(ReadonlySpan<CSS::StyleProperty> properties)
+void Element::did_publish_presentational_hint_properties(ReadonlySpan<CSS::PresentationalHint> properties)
 {
     m_published_presentational_hint_properties.clear();
     m_published_presentational_hint_properties.ensure_capacity(properties.size());

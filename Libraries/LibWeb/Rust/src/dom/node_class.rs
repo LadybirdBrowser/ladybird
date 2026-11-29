@@ -42,6 +42,17 @@ impl NodeClassId {
         self.0 as usize
     }
 
+    /// The id whose index into tables by class is `index`.
+    pub(super) const fn from_index(index: usize) -> Self {
+        assert!(index < NODE_CLASS_ID_COUNT);
+        Self(index as u16)
+    }
+
+    /// The id of the last class that descends from this one, or this one where none does.
+    pub(super) const fn last_descendant(self) -> Self {
+        Self(LAST_DESCENDANT_IDS[self.0 as usize])
+    }
+
     /// The NODE_CLASS_HAS_* bits of the class, which say which steps it has.
     #[inline(always)]
     pub fn steps(self) -> u8 {
@@ -94,6 +105,10 @@ pub const NODE_CLASS_HAS_ACTIVATION_BEHAVIOR: u8 = 1 << 5;
 /// Whether the class has children changed steps beyond those of every element, which steps.rs knows.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub const NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS: u8 = 1 << 6;
+/// Whether the C++ class has presentational hints beyond those of every element, which C++ maps as it collects them,
+/// see element_steps.rs.
+/// https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
+pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u8 = 1 << 7;
 
 #[cfg(not(test))]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]
