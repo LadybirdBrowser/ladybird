@@ -507,6 +507,22 @@ TEST_CASE(a_blocked_request_gets_no_client)
     EXPECT(clients.sites.is_empty());
 }
 
+TEST_CASE(a_request_under_a_proxy_autoconfig_fails_without_a_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchProxyAutoconfig"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    Clients clients;
+    auto loader = clients.loader();
+    loader->set_uses_proxy_autoconfig();
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), loader, recording(outcome));
+    spin_until([&] { return outcome->responses.size() == 1; });
+
+    EXPECT(outcome->responses[0]->is_network_error());
+    EXPECT(clients.sites.is_empty());
+}
+
 TEST_CASE(a_local_file_is_read_only_when_the_navigation_may_read_it)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchFile"sv };

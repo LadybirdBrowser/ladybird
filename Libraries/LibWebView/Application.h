@@ -187,6 +187,7 @@ public:
     void appearance_changed(Badge<ApplicationSettingsObserver>);
     void tab_settings_changed(Badge<ApplicationSettingsObserver>);
     void languages_changed(Badge<ApplicationSettingsObserver>);
+    void global_privacy_control_changed(Badge<ApplicationSettingsObserver>);
 
     // The spoofing choices in effect: what every page and worker reports from its navigator.
     String user_agent_string() const;
@@ -533,6 +534,8 @@ private:
     void schedule_permission_expiry();
 
     void initialize_page_options();
+
+    void update_ui_process_loader_config();
 
     WebDriverBrowserConnection* webdriver_browser_connection();
 
