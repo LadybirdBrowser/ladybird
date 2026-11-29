@@ -1,0 +1,83 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
+#include <AK/RefCounted.h>
+#include <AK/RefPtr.h>
+#include <AK/Weakable.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
+#include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcementResult.h>
+#include <LibWebCommon/HTML/NavigationPopulationRequest.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+#include <LibWebView/NavigationFetch.h>
+
+namespace WebView {
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+// Creates the navigation params of a navigation that the UI process fetches, which must be one that
+// runs_in_the_ui_process() accepts. The navigable must outlive it.
+class WEBVIEW_API NavigationParamsCreation final
+    : public RefCounted<NavigationParamsCreation>
+    , public Weakable<NavigationParamsCreation> {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    using CompletionSteps = Function<void(Web::HTML::NavigationPopulationResult)>;
+
+    // A GET of a top-level traversable to an HTTP(S) URL with no fetch client and no source CSP policy, which is neither
+    // a reload nor a traversal.
+    static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
+
+    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+
+    ~NavigationParamsCreation();
+
+    // The client of the latest request, which holds the response body once the navigation params name one.
+    RefPtr<NavigationRequestServerClient> response_body_client() const { return m_network_loader->client(); }
+
+    // Stops creating the navigation params unless the completion steps have run. They do not run after it.
+    void cancel();
+
+private:
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+
+    void fetch_the_next_response();
+    void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, bool is_manual_redirect);
+    void finish();
+
+    NonnullRefPtr<BrowsingSession> m_session;
+    CanonicalNavigable& m_navigable;
+    Web::HTML::NavigationPopulationRequest m_population_request;
+    NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
+    CompletionSteps m_completion_steps;
+
+    NonnullRefPtr<Web::Fetch::Infrastructure::Request> m_request;
+    RefPtr<NavigationFetch> m_fetch;
+    RefPtr<Web::Fetch::Infrastructure::Response const> m_response;
+    bool m_response_is_a_manual_redirect { false };
+    Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
+    Web::HTML::OpenerPolicyEnforcementResult m_coop_enforcement_result;
+    RefPtr<Web::HTML::PolicyContainer const> m_response_policy_container;
+    Web::HTML::SandboxingFlagSet m_final_sandbox_flags {};
+    Optional<URL::Origin> m_response_origin;
+    Web::HTML::OpenerPolicy m_response_coop;
+    ErrorOr<Optional<URL::URL>> m_location_url { OptionalNone {} };
+    URL::URL m_current_url;
+    Web::HTML::NavigationPopulationResult m_result;
+    bool m_cancelled { false };
+};
+
+}

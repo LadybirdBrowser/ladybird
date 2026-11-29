@@ -1,0 +1,468 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/HTML/PolicyContainerFromFetchResponse.h>
+#include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
+#include <LibWebCommon/HTML/SerializationRecords.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/NavigationParamsCreation.h>
+#include <LibWebView/NavigationRequest.h>
+
+namespace WebView {
+
+bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& navigable, Web::HTML::NavigationPopulationRequest const& request)
+{
+    auto const& document_state = request.history_entry.document_state;
+    return navigable.is_top_level_traversable()
+        && !request.source_snapshot_params.fetch_client.has_value()
+        && request.source_snapshot_params.source_policy_container.csp_list.is_empty()
+        && document_state.resource.has<Empty>()
+        && !document_state.reload_pending
+        && !document_state.ever_populated
+        && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
+}
+
+NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+{
+    VERIFY(runs_in_the_ui_process(navigable, request));
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, move(network_loader), move(completion_steps)));
+    creation->fetch_the_next_response();
+    return creation;
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+static Web::HTML::OpenerPolicyEnforcementResult initial_coop_enforcement_result(CanonicalNavigable const& navigable, Optional<URL::Origin> const& initiator_origin)
+{
+    // 14. Let coopEnforcementResult be a new opener policy enforcement result, with
+    //     url: navigable's active document's URL
+    //     origin: navigable's active document's origin
+    //     opener policy: navigable's active document's opener policy
+    //     current context is navigation source: true if navigable's active document's origin is same origin with
+    //                                           entry's document state's initiator origin otherwise false
+    auto const& active_document = navigable.active_document();
+    return {
+        .url = navigable.active_document_url(),
+        .origin = active_document.origin(),
+        .opener_policy = active_document.opener_policy(),
+        .current_context_is_navigation_source = initiator_origin.has_value() && active_document.origin().is_same_origin(*initiator_origin),
+    };
+}
+
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+    : m_session(session)
+    , m_navigable(navigable)
+    , m_population_request(request)
+    , m_network_loader(move(network_loader))
+    , m_completion_steps(move(completion_steps))
+    , m_request(MUST(create_a_navigation_request(navigable, request, nullptr)))
+    , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
+    , m_current_url(m_request->current_url())
+    , m_result({
+          .navigation_params = Web::HTML::NavigationParamsNullOrError {},
+          .redirected_url = {},
+          .redirect_replaced_fragment = false,
+          .classic_history_api_state = {},
+          .replacement_document_state = {},
+          .resource_cleared = false,
+          .navigation_same_site_status = {},
+          .inline_content_origin = {},
+          .pdf_viewer_origin = {},
+          .document_id = {},
+      })
+{
+}
+
+NavigationParamsCreation::~NavigationParamsCreation()
+{
+    cancel();
+}
+
+void NavigationParamsCreation::cancel()
+{
+    if (m_cancelled || !m_completion_steps)
+        return;
+    m_cancelled = true;
+    if (m_fetch)
+        m_fetch->cancel();
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+void NavigationParamsCreation::fetch_the_next_response()
+{
+    // 21. While true:
+    // 1. If request's reserved client is not null and currentURL's origin is not the same as request's reserved
+    //    client's creation URL's origin, then:
+    if (auto const& reserved_client = m_request->reserved_client_snapshot(); reserved_client && !m_current_url.origin().is_same_origin(reserved_client->environment.creation_url.origin())) {
+        // 1. Run the environment discarding steps for request's reserved client.
+        // 2. Set request's reserved client to null.
+        m_request->set_reserved_client_snapshot(nullptr);
+        m_reserved_client_id.clear();
+
+        // 3. Set commitEarlyHints to null.
+    }
+
+    // 2. If request's reserved client is null, then:
+    if (!m_request->reserved_client_snapshot()) {
+        // 1. to 4.
+        m_request->set_reserved_client_snapshot(create_a_navigation_reserved_client(m_navigable, m_current_url));
+        m_reserved_client_id = Web::HTML::EnvironmentId::generate();
+    }
+
+    // 3. If the result of should navigation request of type be blocked by Content Security Policy? given request and
+    //    cspNavigationType is "Blocked", then set response to a network error and break.
+    // NB: The navigation's source policy container has an empty CSP list, so nothing blocks the request.
+
+    // 4. Set response to null.
+    m_response = nullptr;
+
+    // 5. If fetchController is null, then set fetchController to the result of fetching request, with processResponse
+    //    set to processResponse, and useParallelQueue set to true.
+    if (!m_fetch) {
+        auto weak_this = make_weak_ptr();
+        m_fetch = NavigationFetch::start(m_session, m_request, m_network_loader,
+            {
+                .on_redirect = [weak_this](auto response) {
+                    if (auto self = weak_this.strong_ref())
+                        self->process_response(move(response), true); },
+                .on_response = [weak_this](auto response, auto) {
+                    if (auto self = weak_this.strong_ref())
+                        self->process_response(move(response), false); },
+            });
+    }
+    // 6. Otherwise, process the next manual redirect for fetchController.
+    else {
+        m_fetch->follow_redirect();
+    }
+
+    // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
+    //    navigationId. If the latter condition occurs, then abort fetchController, and return.
+    // NB: The owner of the navigation cancels this when its ongoing navigation changes.
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const& response, bool is_manual_redirect)
+{
+    if (m_cancelled || m_response)
+        return;
+
+    // 21.5. processResponse: Set response to fetchedResponse.
+    m_response = response;
+    m_response_is_a_manual_redirect = is_manual_redirect;
+
+    // AD-HOC: Main fetch can upgrade request's current URL to a potentially trustworthy URL without a redirect.
+    //         Treat that like a redirect, so currentURL and entry's URL name the URL that was actually fetched,
+    //         which is also response's URL and the document's URL.
+    if (m_request->current_url() != m_current_url) {
+        m_current_url = m_request->current_url();
+        m_result.redirected_url = m_current_url;
+    }
+
+    // 8. If request's body is null, then set entry's document state's resource to null.
+    if (m_request->body().has<Empty>())
+        m_result.resource_cleared = true;
+
+    // 9. Set responsePolicyContainer to the result of creating a policy container from a fetch response given response
+    //    and request's reserved client.
+    // NB: Response's URL is an HTTP(S) URL, which has no blob URL entry.
+    auto const& reserved_client = m_request->reserved_client_snapshot();
+    auto reserved_client_is_a_non_secure_context = reserved_client->is_secure_context == Web::Fetch::Infrastructure::ReservedClientContext::IsSecureContext::No;
+    m_response_policy_container = Web::HTML::create_a_policy_container_from_a_fetch_response(*response, reserved_client_is_a_non_secure_context);
+
+    // 10. Set finalSandboxFlags to the union of targetSnapshotParams's sandboxing flags and responsePolicyContainer's
+    //     CSP list's CSP-derived sandboxing flags.
+    auto const& target_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags;
+    m_final_sandbox_flags = target_sandboxing_flags | m_response_policy_container->csp_list.csp_derived_sandboxing_flags();
+
+    // 11. Set responseOrigin to the result of determining the origin given response's URL, finalSandboxFlags, and
+    //     entry's document state's initiator origin.
+    m_response_origin = Web::HTML::determine_the_origin(response->url(), m_final_sandbox_flags, m_population_request.history_entry.document_state.initiator_origin);
+
+    // 12. If navigable is a top-level traversable:
+    // AD-HOC: Skip a network error, which may have no URL to enforce an opener policy with. This algorithm returns
+    //         null for it, so the enforcement result would go unused.
+    if (!response->is_network_error()) {
+        // 1. Set responseCOOP to the result of obtaining an opener policy given response and request's reserved client.
+        m_response_coop = Web::HTML::obtain_an_opener_policy(*response->header_list(), reserved_client_is_a_non_secure_context);
+
+        // 2. Set coopEnforcementResult to the result of enforcing the response's opener policy given navigable's
+        //    active browsing context, response's URL, responseOrigin, responseCOOP, coopEnforcementResult, and
+        //    request's referrer.
+        m_coop_enforcement_result = Web::HTML::enforce_a_responses_opener_policy(m_navigable.active_document().is_initial_about_blank(), response->url().value(), *m_response_origin, m_response_coop, m_coop_enforcement_result);
+
+        // 3. If finalSandboxFlags is not empty and responseCOOP's value is not "unsafe-none", then set response to an
+        //    appropriate network error and break.
+        // AD-HOC: The spec checks finalSandboxFlags, which include the sandboxing flags of the response's own CSP.
+        //         But a response that sandboxes itself isn't one the navigation sandboxed, and its opener policy
+        //         still gives it a clean slate, so check only the sandboxing flags the navigation brings.
+        if (target_sandboxing_flags != Web::HTML::SandboxingFlagSet {} && m_response_coop.value != Web::HTML::OpenerPolicyValue::UnsafeNone) {
+            m_fetch->cancel();
+            m_response = Web::Fetch::Infrastructure::Response::network_error("Opener policy on a sandboxed navigation response"_string);
+            m_response_is_a_manual_redirect = false;
+            finish();
+            return;
+        }
+    }
+
+    // 14. Set locationURL to response's location URL given currentURL's fragment.
+    auto location_url_without_an_inherited_fragment = response->location_url({});
+    if (!location_url_without_an_inherited_fragment.is_error() && location_url_without_an_inherited_fragment.value().has_value() && location_url_without_an_inherited_fragment.value()->fragment().has_value())
+        m_result.redirect_replaced_fragment = true;
+    m_location_url = response->location_url(m_current_url.fragment());
+
+    // 15. If locationURL is failure or null, then break.
+    if (m_location_url.is_error() || !m_location_url.value().has_value()) {
+        finish();
+        return;
+    }
+
+    // 16. Assert: locationURL is a URL.
+    auto location_url = m_location_url.value().value();
+
+    // 17. Set entry's classic history API state to StructuredSerializeForStorage(null).
+    m_result.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
+
+    // 18. Let oldDocState be entry's document state.
+    auto const& old_document_state = m_population_request.history_entry.document_state;
+
+    // 19. Set entry's document state to a new document state, with
+    //     history policy container: a clone of the oldDocState's history policy container if it is non-null; null
+    //                               otherwise
+    //     request referrer: oldDocState's request referrer
+    //     request referrer policy: oldDocState's request referrer policy
+    //     initiator origin: oldDocState's initiator origin
+    //     origin: oldDocState's origin
+    //     about base URL: oldDocState's about base URL
+    //     resource: oldDocState's resource
+    //     ever populated: oldDocState's ever populated
+    //     was created via cross-origin redirects: oldDocState's was created via cross-origin redirects
+    //     navigable target name: oldDocState's navigable target name
+    // FIXME: A document state has no "was created via cross-origin redirects" to carry.
+    // NB: The user agent initiated flag is kept across the redirect, so a traversal back to the entry still sends
+    //     Sec-Fetch-Site:none for a URL the user agent supplied.
+    m_result.replacement_document_state = Web::HTML::SessionHistoryDocumentStateDescriptor {
+        .id = Application::the().allocate_ui_process_cross_process_id(),
+        .history_policy_container = old_document_state.history_policy_container,
+        .request_referrer = old_document_state.request_referrer,
+        .request_referrer_policy = old_document_state.request_referrer_policy,
+        .initiator_origin = old_document_state.initiator_origin,
+        .origin = old_document_state.origin,
+        .about_base_url = old_document_state.about_base_url,
+        .resource = m_result.resource_cleared ? Web::HTML::DocumentResource {} : old_document_state.resource,
+        .navigation_same_site_status = old_document_state.navigation_same_site_status,
+        .reload_pending = false,
+        .reload_bypasses_cache = false,
+        .ever_populated = old_document_state.ever_populated,
+        .user_agent_initiated = old_document_state.user_agent_initiated,
+        .navigable_target_name = old_document_state.navigable_target_name,
+        .nested_histories = {},
+    };
+
+    // 20. If locationURL's scheme is not an HTTP(S) scheme, then:
+    if (!Web::Fetch::Infrastructure::is_http_or_https_scheme(location_url.scheme())) {
+        // 1. Set entry's document state's resource to null.
+        m_result.replacement_document_state->resource = {};
+
+        // 2. Break.
+        finish();
+        return;
+    }
+
+    // 21. Set currentURL to locationURL.
+    m_current_url = location_url;
+
+    // 22. Set entry's URL to currentURL.
+    m_result.redirected_url = m_current_url;
+
+    fetch_the_next_response();
+}
+
+static Web::HTML::NavigationRequestDescriptor create_navigation_request_descriptor(Web::Fetch::Infrastructure::Request const& request)
+{
+    return {
+        .url_list = request.url_list(),
+        .method = request.method(),
+        .client_is_null = !request.client().has_value(),
+        .referrer = request.referrer(),
+        .referrer_policy = request.referrer_policy(),
+        .policy_container = request.policy_container().get<NonnullRefPtr<Web::HTML::PolicyContainer const>>()->serialize(),
+        .redirect_count = request.redirect_count(),
+        .text_directive_user_activation = request.text_directive_user_activation(),
+        .browsing_context_group_has_multiple_contexts = request.browsing_context_group_has_multiple_contexts(),
+        .cache_mode = request.cache_mode(),
+    };
+}
+
+static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response)
+{
+    Vector<HTTP::Header> headers;
+    headers.ensure_capacity(response.header_list()->headers().size());
+    for (auto const& header : *response.header_list())
+        headers.unchecked_append(header);
+
+    Web::HTML::NavigationResponseBody body;
+    if (auto const& network_transport = response.network_transport(); network_transport.has_value()) {
+        if (auto const& lease = network_transport->handle->transfer_lease(); lease.has_value()) {
+            body = Web::HTML::NavigationResponseBodyHandle {
+                .request_server_client_id = lease->source_client_id,
+                .request_server_request_id = lease->source_request_id,
+                .request_server_top_level_site = {},
+            };
+        }
+    }
+
+    // FIXME: Report the response to WebDriver BiDi.
+    return {
+        .url_list = response.url_list(),
+        .status = response.status(),
+        .status_message = response.status_message(),
+        .headers = move(headers),
+        .network_error_message = response.network_error_message(),
+        .timing_allow_passed = response.timing_allow_passed(),
+        .cache_state = response.cache_state(),
+        .navigation_timing_allow_values_list = response.navigation_timing_allow_values_list(),
+        .redirect_taint = response.redirect_taint(),
+        .body = move(body),
+        .encoded_body_size = 0,
+        .decoded_body_size = 0,
+        .webdriver_bidi_network_response = {},
+    };
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+void NavigationParamsCreation::finish()
+{
+    // AD-HOC: Tell the fetch whether a manual redirect it handed over is the navigation's response, which is the case
+    //         when neither step 22 nor step 23 returns.
+    if (m_response_is_a_manual_redirect) {
+        if (!m_response->is_network_error() && !m_location_url.is_error() && !m_location_url.value().has_value())
+            m_fetch->accept_redirect_as_final();
+        else
+            m_fetch->abandon_redirect();
+    }
+
+    auto const& history_entry = m_population_request.history_entry;
+    auto const& navigation_id = m_population_request.navigation_id;
+
+    auto complete = [this] {
+        auto completion_steps = move(m_completion_steps);
+        completion_steps(move(m_result));
+    };
+
+    // 22. If locationURL is a URL whose scheme is not a fetch scheme, then return a new non-fetch scheme navigation
+    //     params, with
+    //     id: navigationId
+    //     navigable: navigable
+    //     URL: locationURL
+    //     target snapshot sandboxing flags: targetSnapshotParams's sandboxing flags
+    //     source snapshot has transient activation: sourceSnapshotParams's has transient activation
+    //     initiator origin: responseOrigin
+    //     navigation timing type: navTimingType
+    //     user involvement: userInvolvement
+    if (!m_location_url.is_error() && m_location_url.value().has_value() && !Web::Fetch::Infrastructure::is_fetch_scheme(m_location_url.value()->scheme())) {
+        m_result.navigation_params = Web::HTML::NonFetchSchemeNavigationParamsDescriptor {
+            .id = navigation_id,
+            .navigable_id = m_navigable.id(),
+            .url = m_location_url.value().value(),
+            .target_snapshot_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags,
+            .source_snapshot_has_transient_activation = m_population_request.source_snapshot_params.has_transient_activation,
+            .initiator_origin = *m_response_origin,
+            .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
+            .user_involvement = m_population_request.user_involvement,
+        };
+        complete();
+        return;
+    }
+
+    // 23. If any of the following are true:
+    //       - response is a network error;
+    //       - locationURL is failure; or
+    //       - locationURL is a URL whose scheme is a fetch scheme
+    //     then return null.
+    if (m_response->is_network_error()) {
+        // AD-HOC: We pass the error message if we have one in NullWithError
+        m_result.navigation_params = m_response->network_error_message().map([](auto const& error_message) {
+            return Utf16String::from_utf8(error_message);
+        });
+        complete();
+        return;
+    }
+    if (m_location_url.is_error() || m_location_url.value().has_value()) {
+        m_result.navigation_params = Web::HTML::NavigationParamsNullOrError {};
+        complete();
+        return;
+    }
+
+    // 24. Assert: locationURL is null and response is not a network error.
+
+    if (Web::Fetch::Infrastructure::is_http_or_https_scheme(m_request->current_url().scheme()))
+        m_result.navigation_same_site_status = m_request->same_site_status();
+
+    // 25. Let resultPolicyContainer be the result of determining navigation params policy container given response's
+    //     URL, entry's document state's history policy container, sourceSnapshotParams's source policy container,
+    //     null, and responsePolicyContainer.
+    RefPtr<Web::HTML::PolicyContainer const> history_policy_container;
+    if (auto const* serialized = history_entry.document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>())
+        history_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(*serialized);
+    auto source_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(m_population_request.source_snapshot_params.source_policy_container);
+    auto result_policy_container = Web::HTML::determine_navigation_params_policy_container(*m_response->url(), history_policy_container, source_policy_container, {}, m_response_policy_container);
+
+    // 27. Return a new navigation params, with
+    //     id: navigationId
+    //     navigable: navigable
+    //     request: request
+    //     response: response
+    //     fetch controller: fetchController
+    //     commit early hints: commitEarlyHints
+    //     opener policy: responseCOOP
+    //     reserved environment: request's reserved client
+    //     origin: responseOrigin
+    //     policy container: resultPolicyContainer
+    //     final sandboxing flag set: finalSandboxFlags
+    //     COOP enforcement result: coopEnforcementResult
+    //     navigation timing type: navTimingType
+    //     about base URL: entry's document state's about base URL
+    //     user involvement: userInvolvement
+    // FIXME: Value for iframe element referrer policy is missing in the spec. https://github.com/whatwg/html/issues/12567
+    //        So, we default to the empty string.
+    auto const& reserved_client = *m_request->reserved_client_snapshot();
+    m_result.navigation_params = Web::HTML::NavigationParamsDescriptor {
+        .id = navigation_id,
+        .navigable_id = m_navigable.id(),
+        .request = create_navigation_request_descriptor(*m_request),
+        .response = create_navigation_response_descriptor(*m_response),
+        .fetch_timing_info = Web::Fetch::Infrastructure::create_navigation_fetch_timing_info_descriptor(m_fetch->timing_info()),
+        .coop_enforcement_result = m_coop_enforcement_result,
+        .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
+            .id = *m_reserved_client_id,
+            .creation_url = reserved_client.environment.creation_url,
+            .top_level_creation_url = reserved_client.environment.top_level_creation_url,
+            .top_level_origin = reserved_client.environment.top_level_origin,
+        },
+        .origin = *m_response_origin,
+        .policy_container = result_policy_container->serialize(),
+        .final_sandboxing_flag_set = m_final_sandbox_flags,
+        .iframe_element_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
+        .opener_policy = m_response_coop,
+        .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
+        .about_base_url = m_population_request.history_entry.document_state.about_base_url,
+        .user_involvement = m_population_request.user_involvement,
+        .agent_cluster_id = {},
+        .agent_cluster_is_origin_keyed = false,
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+        .new_browsing_context_group_id = {},
+        .permissions_policy = {},
+    };
+    complete();
+}
+
+}
