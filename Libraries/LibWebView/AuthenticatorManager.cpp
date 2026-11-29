@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/Memory.h>
 #include <AK/Random.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/EventLoop.h>
 #include <LibCrypto/Hash/Hash.h>
 #include <LibURL/Parser.h>
@@ -15,6 +16,8 @@
 #include <LibWebCommon/HTML/RegistrableDomainSuffix.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AuthenticatorManager.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebUI/SettingsUI.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -396,6 +399,8 @@ Authenticator& AuthenticatorManager::platform_authenticator()
             for (auto& credential : *credentials)
                 m_platform_authenticator->add_credential(move(credential));
             m_has_loaded_platform_credentials = true;
+            // NB: A settings page that could not show the passkeys before can show them now.
+            platform_passkeys_did_change();
         }
     }
     return *m_platform_authenticator;
@@ -704,6 +709,8 @@ Web::WebAuthentication::MakeCredentialResult AuthenticatorManager::make_credenti
     auto response = make_credential_using(authenticators, caller, request);
 
     if (!response.is_error()) {
+        // NB: Each way out of here can leave the platform with other passkeys than it had.
+        ScopeGuard tell_settings_pages = [] { platform_passkeys_did_change(); };
         // NB: A credential that the platform did not take does not exist, and then the credentials before it stay.
         auto credential = authenticator.look_up_credential(response.value().credential_id);
         // NB: The authenticator keeps the private key as the backend does.
@@ -974,6 +981,8 @@ void AuthenticatorManager::get_assertion_with_user(Caller caller, Web::WebAuthen
         }
         for (auto const& credential_id : removed_credential_ids)
             authenticator.remove_credential(credential_id);
+        if (!removed_credential_ids.is_empty())
+            platform_passkeys_did_change();
         if (has_credential_of_unknown_presence) {
             pending->on_complete(AuthenticatorError::NotAllowed);
             return;
@@ -994,8 +1003,10 @@ void AuthenticatorManager::get_assertion_with_user(Caller caller, Web::WebAuthen
         }
         // NB: The platform keeps when the credential was last used. The assertion does not depend on that.
         if (!response.is_error()) {
-            if (auto credential = authenticator.look_up_credential(response.value().credential_id); credential.has_value())
+            if (auto credential = authenticator.look_up_credential(response.value().credential_id); credential.has_value()) {
                 m_platform_backend->update_credential(*credential);
+                platform_passkeys_did_change();
+            }
         }
         pending->on_complete(result_from<GetAssertionResult>(move(response)));
     };
@@ -1204,14 +1215,30 @@ bool AuthenticatorManager::remove_platform_passkey(StringView id)
     // NB: An authenticator that could not read the platform cannot say that the credential is not there.
     if (!m_has_loaded_platform_credentials)
         return false;
-    if (!authenticator.look_up_credential(credential_id.value()).has_value())
+    // NB: A page that asks to remove a credential that is not there shows passkeys that changed.
+    if (!authenticator.look_up_credential(credential_id.value()).has_value()) {
+        platform_passkeys_did_change();
         return true;
+    }
     // NB: The platform loses the credential first. One that it keeps is there again after a restart, so the
     //     authenticator keeps it too, and the user is told.
     if (!backend->remove_credential(credential_id.value()))
         return false;
     authenticator.remove_credential(credential_id.value());
+    platform_passkeys_did_change();
     return true;
+}
+
+void AuthenticatorManager::platform_passkeys_did_change()
+{
+    WebContentClient::for_each_client([](WebContentClient& client) {
+        client.for_each_page([](WebContentPage& page) {
+            if (auto* settings_ui = as_if<SettingsUI>(page.web_ui().ptr()))
+                settings_ui->platform_passkeys_did_change({});
+            return IterationDecision::Continue;
+        });
+        return IterationDecision::Continue;
+    });
 }
 
 // https://w3c.github.io/webauthn/#dom-publickeycredential-isuserverifyingplatformauthenticatoravailable

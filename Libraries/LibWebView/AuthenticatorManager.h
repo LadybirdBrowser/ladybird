@@ -105,6 +105,8 @@ public:
     Optional<Vector<StoredPasskey>> platform_passkeys();
     // Whether the passkey is gone, from the platform too.
     bool remove_platform_passkey(StringView id);
+    // Tells each settings page that shows the passkeys of the platform that they changed.
+    static void platform_passkeys_did_change();
 
     // Stops what the view waits for from a security key. The ceremony then fails.
     void cancel_security_key_ceremony(u64 view_id);
