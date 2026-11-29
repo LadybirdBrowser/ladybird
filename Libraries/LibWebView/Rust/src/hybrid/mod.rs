@@ -17,6 +17,7 @@
 pub mod advert;
 pub mod handshake;
 pub mod qr;
+pub mod session;
 
 use crate::security_key::Secret;
 use libcrypto_rust::{ShaHashKind, hkdf_derive_key};

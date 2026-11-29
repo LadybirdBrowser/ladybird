@@ -147,12 +147,17 @@ pub struct Response {
     pub value: Value,
 }
 
-pub fn send_command(channel: &mut Channel, command: u8, parameters: Option<&Value>) -> Result<(), ChannelError> {
+/// A CTAP2 request as every transport carries it: the command, and then its parameters when it has some.
+pub fn encode_command(command: u8, parameters: Option<&Value>) -> Vec<u8> {
     let mut payload = vec![command];
     if let Some(parameters) = parameters {
         payload.extend_from_slice(&cbor::encode(parameters));
     }
-    channel.send(ctaphid::COMMAND_CBOR, &payload)
+    payload
+}
+
+pub fn send_command(channel: &mut Channel, command: u8, parameters: Option<&Value>) -> Result<(), ChannelError> {
+    channel.send(ctaphid::COMMAND_CBOR, &encode_command(command, parameters))
 }
 
 /// The response in a message of the device, or nothing when the message is no CTAP2 response.
@@ -160,7 +165,12 @@ pub fn parse_response(message: &ctaphid::Message) -> Option<Response> {
     if message.command != ctaphid::COMMAND_CBOR {
         return None;
     }
-    let (status, data) = message.payload.split_first()?;
+    parse_response_payload(&message.payload)
+}
+
+/// A CTAP2 response as every transport carries it: the status, and then a value when the response has data.
+pub fn parse_response_payload(payload: &[u8]) -> Option<Response> {
+    let (status, data) = payload.split_first()?;
     let value = if *status == status::OK && !data.is_empty() {
         // NB: The response is one item, with nothing after it.
         let (value, size) = cbor::decode(data).ok()?;
@@ -423,8 +433,12 @@ impl Command {
             .push((Value::Integer(first_key + 1), Value::Integer(version.number())));
     }
 
+    pub fn encode(self) -> Vec<u8> {
+        encode_command(self.code, Some(&Value::Map(self.parameters)))
+    }
+
     pub fn send(self, channel: &mut Channel) -> Result<(), ChannelError> {
-        send_command(channel, self.code, Some(&Value::Map(self.parameters)))
+        channel.send(ctaphid::COMMAND_CBOR, &self.encode())
     }
 }
 
