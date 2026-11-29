@@ -40,11 +40,10 @@ public:
 
     // Reports a violation of the directive of the policy at the index in a document's CSP list, for the URL.
     using ViolationReporter = Function<void(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&)>;
-    struct ViolationReporters {
-        // For the policies of the source document.
-        ViolationReporter source;
-        // For the policies of the navigable's container document.
-        ViolationReporter container_document;
+    // The steps that run in the processes of the source document and of the navigable's container document.
+    struct OtherProcessSteps {
+        ViolationReporter report_source_violation;
+        ViolationReporter report_container_document_violation;
     };
 
     // A navigation to an HTTP(S) URL that is not a srcdoc navigation, of a top-level traversable or of a child navigable
@@ -53,7 +52,7 @@ public:
 
     // The source navigable is the one whose active document's environment the request's fetch client names, if it
     // names one.
-    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, ViolationReporters, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
@@ -68,25 +67,25 @@ public:
     void ongoing_navigation_changed();
 
 private:
-    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, ViolationReporters, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     void fetch_the_next_response();
+    void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
     void report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const&);
-    void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, bool is_manual_redirect);
+    void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&);
     void finish();
 
     NonnullRefPtr<BrowsingSession> m_session;
     CanonicalNavigable& m_navigable;
     Web::HTML::NavigationPopulationRequest m_population_request;
     NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
-    ViolationReporters m_report_violation;
+    OtherProcessSteps m_other_process_steps;
     CompletionSteps m_completion_steps;
 
     NonnullRefPtr<Web::Fetch::Infrastructure::Request> m_request;
     RefPtr<NavigationFetch> m_fetch;
     RefPtr<Web::Fetch::Infrastructure::Response const> m_response;
-    bool m_response_is_a_manual_redirect { false };
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
     Web::HTML::OpenerPolicyEnforcementResult m_coop_enforcement_result;
     RefPtr<Web::HTML::PolicyContainer const> m_response_policy_container;

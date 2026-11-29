@@ -79,10 +79,10 @@ class WEBVIEW_API NavigationFetch
     , public Weakable<NavigationFetch> {
 public:
     struct Callbacks {
-        // A manual redirect, which the navigation answers with follow_redirect(), accept_redirect_as_final() or
-        // abandon_redirect().
-        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>)> on_redirect;
-        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> on_response;
+        // https://fetch.spec.whatwg.org/#process-response
+        // Runs for each response, including a manual redirect, which the navigation answers with
+        // process_the_next_manual_redirect(), accept_redirect_as_final() or abandon_redirect().
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> process_response;
         // A violation of a policy that main fetch checks the request against.
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
     };
@@ -91,7 +91,7 @@ public:
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
 
-    void follow_redirect();
+    void process_the_next_manual_redirect();
     void accept_redirect_as_final();
     void abandon_redirect();
     void cancel();

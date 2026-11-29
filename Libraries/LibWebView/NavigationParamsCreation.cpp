@@ -34,10 +34,10 @@ bool NavigationParamsCreation::runs_in_the_ui_process(CanonicalNavigable const& 
         && Web::Fetch::Infrastructure::is_http_or_https_scheme(request.history_entry.url.scheme());
 }
 
-NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, ViolationReporters report_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NonnullRefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
     VERIFY(runs_in_the_ui_process(navigable, request));
-    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(report_violation), move(network_loader), move(completion_steps)));
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, source_navigable, move(other_process_steps), move(network_loader), move(completion_steps)));
 
     // NB: The steps run in parallel, so the completion steps run only once the caller holds the fetch.
     Core::deferred_invoke([weak_creation = creation->make_weak_ptr()] {
@@ -81,12 +81,12 @@ static Web::HTML::NavigationPopulationResult null_navigation_population_result()
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, ViolationReporters report_violation, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, CanonicalNavigable const* source_navigable, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
     , m_network_loader(move(network_loader))
-    , m_report_violation(move(report_violation))
+    , m_other_process_steps(move(other_process_steps))
     , m_completion_steps(move(completion_steps))
     , m_request(MUST(create_a_navigation_request(navigable, request, source_navigable)))
     , m_coop_enforcement_result(initial_coop_enforcement_result(navigable, request.history_entry.document_state.initiator_origin))
@@ -141,22 +141,19 @@ void NavigationParamsCreation::fetch_the_next_response()
         m_reserved_client_id.clear();
 
         // 3. Set commitEarlyHints to null.
+        // FIXME: Set commitEarlyHints to null, once processEarlyHintsResponse sets it.
     }
 
     // 2. If request's reserved client is null, then:
     if (!m_request->reserved_client_snapshot()) {
-        // 1. to 4.
-        m_request->set_reserved_client_snapshot(create_a_navigation_reserved_client(m_navigable, m_current_url));
-        m_reserved_client_id = Web::HTML::EnvironmentId::generate();
+        auto reserved_client = create_a_navigation_reserved_client(m_navigable, m_current_url);
+        m_request->set_reserved_client_snapshot(move(reserved_client.context));
+        m_reserved_client_id = reserved_client.id;
     }
 
     // 3. If the result of should navigation request of type be blocked by Content Security Policy? given request and
     //    cspNavigationType is "Blocked", then set response to a network error and break.
     if (should_the_request_be_blocked_by_content_security_policy()) {
-        if (m_fetch) {
-            m_fetch->abandon_redirect();
-            m_response_is_a_manual_redirect = false;
-        }
         m_response = Web::Fetch::Infrastructure::Response::network_error("Blocked by Content Security Policy"_string);
         finish();
         return;
@@ -165,18 +162,21 @@ void NavigationParamsCreation::fetch_the_next_response()
     // 4. Set response to null.
     m_response = nullptr;
 
-    // 5. If fetchController is null, then set fetchController to the result of fetching request, with processResponse
-    //    set to processResponse, and useParallelQueue set to true.
+    // 5. If fetchController is null, then set fetchController to the result of fetching request, with
+    //    processEarlyHintsResponse set to processEarlyHintsResponse as defined below, processResponse set to
+    //    processResponse as defined below, and useParallelQueue set to true.
     if (!m_fetch) {
+        // FIXME: Let processEarlyHintsResponse be the following algorithm given a response earlyResponse:
+        //        1. If commitEarlyHints is null, then set commitEarlyHints to the result of processing early hint
+        //           headers given earlyResponse and request's reserved client.
+
+        // Let processResponse be the following algorithm given a response fetchedResponse:
         auto weak_this = make_weak_ptr();
         m_fetch = NavigationFetch::start(m_session, m_request, m_network_loader,
             {
-                .on_redirect = [weak_this](auto response) {
+                .process_response = [weak_this](auto fetched_response, auto) {
                     if (auto self = weak_this.strong_ref())
-                        self->process_response(move(response), true); },
-                .on_response = [weak_this](auto response, auto) {
-                    if (auto self = weak_this.strong_ref())
-                        self->process_response(move(response), false); },
+                        self->process_response(move(fetched_response)); },
                 .on_violation = [weak_this](auto violation) {
                     if (auto self = weak_this.strong_ref())
                         self->report_violation_of_request(violation); },
@@ -184,7 +184,7 @@ void NavigationParamsCreation::fetch_the_next_response()
     }
     // 6. Otherwise, process the next manual redirect for fetchController.
     else {
-        m_fetch->follow_redirect();
+        m_fetch->process_the_next_manual_redirect();
     }
 
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
@@ -192,72 +192,12 @@ void NavigationParamsCreation::fetch_the_next_response()
     // NB: The owner of the navigation cancels this when its ongoing navigation changes.
 }
 
-void NavigationParamsCreation::report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const& violation)
-{
-    // NB: A request violates only the directives main fetch checks it against, which for a navigation are the
-    //     frame-src and object-src of a child navigable's container document.
-    auto const* container_document = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::ContainerDocument>();
-    if (!container_document || !m_report_violation.container_document)
-        return;
-    Optional<Web::ContentSecurityPolicy::RemoteViolationDirective> directive;
-    if (violation.effective_directive == "frame-src"sv)
-        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc;
-    else if (violation.effective_directive == "object-src"sv)
-        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc;
-    if (directive.has_value())
-        m_report_violation.container_document(*directive, container_document->policy_index, violation.resource);
-}
-
-// https://w3c.github.io/webappsec-csp/#should-block-navigation-request
-bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security_policy()
-{
-    // 1. Let result be "Allowed".
-    auto blocked = false;
-
-    // 2. For each policy of navigation request's policy container's CSP list:
-    auto const& policy_container = m_request->policy_container().get<NonnullRefPtr<Web::HTML::PolicyContainer const>>();
-    for (auto const& policy : policy_container->csp_list.policies()) {
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. If directive's pre-navigation check returns "Allowed" when executed upon navigation request, type, and
-            //    policy skip to the next directive.
-            // NB: Of the directives with a pre-navigation check, require-trusted-types-for checks only javascript:
-            //     URLs, which runs_in_the_ui_process() turns away.
-            if (directive.kind() != Web::ContentSecurityPolicy::Directives::Directive::Kind::FormAction
-                || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
-                continue;
-            }
-
-            // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global,
-            //    policy, and directive on navigation request's client's global object, policy, and directive's name.
-            // 3. Set violation's resource to navigation request's URL.
-            // 4. Execute § 5.5 Report a violation on violation.
-            // NB: The process hosting the client creates and reports the violation.
-            if (m_report_violation.source)
-                m_report_violation.source(Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, Web::ContentSecurityPolicy::index_of_policy_in_requests_csp_list(*m_request, *policy), m_request->url());
-
-            // 5. If policy's disposition is "enforce", then set result to "Blocked".
-            if (policy->disposition() == Web::ContentSecurityPolicy::Policy::Disposition::Enforce)
-                blocked = true;
-        }
-    }
-
-    // 3. If result is "Allowed", and if navigation request's current URL's scheme is javascript:
-    // NB: runs_in_the_ui_process() turns away a javascript: URL, and the request is never redirected to one.
-
-    // 4. Return result.
-    return blocked;
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
-void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const& response, bool is_manual_redirect)
+void NavigationParamsCreation::continue_after_response()
 {
-    if (m_cancelled || m_response)
-        return;
+    NonnullRefPtr response = *m_response;
 
-    // 21.5. processResponse: Set response to fetchedResponse.
-    m_response = response;
-    m_response_is_a_manual_redirect = is_manual_redirect;
+    // 21.7. Otherwise, proceed onward.
 
     // AD-HOC: Main fetch can upgrade request's current URL to a potentially trustworthy URL without a redirect.
     //         Treat that like a redirect, so currentURL and entry's URL name the URL that was actually fetched,
@@ -301,16 +241,17 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
 
         // 3. If finalSandboxFlags is not empty and responseCOOP's value is not "unsafe-none", then set response to an
         //    appropriate network error and break.
+        // NOTE: This results in a network error as one cannot simultaneously provide a clean slate to a response
+        //       using opener policy and sandbox the result of navigating to that response.
         // AD-HOC: The spec checks finalSandboxFlags, which include the sandboxing flags of the response's own CSP.
         //         But a response that sandboxes itself isn't one the navigation sandboxed, and its opener policy
-        //         still gives it a clean slate, so check only the sandboxing flags the navigation brings.
+        //         still gives it a clean slate, so check only the sandboxing flags the navigation brings. A page
+        //         served with both a CSP sandbox and an opener policy then loads rather than failing.
+        // https://github.com/web-platform-tests/wpt/blob/master/html/cross-origin-opener-policy/coop-navigate-same-origin-csp-sandbox.html
         if (target_sandboxing_flags != Web::HTML::SandboxingFlagSet {} && m_response_coop.value != Web::HTML::OpenerPolicyValue::UnsafeNone) {
-            if (m_response_is_a_manual_redirect)
-                m_fetch->abandon_redirect();
-            else
-                m_fetch->cancel();
+            // AD-HOC: Stop the fetch, as nothing will consume the response this replaces.
+            m_fetch->cancel();
             m_response = Web::Fetch::Infrastructure::Response::network_error("Opener policy on a sandboxed navigation response"_string);
-            m_response_is_a_manual_redirect = false;
             finish();
             return;
         }
@@ -328,21 +269,15 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     if (auto const* parent = m_navigable.parent(); parent && !response->is_network_error() && Web::Fetch::Infrastructure::is_http_or_https_scheme(response->url()->scheme())) {
         auto const& container_document = parent->active_document();
         if (Web::Fetch::Fetching::cross_origin_resource_policy_check(container_document.origin(), container_document.embedder_policy(), *response, Web::Fetch::Fetching::ForNavigation::Yes) == Web::Fetch::Infrastructure::RequestOrResponseBlocking::Blocked) {
-            if (m_response_is_a_manual_redirect)
-                m_fetch->abandon_redirect();
-            else
-                m_fetch->cancel();
+            // AD-HOC: Stop the fetch, as nothing will consume the response this replaces.
+            m_fetch->cancel();
             m_response = Web::Fetch::Infrastructure::Response::network_error("Blocked by Cross-Origin-Resource-Policy"_string);
-            m_response_is_a_manual_redirect = false;
             finish();
             return;
         }
     }
 
     // 14. Set locationURL to response's location URL given currentURL's fragment.
-    auto location_url_without_an_inherited_fragment = response->location_url({});
-    if (!location_url_without_an_inherited_fragment.is_error() && location_url_without_an_inherited_fragment.value().has_value() && location_url_without_an_inherited_fragment.value()->fragment().has_value())
-        m_result.redirect_replaced_fragment = true;
     m_location_url = response->location_url(m_current_url.fragment());
 
     // 15. If locationURL is failure or null, then break.
@@ -353,6 +288,11 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
 
     // 16. Assert: locationURL is a URL.
     auto location_url = m_location_url.value().value();
+
+    // NB: A fragment that the redirect names itself replaces the entry's fragment directive, which a fragment
+    //     inherited from currentURL keeps.
+    if (auto own_location_url = response->location_url({}); !own_location_url.is_error() && own_location_url.value().has_value() && own_location_url.value()->fragment().has_value())
+        m_result.redirect_replaced_fragment = true;
 
     // 17. Set entry's classic history API state to StructuredSerializeForStorage(null).
     m_result.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
@@ -412,6 +352,78 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     fetch_the_next_response();
 }
 
+void NavigationParamsCreation::report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const& violation)
+{
+    // NB: A request violates only the directives main fetch checks it against, which for a navigation are the
+    //     frame-src and object-src of a child navigable's container document.
+    auto const* container_document = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::ContainerDocument>();
+    if (!container_document || !m_other_process_steps.report_container_document_violation)
+        return;
+    Optional<Web::ContentSecurityPolicy::RemoteViolationDirective> directive;
+    if (violation.effective_directive == "frame-src"sv)
+        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::FrameSrc;
+    else if (violation.effective_directive == "object-src"sv)
+        directive = Web::ContentSecurityPolicy::RemoteViolationDirective::ObjectSrc;
+    if (directive.has_value())
+        m_other_process_steps.report_container_document_violation(*directive, container_document->policy_index, violation.resource);
+}
+
+// https://w3c.github.io/webappsec-csp/#should-block-navigation-request
+bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security_policy()
+{
+    // 1. Let result be "Allowed".
+    auto blocked = false;
+
+    // 2. For each policy of navigation request's policy container's CSP list:
+    auto const& policy_container = m_request->policy_container().get<NonnullRefPtr<Web::HTML::PolicyContainer const>>();
+    for (auto const& policy : policy_container->csp_list.policies()) {
+        // 1. For each directive of policy:
+        for (auto const& directive : policy->directives()) {
+            // 1. If directive's pre-navigation check returns "Allowed" when executed upon navigation request, type, and
+            //    policy skip to the next directive.
+            // NB: Of the directives with a pre-navigation check, require-trusted-types-for checks only javascript:
+            //     URLs, which runs_in_the_ui_process() turns away.
+            if (directive.kind() != Web::ContentSecurityPolicy::Directives::Directive::Kind::FormAction
+                || Web::ContentSecurityPolicy::Directives::form_action_pre_navigation_check(directive, m_request, m_population_request.csp_navigation_type, *policy) == Web::ContentSecurityPolicy::Directives::Directive::Result::Allowed) {
+                continue;
+            }
+
+            // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global,
+            //    policy, and directive on navigation request's client's global object, policy, and directive's name.
+            // 3. Set violation's resource to navigation request's URL.
+            // 4. Execute § 5.5 Report a violation on violation.
+            // NB: The process hosting the client creates and reports the violation.
+            if (m_other_process_steps.report_source_violation)
+                m_other_process_steps.report_source_violation(Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction, Web::ContentSecurityPolicy::index_of_policy_in_requests_csp_list(*m_request, *policy), m_request->url());
+
+            // 5. If policy's disposition is "enforce", then set result to "Blocked".
+            if (policy->disposition() == Web::ContentSecurityPolicy::Policy::Disposition::Enforce)
+                blocked = true;
+        }
+    }
+
+    // 3. If result is "Allowed", and if navigation request's current URL's scheme is javascript:
+    // NB: runs_in_the_ui_process() turns away a javascript: URL, and the request is never redirected to one.
+
+    // 4. Return result.
+    return blocked;
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
+void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const& response)
+{
+    if (m_cancelled)
+        return;
+    VERIFY(!m_response);
+
+    // 21.5. processResponse:
+    // 1. Set response to fetchedResponse.
+    m_response = response;
+
+    // NB: The response satisfies the wait in step 21.7.
+    continue_after_response();
+}
+
 static Web::HTML::NavigationRequestDescriptor create_navigation_request_descriptor(Web::Fetch::Infrastructure::Request const& request)
 {
     return {
@@ -469,7 +481,7 @@ void NavigationParamsCreation::finish()
 {
     // AD-HOC: Tell the fetch whether a manual redirect it handed over is the navigation's response, which is the case
     //         when neither step 22 nor step 23 returns.
-    if (m_response_is_a_manual_redirect) {
+    if (m_fetch) {
         if (!m_response->is_network_error() && !m_location_url.is_error() && !m_location_url.value().has_value())
             m_fetch->accept_redirect_as_final();
         else
