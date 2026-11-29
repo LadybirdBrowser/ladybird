@@ -6,10 +6,10 @@ interface Element : Node {
     [ImplementedIn=Rust] readonly attribute [FlyString] DOMString localName;
     [ImplementedIn=Rust] readonly attribute [FlyString] DOMString tagName;
 
-    [CEReactions, ImplementedIn=Rust] attribute DOMString id;
-    [CEReactions, ImplementedIn=Rust] attribute DOMString className;
+    [CEReactions, Reflect] attribute DOMString id;
+    [CEReactions, Reflect=class] attribute DOMString className;
     [SameObject, PutForwards=value] readonly attribute DOMTokenList classList;
-    [CEReactions, Unscopable, ImplementedIn=Rust] attribute DOMString slot;
+    [CEReactions, Unscopable, Reflect] attribute DOMString slot;
 
     [ImplementedIn=Rust] boolean hasAttributes();
     [SameObject, ImplementedIn=Rust] readonly attribute NamedNodeMap attributes;

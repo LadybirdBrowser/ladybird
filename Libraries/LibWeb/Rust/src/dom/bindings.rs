@@ -1658,23 +1658,12 @@ pub unsafe fn set_attribute_ns<E>(
 pub struct ReflectedAttribute(usize);
 
 impl ReflectedAttribute {
-    pub const ID: Self = Self::short_name("id");
-    pub const CLASS: Self = Self::short_name("class");
-    pub const SLOT: Self = Self::short_name("slot");
-
     /// The content attribute of a local name that is a short string, which is its own interned string, if it is one.
     #[inline(always)]
     pub const fn short(local_name: &str) -> Option<Self> {
         match ak::utf16_short_string_raw(local_name) {
             Some(raw) => Some(Self(raw)),
             None => None,
-        }
-    }
-
-    const fn short_name(local_name: &str) -> Self {
-        match Self::short(local_name) {
-            Some(attribute) => attribute,
-            None => panic!("the local name is a short string"),
         }
     }
 

@@ -39,7 +39,7 @@ use crate::trusted_types::trusted_type_policy::{
 };
 use libweb_rust::dom::attributes;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, ReflectedAttribute, SetAnAttributeResult, SetAttributeNsError,
+    self as dom_bindings, ElementNamePart, HookException, SetAnAttributeResult, SetAttributeNsError,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::qualified_name;
@@ -159,58 +159,6 @@ pub(crate) fn local_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ut
 pub(crate) fn tag_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16FlyString> {
     // SAFETY: The node is a live element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::tag_name(this.cell()) })
-}
-
-#[inline(always)]
-fn reflected_attribute(this: &DomNode, attribute: ReflectedAttribute) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::reflected_attribute(this.cell(), attribute) })
-}
-
-#[inline(always)]
-fn set_reflected_attribute(this: &DomNode, attribute: ReflectedAttribute, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_reflected_attribute(this.cell(), attribute, value) };
-    Ok(())
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-id
-#[inline(always)]
-pub(crate) fn id(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
-    // The id attribute must reflect the "id" content attribute.
-    reflected_attribute(this, ReflectedAttribute::ID)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-id
-#[inline(always)]
-pub(crate) fn set_id(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::ID, value)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-classname
-#[inline(always)]
-pub(crate) fn class_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
-    // The className attribute must reflect the "class" content attribute.
-    reflected_attribute(this, ReflectedAttribute::CLASS)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-classname
-#[inline(always)]
-pub(crate) fn set_class_name(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::CLASS, value)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-slot
-#[inline(always)]
-pub(crate) fn slot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
-    // The slot attribute must reflect the "slot" content attribute.
-    reflected_attribute(this, ReflectedAttribute::SLOT)
-}
-
-/// https://dom.spec.whatwg.org/#dom-element-slot
-#[inline(always)]
-pub(crate) fn set_slot(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_reflected_attribute(this, ReflectedAttribute::SLOT, value)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattributes
