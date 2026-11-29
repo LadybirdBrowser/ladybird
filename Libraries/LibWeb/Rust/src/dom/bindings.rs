@@ -1651,33 +1651,70 @@ pub unsafe fn set_attribute_ns<E>(
     Ok(())
 }
 
-/// A content attribute of an element that an IDL attribute of Element reflects.
+/// The content attribute of an element that an IDL attribute reflects, whose namespace is null: the raw word of its
+/// interned local name, which lives for as long as the program does.
 #[derive(Clone, Copy)]
-pub enum ReflectedAttribute {
-    Id,
-    Class,
-    Slot,
-}
+pub struct ReflectedAttribute(usize);
 
 impl ReflectedAttribute {
-    /// The raw word of the interned local name of the content attribute.
+    pub const ID: Self = Self::short_name("id");
+    pub const CLASS: Self = Self::short_name("class");
+    pub const SLOT: Self = Self::short_name("slot");
+
+    /// The content attribute of a local name that is a short string, which is its own interned string, if it is one.
     #[inline(always)]
-    const fn local_name(self) -> usize {
-        const fn short(name: &str) -> usize {
-            match ak::utf16_short_string_raw(name) {
-                Some(raw) => raw,
-                None => panic!("the name of a reflected attribute is a short string"),
-            }
-        }
-        const ID: usize = short("id");
-        const CLASS: usize = short("class");
-        const SLOT: usize = short("slot");
-        match self {
-            Self::Id => ID,
-            Self::Class => CLASS,
-            Self::Slot => SLOT,
+    pub const fn short(local_name: &str) -> Option<Self> {
+        match ak::utf16_short_string_raw(local_name) {
+            Some(raw) => Some(Self(raw)),
+            None => None,
         }
     }
+
+    const fn short_name(local_name: &str) -> Self {
+        match Self::short(local_name) {
+            Some(attribute) => attribute,
+            None => panic!("the local name is a short string"),
+        }
+    }
+
+    /// The content attribute of an interned local name, which is never released.
+    pub fn leak(local_name: ak::Utf16FlyString) -> Self {
+        let raw = local_name.raw_identity();
+        core::mem::forget(local_name);
+        Self(raw)
+    }
+
+    /// The raw word of the interned local name.
+    #[inline(always)]
+    pub const fn raw(self) -> usize {
+        self.0
+    }
+
+    /// # Safety
+    ///
+    /// `raw` must be the raw word of a ReflectedAttribute.
+    #[inline(always)]
+    pub const unsafe fn from_raw(raw: usize) -> Self {
+        Self(raw)
+    }
+
+    #[inline(always)]
+    fn local_name(self) -> BorrowedString {
+        // SAFETY: The interned local name lives for as long as the program does.
+        unsafe { BorrowedString::from_raw(self.0) }
+    }
+}
+
+/// The index of the element's content attribute `attribute` in its attribute list, if it has one: "get the content
+/// attribute", which gets an attribute given null, the local name and the element.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+#[inline(always)]
+fn get_the_content_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    attribute: ReflectedAttribute,
+) -> Option<usize> {
+    get_an_attribute_by_namespace_and_local_name(main_thread, element, None, attribute.local_name())
 }
 
 /// The getter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`.
@@ -1694,12 +1731,48 @@ pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
-    // SAFETY: A short string owns no storage.
-    let local_name = unsafe { BorrowedString::from_raw(attribute.local_name()) };
-    let index = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, local_name);
+    let index = get_the_content_attribute(&mut main_thread, element, attribute);
     // 5. If contentAttributeValue is null, then return the empty string.
     // 6. Return contentAttributeValue.
     index.map_or_else(ak::Utf16String::default, |index| attribute_value_at(element, index))
+}
+
+/// Whether the element has its content attribute `attribute`, which the getter steps of a reflected IDL attribute of
+/// type boolean return.
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn has_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    get_the_content_attribute(&mut main_thread, element, attribute).is_some()
+}
+
+/// Calls `callback` with the code units of the value of the element's content attribute `attribute`, if it has one,
+/// for the getter steps of a reflected IDL attribute that parse the value.
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn with_reflected_attribute_units<R>(
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+    callback: impl FnOnce(Option<ak::Utf16StringUnits<'_>>) -> R,
+) -> R {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let Some(index) = get_the_content_attribute(&mut main_thread, element, attribute) else {
+        return callback(None);
+    };
+    let core = element.element_core().expect("only an element has attributes");
+    callback(Some(core.attributes()[index].value().units()))
 }
 
 /// The setter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`,
@@ -1717,7 +1790,23 @@ pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
-    set_an_attribute_value(&mut main_thread, element, attribute.local_name(), value, 0, 0);
+    set_an_attribute_value(&mut main_thread, element, attribute.raw(), value, 0, 0);
+}
+
+/// "Delete the content attribute" `attribute` of the element, which removes an attribute given null, the local name
+/// and the element.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, attribute.local_name());
 }
 
 /// The start of the cell of the element's NamedNodeMap, or none while it has none.

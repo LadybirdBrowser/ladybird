@@ -37,6 +37,8 @@ pub(crate) mod maplike;
 pub(crate) mod new_global_object;
 pub(crate) mod promise;
 pub(crate) mod realm_data;
+#[cfg(web_idl_bindings)]
+pub(crate) mod reflection;
 pub(crate) mod services;
 pub(crate) mod setlike;
 pub(crate) mod structured_data;

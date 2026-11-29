@@ -49,6 +49,8 @@ from Generators.libweb_bindings.rust_names import rust_identifier
 from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_overloads import write_constructor_overload_resolution
 from Generators.libweb_bindings.rust_overloads import write_operation_overload_resolution
+from Generators.libweb_bindings.rust_reflection import check_implemented_in_cpp
+from Generators.libweb_bindings.rust_reflection import write_rust_reflected_attributes
 from Generators.libweb_bindings.rust_structured_serialize import write_rust_serializable_dispatch
 from Generators.libweb_bindings.rust_to_idl_value import rust_default_value
 from Generators.libweb_bindings.rust_to_idl_value import rust_to_idl_value
@@ -2787,6 +2789,7 @@ def write_rust_bindings(
             write_rust_interface(out, context, module, interface, values[interface.name])
     write_rust_serializable_dispatch(out, intrinsics, values)
     write_rust_wrap_for_cpp(out, context, usage)
+    write_rust_reflected_attributes(out, context)
 
 
 def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -3067,11 +3070,11 @@ def check_rust_bindings(context: GenerationContext, usage: DefinitionUsage, intr
             )
         if is_implemented_in_rust(interface):
             check_interface_is_supported(interface, module, context)
-        check_rust_members_of_interface(interface)
+        check_rust_members_of_interface(interface, context)
     write_rust_bindings(StringIO(), context, usage, intrinsics)
 
 
-def check_rust_members_of_interface(interface: Interface) -> None:
+def check_rust_members_of_interface(interface: Interface, context: GenerationContext) -> None:
     """Raises an error for a member marked [ImplementedIn] that the bindings do not handle: so far, only the regular
     attributes and operations of an interface implemented in C++ that is not a global interface can be."""
 
@@ -3088,6 +3091,9 @@ def check_rust_members_of_interface(interface: Interface) -> None:
     for member in interface.regular_attributes + interface.regular_operations:
         implemented_in = member.extended_attributes.get("ImplementedIn")
         if implemented_in is None:
+            continue
+        if implemented_in == "Cpp" and isinstance(member, Attribute):
+            check_implemented_in_cpp(interface, member, context)
             continue
         if implemented_in != "Rust":
             fail(member.name, "the only value is Rust")

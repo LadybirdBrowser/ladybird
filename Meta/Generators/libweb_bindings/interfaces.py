@@ -23,6 +23,8 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
+from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
+from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.security_checks import interface_needs_security_check
@@ -330,6 +332,11 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
         for overload_index, constructor in enumerate(interface.constructors):
             constructors.write_constructor_function(out, context, includes, interface, constructor, overload_index)
 
+    if any(is_reflected_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
+        out.write(
+            f'extern "C" void {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* prototype, size_t number);\n\n'
+        )
+
     rust_members = rust_implemented_members(interface)
     if rust_members is not None:
         members: list = [*rust_members.regular_attributes, *rust_members.regular_operations]
@@ -369,7 +376,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
         named_and_indexed_properties.write_named_properties_object_implementation(out, includes, interface)
         global_mixins.write_global_mixin_implementation(out, context, includes, interface)
         return
-    attributes.define_the_regular_attributes(out, includes, interface)
+    attributes.define_the_regular_attributes(out, includes, context, interface)
     operations.define_the_regular_operations(out, includes, interface)
     operations.define_the_stringifier(out, includes, interface)
     named_and_indexed_properties.define_the_indexed_property_getter(out, includes, interface)
@@ -394,7 +401,7 @@ void {interface.prototype_class}::define_unforgeable_attributes(JS::Realm& realm
     [[maybe_unused]] auto& vm = realm.vm();
     [[maybe_unused]] u8 default_attributes = JS::Attribute::Enumerable;
 """)
-    attributes.define_the_unforgeable_attributes(out, includes, interface)
+    attributes.define_the_unforgeable_attributes(out, includes, context, interface)
     operations.define_the_regular_operations(out, includes, interface, unforgeable=True)
     operations.define_the_stringifier(out, includes, interface, unforgeable=True)
     out.write("}\n\n")
