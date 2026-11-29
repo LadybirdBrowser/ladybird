@@ -397,33 +397,12 @@ void Node::bump_character_data_version()
     RustFFI::rust_dom_bump_character_data_version(this);
 }
 
-// https://dom.spec.whatwg.org/#dom-node-normalize
-WebIDL::ExceptionOr<void> Node::normalize()
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/character_data.rs. The list holds the descendant exclusive Text
-    //     nodes as the steps remove them.
-    RootedNodeList nodes;
-    RustFFI::rust_dom_normalize(this, &nodes.core());
-    return {};
-}
-
 // https://dom.spec.whatwg.org/#dom-node-nodevalue
 Optional<Utf16String> Node::node_value() const
 {
     // NB: libweb_rust runs the getter steps, see Rust/src/dom/node_interface.rs.
     if (auto raw = RustFFI::rust_dom_node_value(this))
         return Utf16String::adopt_raw(raw);
-    return {};
-}
-
-// https://dom.spec.whatwg.org/#ref-for-dom-node-nodevalue%E2%91%A0
-WebIDL::ExceptionOr<void> Node::set_node_value(Optional<Utf16String> const& maybe_value)
-{
-    // NB: libweb_rust runs the setter steps, see Rust/src/dom/node_interface.rs. Setting the value of an Attr node can
-    //     throw.
-    RustFFI::HookException exception {};
-    if (!RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0, &exception))
-        return take_hook_exception(exception);
     return {};
 }
 
@@ -2068,13 +2047,6 @@ Optional<Utf16String> Node::locate_a_namespace(Optional<Utf16View> prefix) const
 }
 
 // https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
-Optional<Utf16String> Node::lookup_namespace_uri(Optional<Utf16String> const& prefix) const
-{
-    if (prefix.has_value())
-        return lookup_namespace_uri(prefix->utf16_view());
-    return lookup_namespace_uri(Optional<Utf16View> {});
-}
-
 Optional<Utf16String> Node::lookup_namespace_uri(Optional<Utf16View> prefix) const
 {
     // 1. If prefix is the empty string, then set it to null.
@@ -2085,33 +2057,7 @@ Optional<Utf16String> Node::lookup_namespace_uri(Optional<Utf16View> prefix) con
     return locate_a_namespace(prefix);
 }
 
-// https://dom.spec.whatwg.org/#dom-node-lookupprefix
-Optional<Utf16String> Node::lookup_prefix(Optional<Utf16String> const& namespace_) const
-{
-    if (namespace_.has_value())
-        return lookup_prefix(namespace_->utf16_view());
-    return lookup_prefix(Optional<Utf16View> {});
-}
-
-Optional<Utf16String> Node::lookup_prefix(Optional<Utf16View> namespace_) const
-{
-    // 1. If namespace is null or the empty string, then return null.
-    if (!namespace_.has_value() || namespace_->is_empty())
-        return {};
-
-    // NB: libweb_rust runs step 2, see Rust/src/dom/queries.rs.
-    auto namespace_string = Utf16String::from_utf16(*namespace_);
-    return located_namespace(RustFFI::rust_dom_lookup_prefix(this, namespace_string.raw_identity()));
-}
-
 // https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
-bool Node::is_default_namespace(Optional<Utf16String> const& namespace_) const
-{
-    if (namespace_.has_value())
-        return is_default_namespace(namespace_->utf16_view());
-    return is_default_namespace(Optional<Utf16View> {});
-}
-
 bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
 {
     // 1. If namespace is the empty string, then set it to null.

@@ -12,7 +12,8 @@
 //! [`RootedNodeListCore`] in a DOM::RootedNodeList, which it makes in the frame of the entry point that calls into
 //! Rust, and which registers with the heap as a root for as long as that frame lives. The heap reads the nodes of the
 //! list from the core, so every node the list holds is alive and stays in place, even where nothing else refers to it,
-//! such as a node the algorithm has removed from its tree.
+//! such as a node the algorithm has removed from its tree. Rust code that C++ does not call, such as the Rust bindings,
+//! makes its list with [`with_rooted_node_list`] instead, which the heap finds through a stack of such lists.
 //!
 //! The list's storage is a buffer Rust allocates, grows and frees. That is memory the collector does not scan, but it
 //! reads the nodes in it through the root, which is what the rule for holding nodes asks of a list of them.
@@ -36,6 +37,16 @@ pub struct RootedNodeListCore {
 const _: () = assert!(size_of::<RootedNodeListCore>() == 24 && align_of::<RootedNodeListCore>() == 8);
 
 impl RootedNodeListCore {
+    /// The storage of an empty list.
+    #[inline(always)]
+    const fn empty() -> Self {
+        Self {
+            nodes: Cell::new(core::ptr::null_mut()),
+            length: Cell::new(0),
+            capacity: Cell::new(0),
+        }
+    }
+
     /// The buffer as the vector it was made from.
     ///
     /// # Safety
@@ -54,6 +65,13 @@ impl RootedNodeListCore {
         self.nodes.set(vector.as_mut_ptr());
         self.length.set(vector.len());
         self.capacity.set(vector.capacity());
+    }
+
+    /// Frees the storage, and leaves the list empty.
+    fn destroy(&self) {
+        // SAFETY: The buffer is not read again.
+        drop(ManuallyDrop::into_inner(unsafe { self.vector() }));
+        self.set_vector(ManuallyDrop::new(Vec::new()));
     }
 }
 
@@ -147,6 +165,59 @@ impl<'a> RootedNodes<'a> {
     }
 }
 
+/// A list of nodes that Rust code makes in a frame of its own, which with_rooted_node_list() links into the stack of
+/// such lists while it lives. The heap gathers the nodes of every list on that stack as roots, through the one
+/// DOM::RustRootedNodeLists that C++ registers with the heap of the main thread, which reads the stack from
+/// rust_dom_rust_rooted_node_lists().
+#[repr(C)]
+pub struct RustRootedNodeList {
+    pub core: RootedNodeListCore,
+    /// The list made before this one, which outlives it, or null.
+    pub next: *const RustRootedNodeList,
+}
+
+/// The stack of the lists that Rust code makes in frames of its own, see RustRootedNodeList.
+#[repr(transparent)]
+struct RustRootedNodeListStack(Cell<*const RustRootedNodeList>);
+
+// SAFETY: Only the main thread, which alone has nodes, reads or writes the stack.
+unsafe impl Sync for RustRootedNodeListStack {}
+
+static RUST_ROOTED_NODE_LISTS: RustRootedNodeListStack = RustRootedNodeListStack(Cell::new(core::ptr::null()));
+
+/// Runs `steps` with an empty list of nodes, which roots the nodes pushed to it for as long as `steps` run, and answers
+/// what they answer. This is how Rust code that C++ does not call, such as the Rust bindings, makes the list that C++
+/// otherwise makes as a DOM::RootedNodeList.
+///
+/// # Safety
+///
+/// The call must be made on the main thread.
+#[inline(always)]
+pub(crate) unsafe fn with_rooted_node_list<R>(steps: impl FnOnce(&mut RootedNodes<'_>) -> R) -> R {
+    let list = RustRootedNodeList {
+        core: RootedNodeListCore::empty(),
+        next: RUST_ROOTED_NODE_LISTS.0.get(),
+    };
+    // NB: The list stays in place until it leaves the stack below, as nothing moves it.
+    RUST_ROOTED_NODE_LISTS.0.set(&raw const list);
+    // SAFETY: The list lives for the call, and only `steps` use it, but the heap as it gathers its roots.
+    let result = steps(&mut unsafe { RootedNodes::from_core(&list.core) });
+    RUST_ROOTED_NODE_LISTS.0.set(list.next);
+    list.core.destroy();
+    result
+}
+
+/// The innermost list that Rust code made in a frame of its own, the top of the stack of them, or null, for
+/// DOM::RustRootedNodeLists as it gathers the roots of the heap.
+///
+/// # Safety
+///
+/// The call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_rust_rooted_node_lists() -> *const RustRootedNodeList {
+    RUST_ROOTED_NODE_LISTS.0.get()
+}
+
 /// Frees the storage of `core`, for DOM::RootedNodeList as it is destroyed.
 ///
 /// # Safety
@@ -155,19 +226,13 @@ impl<'a> RootedNodes<'a> {
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_rooted_node_list_destroy(core: &RootedNodeListCore) {
-    // SAFETY: The core is not read again.
-    drop(ManuallyDrop::into_inner(unsafe { core.vector() }));
-    core.set_vector(ManuallyDrop::new(Vec::new()));
+    core.destroy();
 }
 
 #[cfg(test)]
 impl RootedNodeListCore {
     pub(crate) fn for_test() -> Self {
-        Self {
-            nodes: Cell::new(core::ptr::null_mut()),
-            length: Cell::new(0),
-            capacity: Cell::new(0),
-        }
+        Self::empty()
     }
 }
 

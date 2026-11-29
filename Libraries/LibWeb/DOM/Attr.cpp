@@ -55,15 +55,4 @@ Utf16String Attr::value() const
     return Utf16String::adopt_raw(RustFFI::rust_dom_attr_value(this));
 }
 
-// https://dom.spec.whatwg.org/#set-an-existing-attribute-value
-WebIDL::ExceptionOr<void> Attr::set_value(Utf16String value)
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/attr.rs, and calls RustAttributeHooks for the Trusted Types
-    //     steps, which can throw.
-    RustFFI::HookException exception {};
-    if (!RustFFI::rust_dom_set_an_existing_attribute_value(this, move(value).into_raw(), &exception))
-        return take_hook_exception(exception);
-    return {};
-}
-
 }

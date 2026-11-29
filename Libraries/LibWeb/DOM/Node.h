@@ -332,10 +332,7 @@ public:
     Optional<Utf16String> text_content() const;
     WebIDL::ExceptionOr<void> set_text_content(Optional<Utf16String> const&);
 
-    WebIDL::ExceptionOr<void> normalize();
-
     Optional<Utf16String> node_value() const;
-    WebIDL::ExceptionOr<void> set_node_value(Optional<Utf16String> const&);
 
     GC::Ptr<HTML::LocalNavigable> navigable() const;
 
@@ -606,11 +603,7 @@ public:
     ErrorOr<Utf16String> accessible_description(Document const&) const;
 
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
-    Optional<Utf16String> lookup_namespace_uri(Optional<Utf16String> const& prefix) const;
     Optional<Utf16String> lookup_namespace_uri(Optional<Utf16View> prefix) const;
-    Optional<Utf16String> lookup_prefix(Optional<Utf16String> const& namespace_) const;
-    Optional<Utf16String> lookup_prefix(Optional<Utf16View> namespace_) const;
-    bool is_default_namespace(Optional<Utf16String> const& namespace_) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
     Vector<Utf16FlyString> get_in_scope_prefixes() const;
 

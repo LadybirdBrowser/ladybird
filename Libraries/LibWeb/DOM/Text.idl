@@ -3,7 +3,7 @@
 interface Text : CharacterData {
     constructor(optional DOMString data = "");
 
-    [NewObject] Text splitText(unsigned long offset);
+    [ImplementedIn=Rust, NewObject] Text splitText(unsigned long offset);
     [ImplementedIn=Rust] readonly attribute DOMString wholeText;
 };
 

@@ -24,4 +24,26 @@ void RootedNodeList::gather_roots(HashMap<GC::Cell*, GC::HeapRoot>& roots) const
         GC::Detail::gather_root(roots, m_core.nodes[index], GC::HeapRoot::Type::RootVector);
 }
 
+// The root of the lists of nodes that Rust code makes in frames of its own, which it keeps on a stack of its own.
+class RustRootedNodeLists final : public GC::RootVectorBase {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    virtual void gather_roots(HashMap<GC::Cell*, GC::HeapRoot>& roots) const override
+    {
+        for (auto const* list = RustFFI::rust_dom_rust_rooted_node_lists(); list; list = list->next) {
+            for (size_t index = 0; index < list->core.length; ++index)
+                GC::Detail::gather_root(roots, list->core.nodes[index], GC::HeapRoot::Type::RootVector);
+        }
+    }
+};
+
+void register_rust_rooted_node_lists()
+{
+    // NB: The root lives as long as the heap of the main thread, which lives as long as the process.
+    static RustRootedNodeLists* s_root = nullptr;
+    VERIFY(!s_root);
+    s_root = new RustRootedNodeLists;
+}
+
 }

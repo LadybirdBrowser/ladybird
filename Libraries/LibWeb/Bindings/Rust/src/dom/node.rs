@@ -6,10 +6,11 @@
 
 //! The members of Node that are implemented in Rust, https://dom.spec.whatwg.org/#interface-node
 
-use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
+use ak::Utf16String;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -165,4 +166,88 @@ pub(crate) fn previous_element_sibling(this: &DomNode, _: &mut CallContext) -> W
 pub(crate) fn next_element_sibling(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::next_element_sibling(this.cell()) }.map(node_of))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodename
+#[inline(always)]
+pub(crate) fn node_name(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::node_name(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-textcontent
+#[inline(always)]
+pub(crate) fn text_content(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::text_content(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-textcontent
+#[inline(always)]
+pub(crate) fn set_text_content(this: &DomNode, cx: &mut CallContext, value: Option<Utf16String>) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::set_text_content(this.cell(), value.as_ref(), &mut exception) } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodevalue
+#[inline(always)]
+pub(crate) fn node_value(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::node_value(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodevalue
+#[inline(always)]
+pub(crate) fn set_node_value(this: &DomNode, cx: &mut CallContext, value: Option<Utf16String>) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::set_node_value(this.cell(), value.as_ref(), &mut exception) } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-normalize
+#[inline(always)]
+pub(crate) fn normalize(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    unsafe { dom_bindings::normalize(this.cell()) };
+    Ok(())
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-lookupprefix
+#[inline(always)]
+pub(crate) fn lookup_prefix(
+    this: &DomNode,
+    _: &mut CallContext,
+    namespace: Option<Utf16String>,
+) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::lookup_prefix(this.cell(), namespace.as_ref()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
+#[inline(always)]
+pub(crate) fn lookup_namespace_uri(
+    this: &DomNode,
+    _: &mut CallContext,
+    prefix: Option<Utf16String>,
+) -> WebIdlResult<Option<Utf16String>> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::lookup_namespace_uri(this.cell(), prefix.as_ref()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
+#[inline(always)]
+pub(crate) fn is_default_namespace(
+    this: &DomNode,
+    _: &mut CallContext,
+    namespace: Option<Utf16String>,
+) -> WebIdlResult<bool> {
+    // SAFETY: The node is live, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::is_default_namespace(this.cell(), namespace.as_ref()) })
 }

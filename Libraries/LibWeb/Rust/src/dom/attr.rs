@@ -527,29 +527,6 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute(
     }
 }
 
-/// Sets the existing attribute value of the Attr node `attr` to the string whose reference `value` passes to the call,
-/// for DOM::Attr, and answers false where it threw, whose exception `exception` then holds.
-/// https://dom.spec.whatwg.org/#set-an-existing-attribute-value
-///
-/// # Safety
-///
-/// `attr` must be a live Attr node, `value` a reference to a string, `exception` a slot that holds no exception and
-/// lives for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_an_existing_attribute_value(
-    attr: &NodeCell,
-    value: usize,
-    exception: &mut HookException,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let attr = unsafe { NodeRef::from_cell(attr, &main_thread) };
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
-}
-
 /// The Attr node for the attribute at `index` of the element's attribute list, if it has one there, for
 /// DOM::NamedNodeMap.
 /// https://dom.spec.whatwg.org/#dom-namednodemap-item
