@@ -3367,6 +3367,15 @@ bool Internals::rendering_update_holds_tasks_of(DOM::Document& document)
     return HTML::main_thread_event_loop().rendering_update_in_flight_holds_tasks_of_for_testing(document);
 }
 
+bool Internals::animation_can_skip_per_frame_style_update(DOM::Element& element)
+{
+    for (auto animation : element.associated_animations_unordered()) {
+        if (auto effect = animation.effect(); effect.has_value())
+            return effect->can_skip_per_frame_style_update();
+    }
+    return false;
+}
+
 void Internals::update_compositor_animations()
 {
     Layout::ForcedReadScope read { window().associated_document() };

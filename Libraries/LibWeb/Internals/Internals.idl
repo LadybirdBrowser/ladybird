@@ -451,6 +451,9 @@ interface Internals {
     // Whether the rendering update in flight holds back the tasks of the document, as it does where no test holds it.
     boolean renderingUpdateHoldsTasksOf(Document document);
     undefined updateCompositorAnimations();
+    // Whether a frame can skip the style update of the effect of the animation associated with the element, as decided
+    // from the document's state now.
+    boolean animationCanSkipPerFrameStyleUpdate(Element element);
     boolean runEmptyAnimationStyleUpdateForTesting();
     undefined armCompositorAnimationTimersForTesting();
     undefined fireCompositorAnimationWakeupForTesting(double frameTimeMs);

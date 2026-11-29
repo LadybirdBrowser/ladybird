@@ -339,6 +339,7 @@ public:
     void release_held_frame();
     bool rendering_update_holds_tasks_of(DOM::Document&);
     void update_compositor_animations();
+    bool animation_can_skip_per_frame_style_update(DOM::Element&);
     bool run_empty_animation_style_update_for_testing();
     void arm_compositor_animation_timers_for_testing();
     void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes morph {
+        from { border-radius: 0px; translate: 0px; }
+        to { border-radius: 50px; translate: 100px; }
+    }
+
+    @keyframes grow {
+        from { width: 10px; }
+        to { width: 100px; }
+    }
+
+    @keyframes pulse {
+        from { box-shadow: 0 0 0px green; }
+        to { box-shadow: 0 0 50px green; }
+    }
+
+    @keyframes fade {
+        from { opacity: 0; }
+        to { opacity: 0; }
+    }
+
+    .container {
+        opacity: 0;
+        pointer-events: none;
+        overflow: clip;
+    }
+
+    .morph {
+        width: 100px;
+        height: 100px;
+        background: green;
+        animation: morph 100s linear infinite;
+    }
+
+    .pulse {
+        width: 100px;
+        height: 100px;
+        animation: pulse 100s linear infinite;
+    }
+
+    .grow {
+        height: 100px;
+        background: green;
+        animation: grow 100s linear infinite;
+    }
+</style>
+<script>
+    function addAnimation(id, animationClass, containerStyle = "") {
+        const container = document.createElement("div");
+        container.className = "container";
+        container.style.cssText = containerStyle;
+        const target = document.createElement("div");
+        target.id = id;
+        target.className = animationClass;
+        container.append(target);
+        document.body.append(container);
+        return { container, target };
+    }
+
+    // NB: The decision depends on layout, so bring it up to date first, and ask before anything prints.
+    function canSkip(target) {
+        internals.updateLayoutForTesting();
+        return internals.animationCanSkipPerFrameStyleUpdate(target);
+    }
+
+    function check(description, id, animationClass, containerStyle = "") {
+        const { container, target } = addAnimation(id, animationClass, containerStyle);
+        const result = canSkip(target);
+        container.remove();
+        println(`${description} can skip its style update: ${result}`);
+    }
+
+    test(() => {
+        const { container, target } = addAnimation("transparent", "morph");
+        const throttled = canSkip(target);
+        println(`animation in transparent subtree can skip its style update: ${throttled}`);
+
+        container.style.opacity = "1";
+        const revealed = canSkip(target);
+        container.remove();
+        println(`revealed animation can skip its style update: ${revealed}`);
+
+        check("animation that takes pointer events", "hittable", "morph", "pointer-events: auto");
+
+        const observed = addAnimation("observed", "morph");
+        const observer = new IntersectionObserver(() => {});
+        observer.observe(observed.target);
+        const observedResult = canSkip(observed.target);
+        observer.disconnect();
+        observed.container.remove();
+        println(`animation of an observed intersection target can skip its style update: ${observedResult}`);
+
+        const slotted = addAnimation("slot-host", "");
+        const shadowRoot = slotted.target.attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = `<style>${document.querySelector("style").textContent}</style><div class="morph"><slot></slot></div>`;
+        const slottedChild = document.createElement("span");
+        slotted.target.append(slottedChild);
+        const slottedObserver = new IntersectionObserver(() => {});
+        slottedObserver.observe(slottedChild);
+        const slottedResult = canSkip(shadowRoot.querySelector(".morph"));
+        slottedObserver.disconnect();
+        slotted.container.remove();
+        println(`animation that moves an observed slotted element can skip its style update: ${slottedResult}`);
+
+        check("transform animation whose overflow reaches a scroller", "overflowing", "morph", "overflow: visible");
+        check("paint-only animation without a clipping ancestor", "unclipped", "pulse", "overflow: visible");
+        check("animation that affects layout", "layout", "grow");
+        check("animation below an opacity animation", "fading", "morph", "animation: fade 100s linear infinite");
+    });
+</script>
