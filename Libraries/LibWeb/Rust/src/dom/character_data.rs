@@ -37,6 +37,7 @@ use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::raw_strings_equal;
+use crate::css::style::dom_inputs;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 
@@ -186,6 +187,11 @@ pub(super) fn replace_data(
             data_length,
             steps,
         );
+    }
+    // NB: The style engine hears of the new data of a text node once the steps above have run, which leaves it at the
+    //     point of the change it heard of it at when C++ told it, after the children changed steps.
+    if data_changed && is_text(node) {
+        dom_inputs::record_text_data_change(node.read(main_thread));
     }
     true
 }

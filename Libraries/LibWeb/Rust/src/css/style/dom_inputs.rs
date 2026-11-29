@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The host's writes of a document's style engine that read what they write from the DOM in place: C++ hands over the
-//! nodes, and the entries read the nodes' cores on the main thread, as they write the host's side of the mirror.
+//! The host's writes of a document's style engine that read what they write from the DOM in place: C++, or the DOM
+//! algorithms in Rust, hand over the nodes, and the entries read the nodes' cores on the main thread, as they write the
+//! host's side of the mirror.
 
 use super::bridge::{
     FfiElementArrival, FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta, FfiTreeDelta, FfiTreeRelations,
@@ -77,18 +78,24 @@ pub unsafe extern "C" fn style_engine_stage_text_arrivals(
     }
 }
 
-/// Records the characters the text node `text`, whose identity is `node`, holds.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `text` a live text node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_set_text_data(host: &DocumentHost, node: u32, text: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let data = unsafe { Node::from_cell(text, &main_thread) }.data().to_utf16_string();
-    host.queue_change(ArenaChange::Engine(EngineWrite::TextData { node, data }));
+/// The host of the style engine that tracks the tree `node` is connected in, and the identity the engine gave the node,
+/// where it gave it one.
+fn identified(node: Node<'_>) -> Option<(&DocumentHost, StyleNodeID)> {
+    if !node.core().is_connected() {
+        return None;
+    }
+    let host = node.document_core().style_engine_host()?;
+    Some((host, node.core().style_node_id()?))
+}
+
+/// Records the characters the text node `text` holds, where the style engine of its document has identified it. They
+/// only ever arrive with the node or are replaced whole, so this and the node's arrival publish them.
+pub(crate) fn record_text_data_change(text: Node<'_>) {
+    let Some((host, node)) = identified(text) else {
+        return;
+    };
+    let data = text.data().to_utf16_string();
+    host.queue_change(ArenaChange::Engine(EngineWrite::TextData { node: node.raw(), data }));
 }
 
 /// An element of an arriving subtree, with the facts its selectors test that the host gathers, and whether it takes its

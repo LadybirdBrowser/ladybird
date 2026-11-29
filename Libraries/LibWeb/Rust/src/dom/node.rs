@@ -15,12 +15,14 @@ use core::marker::PhantomPinned;
 use core::ptr::NonNull;
 
 use super::node_class::NodeClassId;
+use super::node_core::DocumentCore;
 use super::node_core::DocumentFragmentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::prefix::CharacterDataPrefix;
 use super::prefix::DocumentFragmentPrefix;
+use super::prefix::DocumentPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::prefix_of;
 use super::strings::StringField;
@@ -240,6 +242,15 @@ impl<'a> Node<'a> {
     pub fn style_engine_tree_scope(self) -> TreeScopeID {
         assert!(self.is_shadow_root());
         self.fragment_core().style_engine_tree_scope()
+    }
+
+    /// The core of the node's node document.
+    /// https://dom.spec.whatwg.org/#concept-node-document
+    #[inline(always)]
+    pub fn document_core(self) -> &'a DocumentCore {
+        // SAFETY: A node the DOM keeps alive keeps its node document alive, and every document starts with a
+        //         DocumentPrefix, which Document.cpp asserts.
+        unsafe { &prefix_of::<DocumentPrefix, _>(Self::decode(self.core().document()).cell).core }
     }
 
     #[inline(always)]
