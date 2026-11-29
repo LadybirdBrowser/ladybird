@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        element.style.color = "red";
+        const item = element.attributes.item(0);
+        println(`item(0): ${item ? `${item.name}="${item.value}"` : "null"}`);
+
+        element.style.color = "green";
+        item.value = "color: blue;";
+        println(`getAttribute("style"): ${element.getAttribute("style")}`);
+        println(`style.color: ${element.style.color}`);
+
+        element.style.color = "green";
+        item.value = "color:blue";
+        println(`getAttribute("style"): ${element.getAttribute("style")}`);
+        println(`style.color: ${element.style.color}`);
+    });
+</script>

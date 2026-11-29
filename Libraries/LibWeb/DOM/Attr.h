@@ -36,8 +36,6 @@ public:
     Utf16String value() const;
     WebIDL::ExceptionOr<void> set_value(Utf16String value);
     WebIDL::ExceptionOr<void> set_value(Utf16View value) { return set_value(Utf16String::from_utf16(value)); }
-    void change_attribute(Utf16String value);
-    void change_attribute(Utf16View value) { change_attribute(Utf16String::from_utf16(value)); }
 
     Element* owner_element();
     Element const* owner_element() const;

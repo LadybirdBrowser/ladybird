@@ -425,17 +425,12 @@ Optional<Utf16String> Node::text_content() const
 // https://dom.spec.whatwg.org/#ref-for-dom-node-textcontent%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& maybe_content)
 {
-    // If Attr, set an existing attribute value with this and the given value.
-    if (auto* attribute = as_if<Attr>(*this)) {
-        TRY(attribute->set_value(maybe_content.value_or({})));
-        bump_dom_tree_version();
-        return {};
-    }
-
-    // NB: libweb_rust runs the setter steps for the other interfaces, see Rust/src/dom/node_interface.rs, with the
-    //     nodes that replacing all collects rooted by the list.
+    // NB: libweb_rust runs the setter steps, see Rust/src/dom/node_interface.rs, with the nodes that replacing all
+    //     collects rooted by the list. Setting the value of an Attr node can throw.
     RootedNodeList nodes;
-    RustFFI::rust_dom_set_text_content(this, maybe_content.has_value() ? maybe_content->raw_identity() : 0, &nodes.core());
+    TrustedTypesScope scope;
+    if (!RustFFI::rust_dom_set_text_content(this, maybe_content.has_value() ? maybe_content->raw_identity() : 0, &nodes.core(), &scope))
+        return scope.exception.release_value();
     return {};
 }
 
@@ -492,12 +487,11 @@ Optional<Utf16String> Node::node_value() const
 // https://dom.spec.whatwg.org/#ref-for-dom-node-nodevalue%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_node_value(Optional<Utf16String> const& maybe_value)
 {
-    // If Attr, set an existing attribute value with this and the given value.
-    if (auto* attr = as_if<Attr>(this))
-        return attr->set_value(maybe_value.value_or({}));
-
-    // NB: libweb_rust runs the setter steps for the other interfaces, see Rust/src/dom/node_interface.rs.
-    RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0);
+    // NB: libweb_rust runs the setter steps, see Rust/src/dom/node_interface.rs. Setting the value of an Attr node can
+    //     throw.
+    TrustedTypesScope scope;
+    if (!RustFFI::rust_dom_set_node_value(this, maybe_value.has_value() ? maybe_value->raw_identity() : 0, &scope))
+        return scope.exception.release_value();
     return {};
 }
 
@@ -3626,6 +3620,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,
     .attribute_changed = RustAttributeHooks::attribute_changed,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
+    .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .character_data_replaced = RustCharacterDataHooks::character_data_replaced,
     .selection_range = RustCharacterDataHooks::selection_range,
 };

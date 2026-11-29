@@ -253,7 +253,6 @@ public:
     WebIDL::ExceptionOr<GC::Ptr<Attr>> set_attribute_node(Attr&);
     WebIDL::ExceptionOr<GC::Ptr<Attr>> set_attribute_node_ns(Attr&);
 
-    void append_attribute(Attr&);
     void append_attribute(QualifiedName, Utf16String value);
     void ensure_attribute_capacity(size_t);
     void remove_attribute(Utf16FlyString const& name);
@@ -994,7 +993,6 @@ private:
     void synchronize_style_attribute() const;
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;
     Optional<size_t> find_attribute_index_ns(Optional<Utf16FlyString> const&, Utf16FlyString const& local_name) const;
-    void change_attribute_value(GC::Ref<Attr>, Utf16String value);
     void remove_attribute_at(size_t index);
 
     using PseudoElementData = HashMap<CSS::PseudoElement, GC::Ref<PseudoElement>>;
@@ -1123,6 +1121,14 @@ inline bool Element::has_class(Utf16FlyString const& class_name, CaseSensitivity
 struct RustAttributeHooks {
     static void attribute_changed(Node*, QualifiedName::Impl*, size_t old_value, size_t new_value, u8 steps);
     static void synchronize_style_attribute(Node*);
+    static bool trusted_types_compliant_attribute_value(TrustedTypesScope*, Node*, QualifiedName::Impl*, size_t value, size_t* verified_value);
+};
+
+// What a call into libweb_rust that can run the Trusted Types steps of an attribute keeps across the call, which it
+// hands to RustAttributeHooks::trusted_types_compliant_attribute_value().
+struct TrustedTypesScope {
+    // The exception the steps threw.
+    Optional<WebIDL::Exception> exception;
 };
 
 // Calls the libweb_rust predicate `predicate` with the code units of `string`.

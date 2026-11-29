@@ -114,6 +114,15 @@ pub struct CloneScope {
     _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
 
+/// What C++ keeps across a call that can run the Trusted Types callback, opaque to Rust: DOM::TrustedTypesScope, which
+/// lives in the C++ frame below the Rust code. It holds the exception the callback threw.
+#[repr(C)]
+pub struct TrustedTypesScope {
+    _private: [u8; 0],
+    // NB: The marker makes the scope neither Send, Sync nor Unpin, as C++ owns it.
+    _marker: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
+}
+
 /// The callbacks of cloning a node.
 #[repr(C)]
 pub struct CloneHooks {
@@ -300,6 +309,16 @@ pub struct DomHooks {
     ),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: unsafe extern "C" fn(element: RawNodeRef),
+    /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of the element, given the string
+    /// whose raw word is `value`, into `verified_value`, as a reference that passes to the caller. Answers false where
+    /// it threw, whose exception `scope` then holds. Can run script.
+    pub trusted_types_compliant_attribute_value: unsafe extern "C" fn(
+        scope: &mut TrustedTypesScope,
+        element: RawNodeRef,
+        name: NonNull<QualifiedNameImpl>,
+        value: usize,
+        verified_value: &mut usize,
+    ) -> bool,
     /// Runs what replacing `count` code units from `offset` of the data of a CharacterData node with data
     /// `data_length` code units long does beyond the data and the live ranges, which `steps` names (see
     /// CHARACTER_DATA_*). `old_data` is the raw word of the data before. Can run script.
@@ -936,6 +955,35 @@ pub(crate) fn attribute_changed(
 pub(crate) fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).synchronize_style_attribute)(element) }
+}
+
+/// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
+///
+/// Gets the Trusted Types-compliant attribute value for the attribute named `name` of `element`, given `value`, see
+/// DomHooks::trusted_types_compliant_attribute_value. Answers none where it threw, whose exception `scope` then holds.
+/// The callback can run script.
+#[inline]
+pub(crate) fn trusted_types_compliant_attribute_value(
+    main_thread: &mut MainThread<'_>,
+    scope: &mut TrustedTypesScope,
+    element: NodeRef,
+    name: NonNull<QualifiedNameImpl>,
+    value: &ak::Utf16String,
+) -> Option<ak::Utf16String> {
+    let mut verified_value = 0;
+    // SAFETY: The callback is called on the main thread with a live element, whose name and value the caller holds
+    //         references to.
+    let ok = unsafe {
+        (hooks(main_thread).trusted_types_compliant_attribute_value)(
+            scope,
+            element,
+            name,
+            value.raw_identity(),
+            &mut verified_value,
+        )
+    };
+    // SAFETY: The callback passes a reference to the verified value where it did not throw.
+    ok.then(|| unsafe { ak::Utf16String::from_raw_owned(verified_value) })
 }
 
 /// Runs the C++ steps of replacing the data of a CharacterData node, see DomHooks::character_data_replaced. The

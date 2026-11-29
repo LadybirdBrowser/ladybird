@@ -1,0 +1,5 @@
+item(0): style="color: red;"
+getAttribute("style"): color: blue;
+style.color: blue
+getAttribute("style"): color:blue
+style.color: blue
