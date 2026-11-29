@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherDefaultRead = iframe.contentWindow.ReadableStreamDefaultReader.prototype.read;
+        const otherBYOBRead = iframe.contentWindow.ReadableStreamBYOBReader.prototype.read;
+        iframe.remove();
+
+        const run = async (name, promise) => {
+            const result = await promise;
+            println(`${name}: promise from this realm: ${promise instanceof Promise}, result from this realm: ${result instanceof Object}, done: ${result.done}`);
+        };
+
+        let controller;
+        const stream = new ReadableStream({ start: c => (controller = c) });
+        const reader = stream.getReader();
+        controller.enqueue("queued");
+        await run("Default reader, queued chunk", otherDefaultRead.call(reader));
+        const pending = otherDefaultRead.call(reader);
+        controller.enqueue("later");
+        await run("Default reader, later chunk", pending);
+        controller.close();
+        await run("Default reader, close", otherDefaultRead.call(reader));
+
+        let byteController;
+        const byteStream = new ReadableStream({ type: "bytes", start: c => (byteController = c) });
+        const byobReader = byteStream.getReader({ mode: "byob" });
+        byteController.enqueue(new Uint8Array([1, 2, 3]));
+        await run("BYOB reader, queued chunk", otherBYOBRead.call(byobReader, new Uint8Array(3)));
+        byteController.close();
+        await run("BYOB reader, close", otherBYOBRead.call(byobReader, new Uint8Array(3)));
+
+        done();
+    });
+</script>

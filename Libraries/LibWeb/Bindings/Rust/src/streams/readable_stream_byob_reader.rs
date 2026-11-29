@@ -173,7 +173,9 @@ impl ReadableStreamBYOBReader {
         let read_into_request = ReadIntoRequest::BYOBReaderRead(promise);
 
         // 10. Perform ! ReadableStreamBYOBReaderRead(this, view, options["min"], readIntoRequest).
-        readable_stream_byob_reader_read(vm, *this, view, options.min, read_into_request);
+        this.generic.run_read_steps_in_reader_realm(vm, || {
+            readable_stream_byob_reader_read(vm, *this, view, options.min, read_into_request);
+        });
 
         // 11. Return promise.
         Ok(promise)

@@ -135,7 +135,9 @@ impl ReadableStreamDefaultReader {
         let read_request = ReadRequest::DefaultReaderRead(promise);
 
         // 4. Perform ! ReadableStreamDefaultReaderRead(this, readRequest).
-        readable_stream_default_reader_read(cx.vm(), *this, read_request);
+        this.generic.run_read_steps_in_reader_realm(cx.vm(), || {
+            readable_stream_default_reader_read(cx.vm(), *this, read_request);
+        });
 
         // 5. Return promise.
         Ok(promise)
