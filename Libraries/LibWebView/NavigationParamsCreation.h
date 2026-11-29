@@ -37,11 +37,15 @@ public:
 
     using CompletionSteps = Function<void(Web::HTML::NavigationPopulationResult)>;
 
-    // A GET of a top-level traversable to an HTTP(S) URL with no fetch client and no source CSP policy, which is neither
-    // a reload nor a traversal.
+    // Reports a violation of the form-action directive of the policy at the index in the request's CSP list.
+    using FormActionViolationReporter = Function<void(u64 policy_index, URL::URL const&)>;
+
+    // A GET of a top-level traversable to an HTTP(S) URL, which is neither a reload nor a traversal.
     static bool runs_in_the_ui_process(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&);
 
-    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    // The source navigable is the one whose active document's environment the request's fetch client names, if it
+    // names one.
+    static NonnullRefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, FormActionViolationReporter, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
@@ -52,9 +56,10 @@ public:
     void cancel();
 
 private:
-    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, CanonicalNavigable const* source_navigable, FormActionViolationReporter, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     void fetch_the_next_response();
+    bool should_the_request_be_blocked_by_content_security_policy();
     void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> const&, bool is_manual_redirect);
     void finish();
 
@@ -62,6 +67,7 @@ private:
     CanonicalNavigable& m_navigable;
     Web::HTML::NavigationPopulationRequest m_population_request;
     NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
+    FormActionViolationReporter m_report_form_action_violation;
     CompletionSteps m_completion_steps;
 
     NonnullRefPtr<Web::Fetch::Infrastructure::Request> m_request;

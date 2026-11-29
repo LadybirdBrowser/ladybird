@@ -17,6 +17,7 @@
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
@@ -345,9 +346,7 @@ NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
     VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
-    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, clients.loader(), [&results](auto result) {
-        results.append(move(result));
-    });
+    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, [](u64, URL::URL const&) { }, clients.loader(), [&results](auto result) { results.append(move(result)); });
 }
 
 void redirect(StandInRequestServer& request_server, StringView location, Vector<HTTP::Header> headers = {})
@@ -621,9 +620,7 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     VERIFY(WebView::NavigationParamsCreation::runs_in_the_ui_process(traversable, request));
     Clients clients;
     Vector<Web::HTML::NavigationPopulationResult> results;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, clients.loader(), [&results](auto result) {
-        results.append(move(result));
-    });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, [](u64, URL::URL const&) { }, clients.loader(), [&results](auto result) { results.append(move(result)); });
     redirect(clients.wait_for_request_server(0), "http://b.test/"sv);
     redirect(clients.wait_for_request_server(1), "http://c.test/page"sv);
     auto& c = clients.wait_for_request_server(2);
@@ -698,4 +695,44 @@ TEST_CASE(a_sandboxed_navigation_to_a_response_with_an_opener_policy_fails)
     request_server.wait_for_message(ByteString::formatted("stop {}", request_id));
     // The stopped request lets go of its callbacks in a later task.
     settle();
+}
+
+TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_not_fetched)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsCreationFormAction"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    auto top_level = give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    auto policy = Web::ContentSecurityPolicy::Policy::parse_a_serialized_csp(u"form-action 'none'"sv, Web::ContentSecurityPolicy::Policy::Source::Header, Web::ContentSecurityPolicy::Policy::Disposition::Enforce);
+    policy->set_self_origin(origin_of("http://a.test/"sv));
+    Web::ContentSecurityPolicy::PolicyList csp_list;
+    csp_list.enforce_policy(policy);
+    auto source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
+    source_snapshot_params.fetch_client = settings_claiming_an_origin(*top_level.document, origin_of("http://a.test/"sv));
+    source_snapshot_params.source_policy_container.csp_list = csp_list.serialize();
+    auto request = population_request(traversable, "http://b.test/"sv, source_snapshot_params);
+    request.csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::FormSubmission;
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    Vector<u64> reported_policies;
+    auto fetch = WebView::NavigationParamsCreation::start(
+        WebView::Application::default_session(), traversable, request, &traversable,
+        [&](u64 policy_index, URL::URL const& url) {
+            EXPECT_EQ(url.serialize(), "http://b.test/"sv);
+            reported_policies.append(policy_index);
+        },
+        clients.loader(), [&](auto result) { results.append(move(result)); });
+
+    // The caller holds the fetch before its completion steps run, even for a request blocked before it is fetched.
+    EXPECT(results.is_empty());
+    spin_until([&] { return results.size() == 1; });
+
+    auto const* error = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsNullOrError>();
+    VERIFY(error);
+    EXPECT_EQ(*error, Optional<Utf16String> { Utf16String::from_utf8("Blocked by Content Security Policy"sv) });
+    EXPECT(reported_policies == Vector<u64> { 0 });
+    EXPECT(clients.sites.is_empty());
 }
