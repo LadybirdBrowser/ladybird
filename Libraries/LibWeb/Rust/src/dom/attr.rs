@@ -494,6 +494,21 @@ fn set_an_attribute(
     Ok(old_attr)
 }
 
+/// Sets the attribute `attr`, an Attr node, given `element`, which has a NamedNodeMap. Can run script.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-set
+pub(super) fn set_an_attribute_node(
+    main_thread: &mut MainThread<'_>,
+    exception: &mut HookException,
+    attr: NodeRef,
+    element: NodeRef,
+) -> Result<Option<NodeRef>, SetAnAttributeResult> {
+    // NB: The name is held for the callback, which can run script.
+    let name = attributes::hold_qualified_name(core_of(&attr).qualified_name.parts());
+    let result = set_an_attribute(main_thread, exception, attr, element, name);
+    attributes::release_qualified_name(main_thread, name);
+    result
+}
+
 /// Sets the attribute `attr` given `element`, for DOM::NamedNodeMap, setting `old_attr` to what it returns where it
 /// does not throw.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set
@@ -514,11 +529,7 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute(
     // SAFETY: The nodes are live.
     let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
     let (element, attr) = (reference(element), reference(attr));
-    // NB: The name is held for the callback, which can run script.
-    let name = attributes::hold_qualified_name(core_of(&attr).qualified_name.parts());
-    let result = set_an_attribute(&mut main_thread, exception, attr, element, name);
-    attributes::release_qualified_name(&mut main_thread, name);
-    match result {
+    match set_an_attribute_node(&mut main_thread, exception, attr, element) {
         Ok(node) => {
             *old_attr = NullableNodeRef::from(node);
             SetAnAttributeResult::Done
@@ -574,7 +585,7 @@ pub enum GetOrRemove {
 /// `get_or_remove` says to.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
-fn get_or_remove_attribute_node(
+pub(super) fn get_or_remove_attribute_node(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     index: Option<usize>,

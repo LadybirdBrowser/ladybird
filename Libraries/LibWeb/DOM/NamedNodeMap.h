@@ -46,8 +46,6 @@ public:
 
     void move_attribute_nodes_to_document(Badge<Element>, Document&);
 
-    WebIDL::ExceptionOr<GC::Ref<Attr>> remove_attribute_node(GC::Ref<Attr>);
-
 private:
     explicit NamedNodeMap(Element&);
 

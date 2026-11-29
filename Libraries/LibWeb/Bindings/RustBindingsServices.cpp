@@ -158,6 +158,7 @@ JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* real
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
 void* web_bindings_wrap_wrappable(void* realm, void* cell);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
+void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
 JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
@@ -196,6 +197,11 @@ void* web_bindings_wrap_wrappable(void* realm, void* cell)
 bool web_bindings_a_require_trusted_types_for_directive_was_made()
 {
     return ContentSecurityPolicy::Directives::Directive::a_require_trusted_types_for_directive_was_made();
+}
+
+void* web_bindings_element_attribute_map(void* element)
+{
+    return static_cast<DOM::Element*>(static_cast<GC::Cell*>(element))->attributes().ptr();
 }
 
 void* web_bindings_relevant_global_object_of_node_document(void* node)

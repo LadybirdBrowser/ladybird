@@ -12,7 +12,7 @@ interface Element : Node {
     [CEReactions, Unscopable, ImplementedIn=Rust] attribute DOMString slot;
 
     [ImplementedIn=Rust] boolean hasAttributes();
-    [SameObject] readonly attribute NamedNodeMap attributes;
+    [SameObject, ImplementedIn=Rust] readonly attribute NamedNodeMap attributes;
     [ImplementedIn=Rust] sequence<DOMString> getAttributeNames();
     [ImplementedIn=Rust] DOMString? getAttribute(DOMString qualifiedName);
     [ImplementedIn=Rust] DOMString? getAttributeNS(DOMString? namespace, DOMString localName);
@@ -24,11 +24,11 @@ interface Element : Node {
     [ImplementedIn=Rust] boolean hasAttribute(DOMString qualifiedName);
     [ImplementedIn=Rust] boolean hasAttributeNS(DOMString? namespace, DOMString localName);
 
-    Attr? getAttributeNode([FlyString] DOMString qualifiedName);
-    Attr? getAttributeNodeNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
-    [CEReactions] Attr? setAttributeNode(Attr attr);
-    [CEReactions] Attr? setAttributeNodeNS(Attr attr);
-    [CEReactions] Attr removeAttributeNode(Attr attr);
+    [ImplementedIn=Rust] Attr? getAttributeNode(DOMString qualifiedName);
+    [ImplementedIn=Rust] Attr? getAttributeNodeNS(DOMString? namespace, DOMString localName);
+    [CEReactions, ImplementedIn=Rust] Attr? setAttributeNode(Attr attr);
+    [CEReactions, ImplementedIn=Rust] Attr? setAttributeNodeNS(Attr attr);
+    [CEReactions, ImplementedIn=Rust] Attr removeAttributeNode(Attr attr);
 
     ShadowRoot attachShadow(ShadowRootInit init);
     [ImplementedAs=open_shadow_root] readonly attribute ShadowRoot? shadowRoot;

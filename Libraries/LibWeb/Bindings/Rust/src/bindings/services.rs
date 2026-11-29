@@ -78,6 +78,9 @@ unsafe extern "C" {
     /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
     pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;
 
+    /// The start of the cell of the element's NamedNodeMap, which this makes where the element has none.
+    pub(crate) fn web_bindings_element_attribute_map(element: *mut c_void) -> *mut c_void;
+
     /// The relevant global object of the node document of the node.
     pub(crate) fn web_bindings_relevant_global_object_of_node_document(node: *mut c_void) -> *mut c_void;
 
