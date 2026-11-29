@@ -1,0 +1,7 @@
+digest(): promise from this realm: true, fulfilled with [object ArrayBuffer] from this realm: true
+generateKey(): promise from this realm: true, fulfilled with [object CryptoKey] from this realm: true
+importKey(): promise from this realm: true, fulfilled with [object CryptoKey] from this realm: true
+exportKey(): promise from this realm: true, fulfilled with [object ArrayBuffer] from this realm: true
+sign(): promise from this realm: true, fulfilled with [object ArrayBuffer] from this realm: true
+verify(): promise from this realm: true, fulfilled with boolean
+encrypt(): promise from this realm: true, rejected with NotSupportedError
