@@ -472,21 +472,21 @@ impl ContextState {
         let is_first_step_of_gesture = latched_scroll_node_index.is_none();
         let found_nothing_to_scroll = |decision| result_of_step_that_finds_nothing_to_scroll(admission, decision);
         if is_first_step_of_gesture {
-            let routing_admission = self.wheel_gesture_routing.admission();
+            let routing_refusal = self.wheel_gesture_routing.routing_refusal();
             // A page without scroll nodes still has a visual viewport to pan once it is zoomed in.
-            let can_pan_zoomed_visual_viewport = routing_admission == WheelRoutingAdmission::NoScrollNode
+            let can_pan_zoomed_visual_viewport = routing_refusal == Some(InputRoutingDecision::NoScrollNode)
                 && self.scene.visual_viewport_scale().unwrap_or(1.0) > 1.0;
             // Only the listeners of the page that sees the step may hold it back.
-            let is_admitted = routing_admission == WheelRoutingAdmission::Accepted
-                || (admission != WheelStepAdmission::ByThisPage
+            if let Some(decision) = routing_refusal
+                && !(admission != WheelStepAdmission::ByThisPage
                     && matches!(
-                        routing_admission,
-                        WheelRoutingAdmission::BlockingWheelEventListeners
-                            | WheelRoutingAdmission::StaleWheelEventListeners
-                    ));
-            if !is_admitted && !can_pan_zoomed_visual_viewport {
-                let decision = input_routing_decision_for_wheel_step_not_admitted_by(routing_admission);
-                if routing_admission == WheelRoutingAdmission::NoScrollNode {
+                        decision,
+                        InputRoutingDecision::BlockingWheelEventListeners
+                            | InputRoutingDecision::StaleWheelEventListeners
+                    ))
+                && !can_pan_zoomed_visual_viewport
+            {
+                if decision == InputRoutingDecision::NoScrollNode {
                     return found_nothing_to_scroll(decision);
                 }
                 return ContextUpdateResult::declined(decision);
@@ -689,8 +689,8 @@ impl ContextState {
             nested_context_hit,
         };
         let route_to_nothing = |kind, decision| route(kind, decision, None, None, None);
-        let routing_admission = self.wheel_gesture_routing.admission();
-        if !self.has_async_scrolling_state || routing_admission == WheelRoutingAdmission::NoAsyncScrollingState {
+        let routing_refusal = self.wheel_gesture_routing.routing_refusal();
+        if !self.has_async_scrolling_state || routing_refusal == Some(InputRoutingDecision::NoAsyncScrollingState) {
             return route_to_nothing(Kind::Declined, InputRoutingDecision::NoAsyncScrollingState);
         }
         // A document's wheel event listeners never see the wheel events over a document nested in it.
@@ -710,15 +710,12 @@ impl ContextState {
         }
         let listeners_of_this_page_see_the_step = admission == WheelStepAdmission::ByThisPage;
         if listeners_of_this_page_see_the_step
-            && matches!(
-                routing_admission,
-                WheelRoutingAdmission::BlockingWheelEventListeners | WheelRoutingAdmission::StaleWheelEventListeners
-            )
+            && let Some(
+                decision @ (InputRoutingDecision::BlockingWheelEventListeners
+                | InputRoutingDecision::StaleWheelEventListeners),
+            ) = routing_refusal
         {
-            return route_to_nothing(
-                Kind::Declined,
-                input_routing_decision_for_wheel_step_not_admitted_by(routing_admission),
-            );
+            return route_to_nothing(Kind::Declined, decision);
         }
         let delta = delta_in_css_pixels.scaled(self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
         let wheel_step_dispatch = if listeners_of_this_page_see_the_step {

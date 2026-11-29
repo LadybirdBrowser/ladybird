@@ -195,15 +195,6 @@ impl AsyncScrollingState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WheelRoutingAdmission {
-    Accepted,
-    NoAsyncScrollingState,
-    BlockingWheelEventListeners,
-    NoScrollNode,
-    StaleWheelEventListeners,
-}
-
 pub fn async_scroll_node_kind_for(kind: CompositorScrollNodeKind) -> AsyncScrollNodeKind {
     match kind {
         CompositorScrollNodeKind::Viewport => AsyncScrollNodeKind::Viewport,
@@ -518,38 +509,26 @@ pub fn async_scrolling_state_to_json(state: &AsyncScrollingState) -> String {
     )
 }
 
-pub fn wheel_routing_admission_for(state: &AsyncScrollingState) -> WheelRoutingAdmission {
+pub fn wheel_routing_refusal_for(state: &AsyncScrollingState) -> Option<InputRoutingDecision> {
     if state.has_blocking_wheel_event_region_covering_viewport {
-        return WheelRoutingAdmission::BlockingWheelEventListeners;
+        return Some(InputRoutingDecision::BlockingWheelEventListeners);
     }
     if state.scroll_nodes.is_empty() {
-        return WheelRoutingAdmission::NoScrollNode;
+        return Some(InputRoutingDecision::NoScrollNode);
     }
-    WheelRoutingAdmission::Accepted
+    None
 }
 
-// Why a wheel step that the admission does not let the compositor scroll before the page dispatches it is left to the
-// page.
-pub fn input_routing_decision_for_wheel_step_not_admitted_by(admission: WheelRoutingAdmission) -> InputRoutingDecision {
-    match admission {
-        WheelRoutingAdmission::Accepted => unreachable!(),
-        WheelRoutingAdmission::NoAsyncScrollingState => InputRoutingDecision::NoAsyncScrollingState,
-        WheelRoutingAdmission::BlockingWheelEventListeners => InputRoutingDecision::BlockingWheelEventListeners,
-        WheelRoutingAdmission::NoScrollNode => InputRoutingDecision::NoScrollNode,
-        WheelRoutingAdmission::StaleWheelEventListeners => InputRoutingDecision::StaleWheelEventListeners,
-    }
-}
-
-// The admission of a scrolling state recorded before the newest change to the page's blocking wheel event listeners is
-// stale, as the state may not have the regions that change made.
-pub fn wheel_routing_admission_for_with_generation(
+// A scrolling state recorded before the newest change to the page's blocking wheel event listeners is refused as stale,
+// as the state may not have the regions that change made.
+pub fn wheel_routing_refusal_for_with_generation(
     state: &AsyncScrollingState,
     newest_wheel_event_listener_state_generation: u64,
-) -> WheelRoutingAdmission {
+) -> Option<InputRoutingDecision> {
     if state.wheel_event_listener_state_generation < newest_wheel_event_listener_state_generation {
-        return WheelRoutingAdmission::StaleWheelEventListeners;
+        return Some(InputRoutingDecision::StaleWheelEventListeners);
     }
-    wheel_routing_admission_for(state)
+    wheel_routing_refusal_for(state)
 }
 
 impl crate::ipc_types::Compositing_RequestedRelativeScroll {

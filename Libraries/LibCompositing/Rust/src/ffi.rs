@@ -110,19 +110,19 @@ fn recorded_scroll_tree_of(
     crate::scrolling::AsyncScrollTree,
     Arc<crate::visual_context::VisualContextTree>,
     crate::scrolling::ScrollStateSnapshot,
-    crate::scrolling::WheelRoutingAdmission,
+    Option<crate::scrolling::InputRoutingDecision>,
 ) {
     let visual_context_tree = visual_context_tree.clone();
     snapshot.set_node_count(visual_context_tree.spatial_nodes.len());
     let async_scrolling_state = crate::scrolling::async_scrolling_state_from(display_list, &visual_context_tree);
-    let admission = crate::scrolling::wheel_routing_admission_for_with_generation(
+    let routing_refusal = crate::scrolling::wheel_routing_refusal_for_with_generation(
         &async_scrolling_state,
         newest_wheel_event_listener_state_generation,
     );
     let mut scroll_tree = crate::scrolling::AsyncScrollTree::default();
     scroll_tree.set_state(async_scrolling_state);
     scroll_tree.rebuild_wheel_hit_test_targets(Some(display_list), Some(&visual_context_tree), &snapshot);
-    (scroll_tree, visual_context_tree, snapshot, admission)
+    (scroll_tree, visual_context_tree, snapshot, routing_refusal)
 }
 
 /// Where the first step of a wheel gesture at `position` by `delta_in_css_pixels` goes through `display_list`, a list this
@@ -135,7 +135,7 @@ pub fn recorded_display_list_route_first_wheel_step(
     position: FloatPoint,
     delta_in_css_pixels: FloatPoint,
 ) -> FirstWheelStepRouteForTesting {
-    let (scroll_tree, visual_context_tree, snapshot, admission) = recorded_scroll_tree_of(
+    let (scroll_tree, visual_context_tree, snapshot, routing_refusal) = recorded_scroll_tree_of(
         display_list,
         visual_context_tree,
         snapshot,
@@ -143,7 +143,7 @@ pub fn recorded_display_list_route_first_wheel_step(
     );
     let delta = delta_in_css_pixels.scaled(scroll_tree.device_pixels_per_css_pixel() as f32);
     let route = scroll_tree.route_first_wheel_step(
-        admission,
+        routing_refusal,
         &visual_context_tree,
         &snapshot,
         position,
