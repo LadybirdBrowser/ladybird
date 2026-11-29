@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	realm of the ArrayBuffer from Response arrayBuffer()
+1 Pass
+Pass	realm of the ArrayBuffer from Response arrayBuffer()
