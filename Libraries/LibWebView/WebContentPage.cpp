@@ -3167,6 +3167,18 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
     });
 }
 
+// The navigations the UI process fetches for the view send the header that lets the disk cache store their responses
+// in test mode.
+void WebContentPage::did_set_disk_cache_enabled_for_navigations_for_testing(bool enabled)
+{
+    if (Application::web_content_options().is_test_mode != IsTestMode::Yes) {
+        client().did_misbehave("did_set_disk_cache_enabled_for_navigations_for_testing"sv, "not a test"sv);
+        return;
+    }
+    if (auto* view = view_if_exists())
+        view->set_disk_cache_enabled_for_navigations_for_testing(enabled);
+}
+
 void WebContentPage::did_request_paste_from_clipboard_for_testing()
 {
     // NB: This stands in for the browser's Paste command, which hands the page the system clipboard data.
@@ -3354,6 +3366,8 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto* performance_view = view_if_exists();
     auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
     auto network_loader = NavigationNetworkLoader::create(NavigationNetworkLoader::client_provider_for(session, performance_owner), content_blocking, NavigationNetworkLoader::MayReadLocalFile::No);
+    if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
+        network_loader->set_disk_cache_enabled_for_testing();
     NavigationParamsCreation::ViolationReporters report_violation;
     if (source.has_value()) {
         report_violation.source = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {

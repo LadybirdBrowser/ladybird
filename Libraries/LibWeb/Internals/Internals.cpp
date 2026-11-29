@@ -1571,6 +1571,7 @@ bool Internals::set_disk_cache_enabled_for_navigations(bool enabled)
 {
     auto was_enabled = Web::Fetch::Fetching::disk_cache_enabled_for_navigations_for_testing();
     Web::Fetch::Fetching::set_disk_cache_enabled_for_navigations_for_testing(enabled);
+    page().client().page_did_set_disk_cache_enabled_for_navigations_for_testing(enabled);
     return was_enabled;
 }
 
