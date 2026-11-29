@@ -5,7 +5,7 @@ interface Attr : Node {
     [ImplementedIn=Rust] readonly attribute DOMString? prefix;
     [ImplementedIn=Rust] readonly attribute DOMString localName;
     [ImplementedIn=Rust] readonly attribute DOMString name;
-    [CEReactions] attribute DOMString value;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString value;
 
     [ImplementedIn=Rust, DirectGetter] readonly attribute Element? ownerElement;
 

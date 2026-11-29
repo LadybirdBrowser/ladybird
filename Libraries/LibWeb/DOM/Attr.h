@@ -34,8 +34,6 @@ public:
     Utf16FlyString const& name() const { return m_attr_core.qualified_name.as_string(); }
 
     Utf16String value() const;
-    WebIDL::ExceptionOr<void> set_value(Utf16String value);
-    WebIDL::ExceptionOr<void> set_value(Utf16View value) { return set_value(Utf16String::from_utf16(value)); }
 
     Element* owner_element();
     Element const* owner_element() const;

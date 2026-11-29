@@ -80,7 +80,7 @@ pub(super) fn string_replace_all(
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
-fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
+pub(super) fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
     // The textContent getter steps are to return the following, switching on the interface this implements:
     match node.node_type() {
         // DocumentFragment
@@ -110,7 +110,7 @@ fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::U
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
 /// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds. Can run script.
-fn set_text_content(
+pub(super) fn set_text_content(
     main_thread: &mut MainThread<'_>,
     exception: &mut HookException,
     node: NodeRef,
@@ -154,7 +154,7 @@ fn set_text_content(
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
-fn node_value(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
+pub(super) fn node_value(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf16String> {
     // The nodeValue getter steps are to return the following, switching on the interface this implements:
     match node.node_type() {
         // Attr
@@ -178,7 +178,7 @@ fn node_value(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<ak::Utf
 ///
 /// `raw` must be 0 or the raw word of a live string, which lives for as long as the string is used.
 #[inline(always)]
-unsafe fn string_or_empty(raw: usize, empty: &ak::Utf16String) -> BorrowedString {
+pub(super) unsafe fn string_or_empty(raw: usize, empty: &ak::Utf16String) -> BorrowedString {
     // SAFETY: Guaranteed by the caller, and the empty string lives for as long as the caller borrows it.
     unsafe { BorrowedString::from_raw(if raw == 0 { empty.raw_identity() } else { raw }) }
 }
@@ -250,35 +250,29 @@ pub unsafe extern "C" fn rust_dom_node_value(node: &NodeCell) -> usize {
     node_value(&mut main_thread, node).map_or(0, ak::Utf16String::into_raw)
 }
 
-/// The nodeValue setter on the node, with the string whose raw word is `value`, or null where it is 0, which answers
-/// false where it threw, whose exception `exception` then holds.
+/// The nodeValue setter on the node, with the given value, which answers false where it threw, whose exception
+/// `exception` then holds.
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
-///
-/// # Safety
-///
-/// The node must be live, `value` 0 or the raw word of a live string, `exception` a slot that holds no exception and
-/// lives for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_node_value(node: &NodeCell, value: usize, exception: &mut HookException) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+#[inline]
+pub(super) fn set_node_value(
+    main_thread: &mut MainThread<'_>,
+    exception: &mut HookException,
+    node: NodeRef,
+    value: BorrowedString,
+) -> bool {
     // The nodeValue setter steps are to, if the given value is null, act as if it was the empty string instead, and
     // then do as described below, switching on the interface this implements:
-    let empty = ak::Utf16String::default();
-    // SAFETY: The string is live for the call.
-    let value = unsafe { string_or_empty(value, &empty) };
+    // NB: The caller passes the empty string for null.
     match node.node_type() {
         // Attr
         //     Set an existing attribute value with this and the given value.
         NodeType::ATTRIBUTE_NODE => {
-            set_an_existing_attribute_value(&mut main_thread, exception, node, value.to_utf16_string())
+            set_an_existing_attribute_value(main_thread, exception, node, value.to_utf16_string())
         }
         // CharacterData
         //     Replace data with node this, offset 0, count this’s length, and data the given value.
         _ if is_character_data(node) => {
-            replace_all_data(&mut main_thread, node, value);
+            replace_all_data(main_thread, node, value);
             true
         }
         // Otherwise

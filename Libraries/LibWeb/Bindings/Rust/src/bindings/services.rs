@@ -75,6 +75,13 @@ unsafe extern "C" {
     /// finds or creates it.
     pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
+    /// Throws the exception that a step of a DOM algorithm threw, which `exception` holds and gives up, in the realm,
+    /// as the C++ bindings throw a WebIDL::Exception.
+    pub(crate) fn web_bindings_throw_hook_exception(
+        realm: *mut c_void,
+        exception: *mut libweb_rust::dom::bindings::HookException,
+    ) -> libjs_rust::api::RawNativeFunctionResult;
+
     /// Whether the object is the exotic object of a WindowProxy.
     pub(crate) fn web_bindings_object_is_window_proxy(object: *mut c_void) -> bool;
 

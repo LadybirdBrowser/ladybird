@@ -10,16 +10,17 @@
 
 use core::ptr::NonNull;
 
+use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
-use crate::bindings::CallContext;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::services::web_bindings_wrap_wrappable;
+use crate::bindings::services::{web_bindings_throw_hook_exception, web_bindings_wrap_wrappable};
+use crate::bindings::{CallContext, Exception};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
 ///
@@ -149,5 +150,28 @@ impl ToJs for DomNode {
     #[inline(always)]
     fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(wrap_node(cx, self)))
+    }
+}
+
+/// A DOMException with the name and the message, made only as it is thrown.
+#[cold]
+#[inline(never)]
+pub(crate) fn dom_exception(name: &'static str, message: &str) -> Exception {
+    Exception::Dom(name, Utf16String::from_utf8(message))
+}
+
+/// The exception that a step of a DOM algorithm that C++ runs threw, which `exception` holds, as the exception to
+/// throw in the current realm. The slot holds none afterwards.
+#[cold]
+#[inline(never)]
+pub(crate) fn hook_exception(vm: &Vm, exception: &mut HookException) -> Exception {
+    debug_assert!(exception.holds_exception());
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    // SAFETY: The realm is live, and the slot holds an exception, which LibWeb takes.
+    let completion =
+        unsafe { web_bindings_throw_hook_exception(realm.as_ptr().cast(), core::ptr::from_mut(exception)) };
+    match completion.into_completion() {
+        Err(throw) => Exception::Thrown(throw),
+        Ok(_) => unreachable!("throwing an exception throws"),
     }
 }

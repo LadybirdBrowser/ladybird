@@ -157,6 +157,7 @@ JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* real
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
 void* web_bindings_wrap_wrappable(void* realm, void* cell);
 JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
+JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
 void* web_css_realm_document(void* realm);
@@ -522,6 +523,13 @@ JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform
     if (result.is_error())
         return JS::HostABI::throw_completion_to_abi(result.error().value());
     return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::js_undefined()));
+}
+
+JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)
+{
+    auto& js_realm = *static_cast<JS::Realm*>(realm);
+    auto completion = WebIDL::exception_to_throw_completion(js_realm.vm(), js_realm, DOM::take_hook_exception(*exception));
+    return JS::HostABI::throw_completion_to_abi(completion.value());
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin

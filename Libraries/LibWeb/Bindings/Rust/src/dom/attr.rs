@@ -7,9 +7,9 @@
 //! The members of Attr that are implemented in Rust, https://dom.spec.whatwg.org/#interface-attr
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart};
+use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, HookException};
 
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::{CallContext, WebIdlResult};
 
 fn name_part(this: &DomNode, part: AttrNamePart) -> Option<Utf16String> {
@@ -50,4 +50,23 @@ pub(crate) fn owner_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult
 pub(crate) fn specified(_: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
     // The specified getter steps are to return true.
     Ok(true)
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-value
+#[inline(always)]
+pub(crate) fn value(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // The value getter steps are to return this’s value.
+    // SAFETY: The node is a live Attr node, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::attr_value(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-value
+#[inline(always)]
+pub(crate) fn set_value(this: &DomNode, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    // SAFETY: The node is a live Attr node, the slot holds no exception, and the bindings run on the main thread.
+    if !unsafe { dom_bindings::set_attr_value(this.cell(), value, &mut exception) } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(())
 }

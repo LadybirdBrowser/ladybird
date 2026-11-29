@@ -80,6 +80,18 @@ impl QualifiedNameImpl {
         &self.as_string
     }
 
+    /// The qualified name, ASCII uppercased, which the parts keep once it is first asked for, as
+    /// DOM::QualifiedName::ascii_uppercased_as_string() does.
+    pub(super) fn ascii_uppercased_as_string(&self) -> ak::Utf16FlyString {
+        if let Some(uppercased) = self.ascii_uppercased_as_string.get() {
+            return uppercased.to_fly_string();
+        }
+        let uppercased = ak::Utf16FlyString::from_utf16_string(&ascii_uppercased(self.as_string.units()));
+        // SAFETY: Nothing borrows the field, which holds no string yet.
+        drop(unsafe { self.ascii_uppercased_as_string.replace(Some(uppercased.clone())) });
+        uppercased
+    }
+
     /// The raw words of the local name, the prefix and the namespace, which name the parts in the table.
     #[inline(always)]
     fn key(&self) -> Key {
@@ -113,6 +125,23 @@ impl Drop for QualifiedNameImpl {
             drop(self.as_string.replace(ak::Utf16FlyString::default()));
             drop(self.ascii_uppercased_as_string.replace(None));
         }
+    }
+}
+
+/// The string with the code units `units`, ASCII uppercased.
+fn ascii_uppercased(units: Utf16StringUnits<'_>) -> ak::Utf16String {
+    match units {
+        Utf16StringUnits::Ascii(units) => ak::Utf16String::from_ascii(&units.to_ascii_uppercase()),
+        Utf16StringUnits::Latin1(units) => ak::Utf16String::from_latin1(&units.to_ascii_uppercase()),
+        Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(
+            &units
+                .iter()
+                .map(|&code_unit| match u8::try_from(code_unit) {
+                    Ok(byte) => u16::from(byte.to_ascii_uppercase()),
+                    Err(_) => code_unit,
+                })
+                .collect::<Vec<u16>>(),
+        ),
     }
 }
 
@@ -457,7 +486,7 @@ impl ExtractedName {
 }
 
 /// https://infra.spec.whatwg.org/#xml-namespace
-const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// https://infra.spec.whatwg.org/#xmlns-namespace
 const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 

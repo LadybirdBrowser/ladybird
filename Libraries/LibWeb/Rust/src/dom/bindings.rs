@@ -9,23 +9,48 @@
 //! its call, so the bindings crate never holds one, and takes the nodes the bindings found behind their wrappers as the
 //! starts of their cells.
 
+use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::attr::AttrCore;
+use super::attr::attr_value as attr_core_value;
+use super::attr::set_an_existing_attribute_value;
+use super::attributes::HTML_NAMESPACE;
+use super::character_data::normalize as normalize_node;
+use super::character_data::replace_data as character_data_replace_data;
+use super::character_data::split_text_after_checking_offset;
+use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
+pub use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
+use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeCore;
 use super::node_core::NodeType;
+use super::node_interface::node_value as node_interface_node_value;
+use super::node_interface::set_node_value as node_interface_set_node_value;
+use super::node_interface::set_text_content as node_interface_set_text_content;
+use super::node_interface::string_or_empty;
+use super::node_interface::text_content as node_interface_text_content;
 use super::node_ref::NodeRef;
 use super::prefix::AttrPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
+use super::qualified_name::XML_NAMESPACE;
+use super::queries::LocatedNamespace;
+use super::queries::LocatedNamespaceKind;
+use super::queries::XMLNS_NAMESPACE;
 use super::queries::compare_document_position as node_compare_document_position;
 use super::queries::equals;
+use super::queries::locate_a_namespace;
+use super::queries::lookup_prefix as queries_lookup_prefix;
 use super::queries::shadow_including_root;
+use super::rooted_nodes::with_rooted_node_list;
+use super::strings::BorrowedString;
+use super::strings::units_equal_ascii;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -473,4 +498,420 @@ pub unsafe fn attr_owner_element(this: &NodeCell) -> Option<&NodeCell> {
         .expect("the node is an Attr node")
         .owner_element()
         .map(|element| cell_of(this, element))
+}
+
+/// The names nodeName answers for the nodes of the types that have one name each, which the getter hands out as C++
+/// handed out its interned strings, rather than making a string for each call. Made on first use.
+struct ConstantNodeNames(UnsafeCell<Option<[ak::Utf16String; 5]>>);
+
+// SAFETY: Only the main thread, which alone has nodes, reads or writes the names.
+unsafe impl Sync for ConstantNodeNames {}
+
+static CONSTANT_NODE_NAMES: ConstantNodeNames = ConstantNodeNames(UnsafeCell::new(None));
+
+/// A name of CONSTANT_NODE_NAMES.
+#[derive(Clone, Copy)]
+enum ConstantNodeName {
+    Text,
+    CdataSection,
+    Comment,
+    Document,
+    DocumentFragment,
+}
+
+fn constant_node_name(_main_thread: &MainThread<'_>, name: ConstantNodeName) -> ak::Utf16String {
+    // SAFETY: Only the main thread, which the token stands for, uses the names, and nothing borrows them across this.
+    let names = unsafe { &mut *CONSTANT_NODE_NAMES.0.get() }.get_or_insert_with(|| {
+        ["#text", "#cdata-section", "#comment", "#document", "#document-fragment"]
+            .map(|name| ak::Utf16String::from_ascii(name.as_bytes()))
+    });
+    names[name as usize].clone()
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodename
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The nodeName getter steps are to return the first matching statement, switching on the interface this
+    // implements:
+    match node.node_type() {
+        // Element
+        //     Its HTML-uppercased qualified name.
+        NodeType::ELEMENT_NODE => {
+            let name = node
+                .element_core()
+                .expect("an element has an element core")
+                .qualified_name()
+                .parts();
+            // https://dom.spec.whatwg.org/#element-html-uppercased-qualified-name
+            // 1. Let qualifiedName be this’s qualified name.
+            // 2. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
+            //    qualifiedName in ASCII uppercase.
+            // 3. Return qualifiedName.
+            let is_in_html_namespace = name
+                .namespace()
+                .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
+            if is_in_html_namespace && node.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+                return name.ascii_uppercased_as_string().into();
+            }
+            name.as_string().to_fly_string().into()
+        }
+        // Attr
+        //     Its qualified name.
+        NodeType::ATTRIBUTE_NODE => node
+            .attr_core()
+            .expect("an Attr node has an Attr core")
+            .qualified_name()
+            .parts()
+            .as_string()
+            .to_fly_string()
+            .into(),
+        // An exclusive Text node
+        //     "#text".
+        NodeType::TEXT_NODE => constant_node_name(&main_thread, ConstantNodeName::Text),
+        // CDATASection
+        //     "#cdata-section".
+        NodeType::CDATA_SECTION_NODE => constant_node_name(&main_thread, ConstantNodeName::CdataSection),
+        // ProcessingInstruction
+        //     Its target.
+        NodeType::PROCESSING_INSTRUCTION_NODE => node
+            .processing_instruction_core()
+            .expect("the node is a processing instruction")
+            .target()
+            .to_fly_string()
+            .into(),
+        // Comment
+        //     "#comment".
+        NodeType::COMMENT_NODE => constant_node_name(&main_thread, ConstantNodeName::Comment),
+        // Document
+        //     "#document".
+        NodeType::DOCUMENT_NODE => constant_node_name(&main_thread, ConstantNodeName::Document),
+        // DocumentType
+        //     Its name.
+        NodeType::DOCUMENT_TYPE_NODE => node
+            .document_type_core()
+            .expect("the node is a doctype")
+            .name()
+            .to_fly_string()
+            .into(),
+        // DocumentFragment
+        //     "#document-fragment".
+        NodeType::DOCUMENT_FRAGMENT_NODE => constant_node_name(&main_thread, ConstantNodeName::DocumentFragment),
+        _ => unreachable!("a node has one of the types of the interfaces that inherit from Node"),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-textcontent
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn text_content(this: &NodeCell) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    node_interface_text_content(&mut main_thread, node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-textcontent
+///
+/// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds.
+///
+/// # Safety
+///
+/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_text_content(
+    this: &NodeCell,
+    value: Option<&ak::Utf16String>,
+    exception: &mut HookException,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let empty = ak::Utf16String::default();
+    // SAFETY: The value lives for the call.
+    let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        with_rooted_node_list(|list| node_interface_set_text_content(&mut main_thread, exception, node, value, list))
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodevalue
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn node_value(this: &NodeCell) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    node_interface_node_value(&mut main_thread, node)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-nodevalue
+///
+/// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds.
+///
+/// # Safety
+///
+/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_node_value(this: &NodeCell, value: Option<&ak::Utf16String>, exception: &mut HookException) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let empty = ak::Utf16String::default();
+    // SAFETY: The value lives for the call.
+    let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
+    node_interface_set_node_value(&mut main_thread, exception, node, value)
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-normalize
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn normalize(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // NB: The list holds the descendant exclusive Text nodes as the steps remove them.
+    // SAFETY: Guaranteed by the caller.
+    unsafe { with_rooted_node_list(|nodes| normalize_node(&mut main_thread, node, nodes)) }
+}
+
+/// The namespace or prefix that locating one answered, as a string.
+fn located_namespace(located: LocatedNamespace) -> Option<ak::Utf16String> {
+    match located.kind {
+        LocatedNamespaceKind::Null => None,
+        LocatedNamespaceKind::Xml => Some(ak::Utf16String::from_ascii(XML_NAMESPACE.as_bytes())),
+        LocatedNamespaceKind::Xmlns => Some(ak::Utf16String::from_ascii(XMLNS_NAMESPACE.as_bytes())),
+        // SAFETY: The node keeps the string, which is live.
+        LocatedNamespaceKind::String => Some(unsafe { ak::Utf16String::from_raw_borrowed(located.string) }),
+    }
+}
+
+/// Runs locate a namespace for `this` using `prefix`.
+/// https://dom.spec.whatwg.org/#locate-a-namespace
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn locate_namespace(this: &NodeCell, prefix: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // SAFETY: The prefix lives for the call.
+    let prefix = prefix.map(|prefix| unsafe { BorrowedString::from_raw(prefix.raw_identity()) });
+    located_namespace(locate_a_namespace(node, prefix))
+}
+
+/// The string, or null where it is null or the empty string.
+#[inline(always)]
+fn null_if_empty(string: Option<&ak::Utf16String>) -> Option<&ak::Utf16String> {
+    string.filter(|string| !string.is_empty())
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-lookupprefix
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn lookup_prefix(this: &NodeCell, namespace: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
+    // 1. If namespace is null or the empty string, then return null.
+    let namespace = null_if_empty(namespace)?;
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    // NB: queries::lookup_prefix() runs step 2.
+    // SAFETY: The namespace lives for the call.
+    located_namespace(queries_lookup_prefix(node, unsafe {
+        BorrowedString::from_raw(namespace.raw_identity())
+    }))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn lookup_namespace_uri(this: &NodeCell, prefix: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
+    // 1. If prefix is the empty string, then set it to null.
+    // 2. Return the result of running locate a namespace for this using prefix.
+    // SAFETY: Guaranteed by the caller.
+    unsafe { locate_namespace(this, null_if_empty(prefix)) }
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn is_default_namespace(this: &NodeCell, namespace: Option<&ak::Utf16String>) -> bool {
+    // 1. If namespace is the empty string, then set it to null.
+    let namespace = null_if_empty(namespace);
+    // 2. Let defaultNamespace be the result of running locate a namespace for this using null.
+    // SAFETY: Guaranteed by the caller.
+    let default_namespace = unsafe { locate_namespace(this, None) };
+    // 3. Return true if defaultNamespace is the same as namespace; otherwise false.
+    default_namespace.as_ref() == namespace
+}
+
+/// https://dom.spec.whatwg.org/#dom-characterdata-data
+///
+/// # Safety
+///
+/// The node must be a live CharacterData node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn character_data_data(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The data getter steps are to return this’s data.
+    node.read(&main_thread).data().to_utf16_string()
+}
+
+/// The length of the CharacterData node.
+/// https://dom.spec.whatwg.org/#concept-node-length
+///
+/// # Safety
+///
+/// The node must be a live CharacterData node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn character_data_length_in_code_units(this: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    unsafe { NodeRef::from_cell(this, &main_thread) }
+        .read(&main_thread)
+        .length()
+}
+
+/// Replaces data with node `this`, offset `offset`, count `count`, and data `data`, and answers false where that throws
+/// an "IndexSizeError" DOMException. A replacement of the whole data shares `data` where `shares_data` says so.
+/// https://dom.spec.whatwg.org/#concept-cd-replace
+///
+/// # Safety
+///
+/// The node must be a live CharacterData node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn replace_data(
+    this: &NodeCell,
+    offset: usize,
+    count: usize,
+    data: &ak::Utf16String,
+    shares_data: bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // SAFETY: The data lives for the call.
+    let data_string = shares_data.then(|| unsafe { BorrowedString::from_raw(data.raw_identity()) });
+    character_data_replace_data(&mut main_thread, node, offset, count, data.as_units(), data_string)
+}
+
+/// https://dom.spec.whatwg.org/#concept-cd-substring
+///
+/// Answers none where it throws an "IndexSizeError" DOMException.
+///
+/// # Safety
+///
+/// The node must be a live CharacterData node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn substring_data(this: &NodeCell, offset: usize, count: usize) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    character_data_substring_data(&main_thread, node, offset, count)
+}
+
+/// Why splitting a Text node threw.
+pub enum SplitTextError {
+    /// An "IndexSizeError" DOMException: the offset is greater than the node's length.
+    OffsetIsGreaterThanLength,
+    /// An "IndexSizeError" DOMException: inserting the new node ran script that shortened the node's data.
+    ReplacementOffsetOutOfRange,
+}
+
+/// https://dom.spec.whatwg.org/#dom-text-splittext
+///
+/// # Safety
+///
+/// The node must be a live Text node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn split_text(this: &NodeCell, offset: usize) -> Result<&NodeCell, SplitTextError> {
+    // https://dom.spec.whatwg.org/#concept-text-split
+    // 1. Let length be node’s length.
+    // SAFETY: Guaranteed by the caller.
+    let length = unsafe { character_data_length_in_code_units(this) };
+
+    // 2. If offset is greater than length, then throw an "IndexSizeError" DOMException.
+    if offset > length {
+        return Err(SplitTextError::OffsetIsGreaterThanLength);
+    }
+
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // NB: split_text_after_checking_offset() runs steps 3 to 9.
+    let new_node = split_text_after_checking_offset(&mut main_thread, node, offset)
+        .ok_or(SplitTextError::ReplacementOffsetOutOfRange)?;
+    Ok(cell_of(this, new_node))
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-value
+///
+/// # Safety
+///
+/// The node must be a live Attr node, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn attr_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let attr = unsafe { NodeRef::from_cell(this, &main_thread) };
+    attr_core_value(
+        &mut main_thread,
+        attr.attr_core().expect("an Attr node has an Attr core"),
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-attr-value
+///
+/// Answers false where it threw, whose exception `exception` then holds.
+///
+/// # Safety
+///
+/// The node must be a live Attr node, `exception` must hold no exception, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_attr_value(this: &NodeCell, value: ak::Utf16String, exception: &mut HookException) -> bool {
+    // The value setter steps are to set an existing attribute value with this and the given value.
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let attr = unsafe { NodeRef::from_cell(this, &main_thread) };
+    set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }

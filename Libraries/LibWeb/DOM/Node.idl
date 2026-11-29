@@ -14,7 +14,7 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
     const unsigned short NOTATION_NODE = 12; // legacy
     [ImplementedIn=Rust] readonly attribute unsigned short nodeType;
-    readonly attribute DOMString nodeName;
+    [ImplementedIn=Rust] readonly attribute DOMString nodeName;
 
     readonly attribute USVString baseURI;
 
@@ -30,9 +30,9 @@ interface Node : EventTarget {
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? previousSibling;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? nextSibling;
 
-    [CEReactions] attribute DOMString? nodeValue;
-    [CEReactions] attribute DOMString? textContent;
-    [CEReactions] undefined normalize();
+    [CEReactions, ImplementedIn=Rust] attribute DOMString? nodeValue;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString? textContent;
+    [CEReactions, ImplementedIn=Rust] undefined normalize();
 
     [CEReactions] Node cloneNode(optional boolean subtree = false);
     [ImplementedIn=Rust] boolean isEqualNode(Node? otherNode);
@@ -47,9 +47,9 @@ interface Node : EventTarget {
     [ImplementedIn=Rust] unsigned short compareDocumentPosition(Node other);
     [ImplementedIn=Rust] boolean contains(Node? other);
 
-    DOMString? lookupPrefix(DOMString? namespace);
-    DOMString? lookupNamespaceURI(DOMString? prefix);
-    boolean isDefaultNamespace(DOMString? namespace);
+    [ImplementedIn=Rust] DOMString? lookupPrefix(DOMString? namespace);
+    [ImplementedIn=Rust] DOMString? lookupNamespaceURI(DOMString? prefix);
+    [ImplementedIn=Rust] boolean isDefaultNamespace(DOMString? namespace);
 
     [CEReactions, ImplementedAs=pre_insert] Node insertBefore(Node node, Node? child);
     [CEReactions] Node appendChild(Node node);
