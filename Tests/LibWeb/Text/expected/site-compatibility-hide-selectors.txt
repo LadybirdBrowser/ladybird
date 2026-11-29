@@ -1,0 +1,7 @@
+Before rule: flex
+Matching banner: none
+Other banner: block
+After changing the link: flex
+After restoring the link: none
+Sibling origin: flex
+After removing the rule: flex

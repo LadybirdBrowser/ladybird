@@ -1656,6 +1656,7 @@ WebIDL::ExceptionOr<void> Internals::set_site_compatibility_data(Utf16String con
         return window().principal_realm().vm().throw_completion<JS::InternalError>(Utf16String::formatted("Could not set site compatibility data: {}", data.error()));
 
     Web::set_site_compatibility_data(data.release_value());
+    page().invalidate_user_style();
     return {};
 }
 
