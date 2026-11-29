@@ -22,7 +22,7 @@ Vector<Camera::DeviceInfo> with_preferred_default(Vector<Camera::DeviceInfo> dev
 
 namespace {
 
-// FIXME: Implement camera backends for macOS (AVFoundation) and Windows (Media Foundation).
+// FIXME: Implement a camera backend for Windows (Media Foundation).
 class NoCameras final : public CameraBackend {
 public:
     virtual void watch_devices(Function<void(Vector<Camera::DeviceInfo>)> on_device_list) override

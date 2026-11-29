@@ -82,6 +82,8 @@ u32 spa_format_from(PixelFormat format)
         return SPA_VIDEO_FORMAT_NV12;
     case PixelFormat::YUY2:
         return SPA_VIDEO_FORMAT_YUY2;
+    case PixelFormat::BGRA:
+        return SPA_VIDEO_FORMAT_BGRA;
     }
     VERIFY_NOT_REACHED();
 }

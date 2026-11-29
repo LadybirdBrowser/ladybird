@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibWeb/Bindings/MediaStreamTrack.h>
+#include <LibWeb/Bindings/RTCRtpReceiver.h>
 #include <LibWeb/Bindings/RTCRtpSender.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
@@ -33,6 +34,11 @@ public:
 
     GC::Ref<MediaCapture::MediaStreamTrack> track() const;
 
+    Vector<Bindings::RTCRtpContributingSource> get_contributing_sources();
+    Vector<Bindings::RTCRtpSynchronizationSource> get_synchronization_sources();
+    void received_frame(u32 ssrc, u32 rtp_timestamp, Vector<u32> csrcs, Optional<u8> audio_level = {}, Vector<u8> csrc_levels = {});
+    void delivered_frame(u32 ssrc, u32 rtp_timestamp, double timestamp);
+
     RTCRtpReceiverTransform transform() const;
     WebIDL::ExceptionOr<void> set_transform(RTCRtpReceiverTransform);
 
@@ -48,6 +54,19 @@ public:
 private:
     explicit RTCRtpReceiver(GC::Ref<MediaCapture::MediaStreamTrack>);
     virtual void visit_edges(JS::Cell::Visitor&) override;
+
+    struct FrameSources {
+        u32 ssrc;
+        u32 rtp_timestamp;
+        Vector<u32> csrcs;
+        Optional<u8> audio_level;
+        Vector<u8> csrc_levels;
+    };
+    Vector<FrameSources> m_pending_frames;
+    Vector<Bindings::RTCRtpContributingSource> m_contributing_sources;
+    Vector<Bindings::RTCRtpSynchronizationSource> m_synchronization_sources;
+    Optional<u64> m_last_query_task;
+    void expire_sources();
 
     // [[ReceiverTrack]]
     GC::Ref<MediaCapture::MediaStreamTrack> m_track;

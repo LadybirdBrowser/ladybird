@@ -23,7 +23,9 @@ enum class StorageEndpointType : u8 {
     ServiceWorkerRegistrations = 3,
     SessionStorage = 4,
 
-    Count = 5 // This should always be the last value in the enum.
+    MediaDeviceIdSalt = 5,
+
+    Count = 6 // This should always be the last value in the enum.
 };
 
 // https://storage.spec.whatwg.org/#storage-endpoint

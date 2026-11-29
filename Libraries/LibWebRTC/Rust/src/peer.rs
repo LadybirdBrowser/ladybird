@@ -164,6 +164,16 @@ pub fn build_api(local_network: LocalNetwork) -> Result<API> {
             None,
         )?;
     }
+    for uri in [
+        "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+        "urn:ietf:params:rtp-hdrext:csrc-audio-level",
+    ] {
+        media_engine.register_header_extension(
+            RTCRtpHeaderExtensionCapability { uri: uri.to_owned() },
+            RTPCodecType::Audio,
+            Some(webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection::Recvonly),
+        )?;
+    }
     let registry = webrtc::api::interceptor_registry::register_default_interceptors(
         webrtc::interceptor::registry::Registry::new(),
         &mut media_engine,

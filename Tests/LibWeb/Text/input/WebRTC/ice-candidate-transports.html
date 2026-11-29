@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const caller = new RTCPeerConnection();
+        const callee = new RTCPeerConnection();
+        try {
+            caller.createDataChannel("test");
+            const offer = await caller.createOffer();
+            await callee.setRemoteDescription(offer);
+            for (const [transport, port] of [["udp", "9"], ["ssltcp", "443"], ["SSLtCp", "443"], ["ssltcp", "bad"], ["unknown", "443"]]) {
+                const candidate = `candidate:1 1 ${transport} 12345 192.0.2.1 ${port} typ host`;
+                try {
+                    await callee.addIceCandidate({ candidate, sdpMLineIndex: 0 });
+                    println(`${transport} ${port}: accepted`);
+                } catch (e) {
+                    println(`${transport} ${port}: ${e.name}`);
+                }
+            }
+        } finally {
+            caller.close();
+            callee.close();
+            done();
+        }
+    });
+</script>
