@@ -49,6 +49,12 @@ static Vector<RTCRtpCodec> video_codecs(Media::CodecID codec_id)
     return codecs;
 }
 
+// RFC 4588 retransmission format, shared by all video codecs.
+static RTCRtpCodec video_retransmission()
+{
+    return codec("video/rtx"_utf16, 90'000);
+}
+
 static Vector<RTCRtpHeaderExtensionCapability> header_extensions()
 {
     return {
@@ -71,6 +77,8 @@ Optional<RTCRtpCapabilities> capabilities_for_sending(Utf16View kind)
     } else if (kind == "video"sv) {
         for (auto codec_id : MediaCapture::VideoTrackEncoder::supported_codecs())
             codecs.extend(video_codecs(codec_id));
+        if (!codecs.is_empty())
+            codecs.append(video_retransmission());
     } else {
         return {};
     }
@@ -91,6 +99,7 @@ Optional<RTCRtpCapabilities> capabilities_for_receiving(Utf16View kind)
     } else if (kind == "video"sv) {
         for (auto codec_id : { Media::CodecID::VP8, Media::CodecID::VP9, Media::CodecID::H264 })
             codecs.extend(video_codecs(codec_id));
+        codecs.append(video_retransmission());
     } else {
         return {};
     }
