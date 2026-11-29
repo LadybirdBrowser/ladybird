@@ -30,19 +30,30 @@ The shared generator entry point is
 member code should use that helper instead of spelling ad-hoc realm policy in
 individual emitters.
 
-Current `[NeedsCallerRealm]` opt-out categories:
+Current `[NeedsCallerRealm]` opt-outs, each with the reason that the member
+uses the caller/current realm:
 
 - WebAssembly JS API objects and namespace functions: JS-API algorithms create
-  ArrayBuffers, typed arrays, and promises in the caller realm.
-- Promise/fetch/credential/permission/gamepad/media APIs:
-  promise capability and result object allocation is caller-observable.
-- Structured serialization APIs (`postMessage`, `History`, `Navigation`
-  state): cloning/deserialization is defined against the caller/current realm.
-- APIs that consume caller JS callbacks/constructors or objects as policy
-  inputs (`CustomElementRegistry`, Trusted Types, keyframes, CSS property
-  registration).
-- Explicit WPT/spec carve-outs kept as caller-realm behavior, including
-  `SourceBuffer.buffered` and `AbortSignal.abort()`/`timeout()`.
+  ArrayBuffers, typed arrays, and promises in the current realm.
+- `postMessage()` on `Window`, `Worker`, `DedicatedWorkerGlobalScope`, and
+  `MessagePort`: the realm is used only for the exceptions that serialization
+  throws, which WebIDL creates in the current realm.
+- `Location` members: the receiver can be a cross-origin `Location`, which has
+  no receiver realm that the caller may use.
+- `getState()` on `NavigationHistoryEntry` and `NavigationDestination`:
+  StructuredDeserialize without a target realm deserializes into the current
+  realm.
+- Return values that WebIDL converts in the current realm: the key values of
+  `IDBCursor`, `IDBRecord`, and `IDBKeyRange`, the `keyPath` of `IDBIndex` and
+  `IDBObjectStore`, and the `NavigationResult` of the `Navigation` methods.
+- `ReadableStreamBYOBRequest.respondWithNewView()`: transferring the view's
+  buffer creates the new ArrayBuffer in the current realm.
+- `CustomElementRegistry.define()`: it consumes the caller's constructor and
+  callbacks.
+- `SourceBuffer.buffered`: an explicit WPT carve-out.
+
+Static operations always use the caller/current realm, so the attribute does
+not change the realm of the static operations that still have it.
 
 For `WindowProxy` receivers, `this_object_realm` is the proxy's own realm:
 main-world proxies follow their `[[Window]]` realm, while non-main-world
