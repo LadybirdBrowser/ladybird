@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use crate::bitmap::{self, CellBits};
 use crate::block::{BLOCK_SIZE, BlockDescriptor, CELL_BITMAP_WORDS, MIN_CELL_SIZE, descriptor_table};
 use crate::block_pool::{self, BlockPool};
-use crate::identity_hash::{forget_identity_hash, has_moved_since_hashed};
+use crate::identity_hash::{forget_identity_hash, has_cells_moved_since_hashed, has_moved_since_hashed};
 use crate::rust_panic::abort_on_panic;
 
 /// The free cells that code allocates from without calling into the allocator, which C++ `CellAllocator` keeps and
@@ -74,6 +74,8 @@ pub struct SweepStats {
 
 pub struct Allocator {
     config: AllocatorConfig,
+    /// Whether the cells have a destructor that freeing them must run.
+    destroys_cells: bool,
     cell_count: usize,
     first_cell_index: usize,
     cell_index_magic: u32,
@@ -94,6 +96,26 @@ struct Lists {
     kept_by_pins: HashMap<usize, CellBits>,
 }
 
+/// Where C++ `CellTypeInfo` keeps its destroy function, which CellAllocator.cpp asserts.
+const TYPE_INFO_DESTROY_OFFSET: usize = 32;
+
+/// Whether the cells of the type that `type_info` describes have a destructor. Without type info, as in the tests, they
+/// are taken to have one.
+fn type_info_destroys_cells(type_info: *const c_void) -> bool {
+    if type_info.is_null() {
+        return true;
+    }
+    // SAFETY: A type info outlives the allocators of its type, and has a function pointer or null at this offset.
+    unsafe {
+        !type_info
+            .cast::<u8>()
+            .add(TYPE_INFO_DESTROY_OFFSET)
+            .cast::<*const c_void>()
+            .read()
+            .is_null()
+    }
+}
+
 enum Next {
     Sweep(usize),
     Take(usize),
@@ -108,6 +130,7 @@ impl Allocator {
         let cell_count = (BLOCK_SIZE - config.cells_offset as usize) / cell_size;
         let cell_index_magic = (1u64 << 32).div_ceil(cell_size as u64);
         Allocator {
+            destroys_cells: type_info_destroys_cells(config.type_info),
             first_cell_index: config.cells_offset as usize / cell_size,
             cell_count,
             cell_index_magic: cell_index_magic as u32,
@@ -402,6 +425,20 @@ impl Allocator {
         }
         let kept = self.lists.borrow().kept_by_pins.get(&block).copied();
         let mut kept_cell_died = false;
+        if self.frees_without_touching_cells() {
+            // OPTIMIZATION: Cells without a destructor need nothing done but their allocated bits cleared, so the sweep
+            //               never reads the cells that died, whose cache misses were most of its time.
+            let allocated = self.allocated(block);
+            for word in 0..CELL_BITMAP_WORDS {
+                let dead = allocated[word] & !self.mark_word(block, word).load(Ordering::Relaxed);
+                if dead == 0 {
+                    continue;
+                }
+                kept_cell_died |= kept.is_some_and(|kept| kept[word] & dead != 0);
+                allocated[word] &= !dead;
+                stats.collected_cells += dead.count_ones() as usize;
+            }
+        }
         for word in 0..CELL_BITMAP_WORDS {
             loop {
                 // NB: Read again after each destructor, which may have allocated or freed cells elsewhere.
@@ -442,6 +479,15 @@ impl Allocator {
         if live < self.cell_count && self.lists.borrow().local_block != block {
             self.make_usable(block);
         }
+    }
+
+    /// Whether sweeping can free dead cells by clearing their allocated bits alone: they have no destructor to run, no
+    /// cell of the heap has a side table entry to drop, and no sanitizer wants freed cells poisoned.
+    fn frees_without_touching_cells(&self) -> bool {
+        // SAFETY: An allocator whose cells have no destructor belongs to a live LibGC heap, used on this thread.
+        !cfg!(feature = "address-sanitizer")
+            && !self.destroys_cells
+            && !unsafe { has_cells_moved_since_hashed(self.config.heap) }
     }
 
     fn clear_marks(&self, block: usize) {

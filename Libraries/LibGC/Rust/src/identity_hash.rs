@@ -186,6 +186,19 @@ pub unsafe extern "C" fn rust_gc_cell_identity_hash(heap_region_base: usize, cel
     unsafe { identity_hash(heap_region_base, cell) }.0
 }
 
+/// Whether any cell of `heap` moved since it was hashed, so that its side table has entries.
+///
+/// # Safety
+///
+/// `heap` must be a live LibGC heap, used on this thread.
+pub unsafe fn has_cells_moved_since_hashed(heap: *mut c_void) -> bool {
+    // SAFETY: The caller passes a live heap, whose table only its thread uses.
+    unsafe {
+        let table = *gc_heap_identity_hashes(heap).cast::<*mut IdentityHashes>();
+        !table.is_null() && !(*table).hashes.is_empty()
+    }
+}
+
 /// Whether the cell at `cell` moved since it was hashed, so that the side table of its heap has an entry for it.
 ///
 /// # Safety
