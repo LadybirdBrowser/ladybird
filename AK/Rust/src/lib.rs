@@ -381,6 +381,18 @@ impl Utf16String {
 
     pub fn to_ascii_lowercase(&self) -> Self {
         match self.as_units() {
+            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units)
+                if !units.iter().any(u8::is_ascii_uppercase) =>
+            {
+                self.clone()
+            }
+            Utf16StringUnits::Ascii(units) if units.len() < size_of::<usize>() => {
+                let mut bytes = [0; size_of::<usize>()];
+                let bytes = &mut bytes[..units.len()];
+                bytes.copy_from_slice(units);
+                bytes.make_ascii_lowercase();
+                Self::from_short_ascii(bytes)
+            }
             Utf16StringUnits::Ascii(units) => Self::from_ascii(&units.to_ascii_lowercase()),
             Utf16StringUnits::Latin1(units) => Self::from_latin1(&units.to_ascii_lowercase()),
             Utf16StringUnits::Utf16(units) => Self::from_utf16(
