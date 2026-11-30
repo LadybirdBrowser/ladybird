@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async done => {
+        const svg = '\uFEFF<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>';
+
+        for (const [encoding, littleEndian] of [
+            ["UTF-16LE", true],
+            ["UTF-16BE", false],
+        ]) {
+            const bytes = new DataView(new ArrayBuffer(svg.length * 2));
+            for (let i = 0; i < svg.length; ++i) bytes.setUint16(i * 2, svg.charCodeAt(i), littleEndian);
+
+            const image = new Image();
+            image.src = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
+            await image.decode();
+            println(`${encoding}: ${image.naturalWidth} × ${image.naturalHeight}`);
+            URL.revokeObjectURL(image.src);
+        }
+    });
+</script>

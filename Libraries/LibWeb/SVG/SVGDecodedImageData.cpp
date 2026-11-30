@@ -14,9 +14,11 @@
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibMediaClient/RemotePlaybackManager.h>
+#include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -127,11 +129,17 @@ ScopedSVGImageDocument::~ScopedSVGImageDocument()
 
 NonnullRefPtr<SVGDecodedImageData::DecodePromise> SVGDecodedImageData::decode(GC::Ref<Page> host_page, URL::URL const& url, ReadonlyBytes data)
 {
+    auto encoding = determine_xml_encoding(data, {});
+    auto source = TextCodec::decode_to_utf8(data, *TextCodec::decoder_for(encoding), TextCodec::ErrorMode::Fatal);
+    if (source.is_error())
+        return DecodePromise::rejected(source.release_error());
+
     auto page_client = shared_svg_page_client_for_page(host_page);
     auto& page = page_client->page();
 
     auto document = DOM::XMLDocument::create(page, page_client->window(), url);
     document->set_content_type("image/svg+xml"_utf16_fly_string);
+    document->set_encoding(Utf16String::from_utf8(encoding));
     document->set_origin(URL::Origin::create_opaque());
 
     ScopedSVGImageDocument scoped_document { *document, ScopedSVGImageDocument::FrameRequests::Suppress };
@@ -142,7 +150,7 @@ NonnullRefPtr<SVGDecodedImageData::DecodePromise> SVGDecodedImageData::decode(GC
             document->set_suppresses_attribute_style_invalidation(false);
         };
 
-        XML::Parser parser(data, { .resolve_named_html_entity = resolve_named_html_entity });
+        XML::Parser parser(source.value(), { .resolve_named_html_entity = resolve_named_html_entity });
         XMLDocumentBuilder builder { document, XMLScriptingSupport::Disabled };
         auto result = parser.parse_with_listener(builder);
         if (result.is_error()) {

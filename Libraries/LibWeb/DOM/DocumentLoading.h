@@ -17,6 +17,7 @@ namespace Web {
 
 enum class XMLScriptingSupport;
 
+StringView determine_xml_encoding(ReadonlyBytes, Optional<StringView> content_encoding);
 bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optional<StringView> content_encoding, XMLScriptingSupport);
 GC::Ptr<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> navigation_params, ReadonlyBytes sniff_bytes, Optional<URL::Origin> pdf_viewer_origin = {});
 bool can_load_document_with_type(MimeSniff::MimeType const&);
