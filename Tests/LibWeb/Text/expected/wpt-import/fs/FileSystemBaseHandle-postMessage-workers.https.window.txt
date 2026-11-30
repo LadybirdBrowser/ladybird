@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+2 Pass
+1 Fail
+Pass	Send and receive messages using a dedicated worker.
+Fail	Send and receive messages using a service worker.
+Pass	Send and receive messages using a shared worker.

@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Resolve returns empty array for same directory
+Pass	Resolve returns correct path
+Pass	Resolve returns correct path with non-ascii characters
+Pass	Resolve returns null when entry is not a child
+Pass	Resolve returns null when sibling directory name is a prefix

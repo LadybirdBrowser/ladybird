@@ -1,0 +1,37 @@
+Harness status: OK
+
+Found 31 tests
+
+30 Pass
+1 Fail
+Pass	write() with an empty blob to an empty file
+Pass	write() a blob to an empty file
+Pass	write() with WriteParams without position to an empty file
+Pass	write() a string to an empty file with zero offset
+Pass	write() a blob to an empty file with zero offset
+Pass	write() called consecutively appends
+Pass	write() WriteParams without position and string appends
+Pass	write() WriteParams without position and blob appends
+Pass	write() called with a string and a valid offset
+Pass	write() called with a string and a valid offset after seek
+Pass	write() called with a blob and a valid offset
+Pass	write() called with an offset beyond the end of the file
+Pass	write() with an empty string to an empty file
+Pass	write() with a valid utf-8 string
+Pass	write() with a string with unix line ending preserved
+Pass	write() with a string with windows line ending preserved
+Pass	write() with an empty array buffer to an empty file
+Pass	write() with a valid typed array buffer
+Pass	atomic writes: writable file streams make atomic changes on close
+Pass	atomic writes: write() after close() fails
+Pass	atomic writes: truncate() after close() fails
+Pass	atomic writes: close() after close() fails
+Pass	atomic writes: only one close() operation may succeed
+Pass	getWriter() can be used
+Pass	WriteParams: truncate missing size param
+Pass	WriteParams: write missing data param
+Pass	WriteParams: write null data param
+Pass	WriteParams: seek missing position param
+Fail	write() with an invalid blob to an empty file should reject
+Pass	an errored writable stream releases its lock
+Pass	an errored writable stream should reject the next write call

@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	remove() to remove a file
+Pass	remove() on an already removed file should fail
+Pass	remove() to remove an empty directory
+Pass	remove() on an already removed directory should fail
+Pass	remove() on a non-empty directory should fail
+Pass	remove() on a directory recursively should delete all sub-items
+Pass	remove() on a file should ignore the recursive option
+Pass	remove() while the file has an open writable fails
+Pass	can remove the root of a sandbox file system

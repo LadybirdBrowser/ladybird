@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test flush on an empty file.
+Pass	SyncAccessHandle.read returns bytes written by SyncAccessHandle.write after SyncAccessHandle.flush

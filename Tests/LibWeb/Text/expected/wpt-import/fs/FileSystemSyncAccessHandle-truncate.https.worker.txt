@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	test SyncAccessHandle.truncate with different sizes
+Pass	test SyncAccessHandle.truncate after SyncAccessHandle.write
+Pass	Test truncate effect on cursor

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Send and receive messages using a same origin iframe.
+Pass	Send and receive messages using a sandboxed same origin iframe.
+Pass	Send and receive messages using a blob iframe.
+Pass	Send and receive messages using an iframe srcdoc.

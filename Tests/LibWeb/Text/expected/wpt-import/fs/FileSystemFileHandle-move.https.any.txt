@@ -1,0 +1,29 @@
+Harness status: OK
+
+Found 24 tests
+
+24 Pass
+Pass	move(name) to rename a file
+Pass	get a handle to a moved file
+Pass	move(name) to rename a file the same name
+Pass	move("") to rename a file fails
+Pass	move(name) can be called multiple times
+Pass	move(name) with a name with path separators should fail
+Pass	move(name) while the file has an open writable fails
+Pass	move(name) while the destination file has an open writable fails
+Pass	move(name) can overwrite an existing file
+Pass	move(dir, name) to rename a file
+Pass	move(dir, name) to rename a file the same name
+Pass	move(dir) to move a file to a new directory
+Pass	move(dir, "") to move a file to a new directory fails
+Pass	move(dir, name) to move a file to a new directory
+Pass	move(dir) can be called multiple times
+Pass	move(dir, name) can be called multiple times
+Pass	move(dir, name) with a name with invalid characters should fail
+Pass	move(dir) while the file has an open writable fails
+Pass	move(dir, name) while the file has an open writable fails
+Pass	move(dir) while the destination file has an open writable fails
+Pass	move(dir) can overwrite an existing file
+Pass	move(dir, name) while the destination file has an open writable fails
+Pass	move(dir, name) can overwrite an existing file
+Pass	FileSystemFileHandles are references, not paths
