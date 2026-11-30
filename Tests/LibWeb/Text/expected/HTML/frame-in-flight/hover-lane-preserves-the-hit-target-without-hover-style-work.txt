@@ -3,3 +3,5 @@ left read in the task: 150
 cursor inside the iframe: Arrow
 mousemove targets: second
 #second matches :hover: false
+cursor over the text: Hand
+mousemove targets over the text: contents
