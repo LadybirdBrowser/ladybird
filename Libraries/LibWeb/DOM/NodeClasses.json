@@ -43,7 +43,7 @@
                     "HTML::HTMLHtmlElement": {},
                     "HTML::HTMLImageElement": {},
                     "HTML::HTMLInputElement": {},
-                    "HTML::HTMLLIElement": {},
+                    "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": {},
                     "HTML::HTMLLegendElement": {},
                     "HTML::HTMLLinkElement": {},

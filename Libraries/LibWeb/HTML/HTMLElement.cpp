@@ -1643,6 +1643,19 @@ Optional<ARIA::Role> HTMLElement::default_role() const
     if (auto role = default_role_of_class(node_class_id()); role.has_value())
         return role;
 
+    // https://www.w3.org/TR/html-aria/#el-li
+    if (is_html_li_element()) {
+        for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
+            if (ancestor->role_or_default() == ARIA::Role::list)
+                return ARIA::Role::listitem;
+        }
+        // https://w3c.github.io/core-aam/#roleMappingComputedRole
+        // When an element has a role but is not contained in the required context (for example, an orphaned listitem
+        // without the required accessible parent of role list), User Agents MUST ignore the role token, and return the
+        // computedrole as if the ignored role token had not been included.
+        return ARIA::Role::none;
+    }
+
     // https://html.spec.whatwg.org/multipage/dom.html#wai-aria
     // In addition to the rules there, for a custom element element, the default ARIA role semantics are determined as
     // follows:
