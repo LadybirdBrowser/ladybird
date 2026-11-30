@@ -225,6 +225,8 @@ private:
     double m_maximum_display_refresh_rate { 60.0 };
     HashTable<u64> m_gpu_work_in_flight;
     u64 m_next_gpu_work_token { 1 };
+    Optional<u64> m_frame_being_submitted;
+    Optional<u64> m_frame_submitted_with_no_gpu_work_in_flight;
     RefPtr<Core::Timer> m_gpu_completion_timer;
     // The contexts that draw a video sink with a new frame, while the video sinks are updated for a display tick.
     Vector<u64>* m_contexts_with_new_video_frames { nullptr };
