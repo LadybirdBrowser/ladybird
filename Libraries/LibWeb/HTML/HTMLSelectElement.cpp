@@ -350,6 +350,7 @@ void HTMLSelectElement::select_step(DOM::RustFFI::SelectStep step)
         for (auto& option : list_of_options()) {
             if (option->shadow_root())
                 option->set_shadow_root(nullptr);
+            option_core(*option).label_sizer_text = nullptr;
         }
         m_list_box_options.clear();
         m_list_box_anchor_index = {};
