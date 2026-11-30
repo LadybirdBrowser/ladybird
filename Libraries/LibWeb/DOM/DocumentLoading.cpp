@@ -96,7 +96,7 @@ static void convert_to_xml_error_document(DOM::Document& document, Utf16String e
 }
 
 // https://www.rfc-editor.org/rfc/rfc7303#section-3.2
-static StringView determine_xml_encoding(ReadonlyBytes data, Optional<StringView> content_encoding)
+StringView determine_xml_encoding(ReadonlyBytes data, Optional<StringView> content_encoding)
 {
     // NB: A BOM takes precedence over the transport charset, followed by the XML declaration. Return canonical
     //     encoding labels so that these views do not refer to the temporary sniffing results.
