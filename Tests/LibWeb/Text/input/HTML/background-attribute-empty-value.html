@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const table = document.createElement("table");
+        table.innerHTML = "<thead><tr><th>x</th></tr></thead><tbody><tr><td>x</td></tr></tbody>";
+        host.append(table);
+        const elements = [table, table.tHead, table.rows[0], table.rows[0].cells[0], table.tBodies[0], table.rows[1].cells[0]];
+        for (const value of ["", "image.png"]) {
+            for (const element of elements) {
+                element.setAttribute("background", value);
+                const backgroundImage = getComputedStyle(element).backgroundImage;
+                println(`${element.localName} ${JSON.stringify(value)}: ${backgroundImage === "none" ? "none" : "an image"}`);
+            }
+        }
+        for (const value of ["", "image.png"]) {
+            document.body.setAttribute("background", value);
+            const backgroundImage = getComputedStyle(document.body).backgroundImage;
+            println(`body ${JSON.stringify(value)}: ${backgroundImage === "none" ? "none" : "an image"}`);
+        }
+        document.body.removeAttribute("background");
+    });
+</script>
