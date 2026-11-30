@@ -59,23 +59,21 @@ TEST_CASE(locale_mappings_fr)
 
 TEST_CASE(locale_mappings_root)
 {
+    // The root locale has no display names, and we do not substitute the code for a missing one.
     auto language = Unicode::language_display_name("und"sv, "en"sv, Unicode::LanguageDisplay::Standard);
-    EXPECT(language.has_value());
-    EXPECT_EQ(*language, u"en"sv);
+    EXPECT(!language.has_value());
 
     language = Unicode::language_display_name("und"sv, "i-definitely-don't-exist"sv, Unicode::LanguageDisplay::Standard);
     EXPECT(!language.has_value());
 
     auto territory = Unicode::region_display_name("und"sv, "US"sv);
-    EXPECT(territory.has_value());
-    EXPECT_EQ(*territory, u"US"sv);
+    EXPECT(!territory.has_value());
 
     territory = Unicode::region_display_name("und"sv, "i-definitely-don't-exist"sv);
     EXPECT(!territory.has_value());
 
     auto script = Unicode::script_display_name("und"sv, "Latn"sv);
-    EXPECT(script.has_value());
-    EXPECT_EQ(*script, u"Latn"sv);
+    EXPECT(!script.has_value());
 
     script = Unicode::script_display_name("und"sv, "i-definitely-don't-exist"sv);
     EXPECT(!script.has_value());

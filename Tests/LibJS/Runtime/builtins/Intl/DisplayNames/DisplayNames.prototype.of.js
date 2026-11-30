@@ -291,4 +291,22 @@ describe("correct behavior", () => {
             expect(zhHant.of(d.dateTimeField)).toBe(d.zhHant);
         });
     });
+
+    test("codes without a display name", () => {
+        const none = type => new Intl.DisplayNames("en", { type, fallback: "none" });
+        const code = type => new Intl.DisplayNames("en", { type, fallback: "code" });
+
+        expect(none("region").of("QZ")).toBeUndefined();
+        expect(code("region").of("QZ")).toBe("QZ");
+        expect(none("region").of("ZZ")).toBe("Unknown Region");
+
+        expect(none("script").of("Qaaa")).toBeUndefined();
+        expect(code("script").of("Qaaa")).toBe("Qaaa");
+
+        expect(none("language").of("xyz")).toBeUndefined();
+        expect(code("language").of("xyz")).toBe("xyz");
+
+        expect(none("calendar").of("abcde")).toBeUndefined();
+        expect(code("calendar").of("abcde")).toBe("abcde");
+    });
 });
