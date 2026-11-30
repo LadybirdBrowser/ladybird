@@ -777,8 +777,11 @@ public:
     // user is told before the answer of nothing.
     Function<void(PasskeyChoiceKind, String const& rp_id, Vector<Utf16String> const& options, PasskeyChoiceCallback)> on_request_passkey_choice;
     // Tells the user to connect and touch a security key, until the prompt is dismissed. The answer comes only when
-    // the user cancels.
-    Function<void(SecurityKeyPromptKind, String const& rp_id, Function<void()> on_cancel)> on_request_security_key_prompt;
+    // the user cancels. With a QR code, which has a byte for each module of its square, the user can scan the code
+    // with a phone instead.
+    Function<void(SecurityKeyPromptKind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel)> on_request_security_key_prompt;
+    // Tells the user in that prompt how far the ceremony is with a phone.
+    Function<void(PhonePromptState)> on_update_phone_prompt;
     // Takes away what the user is being shown or asked for a WebAuthn ceremony, when it went on or ended without the
     // user. A question that is open then has no answer. A message stays.
     Function<void()> on_dismiss_passkey_prompt;

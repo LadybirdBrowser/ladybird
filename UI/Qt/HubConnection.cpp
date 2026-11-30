@@ -269,17 +269,23 @@ void HubConnection::view_request_passkey_choice(u64 view_id, u64 answer_id, WebV
     });
 }
 
-void HubConnection::view_request_security_key_prompt(u64 view_id, u64 answer_id, WebView::SecurityKeyPromptKind kind, String rp_id)
+void HubConnection::view_request_security_key_prompt(u64 view_id, u64 answer_id, WebView::SecurityKeyPromptKind kind, String rp_id, ByteBuffer qr_code)
 {
     auto* view = RemoteView::find(view_id);
     if (!view || !view->on_request_security_key_prompt) {
         async_view_answer(view_id, answer_id, false);
         return;
     }
-    view->on_request_security_key_prompt(kind, rp_id, [view_id, answer_id] {
+    view->on_request_security_key_prompt(kind, rp_id, qr_code, [view_id, answer_id] {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_view_answer(view_id, answer_id, false);
     });
+}
+
+void HubConnection::view_update_phone_prompt(u64 view_id, WebView::PhonePromptState state)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_update_phone_prompt)
+        view->on_update_phone_prompt(state);
 }
 
 void HubConnection::view_dismiss_passkey_prompt(u64 view_id)

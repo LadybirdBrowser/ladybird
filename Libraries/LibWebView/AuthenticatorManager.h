@@ -19,6 +19,7 @@
 #include <LibWebCommon/WebAuthentication/AuthenticatorMessages.h>
 #include <LibWebView/Authenticator.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/HybridSession.h>
 #include <LibWebView/PasskeyPrompts.h>
 #include <LibWebView/PlatformAuthenticatorBackend.h>
 #include <LibWebView/SecurityKey.h>
@@ -71,8 +72,11 @@ public:
         // Asks the user to choose one of the options, and gives the index of it, or nothing when the user chooses
         // none. With no options for PasskeyChoiceKind::Account, the user is told that there is no passkey.
         Function<void(PasskeyChoiceKind, String const& rp_id, Vector<Utf16String> const& options, Function<void(Optional<u32>)> on_choice)> choose;
-        // Tells the user to connect and touch a security key, until dismissed. The user can cancel.
-        Function<void(SecurityKeyPromptKind, String const& rp_id, Function<void()> on_cancel)> show_security_key_prompt;
+        // Tells the user to connect and touch a security key, until dismissed. The user can cancel. With a QR code,
+        // which has a byte for each module of its square, the user can scan the code with a phone instead.
+        Function<void(SecurityKeyPromptKind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel)> show_security_key_prompt;
+        // Tells the user in that prompt how far the ceremony is with a phone.
+        Function<void(PhonePromptState)> show_phone_prompt_state;
         // Takes away what the user is being shown or asked for the ceremony. A message stays.
         Function<void()> dismiss_passkey_prompt;
         // Asks the user for the PIN that the reason names, of a security key or of the passkeys that the browser
@@ -161,10 +165,13 @@ private:
     // Asks the user how to go on when the platform has passkeys and did not give them.
     void ask_about_passkeys_not_read(Caller, Web::WebAuthentication::GetAssertionRequest, UserInterface, Function<void(Web::WebAuthentication::GetAssertionResult)> on_complete);
 
-    // A ceremony that waits for the user to touch a security key. A view has one at most.
+    // A ceremony that waits for the user to touch a security key, or to scan a QR code with a phone. A view has one
+    // at most.
     struct SecurityKeyCeremony {
         u64 id { 0 };
-        NonnullRefPtr<SecurityKeySession> session;
+        // NB: There is no session of a kind that the platform cannot reach.
+        RefPtr<SecurityKeySession> session;
+        RefPtr<HybridSession> hybrid_session;
         Function<void()> dismiss_prompt;
         Function<void()> on_cancel;
     };
@@ -173,9 +180,14 @@ private:
     struct SecurityKeyGetAssertionState;
     void run_security_key_make_credential(NonnullRefPtr<SecurityKeyMakeCredentialState>);
     void run_security_key_get_assertion(NonnullRefPtr<SecurityKeyGetAssertionState>);
+    // The authenticators that are not built in.
+    enum class ExternalAuthenticator : u8 {
+        SecurityKey,
+        Phone,
+    };
     template<typename State>
-    void handle_security_key_error(NonnullRefPtr<State>, SecurityKeyError, void (AuthenticatorManager::*run_again)(NonnullRefPtr<State>));
-    u64 start_security_key_ceremony(u64 view_id, NonnullRefPtr<SecurityKeySession>, Function<void()> dismiss_prompt, Function<void()> on_cancel);
+    void handle_security_key_error(NonnullRefPtr<State>, SecurityKeyError, ExternalAuthenticator, void (AuthenticatorManager::*run_again)(NonnullRefPtr<State>));
+    u64 start_security_key_ceremony(u64 view_id, RefPtr<SecurityKeySession>, RefPtr<HybridSession>, Function<void()> dismiss_prompt, Function<void()> on_cancel);
     void finish_security_key_ceremony(u64 view_id);
     void cancel_security_key_ceremony(u64 view_id, u64 ceremony_id);
     HashMap<u64, SecurityKeyCeremony> m_security_key_ceremonies;

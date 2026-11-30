@@ -39,7 +39,10 @@ public:
     // No options means that the browser has no passkey for the site, which the user is told.
     void show_choice(WebView::PasskeyChoiceKind, QString const& site, Vector<Utf16String> const& options, WebView::PasskeyChoiceCallback);
     // NB: The answer comes only when the user cancels.
-    void show_security_key_prompt(WebView::SecurityKeyPromptKind, QString const& site, Function<void()> on_cancel);
+    // With a QR code, which has a byte for each module of its square, the user can scan the code with a phone instead.
+    void show_security_key_prompt(WebView::SecurityKeyPromptKind, QString const& site, ReadonlyBytes qr_code, Function<void()> on_cancel);
+    // How far the ceremony is with a phone, for the prompt that has a QR code.
+    void show_phone_state(WebView::PhonePromptState);
     void show_pin_prompt(WebView::PinPromptReason, QString const& site, Function<void(Optional<String>)> on_pin);
     void show_message(WebView::PasskeyMessage, QString const& site);
 
@@ -75,6 +78,8 @@ private:
         No,
         Yes,
     };
+    // Gives the popover the size of the step that it shows.
+    void fit_to_content();
     void present(QWidget* widget_to_focus, TakeFocus = TakeFocus::Yes);
     // A popup takes the keyboard and the pointer as it shows. The prompt that leaves the keyboard to the page is a
     // window that does not, and that looks for the press outside it and the Escape that leave it.
@@ -98,6 +103,9 @@ private:
     ChromeIcon m_icon { ChromeIcon::Passkey };
     QWidget* m_content { nullptr };
     QLabel* m_icon_tile { nullptr };
+    // What the prompt for a security key has for a phone, if it has a QR code.
+    QWidget* m_qr_code { nullptr };
+    QLabel* m_phone_status { nullptr };
     QLineEdit* m_pin_field { nullptr };
     // The field that the user types a new PIN in a second time, if the step has one.
     QLineEdit* m_pin_confirmation_field { nullptr };

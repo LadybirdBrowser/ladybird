@@ -161,6 +161,7 @@ ViewImplementation::~ViewImplementation()
     // Closing the page ends its WebAuthn ceremonies, which must not reach for a prompt of the frontend either.
     on_request_passkey_choice = nullptr;
     on_request_security_key_prompt = nullptr;
+    on_update_phone_prompt = nullptr;
     on_dismiss_passkey_prompt = nullptr;
     on_request_pin = nullptr;
     on_show_passkey_message = nullptr;

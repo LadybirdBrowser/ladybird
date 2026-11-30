@@ -604,8 +604,13 @@ void Tab::initialize(Optional<u64> hub_view_id)
         passkey_popover().show_choice(kind, qstring_from_ak_string(rp_id), options, AK::move(on_choice));
     };
 
-    view().on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, Function<void()> on_cancel) {
-        passkey_popover().show_security_key_prompt(kind, qstring_from_ak_string(rp_id), AK::move(on_cancel));
+    view().on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel) {
+        passkey_popover().show_security_key_prompt(kind, qstring_from_ak_string(rp_id), qr_code, AK::move(on_cancel));
+    };
+
+    view().on_update_phone_prompt = [this](WebView::PhonePromptState state) {
+        if (m_passkey_popover)
+            m_passkey_popover->show_phone_state(state);
     };
 
     view().on_request_pin = [this](WebView::PinPromptReason reason, String const& rp_id, Function<void(Optional<String>)> on_pin) {
