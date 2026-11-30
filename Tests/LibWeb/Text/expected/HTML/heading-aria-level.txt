@@ -1,8 +1,8 @@
-h1.ariaLevel: 1
+h1.ariaLevel: null
 h3[aria-level=5].ariaLevel: 5
-h6.ariaLevel: 6
+h6.ariaLevel: null
 div[aria-level=2].ariaLevel: 2
-created h2.ariaLevel: 2
+created h2.ariaLevel: null
 n1 heading_level=1
 n3 heading_level=5
 n5 heading_level=6

@@ -40,6 +40,7 @@
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLabelElement.h>
@@ -1466,6 +1467,11 @@ Optional<Utf16String> HTMLElement::internal_content_attribute(Utf16FlyString con
 // https://html.spec.whatwg.org/multipage/dom.html#wai-aria
 Optional<Utf16String> HTMLElement::default_aria_state_or_property_value(Utf16FlyString const& state_or_property) const
 {
+    // https://w3c.github.io/html-aam/#el-h1-h6
+    // NB: The default aria-level of a heading element is the number in its tag name.
+    if (state_or_property == ARIA::AttributeNames::aria_level && is<HTMLHeadingElement>(*this))
+        return Utf16String::formatted("{}", local_name().code_unit_at(1) - '0');
+
     // Similarly, for a custom element element, the default ARIA state and property semantics, for a state or property
     // named stateOrProperty, are determined as follows:
     if (!is_custom())

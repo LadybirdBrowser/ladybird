@@ -145,7 +145,7 @@ constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
         return directionality.raw_identity(); },
     .heading_level = [](Node const* element) -> u32 {
         auto const* heading = as_if<HTML::HTMLHeadingElement>(element_from_ffi(element));
-        return heading ? heading->heading_level() : 0;
+        return heading ? heading->computed_heading_level() : 0;
     },
     .has_custom_state = [](Node const* element, size_t state) {
         auto states = element_from_ffi(element).custom_state_set();

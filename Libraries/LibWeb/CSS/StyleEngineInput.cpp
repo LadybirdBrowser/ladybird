@@ -1197,7 +1197,7 @@ static void publish_element_selector_features(StyleEngine& style_engine, DOM::El
 
     u8 heading_level = 0;
     if (has_flag(kind.open_facts, ElementOpenFacts::Heading))
-        heading_level = static_cast<u8>(min(as<HTML::HTMLHeadingElement>(element).heading_level(), 255u));
+        heading_level = static_cast<u8>(min(as<HTML::HTMLElement>(element).computed_heading_level(), 255u));
 
     publication.append_row(element, {
                                         .element = &element,
@@ -1932,8 +1932,6 @@ static void record_element_heading_level(DOM::Element& element)
         return;
 
     auto const* heading = as_if<HTML::HTMLHeadingElement>(element);
-    // Attribute invalidation runs before the document tree version is bumped, so the DOM-facing
-    // heading_level() cache can still hold the value from before a headingoffset mutation.
     auto level = heading ? heading->computed_heading_level() : 0;
     StyleEngineFFI::style_engine_set_element_heading_level(style_engine->host(), element.style_node_id(), static_cast<u8>(min(level, 255u)));
 }
