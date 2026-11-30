@@ -5,20 +5,29 @@
  */
 
 use super::*;
-use crate::display_list::commands::{CanvasId, CompositorContextId, ContextRef, FillRoundedRectRing};
+use crate::display_list::commands::{
+    CanvasId, ClipNodeIndex, CompositorContextId, ContextRef, EffectNodeIndex, FillRoundedRectRing, SpatialNodeIndex,
+    VISUAL_VIEWPORT_NODE_INDEX,
+};
 use crate::display_list::layers::{
-    BarrierCut, BarrierIdentity, CutsOfCell, LayerIdentity, LayerIndex, NodeNamesFromIndices,
+    AnimatedContentReach, BarrierCut, BarrierIdentity, CutsOfCell, LayerIdentity, LayerIndex,
+    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, NodeNamesFromIndices, WhyCompositorCannotCompositeEffect,
     WindowServerPresentationOfMedia, media_name,
 };
+use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex};
+use crate::display_list::reach::Reach;
+use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, effects,
     element_with_filter, fill, frosted_glass, nested_context, opacity_animation_of, scroll_bar, scroll_node,
     scroll_record, spinner_in, spinning, transform, transform_animation_of, tree_with_document_scroll,
     tree_with_document_scroller, tree_with_root_isolation_effect,
 };
-use crate::display_list::tiles::TILE_HEIGHT_IN_DEVICE_PIXELS;
+use crate::display_list::tiles::{CellRange, TILE_HEIGHT_IN_DEVICE_PIXELS};
 use crate::node_slot_id::NodeSlotId;
-use crate::visual_context::{CompositorScrollNodeRecord, CompositorScrollTable, SpatialData, TransformData};
+use crate::visual_context::{
+    CompositorScrollNodeRecord, CompositorScrollTable, SpatialData, SpatialNodeTransforms, TransformData,
+};
 use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect};
 
 fn kinds_of_layers_from_base_up_that_may_hold_content(stack: &LayerStack) -> Vec<String> {
