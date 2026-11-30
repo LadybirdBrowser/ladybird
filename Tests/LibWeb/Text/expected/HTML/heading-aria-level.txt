@@ -1,0 +1,9 @@
+h1.ariaLevel: 1
+h3[aria-level=5].ariaLevel: 5
+h6.ariaLevel: 6
+div[aria-level=2].ariaLevel: 2
+created h2.ariaLevel: 2
+n1 heading_level=1
+n3 heading_level=5
+n5 heading_level=6
+n7 heading_level=2
