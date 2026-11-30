@@ -87,7 +87,8 @@ pub(super) fn place_list(
         filters: &filters_at_some_sample,
         effect_clips: inputs.list.effect_clip_plan(tree),
     };
-    let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips);
+    let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips)
+        .with_effects_holding_content_of_several_spaces();
     let (runs, mut animations_without_layers) = placing.place_run_groups();
     let (placed_media, media_without_layers) = placing.place_media(&runs, most_canvas_video_and_nested_context_layers);
     let mut why_composited_regardless_of_layer_content =
@@ -315,7 +316,7 @@ impl<'a> ListBeingPlaced<'a> {
         let run_groups = list.run_groups(tree);
         let (effect_facts, effects_in_paint_order_with_outer_before_inner) =
             effect_facts_and_effects_in_paint_order(tree, list, &tables, geometries, &run_groups);
-        let mut placing = Self {
+        Self {
             tree,
             list,
             run_groups,
@@ -328,9 +329,7 @@ impl<'a> ListBeingPlaced<'a> {
             effects_in_paint_order_with_outer_before_inner,
             runs_reaching_outside: RunsReachingOutsideTheirContext::new(list),
             effect_holds_content_of_several_spaces_by_effect_index: Vec::new(),
-        };
-        placing.note_effects_holding_content_of_several_spaces();
-        placing
+        }
     }
 
     fn context_moves_within_space(&self, context: ContextRef, space: RasterSpaceIndex) -> bool {
