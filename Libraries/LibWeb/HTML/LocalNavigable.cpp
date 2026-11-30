@@ -2460,30 +2460,7 @@ static void create_navigation_params_by_fetching(
         request->set_body(document_resource.get<POSTResource>().request_body.value());
 
         // 3. Set `Content-Type` to documentResource's request content-type in request's header list.
-        auto request_content_type = [&]() {
-            switch (post_resource->request_content_type) {
-            case POSTResource::RequestContentType::ApplicationXWWWFormUrlencoded:
-                return "application/x-www-form-urlencoded"sv;
-            case POSTResource::RequestContentType::MultipartFormData:
-                return "multipart/form-data"sv;
-            case POSTResource::RequestContentType::TextPlain:
-                return "text/plain"sv;
-            default:
-                VERIFY_NOT_REACHED();
-            }
-        }();
-
-        StringBuilder request_content_type_buffer;
-        if (!post_resource->request_content_type_directives.is_empty()) {
-            request_content_type_buffer.append(request_content_type);
-
-            for (auto const& directive : post_resource->request_content_type_directives)
-                request_content_type_buffer.appendff("; {}={}", directive.type, directive.value);
-
-            request_content_type = request_content_type_buffer.string_view();
-        }
-
-        auto header = HTTP::Header::isomorphic_encode("Content-Type"sv, request_content_type);
+        auto header = HTTP::Header::isomorphic_encode("Content-Type"sv, request_content_type_header_value(*post_resource));
         request->header_list()->append(move(header));
     }
 

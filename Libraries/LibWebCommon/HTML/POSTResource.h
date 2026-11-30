@@ -8,6 +8,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Optional.h>
+#include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
@@ -46,6 +47,9 @@ struct POSTResource {
 };
 
 using DocumentResource = Variant<Empty, Utf16String, POSTResource>;
+
+// The `Content-Type` of a request whose body is the POST resource's request body.
+WEBCOMMON_API String request_content_type_header_value(POSTResource const&);
 
 }
 
