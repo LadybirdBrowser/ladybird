@@ -353,7 +353,7 @@ fn reposition_moved_associated_elements(main_thread: &mut MainThread<'_>, form: 
 }
 
 /// Tells the form owner of `element` that whether `element` is a submit button may have changed.
-fn submit_button_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn submit_button_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let Some(association) = association(element) else {
         return;
     };

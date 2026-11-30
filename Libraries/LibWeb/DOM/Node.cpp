@@ -26,10 +26,12 @@
 #include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
+#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
+#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -70,6 +72,7 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -77,6 +80,7 @@
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
+#include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -3778,6 +3782,74 @@ public:
         CSS::Invalidation::invalidate_style_after_meter_value_state_change(as<Element>(*meter));
     }
 
+    static void invalidate_style_after_validity_change(Node* element)
+    {
+        CSS::Invalidation::invalidate_style_after_validity_change(as<Element>(*element));
+    }
+
+    static bool is_fully_active(Node* document)
+    {
+        return as<Document>(*document).is_fully_active();
+    }
+
+    static bool clear_search_input_of_cancel_button(Node* button)
+    {
+        auto& element = as<HTML::HTMLButtonElement>(*button);
+        if (element.associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton)
+            return false;
+        if (auto root = element.containing_shadow_root())
+            as<HTML::HTMLInputElement>(*root->host()).clear_search_value();
+        return true;
+    }
+
+    static void submit_form(Node* form, Node* submitter, Event* event)
+    {
+        as<HTML::HTMLFormElement>(*form).submit_form(as<HTML::HTMLElement>(*submitter), { .user_involvement = HTML::user_navigation_involvement(*event) }).release_value_but_fixme_should_propagate_errors();
+    }
+
+    static void reset_form(Node* form)
+    {
+        as<HTML::HTMLFormElement>(*form).reset_form();
+    }
+
+    static bool command_step(Node* target, Node* source, size_t raw_command, RustFFI::CommandStep step)
+    {
+        auto command = Utf16String::from_raw(raw_command);
+        switch (step) {
+        case RustFFI::CommandStep::IsValidCommand:
+            return as<HTML::HTMLElement>(*target).is_valid_command(command);
+        case RustFFI::CommandStep::FireCommandEvent: {
+            auto& source_element = as<Element>(*source);
+            auto event = HTML::create_command_event(HTML::relevant_realm(source_element), HTML::EventNames::command, { .cancelable = true }, source_element, command);
+            return target->dispatch_event(event);
+        }
+        case RustFFI::CommandStep::RunCommandSteps:
+            as<HTML::HTMLElement>(*target).command_steps(as<Element>(*source), command);
+            return false;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static bool popover_step(Node* popover, RustFFI::PopoverStep step, Node* invoker)
+    {
+        auto& element = as<HTML::HTMLElement>(*popover);
+        switch (step) {
+        case RustFFI::PopoverStep::IsShowing:
+            return element.popover_visibility_state() == HTML::HTMLElement::PopoverVisibilityState::Showing;
+        case RustFFI::PopoverStep::CheckValidityExpectingShowing:
+            return MUST(element.check_popover_validity(HTML::ExpectedToBeShowing::Yes, HTML::ThrowExceptions::No, nullptr, HTML::IgnoreDomState::No));
+        case RustFFI::PopoverStep::CheckValidityExpectingHidden:
+            return MUST(element.check_popover_validity(HTML::ExpectedToBeShowing::No, HTML::ThrowExceptions::No, nullptr, HTML::IgnoreDomState::No));
+        case RustFFI::PopoverStep::Show:
+            MUST(element.show_popover(HTML::ThrowExceptions::No, as<HTML::HTMLElement>(*invoker)));
+            return false;
+        case RustFFI::PopoverStep::Hide:
+            MUST(element.hide_popover(HTML::FocusPreviousElement::Yes, HTML::FireEvents::Yes, HTML::ThrowExceptions::No, HTML::IgnoreDomState::No, as<HTML::HTMLElement>(*invoker)));
+            return false;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
     {
         QualifiedName name { *name_parts };
@@ -4040,6 +4112,13 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_slider_shadow_tree = RustDOMHooks::create_slider_shadow_tree,
         .set_slider_fill_width = RustDOMHooks::set_slider_fill_width,
         .meter_value_state_changed = RustDOMHooks::meter_value_state_changed,
+        .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
+        .is_fully_active = RustDOMHooks::is_fully_active,
+        .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
+        .submit_form = RustDOMHooks::submit_form,
+        .reset_form = RustDOMHooks::reset_form,
+        .command_step = RustDOMHooks::command_step,
+        .popover_step = RustDOMHooks::popover_step,
     },
 };
 

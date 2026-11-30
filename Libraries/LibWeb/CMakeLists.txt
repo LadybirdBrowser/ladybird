@@ -366,7 +366,6 @@ set(SOURCES
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
     HTML/HTMLAllCollection.cpp
-    HTML/HTMLButtonElement.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLDataListElement.cpp
     HTML/HTMLDetailsElement.cpp
@@ -447,7 +446,6 @@ set(SOURCES
     HTML/PluginArray.cpp
     HTML/PolicyContainerFromFetchResponse.cpp
     HTML/PreparedNavigationDescriptor.cpp
-    HTML/PopoverTargetAttributes.cpp
     HTML/PopStateEvent.cpp
     HTML/PotentialCORSRequest.cpp
     HTML/PreloadEntry.cpp
@@ -947,6 +945,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLBRElement.h
         HTML/HTMLBaseElement.h
         HTML/HTMLBodyElement.h
+        HTML/HTMLButtonElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
         HTML/HTMLDirectoryElement.h

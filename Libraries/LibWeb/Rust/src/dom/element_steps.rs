@@ -50,6 +50,7 @@ use crate::html::attribute_change_steps;
 use crate::html::base;
 use crate::html::body;
 use crate::html::box_kinds;
+use crate::html::button;
 use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
@@ -130,6 +131,12 @@ pub(crate) type AdoptingStep = fn(&mut MainThread<'_>, NodeRef, NodeRef);
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
 pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
 
+/// The value of an element of a class whose value Rust works out, where it has one, which is also its optional value,
+/// or none, where its value is the empty string and its optional value null.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+pub(crate) type FormValueStep = fn(&MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -179,6 +186,10 @@ pub(crate) struct ElementSteps {
     /// algorithm for a class but no clear algorithm, the clear algorithm invokes the reset algorithm.
     /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
     pub(crate) clear_algorithm: Option<ResetStep>,
+    /// The value of the elements of a class, which C++ asks for as it constructs the entry list of a form and wherever
+    /// else it reads the value or the optional value of a form control. Those of a class that Rust has none for are those
+    /// of its C++ class.
+    pub(crate) form_value: Option<FormValueStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -202,6 +213,7 @@ impl ElementSteps {
         creation_steps: None,
         reset_algorithm: None,
         clear_algorithm: None,
+        form_value: None,
         payload: None,
     };
 
@@ -312,6 +324,14 @@ impl ElementSteps {
         }
     }
 
+    /// These steps, with `form_value` as the value of the elements.
+    const fn with_form_value(self, form_value: FormValueStep) -> Self {
+        Self {
+            form_value: Some(form_value),
+            ..self
+        }
+    }
+
     /// These steps, for the elements of a class whose state is `payload`.
     const fn with_payload(self, payload: &'static PayloadClass) -> Self {
         Self {
@@ -370,6 +390,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLBodyElement,
         html::BODY.with_attribute_change_steps(body::attribute_change_steps),
+    ),
+    (
+        NodeClassId::HTMLButtonElement,
+        ElementSteps::NONE
+            .with_creation_steps(button::creation_steps)
+            .with_attribute_change_steps(button::attribute_change_steps)
+            .with_activation_behavior(button::activation_behavior)
+            .with_form_value(button::optional_value),
     ),
     (
         NodeClassId::HTMLCanvasElement,
@@ -697,6 +725,12 @@ pub(crate) fn clear_algorithm(class: NodeClassId) -> Option<ResetStep> {
 #[inline(always)]
 pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
     element_steps(class).reset_algorithm
+}
+
+/// The value that Rust works out for the class `class`, if any.
+#[inline(always)]
+pub(crate) fn form_value(class: NodeClassId) -> Option<FormValueStep> {
+    element_steps(class).form_value
 }
 
 /// The activation behavior that Rust has for the class `class`, if any.

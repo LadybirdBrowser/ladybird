@@ -58,7 +58,6 @@
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/Numbers.h>
-#include <LibWeb/HTML/PopoverTargetAttributes.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/ToggleEvent.h>
 #include <LibWeb/HTML/Window.h>
@@ -244,6 +243,14 @@ void HTMLElement::set_dir(Utf16View dir)
 
 bool HTMLElement::is_focusable() const
 {
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-button-element
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+    if (is_html_button_element()) {
+        return associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton
+            && !DOM::RustFFI::rust_html_is_disabled_form_control(this)
+            && meets_focusable_area_rendering_requirements();
+    }
+
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
     if (is_html_area_element()) {
         // NB: Platform conventions decide whether an area element without a tabindex attribute is a focusable area.
@@ -2713,7 +2720,7 @@ GC::Ptr<HTMLElement> HTMLElement::nearest_inclusive_target_popover()
     // 2. While currentNode is not null:
     while (current_node) {
         // 1. Let targetPopover be currentNode's popover target element.
-        auto target_popover = PopoverTargetAttributes::get_the_popover_target_element(*current_node);
+        auto* target_popover = as_if<HTMLElement>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_popover_target_element(current_node)));
 
         // 2. If targetPopover is not null and targetPopover's popover attribute is in the Auto state or the Hint state, and targetPopover's popover visibility state is showing, then return targetPopover.
         if (target_popover) {

@@ -104,6 +104,24 @@ pub unsafe extern "C" fn rust_html_reset_resettable_elements(form: &NodeCell) {
     reset_resettable_elements(&mut main_thread, form);
 }
 
+/// The raw word of a reference to the optional value of `element`, a form-associated element whose class has its value
+/// in Rust, which passes to the caller, or 0 where the optional value is null or the class has none in Rust, for C++.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    element_steps::form_value(element.class_id())
+        .and_then(|form_value| form_value(&main_thread, element))
+        .map_or(0, ak::Utf16String::into_raw)
+}
+
 /// Invokes the reset algorithm of `element`, a resettable element, for C++.
 ///
 /// # Safety

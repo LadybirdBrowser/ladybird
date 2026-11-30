@@ -2900,7 +2900,7 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
 i32 Element::default_tab_index_value() const
 {
     // NB: See tab_index() for spec.
-    if (is_html_anchor_element() || is_html_area_element() || is_mathml_anchor_element())
+    if (is_html_anchor_element() || is_html_area_element() || is_html_button_element() || is_mathml_anchor_element())
         return 0;
     return -1;
 }

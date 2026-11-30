@@ -41,6 +41,13 @@ use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
+use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::attr_associated::get_the_attr_associated_element;
+use crate::html::button::popover_target_element;
+use crate::html::form_controls::is_disabled_form_control as is_disabled_form_control_element;
+use crate::html::form_controls::is_submit_button;
+use crate::html::form_owner::form_owner;
 use crate::html::label;
 use crate::stage::MainThread;
 
@@ -107,9 +114,6 @@ pub struct EventHooks {
     pub set_target_of_coalesced_events: unsafe extern "C" fn(event: RawEventRef),
     /// See [`run_legacy_pre_activation_behavior`].
     pub run_legacy_pre_activation_behavior: unsafe extern "C" fn(activation_target: RawEventTargetRef),
-    /// See [`activation_target_after_listeners`].
-    pub activation_target_after_listeners:
-        unsafe extern "C" fn(event: RawEventRef, activation_target: RawEventTargetRef) -> RawEventTargetRef,
     /// See [`run_activation_behavior`].
     pub run_activation_behavior: unsafe extern "C" fn(event: RawEventRef, activation_target: RawEventTargetRef),
     /// See [`run_legacy_canceled_activation_behavior`].
@@ -241,7 +245,7 @@ fn set_target_of_coalesced_events(main_thread: &mut MainThread<'_>, event: Event
 
 /// An activation target of an event, with the activation behavior that Rust has for its class, if any, which the
 /// dispatch runs without asking C++ of the target's activation behavior: an element of such a class has no
-/// legacy-pre-activation or legacy-canceled-activation behavior, and is no button.
+/// legacy-pre-activation or legacy-canceled-activation behavior.
 #[derive(Clone, Copy)]
 struct ActivationTarget {
     target: EventTargetRef,
@@ -305,6 +309,70 @@ fn run_legacy_pre_activation_behavior(
     false
 }
 
+/// Whether `button`, a button element, has a form owner that it submits or resets as it is activated.
+fn button_submits_or_resets_its_form(main_thread: &MainThread<'_>, button: NodeRef) -> bool {
+    form_owner(button).is_some()
+        && (is_submit_button(main_thread, button)
+            || button
+                .element_core()
+                .expect("a button element is an element")
+                .class_state()
+                == BUTTON_TYPE_STATE_RESET)
+}
+
+/// The link above `button`, a button element, in the path of `event`, as the activation target that the button leaves
+/// the activation to, if any: the link, or an enabled button between them that submits or resets its form.
+///
+/// Runs no script, and leaves the tree as it is.
+fn link_activation_target_above_button(
+    main_thread: &mut MainThread<'_>,
+    event: EventRef,
+    button: NodeRef,
+) -> Option<ActivationTarget> {
+    // SAFETY: The event's path keeps the targets of its items alive.
+    let targets: Vec<EventTargetRef> = event
+        .core()
+        .path()
+        .items()
+        .iter()
+        .map(|item| unsafe { item.invocation_target() })
+        .collect();
+    let mut passed_button = false;
+    let mut intervening_activation_target = None;
+    for invocation_target in targets {
+        let node = invocation_target.as_node();
+        if node == Some(button) {
+            passed_button = true;
+            continue;
+        }
+        if !passed_button {
+            continue;
+        }
+        let Some(activation_target) = as_activation_target(main_thread, invocation_target) else {
+            continue;
+        };
+
+        // INTEROP: An intervening form-associated submit or reset button consumes activation before it can reach the
+        //          link, even when its form action is canceled.
+        if let Some(ancestor_button) = node.filter(|node| node.class_id() == NodeClassId::HTMLButtonElement)
+            && !is_disabled_form_control_element(main_thread, ancestor_button)
+            && button_submits_or_resets_its_form(main_thread, ancestor_button)
+        {
+            intervening_activation_target.get_or_insert(activation_target);
+            continue;
+        }
+
+        if node.is_some_and(|node| node.class_id() == NodeClassId::HTMLAnchorElement) {
+            return Some(intervening_activation_target.unwrap_or(activation_target));
+        }
+
+        // NB: Keep other intervening activation behaviors, such as labels, as boundaries. The link fallback must not
+        //     bypass them just because the clicked button is plain.
+        return None;
+    }
+    None
+}
+
 /// The activation target of `event` once its listeners have run, for `activation_target`: a link that contains a
 /// button that neither submits nor resets a form as the activation target is, as other browsers have it.
 ///
@@ -314,19 +382,27 @@ fn activation_target_after_listeners(
     event: EventRef,
     activation_target: ActivationTarget,
 ) -> ActivationTarget {
-    if activation_target.rust_activation_behavior.is_some() {
+    let Some(button) = activation_target
+        .target
+        .as_node()
+        .filter(|node| node.class_id() == NodeClassId::HTMLButtonElement)
+    else {
+        return activation_target;
+    };
+    if !event.core().bubbles() {
         return activation_target;
     }
-    // SAFETY: The callback is called on the main thread with a live event and target.
-    let target = unsafe { (hooks(main_thread).activation_target_after_listeners)(event, activation_target.target) };
-    // NB: The activation target that C++ answers with is the one it was asked about, or a link, which has activation
-    //     behavior in Rust.
-    ActivationTarget {
-        target,
-        rust_activation_behavior: target
-            .as_node()
-            .and_then(|node| element_steps::activation_behavior_of(main_thread, node)),
+    let Some(link_activation_target) = link_activation_target_above_button(main_thread, event, button) else {
+        return activation_target;
+    };
+    if is_disabled_form_control_element(main_thread, button)
+        || button_submits_or_resets_its_form(main_thread, button)
+        || get_the_attr_associated_element(main_thread, button, ReflectedElementAttribute::CommandFor).is_some()
+        || popover_target_element(main_thread, button).is_some()
+    {
+        return activation_target;
     }
+    link_activation_target
 }
 
 /// Step 12.1 of dispatching `event`: runs `activation_target`'s activation behavior with `event`.

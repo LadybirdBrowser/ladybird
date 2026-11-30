@@ -64,7 +64,8 @@ public:
     bool is_autocapitalize_and_autocorrect_inheriting() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
-    virtual bool is_button() const { return false; }
+    // NB: libweb_rust works out whether an element is a button, see Rust/src/html/button.rs.
+    bool is_button() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
     // NB: libweb_rust works out whether an element is a submit button, see Rust/src/html/form_controls.rs.
@@ -97,8 +98,14 @@ public:
     virtual bool suffering_from_bad_input() const;
     bool suffering_from_a_custom_error() const;
 
-    virtual Utf16String form_value() const { return {}; }
-    virtual Optional<Utf16String> optional_value() const { VERIFY_NOT_REACHED(); }
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+    // NB: libweb_rust works out the value of the elements of a class whose C++ class does not override these, see
+    //     form_value in Rust/src/dom/element_steps.rs.
+    virtual Utf16String form_value() const { return optional_value_from_rust().value_or({}); }
+    virtual Optional<Utf16String> optional_value() const { return optional_value_from_rust(); }
+
+    Optional<Utf16String> optional_value_from_rust() const;
 
     virtual HTMLElement& form_associated_element_to_html_element() = 0;
     HTMLElement const& form_associated_element_to_html_element() const { return const_cast<FormAssociatedElement&>(*this).form_associated_element_to_html_element(); }

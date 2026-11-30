@@ -250,7 +250,7 @@ pub unsafe extern "C" fn rust_dom_shadow_including_root(node: &NodeCell) -> &Nod
 
 /// Whether `node` is a shadow-including inclusive descendant of `other`.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
-fn is_shadow_including_inclusive_descendant_of(node: NodeRef, other: NodeRef) -> bool {
+pub(crate) fn is_shadow_including_inclusive_descendant_of(node: NodeRef, other: NodeRef) -> bool {
     // A shadow-including inclusive descendant is an object or one of its shadow-including descendants.
     // https://dom.spec.whatwg.org/#concept-shadow-including-descendant
     // An object A is a shadow-including descendant of an object B, if A is a descendant of B, or A's root is a shadow

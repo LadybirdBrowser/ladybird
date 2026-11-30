@@ -251,6 +251,7 @@ public:
     bool is_html_anchor_element() const { return fast_is<HTML::HTMLAnchorElement>(); }
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }
     bool is_html_body_element() const { return fast_is<HTML::HTMLBodyElement>(); }
+    bool is_html_button_element() const { return fast_is<HTML::HTMLButtonElement>(); }
     bool is_html_input_element() const { return fast_is<HTML::HTMLInputElement>(); }
     bool is_html_link_element() const { return fast_is<HTML::HTMLLinkElement>(); }
     bool is_html_media_element() const { return fast_is<HTML::HTMLMediaElement>(); }

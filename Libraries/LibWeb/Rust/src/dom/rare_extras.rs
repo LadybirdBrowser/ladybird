@@ -6,14 +6,16 @@
 
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
-//! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs) and the url of
-//! the SVG and MathML a elements (see html/hyperlink.rs), none of which most nodes have, so a node spends no more than
-//! the one pointer of its rare data on them.
+//! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), and behind one
+//! more pointer, the state that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs)
+//! and the explicitly set attr-elements of elements (see html/attr_associated.rs). Most nodes have none of these, so a
+//! node spends no more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
 
 use core::cell::Cell;
+use core::cell::OnceCell;
 use core::ffi::c_void;
 
 use libgc_api::Trace;
@@ -21,6 +23,7 @@ use libgc_api::Trace;
 use super::collection::CachedCollections;
 use super::hooks;
 use super::node_ref::NodeRef;
+use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
@@ -47,8 +50,31 @@ pub(crate) struct RareExtras {
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.
     pub(crate) form_lists: FormListsField,
+    /// The state that even fewer nodes keep, from the first time the node keeps some.
+    rarer: OnceCell<Box<RarerExtras>>,
+}
+
+/// The extras of a node that even fewer nodes keep than the others, which the extras hold behind one more pointer.
+#[derive(Default)]
+pub(crate) struct RarerExtras {
     /// The url of an SVG or MathML a element.
     pub(crate) hyperlink_url: HyperlinkUrlField,
+    /// The explicitly set attr-elements of an element.
+    pub(crate) explicitly_set_attr_elements: ExplicitlySetAttrElements,
+}
+
+impl RareExtras {
+    /// The state that even fewer nodes keep, if the node keeps any.
+    #[inline(always)]
+    pub(crate) fn rarer(&self) -> Option<&RarerExtras> {
+        self.rarer.get().map(|rarer| &**rarer)
+    }
+
+    /// The state that even fewer nodes keep, which is allocated if the node keeps none yet.
+    #[inline(always)]
+    pub(crate) fn ensure_rarer(&self) -> &RarerExtras {
+        self.rarer.get_or_init(Box::default)
+    }
 }
 
 // SAFETY: Visits the collections and the lists in place, in the allocation the node owns, which nothing frees or moves

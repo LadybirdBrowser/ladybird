@@ -195,7 +195,7 @@ fn hyperlink_core<'a>(element: NodeRef) -> &'a HyperlinkCore {
 fn hyperlink_url<'a>(element: NodeRef) -> Option<&'a HyperlinkUrl> {
     match element.class_id() {
         NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement => Some(&hyperlink_core(element).url),
-        _ => rare_extras(element)?.hyperlink_url.get().map(|url| &**url),
+        _ => rare_extras(element)?.rarer()?.hyperlink_url.get().map(|url| &**url),
     }
 }
 
@@ -205,6 +205,7 @@ fn ensure_hyperlink_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) 
     match element.class_id() {
         NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement => &hyperlink_core(element).url,
         _ => ensure_rare_extras(main_thread, element)
+            .ensure_rarer()
             .hyperlink_url
             .get_or_init(Box::default),
     }

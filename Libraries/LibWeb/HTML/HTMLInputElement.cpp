@@ -112,6 +112,8 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     static_assert(to_underlying(TypeAttributeState::Hidden) == DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN);
     static_assert(to_underlying(TypeAttributeState::SubmitButton) == DOM::RustFFI::INPUT_TYPE_STATE_SUBMIT_BUTTON);
     static_assert(to_underlying(TypeAttributeState::ImageButton) == DOM::RustFFI::INPUT_TYPE_STATE_IMAGE_BUTTON);
+    static_assert(to_underlying(TypeAttributeState::ResetButton) == DOM::RustFFI::INPUT_TYPE_STATE_RESET_BUTTON);
+    static_assert(to_underlying(TypeAttributeState::Button) == DOM::RustFFI::INPUT_TYPE_STATE_BUTTON);
     set_class_state(to_underlying(TypeAttributeState::Text));
 }
 
@@ -888,7 +890,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
     return {};
 }
 
-void HTMLInputElement::clear_search_value(Badge<HTMLButtonElement>)
+void HTMLInputElement::clear_search_value()
 {
     if (type_state() != TypeAttributeState::Search || !is_mutable() || m_value.is_empty())
         return;
@@ -1910,7 +1912,11 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     if (namespace_.has_value())
         return;
 
-    PopoverTargetAttributes::associated_attribute_changed(name, value, namespace_);
+    // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext
+    // 1. If localName is not attr or namespace is not null, then return.
+    // 2. Set element's explicitly set attr-element to null.
+    if (name == HTML::AttributeNames::popovertarget)
+        DOM::RustFFI::rust_html_clear_explicitly_set_attr_element(this, DOM::RustFFI::ReflectedElementAttribute::PopoverTarget);
 
     if (name == HTML::AttributeNames::checked) {
         // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
@@ -3897,18 +3903,6 @@ Optional<ARIA::Role> HTMLInputElement::default_role() const
     return {};
 }
 
-bool HTMLInputElement::is_button() const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-button
-    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):concept-button
-    // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type=reset):concept-button
-    // https://html.spec.whatwg.org/multipage/input.html#button-state-(type=button):concept-button
-    return type_state() == TypeAttributeState::SubmitButton
-        || type_state() == TypeAttributeState::ImageButton
-        || type_state() == TypeAttributeState::ResetButton
-        || type_state() == TypeAttributeState::Button;
-}
-
 bool HTMLInputElement::is_submit_button(TypeAttributeState type_state)
 {
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-submit-button
@@ -3946,7 +3940,7 @@ bool HTMLInputElement::has_activation_behavior() const
     //     For compatibility with other browsers, let plain input buttons yield
     //     to ancestors.
     if (type_state() == TypeAttributeState::Button
-        && !PopoverTargetAttributes::get_the_popover_target_element(const_cast<HTMLInputElement&>(*this)))
+        && !DOM::RustFFI::rust_html_popover_target_element(this))
         return false;
 
     return true;
@@ -3971,7 +3965,7 @@ void HTMLInputElement::activation_behavior(DOM::Event const& event)
     // 4. Run the popover target attribute activation behavior given element and event's target.
     if (auto target = event.target()) {
         if (auto* target_node = as_if<DOM::Node>(*target))
-            PopoverTargetAttributes::popover_target_activation_behaviour(*this, *target_node);
+            DOM::RustFFI::rust_html_run_popover_target_attribute_activation_behavior(this, target_node);
     }
 }
 

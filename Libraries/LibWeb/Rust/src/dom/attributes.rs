@@ -952,7 +952,7 @@ pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: &NodeCell
 /// "Remove an attribute by namespace and local name", answering whether there was an attribute to remove. The namespace
 /// and the local name are interned strings.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
-pub(super) fn remove_an_attribute_by_namespace_and_local_name(
+pub(crate) fn remove_an_attribute_by_namespace_and_local_name(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     namespace_uri: Option<BorrowedString>,
