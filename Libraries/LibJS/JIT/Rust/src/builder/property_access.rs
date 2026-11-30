@@ -33,6 +33,7 @@ use super::GraphBuilder;
 use super::caches::Action;
 use super::caches::CacheEntry;
 use super::caches::Holder;
+use super::inlining::InlineValue;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
@@ -40,6 +41,7 @@ use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::AccessorPart;
+use crate::ir::Block;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
 use crate::ir::NodeId;
@@ -680,8 +682,176 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, index)) = self.accessor_call_entries(cache, AccessorPart::Getter) else {
             return Ok(None);
         };
-        let (_, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
-        self.try_inline_getter_call(index, getter, base, dst)
+        if !self.may_inline_callee_case(index) {
+            return Ok(None);
+        }
+        let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
+        self.try_inline_getter_call(index, getter, InlineValue::Node(object), dst)
+    }
+
+    /// Builds `dst = base.property` for a polymorphic cache whose entries are
+    /// inlinable getters (with different executables or holders) or a mix of
+    /// inlinable getters and data/missing properties, switching on the
+    /// receiver's shape.
+    pub(super) fn try_inline_polymorphic_getter(
+        &mut self,
+        instruction: &Instruction,
+        dst: Operand,
+        base: Operand,
+        cache: u32,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Some(entries) = self.cache_entries(cache) else {
+            return Ok(None);
+        };
+        if entries.len() < 2 {
+            return Ok(None);
+        }
+        let Some(dst_slot) = self.function.layout.tracked_index(dst) else {
+            return Ok(None);
+        };
+        if self.graph.legacy_arguments.contains(&dst.raw()) || self.holds_virtual_arguments(base) {
+            return Ok(None);
+        }
+        let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::BadCallTarget];
+        if !gates.into_iter().all(|kind| self.may_speculate(kind)) {
+            return Ok(None);
+        }
+        let mut has_inlinable_getter = false;
+        for entry in entries {
+            if entry.calls_accessor(AccessorPart::Getter) {
+                if let Some(index) = entry.accessor_function.and_then(|function| function.inline_executable)
+                    && self.may_inline_callee_case(index)
+                {
+                    has_inlinable_getter = true;
+                }
+            } else if !(matches!(entry.action, Action::Get { .. } | Action::GetMissing { .. })
+                && entry.is_data_access())
+            {
+                return Ok(None);
+            }
+        }
+        if !has_inlinable_getter {
+            return Ok(None);
+        }
+
+        let object = self.read(base)?;
+        let object = self.check_object(object);
+        let entries = self.entries_for_known_shape(object, entries);
+        let source = self.block;
+        let frame = self.frame.clone();
+        let frame_state = self.eager_frame_state();
+        let mut cases = ZoneVec::with_capacity_in(entries.len(), self.work);
+        for entry in entries {
+            let shape = self.shape_guard(entry);
+            let block = self.graph.add_block(Block {
+                predecessors: self.graph.list(&[source]),
+                ..self.graph.new_block()
+            });
+            self.order.push(block);
+            self.embed(shape.shape);
+            cases.push((shape, block, *entry));
+        }
+        let address = self.cell_address(object);
+        let zone = self.graph.zone;
+        let switch = self.set_control(
+            Op::ShapeSwitch {
+                shapes: zone.alloc_slice_from_iter(cases.iter().map(|(shape, _, _)| *shape)),
+                targets: zone.alloc_slice_from_iter(cases.iter().map(|(_, block, _)| *block)),
+            },
+            &[object, address],
+        );
+        self.graph.nodes[switch.index()].frame_state = Some(frame_state);
+
+        let mut results = ZoneVec::new_in(self.work);
+        let mut case_shapes = ZoneVec::new_in(self.work);
+        for (shape, block, entry) in cases {
+            self.block = block;
+            self.frame.clone_from(&frame);
+            self.function.eager_frame_state = None;
+            let refined = self.refine(BranchCondition::Shape(shape), true, &[object, address]);
+            let flow = if entry.calls_accessor(AccessorPart::Getter) {
+                let Action::Get { holder, offset } = entry.action else {
+                    unreachable!("getter entry must be a Get action");
+                };
+                let holder = match holder {
+                    Holder::Prototype {
+                        prototype,
+                        validity,
+                        valid,
+                    } => {
+                        self.check_prototype_chain(validity, valid);
+                        self.embed(prototype);
+                        let prototype = self.boxed_object(prototype);
+                        self.constant(prototype)
+                    }
+                    Holder::Receiver => refined,
+                };
+                let holder_address = self.cell_address(holder);
+                let accessor = entry.accessor_function.expect("getter entry has accessor function");
+                let getter = if self.may_speculate(ExitKind::UnexpectedValue) {
+                    self.embed(accessor.function);
+                    self.emit_checked(
+                        Op::CheckAccessorFunction {
+                            offset,
+                            part: AccessorPart::Getter,
+                            function: accessor.function,
+                        },
+                        &[holder, holder_address],
+                        None,
+                    );
+                    None
+                } else {
+                    Some(self.emit_checked(
+                        Op::LoadAccessorFunction {
+                            offset,
+                            part: AccessorPart::Getter,
+                        },
+                        &[holder, holder_address],
+                        Some(Repr::Tagged),
+                    ))
+                };
+                let index = accessor
+                    .inline_executable
+                    .expect("calls_accessor guarantees inline_executable");
+                match self.try_inline_getter_call(index, getter, InlineValue::Node(refined), dst)? {
+                    Some(flow) => flow,
+                    None => self.build_get_by_id(instruction)?,
+                }
+            } else {
+                let value = self.load_entry(refined, &entry);
+                self.write(dst, value)?;
+                Flow::Continue
+            };
+            if matches!(flow, Flow::Continue) {
+                let node = self.frame.slots[dst_slot].node;
+                debug_assert!(
+                    (0..frame.slots.len()).all(|slot| slot == dst_slot || frame.slots[slot] == self.frame.slots[slot]),
+                    "polymorphic getter cases change no slot but the destination"
+                );
+                results.push((self.block, node));
+                case_shapes.push(self.frame.fresh_shapes.take());
+            }
+        }
+        self.frame = frame;
+        self.function.eager_frame_state = None;
+        if results.is_empty() {
+            return Ok(Some(Flow::Ended));
+        }
+        let blocks = ZoneVec::from_iter_in(results.iter().map(|(block, _)| *block), self.work);
+        self.join_blocks(&blocks);
+        let mut values = ZoneVec::with_capacity_in(results.len(), self.work);
+        for (block, value) in &results {
+            values.push(self.tagged_at_end_of(*block, *value));
+        }
+        let result = if values.iter().all(|value| *value == values[0]) {
+            values[0]
+        } else {
+            self.add_phi(&values)
+        };
+        self.frame
+            .set_common_fresh_shapes(case_shapes.iter().map(|shapes| shapes.as_slice()));
+        self.write(dst, result)?;
+        Ok(Some(Flow::Continue))
     }
 
     /// Builds `base.property = src` for a property that a prototype holds as
