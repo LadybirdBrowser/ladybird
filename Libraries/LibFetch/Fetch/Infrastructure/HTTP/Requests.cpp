@@ -413,14 +413,14 @@ bool Request::cross_origin_embedder_policy_allows_credentials() const
     if (m_policy_container.has<NonnullRefPtr<HTML::PolicyContainer const>>() && m_policy_container.get<NonnullRefPtr<HTML::PolicyContainer const>>()->embedder_policy.value != HTML::EmbedderPolicyValue::Credentialless)
         return true;
 
-    // 5. If request’s origin is same origin with request’s current URL’s origin and request’s redirect-taint is not
+    // 5. If request’s origin is same origin with request’s current URL’s origin and request’s redirect-taint is
     //    "same-origin", then return true.
     // 6. Return false.
     auto const* request_origin = m_origin.get_pointer<URL::Origin>();
     if (request_origin == nullptr)
         return false;
 
-    return request_origin->is_same_origin(current_url().origin()) && redirect_taint() != RedirectTaint::SameOrigin;
+    return request_origin->is_same_origin(current_url().origin()) && redirect_taint() == RedirectTaint::SameOrigin;
 }
 
 StringView request_destination_to_string(Request::Destination destination)
