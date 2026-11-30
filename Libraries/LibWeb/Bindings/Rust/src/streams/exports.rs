@@ -16,7 +16,9 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
-use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm, WriteAlgorithm};
+use crate::streams::algorithms::{
+    AbortAlgorithm, CancelAlgorithm, CloseAlgorithm, FlushAlgorithm, TransformAlgorithm, WriteAlgorithm,
+};
 use crate::streams::cpp::{
     CppBytesSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest, CppValueSteps,
 };
@@ -338,7 +340,7 @@ pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_realm(r
 /// A new WritableStream in the realm.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_writable_stream_create(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
-    cell_into_abi(allocate(vm, |defer_gc| WritableStream::new(defer_gc, realm)))
+    cell_into_abi(WritableStream::allocate(vm, realm))
 }
 
 /// Sets the stream up with the writeAlgorithm that C++ gives, https://streams.spec.whatwg.org/#writablestream-set-up
@@ -359,6 +361,9 @@ pub extern "C" fn web_rust_writable_stream_set_up(
         stream,
         &cx,
         WriteAlgorithm::CppWrapper(write_algorithm),
+        // NB: No closeAlgorithm or abortAlgorithm is given, so their wrappers return a promise resolved with undefined.
+        CloseAlgorithm::ReturnsResolvedUndefined,
+        AbortAlgorithm::ReturnsResolvedUndefined,
         high_water_mark,
     );
 }

@@ -1,0 +1,27 @@
+// https://fs.spec.whatwg.org/#dictdef-filesystemgetfileoptions
+dictionary FileSystemGetFileOptions {
+    boolean create = false;
+};
+
+// https://fs.spec.whatwg.org/#dictdef-filesystemgetdirectoryoptions
+dictionary FileSystemGetDirectoryOptions {
+    boolean create = false;
+};
+
+// https://fs.spec.whatwg.org/#dictdef-filesystemremoveoptions
+dictionary FileSystemRemoveOptions {
+    boolean recursive = false;
+};
+
+// https://fs.spec.whatwg.org/#filesystemdirectoryhandle
+[Exposed=(Window,Worker), SecureContext, Serializable, ImplementedIn=Rust]
+interface FileSystemDirectoryHandle : FileSystemHandle {
+    async iterable<USVString, FileSystemHandle>;
+
+    Promise<FileSystemFileHandle> getFileHandle(USVString name, optional FileSystemGetFileOptions options = {});
+    Promise<FileSystemDirectoryHandle> getDirectoryHandle(USVString name, optional FileSystemGetDirectoryOptions options = {});
+
+    Promise<undefined> removeEntry(USVString name, optional FileSystemRemoveOptions options = {});
+
+    Promise<sequence<USVString>?> resolve(FileSystemHandle possibleDescendant);
+};

@@ -22,6 +22,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::file_system::file_system_writable_file_stream::FileSystemWritableFileStream;
 use crate::streams::abstract_operations::is_non_negative_number;
 use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, SizeAlgorithm, StartAlgorithm, WriteAlgorithm};
 use crate::streams::cross_realm_transform::{
@@ -61,9 +62,30 @@ pub(crate) struct PendingAbortRequest {
     pub(crate) was_already_erroring: bool,
 }
 
+/// An object of WritableStream or of FileSystemWritableFileStream, which inherits from it.
+#[derive(Clone, Copy, Trace)]
+pub(crate) enum AnyWritableStream {
+    WritableStream(Ref<WritableStream>),
+    FileSystemWritableFileStream(Ref<FileSystemWritableFileStream>),
+}
+
+impl AnyWritableStream {
+    /// The WritableStream that the object is, which the abstract operations of the Streams Standard work on.
+    pub(crate) fn stream(self) -> Ref<WritableStream> {
+        match self {
+            Self::WritableStream(stream) => stream,
+            Self::FileSystemWritableFileStream(stream) => stream.stream(),
+        }
+    }
+}
+
 // https://streams.spec.whatwg.org/#writablestream
 #[derive(Trace)]
 pub(crate) struct WritableStream {
+    /// The cell of the stream, which the stream hands to the abstract operations that its methods perform on it.
+    /// NB: An object of an interface that inherits from WritableStream owns a WritableStream of its own, on which a
+    ///     method of WritableStream that is called on that object runs. It has no cell to run on other than this.
+    this: Cell<Option<Ref<WritableStream>>>,
     /// The realm of the stream, which its promises and the results of its operations are created in.
     realm: Cell<Gc<Realm>>,
     // https://streams.spec.whatwg.org/#writablestream-backpressure
@@ -95,8 +117,15 @@ impl Wrappable for WritableStream {}
 
 impl WritableStream {
     /// A new WritableStream in the realm, which InitializeWritableStream has initialized.
-    pub(crate) fn new(_: &DeferGc<'_>, realm: Gc<Realm>) -> Self {
+    pub(crate) fn allocate(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
+        let stream = allocate(vm, |defer_gc| Self::new(defer_gc, realm));
+        stream.this.set(Some(stream));
+        stream
+    }
+
+    fn new(_: &DeferGc<'_>, realm: Gc<Realm>) -> Self {
         Self {
+            this: Cell::new(None),
             realm: Cell::new(realm),
             backpressure: Cell::new(false),
             close_request: Cell::new(None),
@@ -114,6 +143,10 @@ impl WritableStream {
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
         self.realm.get()
+    }
+
+    fn this(&self) -> Ref<Self> {
+        self.this.get().expect("a stream knows its cell once it is allocated")
     }
 
     /// The context of the realm of the stream.
@@ -177,7 +210,7 @@ impl WritableStream {
         }
 
         // 4. Perform ! InitializeWritableStream(this).
-        let this = allocate(cx.vm(), |defer_gc| Self::new(defer_gc, cx.realm()));
+        let this = Self::allocate(cx.vm(), cx.realm());
 
         // 5. Let sizeAlgorithm be ! ExtractSizeAlgorithm(strategy).
         let size_algorithm = extract_size_algorithm(&strategy);
@@ -199,17 +232,21 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#writablestream-set-up
-    pub(crate) fn set_up(this: Ref<Self>, cx: &CallContext, write_algorithm: WriteAlgorithm, high_water_mark: f64) {
+    pub(crate) fn set_up(
+        this: Ref<Self>,
+        cx: &CallContext,
+        write_algorithm: WriteAlgorithm,
+        close_algorithm_wrapper: CloseAlgorithm,
+        abort_algorithm_wrapper: AbortAlgorithm,
+        high_water_mark: f64,
+    ) {
         // 1. Let startAlgorithm be an algorithm that returns undefined.
         let start_algorithm = StartAlgorithm::ReturnsUndefined;
 
         // 2. Let closeAlgorithmWrapper be an algorithm that runs these steps:
-        //    NB: No closeAlgorithm is given, so it returns a promise resolved with undefined.
-        let close_algorithm_wrapper = CloseAlgorithm::ReturnsResolvedUndefined;
-
         // 3. Let abortAlgorithmWrapper be an algorithm that runs these steps given a value reason:
-        //    NB: No abortAlgorithm is given, so it returns a promise resolved with undefined.
-        let abort_algorithm_wrapper = AbortAlgorithm::ReturnsResolvedUndefined;
+        // NB: The caller gives the wrappers, which return a promise resolved with undefined when no closeAlgorithm or
+        //     abortAlgorithm is given.
 
         // 4. If sizeAlgorithm was not given, then set it to an algorithm that returns 1.
         let size_algorithm = SizeAlgorithm::ReturnsOne;
@@ -237,46 +274,50 @@ impl WritableStream {
     }
 
     // https://streams.spec.whatwg.org/#ws-locked
-    pub(crate) fn locked(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<bool> {
+    pub(crate) fn locked(&self, _: &mut CallContext) -> WebIdlResult<bool> {
         // 1. Return ! IsWritableStreamLocked(this).
-        Ok(is_writable_stream_locked(*this))
+        Ok(is_writable_stream_locked(self.this()))
     }
 
     // https://streams.spec.whatwg.org/#ws-abort
-    pub(crate) fn abort(this: &Ref<Self>, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn abort(&self, cx: &mut CallContext, reason: Option<Value>) -> WebIdlResult<WebIdlPromise> {
+        let this = self.this();
+
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
-        if is_writable_stream_locked(*this) {
+        if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot abort a locked stream");
             return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
         }
 
         // 2. Return ! WritableStreamAbort(this, reason).
-        Ok(writable_stream_abort(cx, *this, reason.unwrap_or(Value::UNDEFINED)))
+        Ok(writable_stream_abort(cx, this, reason.unwrap_or(Value::UNDEFINED)))
     }
 
     // https://streams.spec.whatwg.org/#ws-close
-    pub(crate) fn close(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn close(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+        let this = self.this();
+
         // 1. If ! IsWritableStreamLocked(this) is true, return a promise rejected with a TypeError exception.
-        if is_writable_stream_locked(*this) {
+        if is_writable_stream_locked(this) {
             let exception = Exception::type_error("Cannot close a locked stream");
             return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
         }
 
         // 2. If ! WritableStreamCloseQueuedOrInFlight(this) is true, return a promise rejected with a TypeError
         //    exception.
-        if writable_stream_close_queued_or_in_flight(*this) {
+        if writable_stream_close_queued_or_in_flight(this) {
             let exception = Exception::type_error("Cannot close a stream that is already closed or errored");
             return Ok(create_rejected_promise_from_exception(cx.vm(), cx.realm(), exception));
         }
 
         // 3. Return ! WritableStreamClose(this).
-        Ok(writable_stream_close(cx, *this))
+        Ok(writable_stream_close(cx, this))
     }
 
     // https://streams.spec.whatwg.org/#ws-get-writer
-    pub(crate) fn get_writer(this: &Ref<Self>, cx: &mut CallContext) -> WebIdlResult<Ref<WritableStreamDefaultWriter>> {
+    pub(crate) fn get_writer(&self, cx: &mut CallContext) -> WebIdlResult<Ref<WritableStreamDefaultWriter>> {
         // 1. Return ? AcquireWritableStreamDefaultWriter(this).
-        acquire_writable_stream_default_writer(cx, *this)
+        acquire_writable_stream_default_writer(cx, self.this())
     }
 }
 
@@ -329,7 +370,7 @@ impl Transferable for WritableStream {
     fn transfer_receiving_steps(cx: &mut CallContext, data_holder: &mut TransferDataReader) -> WebIdlResult<Ref<Self>> {
         let cx: &CallContext = cx;
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
-            let value = allocate(cx.vm(), |defer_gc| Self::new(defer_gc, cx.realm()));
+            let value = Self::allocate(cx.vm(), cx.realm());
 
             // 1. Let deserializedRecord be ! StructuredDeserializeWithTransfer(dataHolder.[[port]], the current
             //    Realm).
@@ -373,7 +414,7 @@ pub(crate) fn create_writable_stream(
     assert!(is_non_negative_number(Value::from_f64(high_water_mark)));
 
     // 2. Let stream be a new WritableStream.
-    let stream = allocate(cx.vm(), |defer_gc| WritableStream::new(defer_gc, cx.realm()));
+    let stream = WritableStream::allocate(cx.vm(), cx.realm());
 
     // 3. Perform ! InitializeWritableStream(stream).
     initialize_writable_stream(cx.vm(), stream);

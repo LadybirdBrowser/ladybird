@@ -20,6 +20,7 @@ use crate::bindings::interface::Ref;
 
 use crate::bindings::services::web_bindings_wrapper_world;
 use crate::event_timing::event_timing::WindowEventTimingStateRef;
+use crate::file_system::file_system_handle::HeldPaths;
 use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
@@ -65,6 +66,9 @@ pub(crate) struct RealmData {
     pub(crate) pdf_viewer_plugin_objects: GcRefCell<Vec<Ref<Plugin>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-mime-type-objects
     pub(crate) pdf_viewer_mime_type_objects: GcRefCell<Vec<Ref<MimeType>>>,
+    /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
+    #[gc(untraced)]
+    pub(crate) file_system_held_paths: HeldPaths,
 }
 
 static REALM_DATA_CLASS: EmbedderClass<RealmData> = EmbedderClass::new("RealmData");

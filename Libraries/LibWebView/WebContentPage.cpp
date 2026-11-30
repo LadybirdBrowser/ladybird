@@ -29,6 +29,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/NavigationLoader.h>
@@ -4090,7 +4091,10 @@ Messages::WebContentClient::DidRequestStorageUsageResponse WebContentPage::did_r
     auto canonical_key = canonical_storage_key(environment_id);
     if (!canonical_key.has_value())
         return 0;
-    return client().session().storage_jar->usage(*canonical_key);
+    auto usage = client().session().storage_jar->usage(*canonical_key);
+    if (auto* store = client().session().file_system_store.ptr())
+        usage += store->usage(*canonical_key);
+    return usage;
 }
 
 void WebContentPage::did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage message)
@@ -4297,6 +4301,16 @@ Messages::WebContentTestClient::DidRequestReportedSessionHistoryForTestingRespon
     if (displays_tab())
         return { view().reported_session_history_for_testing({}) };
     return { "{}"_string };
+}
+
+Messages::WebContentClient::DidRequestFileSystemOperationResponse WebContentPage::did_request_file_system_operation(Web::HTML::EnvironmentId environment_id, Web::FileSystem::Request request)
+{
+    // NB: The storage key is the one of the environment as this process knows it, not one that the page names.
+    auto canonical_key = canonical_storage_key(environment_id);
+    auto* store = client().session().file_system_store.ptr();
+    if (!canonical_key.has_value() || !store)
+        return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
+    return store->handle_request(*canonical_key, bit_cast<FlatPtr>(&client()), environment_id, request);
 }
 
 // https://w3c.github.io/FileAPI/#add-an-entry

@@ -1121,9 +1121,9 @@ def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
 
 def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface: Interface) -> None:
     """The classes of the default asynchronous iterator objects of the interface, the steps of its asynchronous
-    iterator prototype object, which the bindings runtime implements for every interface with a value asynchronously
+    iterator prototype object, which the bindings runtime implements for every interface with an asynchronously
     iterable declaration, https://webidl.spec.whatwg.org/#es-asynchronous-iterator-prototype-object, and the steps of
-    its "values" method, https://webidl.spec.whatwg.org/#es-asynchronous-iterable"""
+    its asynchronous iteration methods, https://webidl.spec.whatwg.org/#es-asynchronous-iterable"""
     async_iterator = rust_members(interface).async_iterator
     assert async_iterator is not None
     define_return = ""
@@ -1142,6 +1142,7 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     }}
 
     impl DefaultAsyncIteratorClasses for Implementation {{
+        const HAS_PAIR_DECLARATION: bool = {"true" if async_iterator.is_pair else "false"};
         const ASYNC_ITERATOR_CELL_CLASS: &'static EmbedderClass<DefaultAsyncIterator<Self>> = &ASYNC_ITERATOR_CELL_CLASS;
 
         fn async_iterator_class() -> &'static JSHostClass {{
@@ -1166,36 +1167,41 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
         define_to_string_tag(vm, prototype, "{interface.name} AsyncIterator");
         define_operation(vm, realm, prototype, "next", raw_native!(async_iterator_next::<Implementation>), 0);
 {define_return}    }}
-
-    /// The "values" and %Symbol.asyncIterator% methods of the interface prototype object,
-    /// https://webidl.spec.whatwg.org/#es-asynchronous-iterable
-    fn {async_iterator.function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
+"""
+    )
+    kinds = {"entries": ("key+value", "KeyValue"), "keys": ("key", "Key"), "values": ("value", "Value")}
+    for name in async_iterator.function_names:
+        kind, rust_kind = kinds[name]
+        out.write(
+            f"""
+    /// The "{name}" method of the interface prototype object, https://webidl.spec.whatwg.org/#es-asynchronous-iterable
+    fn async_{name}_function(vm: &Vm) -> ThrowCompletionOr<Value> {{
         // 1. Let jsValue be ? ToObject(this value).
-        // 2. If jsValue is a platform object, then perform a security check, passing jsValue, "values", and "method".
+        // 2. If jsValue is a platform object, then perform a security check, passing jsValue, "{name}", and "method".
         // 3. If jsValue does not implement definition, then throw a TypeError.
-        let (implementation, mut cx) = this_implementation(vm, "values", SecurityCheckType::Method)?;
+        let (implementation, mut cx) = this_implementation(vm, "{name}", SecurityCheckType::Method)?;
 
         // 4. Let idlArgs be the result of converting arguments for an asynchronous iterator method given arguments.
 """
-    )
-    write_parameter_conversions(
-        out, f"the asynchronously iterable declaration of {interface.name}", async_iterator.parameters, context
-    )
-    arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in async_iterator.parameters)
-    out.write(
-        f"""
+        )
+        write_parameter_conversions(
+            out, f"the asynchronously iterable declaration of {interface.name}", async_iterator.parameters, context
+        )
+        arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in async_iterator.parameters)
+        out.write(
+            f"""
         // 5. Let iterator be a newly created default asynchronous iterator object for definition with jsValue as its
-        //    target, "value" as its kind, and is finished set to false.
+        //    target, "{kind}" as its kind, and is finished set to false.
         // 6. Run the asynchronous iterator initialization steps for definition with jsValue, iterator, and idlArgs, if
         //    any such steps exist.
         let state = Implementation::{async_iterator.method}(&implementation, &mut cx{arguments})
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
 
         // 7. Return iterator.
-        Ok(create_default_async_iterator::<Implementation>(&cx, state))
+        Ok(create_default_async_iterator::<Implementation>(&cx, state, AsyncIterationKind::{rust_kind}))
     }}
 """
-    )
+        )
 
 
 # The context of an attribute or an operation that is [NeedsCallerRealm], whose results are created in the current realm.
@@ -1237,8 +1243,9 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         to_interface,
     };
     use crate::bindings::async_iterable::{
-        AsyncIterable, DefaultAsyncIterator, DefaultAsyncIteratorClasses, async_iterator_next, async_iterator_return,
-        create_default_async_iterator, define_async_iterator_properties,
+        AsyncIterable, AsyncIterationKind, DefaultAsyncIterator, DefaultAsyncIteratorClasses, async_iterator_next,
+        async_iterator_return, create_default_async_iterator, define_async_iterator_properties,
+        define_pair_async_iterator_properties,
     };
     use crate::bindings::iterable::{
         DefaultIterator, DefaultIteratorClasses, define_pair_iterator_properties, entries, for_each, iterator_next, keys,
@@ -1249,7 +1256,9 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
     use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
-    use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
+    use crate::bindings::global_object::{
+        is_dedicated_worker_global_scope, window_or_worker_global_scope_from_global_object,
+    };
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
     use libweb_rust::dom::node_class::NodeClassId;
@@ -1569,17 +1578,24 @@ def write_rust_interface(
         defined_property_names.extend(members.pair_iterator.function_names)
     write_rust_collection_properties(out, members, defined_property_names)
     if members.async_iterator is not None:
+        define = (
+            "define_pair_async_iterator_properties"
+            if members.async_iterator.is_pair
+            else "define_async_iterator_properties"
+        )
+        functions = "".join(
+            f"            raw_native!(async_{name}_function),\n" for name in members.async_iterator.function_names
+        )
         out.write(
-            f"""        define_async_iterator_properties(
+            f"""        {define}(
             vm,
             realm,
             prototype,
-            raw_native!({members.async_iterator.function}),
-            {members.async_iterator.length},
+{functions}            {members.async_iterator.length},
         );
 """
         )
-        defined_property_names.append("values")
+        defined_property_names.extend(members.async_iterator.function_names)
     if members.constants:
         out.write("        define_constants(vm, prototype, &CONSTANTS);\n")
         defined_property_names.extend(constant.name for constant in members.constants)
