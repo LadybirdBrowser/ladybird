@@ -18,7 +18,7 @@ struct DisplaySleepInhibitorImpl {
 
 }
 
-ErrorOr<DisplaySleepInhibitor> DisplaySleepInhibitor::create(StringView)
+DisplaySleepInhibitor DisplaySleepInhibitor::create(StringView)
 {
     return DisplaySleepInhibitor { make<Detail::DisplaySleepInhibitorImpl>() };
 }
