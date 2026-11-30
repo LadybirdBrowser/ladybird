@@ -1,0 +1,2 @@
+icon.svg: image/svg+xml
+Preview: 8x8

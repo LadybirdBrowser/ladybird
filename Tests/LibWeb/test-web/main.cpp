@@ -1108,6 +1108,7 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
 
         bool add_txt_files = accepted_file_types.filters.is_empty();
         bool add_cpp_files = false;
+        bool add_svg_files = false;
 
         for (auto const& filter : accepted_file_types.filters) {
             filter.visit(
@@ -1115,6 +1116,8 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
                 [&](Web::HTML::FileFilter::MimeType const& mime_type) {
                     if (mime_type.value == "text/plain"sv)
                         add_txt_files = true;
+                    if (mime_type.value == "image/svg+xml"sv)
+                        add_svg_files = true;
                 },
                 [&](Web::HTML::FileFilter::Extension const& extension) {
                     if (extension.value == "cpp"sv)
@@ -1123,12 +1126,12 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         }
 
         if (add_txt_files) {
-            selected_files.empend("file1"_utf16, MUST(ByteBuffer::copy("Contents for file1"sv.bytes())));
+            selected_files.empend("file1.txt"_utf16, MUST(ByteBuffer::copy("Contents for file1"sv.bytes())));
 
             if (allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes) {
-                selected_files.empend("file2"_utf16, MUST(ByteBuffer::copy("Contents for file2"sv.bytes())));
-                selected_files.empend("file3"_utf16, MUST(ByteBuffer::copy("Contents for file3"sv.bytes())));
-                selected_files.empend("file4"_utf16, MUST(ByteBuffer::copy("Contents for file4"sv.bytes())));
+                selected_files.empend("file2.txt"_utf16, MUST(ByteBuffer::copy("Contents for file2"sv.bytes())));
+                selected_files.empend("file3.txt"_utf16, MUST(ByteBuffer::copy("Contents for file3"sv.bytes())));
+                selected_files.empend("file4.txt"_utf16, MUST(ByteBuffer::copy("Contents for file4"sv.bytes())));
             }
         }
 
@@ -1139,6 +1142,9 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
                 selected_files.empend("file2.cpp"_utf16, MUST(ByteBuffer::copy("int main() {{ return 2; }}"sv.bytes())));
             }
         }
+
+        if (add_svg_files)
+            selected_files.empend("icon.svg"_utf16, MUST(ByteBuffer::copy(R"(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>)"sv.bytes())));
 
         view.file_picker_closed(move(selected_files));
     };
