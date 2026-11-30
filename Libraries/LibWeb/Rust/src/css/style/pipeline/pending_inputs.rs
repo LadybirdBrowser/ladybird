@@ -41,13 +41,14 @@ struct HoverCarriers {
     elements: FastSet<StyleNodeID>,
 }
 
-/// The cursor facts published last, with the generations of what they read: the projection's, the tree's paint facts,
-/// and the records the elements are assigned.
+/// The cursor facts published last, with the generations of what they read: the projection's, the tree's paint facts
+/// and text parents, and the records the elements are assigned.
 #[derive(Clone)]
 struct HoverCursorFactsAnswer {
     projection: ProjectionGeneration,
     dom_paint_facts_version: u64,
     installed_column_version: u64,
+    text_parents_version: u64,
     facts: Arc<super::super::hover_lane::HoverCursorFacts>,
     editable: Arc<FastSet<StyleNodeID>>,
 }
@@ -60,6 +61,7 @@ impl StyleEngine {
         let last = self.host.hover_seal.cursor_facts.as_ref()?;
         (last.dom_paint_facts_version == self.tree().dom_paint_facts_version()
             && last.installed_column_version == self.computed_group_sets.installed_column_version()
+            && last.text_parents_version == self.tree().text_parents_version()
             && self.retained.projection.is_at_generation(&last.projection))
         .then(|| last.facts.clone())
     }
@@ -84,6 +86,7 @@ impl StyleEngine {
             projection: self.retained.projection.generation(),
             dom_paint_facts_version: self.tree().dom_paint_facts_version(),
             installed_column_version: self.computed_group_sets.installed_column_version(),
+            text_parents_version: self.tree().text_parents_version(),
             editable: facts.editable(),
             facts,
         });

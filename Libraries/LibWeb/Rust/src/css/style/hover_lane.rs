@@ -45,9 +45,38 @@ pub(crate) struct HoverCursorFacts {
     projection: super::pipeline::projection::ProjectionGeneration,
     installed: super::computed::InstalledStyles,
     editable: std::sync::Arc<super::fast_hash::FastSet<StyleNodeID>>,
+    text_parents: super::tree::TextParents,
+}
+
+/// The element a hit on the text node `text` dispatches to: the text's parent in the flat tree, which has no box of its
+/// own when it is `display: contents`. Read from the slot the text is assigned to, its DOM parent, and the host of a
+/// shadow root.
+fn text_parent_for_dispatch(
+    text: StyleNodeID,
+    assigned_slot_of: impl FnOnce(StyleNodeID) -> Option<StyleNodeID>,
+    text_parent: impl FnOnce(StyleNodeID) -> Option<StyleNodeID>,
+    host_of: impl FnOnce(StyleNodeID) -> Option<StyleNodeID>,
+) -> Option<StyleNodeID> {
+    if let Some(slot) = assigned_slot_of(text) {
+        return Some(slot);
+    }
+    let parent = text_parent(text)?;
+    Some(host_of(parent).unwrap_or(parent))
 }
 
 impl HoverCursorFacts {
+    /// The element a hit on a text node dispatches to in the presented frame. See [`text_parent_for_dispatch`].
+    pub(crate) fn text_for_dispatch(&self, text: StyleNodeID) -> Option<StyleNodeID> {
+        text.text_index()?;
+        text_parent_for_dispatch(
+            text,
+            |text| self.projection.text_assigned_slot_of(text),
+            |text| self.text_parents.of(text),
+            |parent| self.projection.host_of(parent),
+        )
+        .filter(|parent| parent.element_index().is_some())
+    }
+
     /// See [`super::pipeline::projection::ProjectionGeneration::enclosing_link`].
     pub(crate) fn enclosing_link(
         &self,
@@ -109,6 +138,7 @@ impl StyleEngine {
             projection: self.retained.projection.generation(),
             installed: self.computed_group_sets.publish_installed_styles(),
             editable: self.hover_editable_nodes(),
+            text_parents: self.tree().text_parents(),
         });
         self.memoize_hover_cursor_facts(facts.clone());
         facts
@@ -125,6 +155,18 @@ impl StyleEngine {
             return None;
         }
         Some(node)
+    }
+
+    /// The element a hit on a text node dispatches to. See [`text_parent_for_dispatch`].
+    pub(crate) fn text_for_hover_dispatch(&self, text: StyleNodeID) -> Option<StyleNodeID> {
+        text.text_index()?;
+        let parent = text_parent_for_dispatch(
+            text,
+            |text| self.retained.assigned_slot_of(text),
+            |text| self.retained.text_parent(text),
+            |parent| self.retained.projection.host_of(parent),
+        )?;
+        self.element_for_hover_dispatch(parent)
     }
 
     /// The link around `element` in the engine of this hover's fork. See
