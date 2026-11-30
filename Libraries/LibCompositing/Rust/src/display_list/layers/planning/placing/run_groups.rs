@@ -28,8 +28,6 @@ impl ListBeingPlaced<'_> {
         let (tree, list, tables, run_groups) = (self.tree, self.list, &self.tables, &*self.run_groups);
         let spaces = tables.spaces();
         let runs_reaching_outside = &self.runs_reaching_outside;
-        let innermost_effect_holding_content_of_several_spaces_at_or_around_by_effect_index =
-            self.innermost_effect_holding_content_of_several_spaces_at_or_around_by_effect_index();
         let mut run_blends_with_root_group_by_run_index = vec![false; list.run_count()];
         for record in &list.summary().destination_blending_records {
             let effect = list.run(record.run_index as usize).context.effect;
@@ -169,11 +167,9 @@ impl ListBeingPlaced<'_> {
                     }),
                 };
                 let effect_of_first_run = list.run(first_run_index as usize).context.effect;
-                let inside_effect_holding_content_of_several_spaces =
-                    innermost_effect_holding_content_of_several_spaces_at_or_around_by_effect_index
-                        .get(effect_of_first_run.0 as usize)
-                        .copied()
-                        .filter(|effect| !effect.is_none());
+                let inside_effect_holding_content_of_several_spaces = tree
+                    .effect_chain_from(effect_of_first_run)
+                    .find(|&effect| self.effect_holds_content_of_several_spaces(effect));
                 PlacedRunGroup {
                     raster_space_index,
                     composite_clips,

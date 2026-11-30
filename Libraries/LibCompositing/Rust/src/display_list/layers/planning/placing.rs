@@ -19,7 +19,7 @@ use crate::display_list::builder::{
 use crate::display_list::commands::{ClipNodeIndex, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
-    filter_read_reach_in_device_pixels, nearest_effects_at_or_above_where,
+    filter_read_reach_in_device_pixels,
 };
 use crate::display_list::layers::wire::MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK;
 use crate::display_list::layers::{
