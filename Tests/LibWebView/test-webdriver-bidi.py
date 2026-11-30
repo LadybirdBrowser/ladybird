@@ -380,6 +380,23 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
                 '<!doctype html><title>Input parent</title><input id="target">'
                 f'<iframe id="input-child" src="http://localhost:{server.server_port}/input-child"></iframe>'
             ).encode()
+        elif self.path == "/input-nested":
+            body = (
+                "<!doctype html><title>Input nested</title>"
+                f'<iframe id="input-middle" src="http://localhost:{server.server_port}/input-middle"></iframe>'
+            ).encode()
+        elif self.path == "/input-middle":
+            body = (
+                '<!doctype html><title>Input middle</title><input id="target">'
+                f'<iframe id="input-inner" src="http://127.0.0.1:{server.server_port}/input-inner"></iframe>'
+            ).encode()
+        elif self.path == "/input-inner":
+            body = (
+                '<!doctype html><title>Input inner</title><input id="target">'
+                f'<iframe id="input-leaf" src="http://127.0.0.1:{server.server_port}/input-leaf"></iframe>'
+            ).encode()
+        elif self.path == "/input-leaf":
+            body = b'<!doctype html><title>Input leaf</title><div style="height: 2000px"></div><input id="target">'
         elif self.path == "/input-child":
             body = (
                 '<!doctype html><title>Input child</title><input id="target">'
@@ -2592,6 +2609,46 @@ def check_input_cross_context(bidi, connection, session_id, parent, server):
         bidi.command("browsingContext.navigate", {"context": parent, "url": "about:blank", "wait": "complete"})
 
 
+def check_input_nested_cross_site(bidi, parent, server):
+    # The inner frame and the leaf frame below it are same-site with the top-level one, so one process hosts all three,
+    # with the middle frame of another process between them.
+    bidi.command(
+        "browsingContext.navigate",
+        {"context": parent, "url": f"http://127.0.0.1:{server.server_port}/input-nested", "wait": "complete"},
+    )
+    try:
+        tree = bidi.command("browsingContext.getTree", {"root": parent})["contexts"][0]
+        middle = tree["children"][0]
+        inner = middle["children"][0]
+        leaf = inner["children"][0]["context"]
+        inner = inner["context"]
+        middle = middle["context"]
+        bidi.command("browsingContext.activate", {"context": parent})
+        bidi.evaluate(middle, "document.getElementById('target').focus(); 0")
+
+        def type_key(key):
+            keys = [{"type": "keyDown", "value": key}, {"type": "keyUp", "value": key}]
+            bidi.command(
+                "input.performActions",
+                {"context": parent, "actions": [{"type": "key", "id": "keyboard", "actions": keys}]},
+            )
+
+        bidi.evaluate(inner, "document.getElementById('target').focus(); 0")
+        type_key("x")
+        # Focus in a frame below the inner frame is found from the inner frame too, and the focused input is scrolled
+        # into view.
+        bidi.evaluate(leaf, "document.getElementById('target').focus(); 0")
+        type_key("y")
+        for context, expected in [(leaf, "y"), (inner, "x"), (middle, "")]:
+            value = bidi.evaluate(context, "document.getElementById('target').value")["result"]["value"]
+            assert value == expected, (context, value)
+        scroll_y = bidi.evaluate(leaf, "window.scrollY")["result"]["value"]
+        assert scroll_y > 0, scroll_y
+    finally:
+        bidi.command("input.releaseActions", {"context": parent})
+        bidi.command("browsingContext.navigate", {"context": parent, "url": "about:blank", "wait": "complete"})
+
+
 def check_input_click_navigation(bidi, connection, session_id, parent, server):
     parent_url = f"http://127.0.0.1:{server.server_port}/input-parent"
     child_url = f"http://localhost:{server.server_port}/input-child"
@@ -2957,6 +3014,7 @@ def run_test(
             if input_cross_context_only:
                 check_input_cross_context(bidi, connection, session_id, context, server)
                 check_input_click_navigation(bidi, connection, session_id, context, server)
+                check_input_nested_cross_site(bidi, context, server)
                 status, payload, _ = helpers.request(connection, "DELETE", f"/session/{session_id}")
                 assert status == 200, payload
                 session_id = None
@@ -2971,6 +3029,7 @@ def run_test(
             check_input_queue(bidi, context)
             check_input_cross_context(bidi, connection, session_id, context, server)
             check_input_click_navigation(bidi, connection, session_id, context, server)
+            check_input_nested_cross_site(bidi, context, server)
             check_screenshot_lifecycle(bidi, context)
             check_screenshot_frame_order(bidi, context)
 
