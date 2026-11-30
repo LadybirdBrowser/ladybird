@@ -130,7 +130,7 @@ if (APPLE)
     )
     set_source_files_properties(BluetoothAdvertScannerMacOS.mm MediaSessionPlatformBackendMacOS.mm NotificationBackendMacOS.mm PlatformAuthenticatorBackendMacOS.mm QuarantineMacOS.mm StringConversionsMacOS.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 elseif (LINUX)
-    list(APPEND SOURCES AudioDaemonSocket.cpp CameraDaemonSocket.cpp CrashReportPOSIX.cpp FidoHIDDeviceLinux.cpp PlatformAuthenticatorBackendLinux.cpp)
+    list(APPEND SOURCES AudioDaemonSocket.cpp BluetoothAdvertScannerLinux.cpp CameraDaemonSocket.cpp CrashReportPOSIX.cpp FidoHIDDeviceLinux.cpp PlatformAuthenticatorBackendLinux.cpp)
 endif()
 
 if (NOT WIN32)
@@ -139,7 +139,8 @@ endif()
 
 if (LINUX OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     # Web notifications reach the desktop's notification daemon over the session bus. On Linux, the passkeys of the
-    # browser reach the keyring of the user over it too.
+    # browser reach the keyring of the user over it too, and a passkey ceremony with a phone reaches the Bluetooth
+    # daemon over the system bus.
     pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
     list(APPEND SOURCES DBusEventLoopConnection.cpp NotificationBackendFreedesktop.cpp)
 endif()

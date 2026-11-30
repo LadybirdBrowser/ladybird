@@ -17,6 +17,7 @@
     "--socket=fallback-x11",
     "--socket=pulseaudio",
     "--socket=session-bus",
+    "--system-talk-name=org.bluez",
     "--filesystem=xdg-config/gtk-3.0:ro",
     "--filesystem=xdg-download"
   ],
