@@ -1359,6 +1359,7 @@ fn fake_object_layout() -> RuntimeLayout {
         builtin_math_cos: 17,
         builtin_math_tan: 18,
         builtin_math_pow: 19,
+        builtin_math_random: 20,
         typeof_strings: crate::snapshot::TypeofStrings::default(),
         fly_string_cache: 0,
         fly_string_cache_mask: 0,
@@ -1376,6 +1377,8 @@ fn fake_object_layout() -> RuntimeLayout {
         large_numeric_string_cache_number: 0,
         large_numeric_string_cache_string: 0,
         environment_outer: 16,
+        native_function_realm: 16,
+        realm_random_number_generator_state: 8,
         environment_declarative: 13,
         module_environment_class: MODULE_ENVIRONMENT_CLASS,
         array_iterator_class: 0,
@@ -3882,6 +3885,11 @@ extern "C" fn fake_pow(base: f64, exponent: f64) -> f64 {
     math::pow(base, exponent)
 }
 
+#[jit_abi]
+extern "C" fn fake_random(_function: *const u8) -> f64 {
+    0.25
+}
+
 fn fake_float64_function(function: Float64Function) -> u64 {
     let function: *const () = match function {
         Float64Function::Exp => fake_exp as *const (),
@@ -3890,8 +3898,68 @@ fn fake_float64_function(function: Float64Function) -> u64 {
         Float64Function::Cos => fake_cos as *const (),
         Float64Function::Tan => fake_tan as *const (),
         Float64Function::Pow => fake_pow as *const (),
+        Float64Function::Random => fake_random as *const (),
     };
     function as u64
+}
+
+/// `Math.random()` draws in the code from the generator state of the realm of
+/// the function, which the runtime's function seeds: the numbers and the
+/// states are those of XorShift128+.
+#[test]
+fn math_random_calls() {
+    // NB: The words of the fake realm after its header are the state (see
+    //     `realm_random_number_generator_state` in the test layout), and the
+    //     fake function points to the realm at byte 16 (see
+    //     `native_function_realm`).
+    let realm = low_cell(&[0, 0, 0]);
+    let function: &'static mut [u64; 3] = Box::leak(Box::new([
+        0,
+        u64::from(FUNCTION_FLAG) | (20 + 1) << 56,
+        compressed(realm),
+    ]));
+    let callee = u64::from(value::OBJECT_TAG) << 48 | function.as_ptr() as u64;
+    let draw = || {
+        let instruction = builtin_call(argument(0), vec![]);
+        let program = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                instruction.clone(),
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let (result, _) = run_program_with_snapshot(&program, &[callee], |snapshot| saw_builtin(snapshot, 20), |_| {});
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+
+    // NB: A state of all zeros is one the runtime has not seeded yet. The fake function of the runtime leaves it.
+    assert_eq!(draw(), box_number(0.25));
+    assert_eq!(realm[1..], [0, 0]);
+
+    for seed in [
+        [1, 2],
+        [0, 1],
+        [1, 0],
+        [0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210],
+        [u64::MAX; 2],
+    ] {
+        realm[1..].copy_from_slice(&seed);
+        let [mut low, mut high] = seed;
+        for _ in 0..4 {
+            // http://vigna.di.unimi.it/ftp/papers/xorshiftplus.pdf
+            let (mut s1, s0) = (low, high);
+            let sum = s0.wrapping_add(s1);
+            s1 ^= s1 << 23;
+            s1 ^= s1 >> 18;
+            s1 ^= s0 ^ (s0 >> 5);
+            (low, high) = (s0, s1);
+            let bits = sum.wrapping_add(s1) & ((1 << 53) - 1);
+            let expected = bits as f64 * (1.0 / (1u64 << 53) as f64);
+            assert_eq!(draw(), box_number(expected), "after {seed:x?}");
+            assert_eq!(realm[1..], [low, high], "after {seed:x?}");
+        }
+    }
 }
 
 #[test]

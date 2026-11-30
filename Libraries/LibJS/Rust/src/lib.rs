@@ -143,7 +143,7 @@ pub mod lexer;
 pub mod lexical_path;
 pub mod parser;
 pub mod parser_error;
-#[cfg(not(test))]
+// NB: The generator of Math.random uses nothing of the runtime, so it is part of a test build.
 pub mod random;
 #[cfg(not(test))]
 pub mod runtime;

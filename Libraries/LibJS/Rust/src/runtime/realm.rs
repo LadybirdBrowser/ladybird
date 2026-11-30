@@ -22,6 +22,7 @@ use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 pub use crate::layout::realm::Realm;
+use crate::random::XorShift128PlusRNG;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::global_object::{GlobalObject, set_default_global_bindings};
 use crate::runtime::intrinsics::Intrinsics;
@@ -164,8 +165,21 @@ impl Realm {
             host_defined: ForeignCellSlot::empty(),
             array_iterator_next_watchpoint_set: Cell::new(None),
             array_iterator_return_watchpoint_set: Cell::new(None),
+            random_number_generator_state: Cell::new([0; 2]),
             storage,
         })
+    }
+
+    /// The steps of Math.random: the next number of the realm's generator, which is seeded the first time it is used.
+    /// Each realm has its own generator, so the numbers one realm draws tell nothing about those of another.
+    pub fn random_number(&self) -> f64 {
+        let mut generator = match self.random_number_generator_state.get() {
+            [0, 0] => XorShift128PlusRNG::new(),
+            state => XorShift128PlusRNG::from_state(state),
+        };
+        let number = generator.get();
+        self.random_number_generator_state.set(generator.state());
+        number
     }
 
     // 9.3.1 InitializeHostDefinedRealm ( ), https://tc39.es/ecma262/#sec-initializehostdefinedrealm

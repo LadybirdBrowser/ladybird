@@ -39,6 +39,19 @@ impl XorShift128PlusRNG {
         Self { low, high }
     }
 
+    /// A generator that continues from `state`, which `state()` of another gave.
+    pub fn from_state(state: [u64; 2]) -> Self {
+        Self {
+            low: state[0],
+            high: state[1],
+        }
+    }
+
+    /// What the next numbers depend on. It is never all zeros.
+    pub fn state(&self) -> [u64; 2] {
+        [self.low, self.high]
+    }
+
     pub fn get(&mut self) -> f64 {
         let value = self.advance() & ((1u64 << 53) - 1);
         value as f64 * (1.0 / (1u64 << 53) as f64)
@@ -63,5 +76,32 @@ impl XorShift128PlusRNG {
         s1 ^= s0 ^ (s0 >> 5);
         self.high = s1;
         result.wrapping_add(s1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::XorShift128PlusRNG;
+
+    /// JIT code takes the step of the generator itself on the two words of the state, in the order `state()` gives
+    /// them (see `math_random_calls` of the JIT), so the numbers and the states here are part of that contract.
+    #[test]
+    fn continues_from_a_state_in_the_order_of_its_words() {
+        let cases: [([u64; 2], u64, [u64; 2]); 4] = [
+            ([0x1, 0x2], 0x800026, [0x2, 0x800023]),
+            ([0x0, 0x1], 0x2, [0x1, 0x1]),
+            ([0x1, 0x0], 0x800022, [0x0, 0x800021]),
+            (
+                [0x123456789abcdef, 0xfedcba9876543210],
+                0xde3742fed01e4,
+                [0xfedcba9876543210, 0x4bcde3742fed01e5],
+            ),
+        ];
+        for (state, bits, next_state) in cases {
+            let mut generator = XorShift128PlusRNG::from_state(state);
+            assert_eq!(generator.state(), state);
+            assert_eq!(generator.get(), bits as f64 / (1u64 << 53) as f64, "after {state:x?}");
+            assert_eq!(generator.state(), next_state, "after {state:x?}");
+        }
     }
 }

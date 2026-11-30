@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::sync::{LazyLock, Mutex};
-
 use ak::math;
 use libgc_api::Trace;
 use libjs_abi::Builtin;
@@ -16,7 +14,6 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::random::XorShift128PlusRNG;
 use crate::runtime::abstract_operations::require_object_coercible;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -860,14 +857,12 @@ impl MathObject {
 
     // 21.3.2.28 Math.random ( ), https://tc39.es/ecma262/#sec-math.random
     #[allow(clippy::unnecessary_wraps, reason = "native functions can throw")]
-    fn random(_vm: &Vm) -> ThrowCompletionOr<Value> {
+    fn random(vm: &Vm) -> ThrowCompletionOr<Value> {
         // This function returns a Number value with positive sign, greater than or equal to +0𝔽 but strictly less than
         // 1𝔽, chosen randomly or pseudo randomly with approximately uniform distribution over that range, using an
         // implementation-defined algorithm or strategy.
-        let mut rng = RANDOM_NUMBER_GENERATOR
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Ok(Value::from_f64(rng.get()))
+        let realm = vm.current_realm().expect("a native function runs in its realm");
+        Ok(Value::from_f64(realm.random_number()))
     }
 
     // 21.3.2.29 Math.round ( x ), https://tc39.es/ecma262/#sec-math.round
@@ -1346,11 +1341,6 @@ pub fn log_of_number(number: f64) -> f64 {
     // 6. Return an implementation-approximated Number value representing the result of the natural logarithm of ℝ(n).
     math::log(number)
 }
-
-/// The generator of Math.random. Every realm and VM of the process draws from the one generator, seeded the first time
-/// it is used.
-static RANDOM_NUMBER_GENERATOR: LazyLock<Mutex<XorShift128PlusRNG>> =
-    LazyLock::new(|| Mutex::new(XorShift128PlusRNG::new()));
 
 /// The steps of Math.sin after ToNumber, which JIT code also calls.
 pub fn sin_of_number(number: f64) -> f64 {

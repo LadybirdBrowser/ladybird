@@ -9,6 +9,7 @@
 //! doubles. `Repr::Float64` values are in floating point registers.
 
 use crate::CompileFailure;
+use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::DoubleCondition;
 use crate::asm::Gpr;
@@ -112,7 +113,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// `CallFloat64Function`: calls the runtime's function of doubles. The
     /// registers C calls take doubles in (and return the first in) are
-    /// lowering registers, which hold no values.
+    /// lowering registers, which hold no values. `Random` draws its number
+    /// in the code (see `emit_math_random()`).
     pub(in crate::codegen) fn emit_call_float64_function(
         &mut self,
         node: NodeId,
@@ -121,6 +123,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let address = (self.runtime.float64_functions.0)(function);
         if address == 0 {
             return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
+        }
+        if function == Float64Function::Random {
+            self.emit_math_random(node, address);
+            return Ok(());
         }
         for index in 0..function.argument_count() {
             let argument = M::ARGUMENT_FPRS[index];
@@ -132,6 +138,60 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let output = self.float_output(node);
         self.masm.move_double(output, M::ARGUMENT_FPRS[0]);
         Ok(())
+    }
+
+    /// `CallFloat64Function` of `Random`: draws the next number of the
+    /// XorShift128+ generator of the realm of the native function in input
+    /// 0, like `XorShift128PlusRNG::get()` of the runtime does. A generator
+    /// whose state is all zeros is not seeded yet: the runtime's function at
+    /// `address` seeds it and draws its first number. The node counts as a
+    /// call, so no value lives in the argument registers across it.
+    fn emit_math_random(&mut self, node: NodeId, address: u64) {
+        let layout = &self.runtime.layout;
+        let state = layout.realm_random_number_generator_state as i32;
+        let [function, realm, low, high, sum] = [0, 1, 2, 3, 4].map(|index| M::ARGUMENT_GPRS[index]);
+        let output = self.float_output(node);
+        let scale = if output == M::ARGUMENT_FPRS[0] {
+            M::ARGUMENT_FPRS[1]
+        } else {
+            M::ARGUMENT_FPRS[0]
+        };
+        let (seed, done) = (self.masm.new_label(), self.masm.new_label());
+
+        let input = self.input(node, 0);
+        self.masm.move64(function, input);
+        let realm_of_function = Address::new(function, layout.native_function_realm as i32);
+        self.emit_load_compressed_cell(realm, &realm_of_function);
+        self.masm.load64(low, &Address::new(realm, state));
+        self.masm.load64(high, &Address::new(realm, state + 8));
+        self.masm.or64(sum, low, high);
+        self.masm.branch64_imm(Condition::Equal, sum, 0, seed);
+
+        // NB: The function is not needed from here on, so its register is free.
+        let temp = function;
+        self.masm.store64(&Address::new(realm, state), high);
+        self.masm.add64(sum, high, low);
+        self.masm.shl64_imm(temp, low, 23);
+        self.masm.xor64(low, low, temp);
+        self.masm.shr64_imm(temp, low, 18);
+        self.masm.xor64(low, low, temp);
+        self.masm.shr64_imm(temp, high, 5);
+        self.masm.xor64(temp, temp, high);
+        self.masm.xor64(low, low, temp);
+        self.masm.store64(&Address::new(realm, state + 8), low);
+        self.masm.add64(sum, sum, low);
+        // NB: The number is the low 53 bits, scaled to be less than 1.
+        self.masm.shl64_imm(sum, sum, 11);
+        self.masm.shr64_imm(sum, sum, 11);
+        self.masm.convert_int64_to_double(output, sum);
+        self.masm.move_double_imm(scale, 1.0 / (1u64 << 53) as f64);
+        self.masm.mul_double(output, output, scale);
+        self.masm.jump(done);
+
+        self.masm.bind(seed);
+        self.masm.call_absolute(address);
+        self.masm.move_double(output, M::ARGUMENT_FPRS[0]);
+        self.masm.bind(done);
     }
 
     /// `Float64Binary`: `op` of two doubles.

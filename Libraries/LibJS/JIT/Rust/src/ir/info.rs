@@ -11,6 +11,7 @@
 
 use super::BranchCondition;
 use super::ElementsKind;
+use super::Float64Function;
 use super::Locations;
 use super::Op;
 use crate::code::ExitKind;
@@ -516,11 +517,20 @@ impl Op<'_> {
                 OpInfo::pure(I::FLOAT64_2)
             }
             Op::CallFloat64Function { function } => {
-                let inputs = match function.argument_count() {
-                    1 => I::FLOAT64,
-                    _ => I::FLOAT64_2,
+                let inputs = match function {
+                    Float64Function::Random => I::POINTER,
+                    Float64Function::Pow => I::FLOAT64_2,
+                    _ => I::FLOAT64,
                 };
-                OpInfo::pure(inputs).with_properties(P::CALL)
+                let properties = match function {
+                    Float64Function::Random => P {
+                        reads: Locations::RANDOM_GENERATOR,
+                        writes: Locations::RANDOM_GENERATOR,
+                        ..P::CALL
+                    },
+                    _ => P::CALL,
+                };
+                OpInfo::pure(inputs).with_properties(properties)
             }
             Op::CheckFloat64Int32 => OpInfo::pure(I::FLOAT64).exiting(ExitKind::NotInt32),
             Op::Uint32ToFloat64 => OpInfo::pure(I::INT32),

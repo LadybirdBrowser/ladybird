@@ -1382,6 +1382,10 @@ pub enum Float64Function {
     Cos,
     Tan,
     Pow,
+    /// `Math.random`, which takes no number and draws a new one each time,
+    /// from the generator of the realm of the `Math.random` function whose
+    /// address is in input 0.
+    Random,
 }
 
 impl Float64Function {
@@ -1393,6 +1397,7 @@ impl Float64Function {
             Float64Function::Cos => "Cos",
             Float64Function::Tan => "Tan",
             Float64Function::Pow => "Pow",
+            Float64Function::Random => "Random",
         }
     }
 
@@ -1400,6 +1405,7 @@ impl Float64Function {
     pub fn argument_count(self) -> usize {
         match self {
             Float64Function::Pow => 2,
+            Float64Function::Random => 0,
             _ => 1,
         }
     }

@@ -254,6 +254,7 @@ fn runtime_layout() -> RuntimeLayout {
         builtin_math_cos: Builtin::MathCos as u8,
         builtin_math_tan: Builtin::MathTan as u8,
         builtin_math_pow: Builtin::MathPow as u8,
+        builtin_math_random: Builtin::MathRandom as u8,
         // NB: Filled in by runtime_info().
         typeof_strings: TypeofStrings::default(),
         fly_string_cache: 0,
@@ -272,6 +273,8 @@ fn runtime_layout() -> RuntimeLayout {
         large_numeric_string_cache_number: offset(offset_of!(NumericStringCacheEntry, number)),
         large_numeric_string_cache_string: offset(offset_of!(NumericStringCacheEntry, string)),
         environment_outer: offset(offset_of!(Environment, outer)),
+        native_function_realm: offset(offset_of!(NativeFunction, realm)),
+        realm_random_number_generator_state: offset(offset_of!(Realm, random_number_generator_state)),
         environment_declarative: offset(offset_of!(Environment, declarative)),
         module_environment_class: core::ptr::from_ref(ModuleEnvironment::CLASS) as u64,
         array_iterator_class: core::ptr::from_ref(ArrayIterator::CLASS) as u64,
