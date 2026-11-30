@@ -188,7 +188,12 @@ fn unicode_mapping(source: &[u16], transform: u8, locale: Option<&[u16]>) -> Tra
 }
 
 pub(super) fn may_require_bidi_processing(text: &[u16]) -> bool {
-    if text.iter().all(|unit| *unit <= 0x7f) {
+    // NB: No code point below U+0590 (Hebrew) or in U+2010..=U+2027 (general punctuation: dashes,
+    //     curly quotes, bullets, ellipsis) has a right-to-left or explicit bidi formatting class.
+    if text
+        .iter()
+        .all(|&unit| unit < 0x0590 || (0x2010..=0x2027).contains(&unit))
+    {
         return false;
     }
     // SAFETY: The Unicode lookup only reads this borrowed text during the call.

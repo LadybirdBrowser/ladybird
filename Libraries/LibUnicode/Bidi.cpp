@@ -19,11 +19,13 @@ namespace Unicode {
 
 bool may_require_bidi_processing(Utf16View const& text)
 {
-    // NB: No code point up to U+00FF is right to left.
+    // NB: No code point below U+0590 (Hebrew) has a right-to-left or explicit bidi formatting class.
     if (text.has_latin1_storage())
         return false;
 
     for (auto code_point : text) {
+        if (code_point < 0x0590)
+            continue;
         switch (bidirectional_class(code_point)) {
         case BidiClass::ArabicNumber:
         case BidiClass::RightToLeft:
