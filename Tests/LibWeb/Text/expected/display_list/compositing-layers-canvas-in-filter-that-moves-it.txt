@@ -8,9 +8,9 @@ AccumulatedVisualContext Tree:
       [e2 in s1] effects=[filter=[drop-shadow(10,10,0,rgb(0, 0, 0))]] (BlockContainer<DIV>)
 
 Layers (for a window server that shows tiles and filters what is below layers):
-  [L0] base space=viewport held by the frame: it is under a layer the frame holds
+  [L0] base space=viewport
   [L2] canvas #0 space=viewport inside e2 region=[5,128 216x136] replayed: inside an effect the compositor composites
-  composited e2 space=viewport: it holds a canvas with a layer of its own, composited by the compositor: it filters
+  composited e2 space=viewport: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it filters
   no layer for canvas: inside a filter that moves what it filters
 
 DisplayList:

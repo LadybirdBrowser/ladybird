@@ -94,6 +94,26 @@ pub fn backdrop_filter_read_reach(
     ))
 }
 
+/// The rect a mask lets what it masks show within, in the raster coordinates of the space. None for an effect that is
+/// no mask, or for a mask whose rect does not bound it there.
+pub fn mask_rect_in_raster_space(
+    tree: &VisualContextTree,
+    geometry: &RasterSpaceGeometry,
+    effect: EffectNodeIndex,
+) -> Option<IntRect> {
+    let effect_node = &tree.effect_nodes[effect.0 as usize];
+    let EffectNodeData::Mask(mask) = &effect_node.data else {
+        return None;
+    };
+    if !geometry.world.draw_matrix(effect_node.spatial).is_2d_affine() {
+        return None;
+    }
+    let mask_rect = geometry
+        .world
+        .map_rect_to_root(effect_node.spatial, mask.rect.to_float());
+    is_finite_rect(mask_rect).then(|| enclosing_int_rect_within_extent_limit(mask_rect))
+}
+
 fn extent_mapped_between_spaces(
     extent: Extent,
     world: &WorldTransforms,

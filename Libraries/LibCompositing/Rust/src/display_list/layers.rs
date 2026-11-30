@@ -512,13 +512,16 @@ pub struct WindowServerCompositing {
     pub filters_what_is_below_layers: bool,
 }
 
-/// What the window server can show by itself of a stack under the values of one frame.
+/// What the window server can show by itself of a stack under the values of one frame, and what the compositor can
+/// precomposite for it.
 pub struct WhatWindowServerShowsOfFrame<'a> {
     pub compositing: WindowServerCompositing,
     /// Whether it can show the canvas, video or nested context of a media layer by itself.
     pub can_show_media_of_layer: &'a dyn Fn(LayerIndex) -> bool,
     /// Whether it can composite the effect of a composited node by itself, around the layers the node holds.
     pub can_composite_effect_of_node: &'a dyn Fn(PlacementNodeIndex) -> bool,
+    /// Whether the compositor can precomposite the effect of a composited node that the window server cannot composite.
+    pub can_precomposite_effect_of_node: &'a dyn Fn(PlacementNodeIndex) -> bool,
 }
 
 /// How a layer of a frame reaches the screen.
@@ -528,6 +531,9 @@ pub enum LayerPresentation {
     HeldByFrame,
     /// The window server shows the layer by itself: tile by tile, or as a canvas or video.
     ShownByWindowServer,
+    /// The compositor precomposites the effect of this band, which the layer is inside: it composites all that is
+    /// inside the effect into a surface of the effect, and the window server shows that surface as one layer.
+    InPrecompositedEffect(BandIndex),
 }
 
 impl LayerPresentation {
@@ -537,10 +543,11 @@ impl LayerPresentation {
 }
 
 /// How the window server can composite each composited effect of a stack under the values of one frame, or why it
-/// cannot, by the index of the effect's node.
+/// cannot, and whether the compositor can precomposite the effect, by the index of the effect's node.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowServerPlacementsOfEffects {
     placement_by_node_index: Vec<Option<Result<WindowServerPlacementOfEffect, WhyWindowServerCannotCompositeEffect>>>,
+    can_precomposite_effect_by_node_index: Vec<bool>,
 }
 
 impl WindowServerPlacementsOfEffects {
@@ -551,6 +558,15 @@ impl WindowServerPlacementsOfEffects {
         node_index: PlacementNodeIndex,
     ) -> Option<&Result<WindowServerPlacementOfEffect, WhyWindowServerCannotCompositeEffect>> {
         self.placement_by_node_index.get(node_index.0)?.as_ref()
+    }
+
+    /// Whether the compositor can precomposite the effect of the node: the effect isolates what is inside it from what
+    /// is below it, and reads nothing below it, so that a surface of the effect holds all the effect draws.
+    pub fn can_precomposite_effect_of_node(&self, node_index: PlacementNodeIndex) -> bool {
+        self.can_precomposite_effect_by_node_index
+            .get(node_index.0)
+            .copied()
+            .unwrap_or(false)
     }
 }
 
@@ -618,6 +634,14 @@ impl WindowServerPresentationOfMedia {
         self.presentation_of_layer(layer_index) == LayerPresentation::ShownByWindowServer
     }
 
+    /// Whether the compositor precomposites the effect of the composited node of `stack`, which the presentation is of.
+    fn effect_of_node_is_precomposited(&self, stack: &LayerStack, node_index: PlacementNodeIndex) -> bool {
+        self.presentation_by_layer_index.iter().any(|presentation| {
+            matches!(presentation, LayerPresentation::InPrecompositedEffect(band_index)
+                if stack.bands[band_index.0].placement_node_index == node_index)
+        })
+    }
+
     /// Why the frame holds a painted layer of `stack`, which the presentation is of, where the window server shows
     /// tiles and still does not show the layer by itself.
     fn why_frame_holds_painted_layer(&self, stack: &LayerStack, layer_index: LayerIndex) -> Option<WhyFrameHoldsLayer> {
@@ -642,6 +666,9 @@ impl WindowServerPresentationOfMedia {
             can_show_media_of_layer: &|layer_index| matches!(self.placements.of_layer(layer_index), Some(Ok(_))),
             can_composite_effect_of_node: &|node_index| {
                 matches!(self.placements_of_effects.of_node(node_index), Some(Ok(_)))
+            },
+            can_precomposite_effect_of_node: &|node_index| {
+                self.placements_of_effects.can_precomposite_effect_of_node(node_index)
             },
         })
     }
@@ -1314,6 +1341,22 @@ impl LayerStack {
             .and_then(|band_around| self.innermost_composited_band_at_or_around_band[band_around.0])
     }
 
+    /// The bands around `composited_band`, innermost first, whose nodes the compositor composites inside their effects.
+    pub fn composited_bands_around_band_innermost_first(
+        &self,
+        composited_band: BandIndex,
+    ) -> impl Iterator<Item = BandIndex> + '_ {
+        std::iter::successors(self.composited_band_around(composited_band), |&band_index| {
+            self.composited_band_around(band_index)
+        })
+    }
+
+    /// The effect of the innermost of the bands around `composited_band`, if there is one.
+    pub fn composited_effect_around_band(&self, composited_band: BandIndex) -> Option<EffectNodeIndex> {
+        let band_around = self.composited_band_around(composited_band)?;
+        self.nodes[self.bands[band_around.0].placement_node_index.0].composited_effect
+    }
+
     pub fn layer_is_inside_composited_effects(&self, layer_index: LayerIndex) -> bool {
         self.innermost_composited_band_around_layer(layer_index).is_some()
     }
@@ -1332,9 +1375,23 @@ impl LayerStack {
         &self,
         layer_index: LayerIndex,
     ) -> impl Iterator<Item = BandIndex> + '_ {
+        self.composited_bands_around_layer_innermost_first_out_to(layer_index, None)
+    }
+
+    /// As `composited_bands_around_layer_innermost_first`, and no farther out than `outermost_band` where one is given.
+    pub fn composited_bands_around_layer_innermost_first_out_to(
+        &self,
+        layer_index: LayerIndex,
+        outermost_band: Option<BandIndex>,
+    ) -> impl Iterator<Item = BandIndex> + '_ {
         std::iter::successors(
             self.innermost_composited_band_around_layer(layer_index),
-            |&band_index| self.composited_band_around(band_index),
+            move |&band_index| {
+                if Some(band_index) == outermost_band {
+                    return None;
+                }
+                self.composited_band_around(band_index)
+            },
         )
     }
 
@@ -1410,13 +1467,36 @@ impl LayerStack {
         }
     }
 
+    /// The band of the effect the compositor precomposites around the layer: the outermost band around the layer whose
+    /// effect the window server cannot composite by itself, where the compositor can precomposite that effect.
+    fn band_of_precomposited_effect_around_layer(
+        &self,
+        layer_index: LayerIndex,
+        window_server: &WhatWindowServerShowsOfFrame<'_>,
+    ) -> Option<BandIndex> {
+        let node_of_band = |band_index: BandIndex| self.bands[band_index.0].placement_node_index;
+        let outermost_band_window_server_cannot_composite = self
+            .composited_bands_around_layer_innermost_first(layer_index)
+            .filter(|&band_index| !(window_server.can_composite_effect_of_node)(node_of_band(band_index)))
+            .last()?;
+        (window_server.can_precomposite_effect_of_node)(node_of_band(outermost_band_window_server_cannot_composite))
+            .then_some(outermost_band_window_server_cannot_composite)
+    }
+
     /// Why the frame holds the layer whatever it does with the layers around it, as the window server cannot show the
-    /// layer by itself. None for a layer the window server can show.
+    /// layer by itself, and the compositor precomposites no effect around it. None for a layer the window server can
+    /// show, by itself or inside a precomposited effect.
     fn why_frame_must_hold_layer(
         &self,
         layer_index: LayerIndex,
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Option<WhyFrameHoldsLayer> {
+        if self
+            .band_of_precomposited_effect_around_layer(layer_index, window_server)
+            .is_some()
+        {
+            return None;
+        }
         let window_server_composites_effects_around_layer = self
             .composited_bands_around_layer_innermost_first(layer_index)
             .all(|band_index| {
@@ -1449,32 +1529,36 @@ impl LayerStack {
             .unwrap_or(WhyFrameHoldsLayer::UnderALayerTheFrameHolds)
     }
 
-    /// How each layer reaches the screen: held by the frame, or shown by the window server by itself.
+    /// How each layer reaches the screen: held by the frame, shown by the window server by itself, or inside an effect
+    /// the compositor precomposites for the window server.
     pub fn presentation_of_layers(
         &self,
         composite_offsets: &[IntPoint],
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Vec<LayerPresentation> {
-        self.layers_the_window_server_shows(composite_offsets, window_server)
-            .into_iter()
-            .map(|shown_by_window_server| {
-                if shown_by_window_server {
-                    LayerPresentation::ShownByWindowServer
-                } else {
-                    LayerPresentation::HeldByFrame
+        let shown_by_window_server = self.layers_the_window_server_shows(composite_offsets, window_server);
+        (0..self.layers.len())
+            .map(LayerIndex)
+            .map(|layer_index| {
+                if !shown_by_window_server[layer_index.0] {
+                    return LayerPresentation::HeldByFrame;
+                }
+                match self.band_of_precomposited_effect_around_layer(layer_index, window_server) {
+                    Some(band_index) => LayerPresentation::InPrecompositedEffect(band_index),
+                    None => LayerPresentation::ShownByWindowServer,
                 }
             })
             .collect()
     }
 
-    /// Which layers the window server shows by itself, rather than the frame holding them, of the base layer and those
-    /// above it that can hold content. A window server that shows no tiles shows none. The frame holds every layer up
-    /// to the topmost one it must hold of those that can show in the viewport: one inside an effect the compositor
-    /// composites, or a canvas, video or nested context the window server cannot show by itself, as `window_server`
-    /// says. An effect is composited around all it holds by the frame or by the window server, so the frame holds every
-    /// layer inside an effect it holds a layer inside. Below the topmost layer the frame holds, the window server still
-    /// shows a canvas or video it can show, that is inside no composited effect, where no layer above it that the frame
-    /// holds can show over it.
+    /// Which layers the window server shows, by themselves or inside a precomposited effect, rather than the frame
+    /// holding them, of the base layer and those above it that can hold content. A window server that shows no tiles
+    /// shows none. The frame holds every layer up to the topmost one it must hold of those that can show in the
+    /// viewport: one inside an effect the compositor composites and cannot precomposite, or a canvas, video or nested
+    /// context the window server cannot show by itself, as `window_server` says. An effect is composited around all it
+    /// holds by the frame or by the window server, so the frame holds every layer inside an effect it holds a layer
+    /// inside. Below the topmost layer the frame holds, the window server still shows a canvas or video it can show,
+    /// that is inside no composited effect, where no layer above it that the frame holds can show over it.
     ///
     /// The window server shows every layer above the topmost one the frame must hold, and the base layer too where the
     /// frame must hold none, so that the frame holds nothing.
@@ -1600,8 +1684,12 @@ impl LayerStack {
             effect_is_composited[composited.effect.0 as usize] = true;
         }
         let mut placement_by_node_index = vec![None; self.nodes.len()];
+        let mut can_precomposite_effect_by_node_index = vec![false; self.nodes.len()];
         for composited in &self.composited_effects {
             let effect = composited.effect;
+            let effect_isolates_what_is_inside_it = tree.effect_pushes_layer_at_replay(effect);
+            can_precomposite_effect_by_node_index[composited.placement_node_index.0] =
+                effect_isolates_what_is_inside_it && !composited.reads_what_is_composited_below_it;
             // Each composited effect is entered within the clips between its output clip and that of the nearest
             // composited effect around it.
             let mut effect_around = tree.effect_nodes[effect.0 as usize].parent;
@@ -1634,6 +1722,7 @@ impl LayerStack {
         }
         WindowServerPlacementsOfEffects {
             placement_by_node_index,
+            can_precomposite_effect_by_node_index,
         }
     }
 

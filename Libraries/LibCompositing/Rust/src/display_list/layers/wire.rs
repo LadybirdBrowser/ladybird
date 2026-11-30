@@ -1932,6 +1932,7 @@ mod tests {
             },
             can_show_media_of_layer: &|_| true,
             can_composite_effect_of_node: &|_| true,
+            can_precomposite_effect_of_node: &|_| false,
         };
         let caret_layers: Vec<LayerIndex> = (0..stack.layers.len())
             .map(LayerIndex)
@@ -1970,14 +1971,17 @@ mod tests {
             shows_tiles_of_painted_layers: true,
             filters_what_is_below_layers: true,
         };
-        stack.layers_the_window_server_shows(
-            &composite_offsets,
-            &WhatWindowServerShowsOfFrame {
-                compositing: window_server_compositing,
-                can_show_media_of_layer: &|_| true,
-                can_composite_effect_of_node: &|_| true,
-            },
-        );
+        for window_server_composites_effects in [true, false] {
+            stack.presentation_of_layers(
+                &composite_offsets,
+                &WhatWindowServerShowsOfFrame {
+                    compositing: window_server_compositing,
+                    can_show_media_of_layer: &|_| true,
+                    can_composite_effect_of_node: &|_| window_server_composites_effects,
+                    can_precomposite_effect_of_node: &|_| true,
+                },
+            );
+        }
         let presentation = stack.window_server_presentation_of_media(list, frame_tree, &scroll_offsets, VIEWPORT);
         let planned_with_stack = PlannedLayers {
             stack: stack.clone(),

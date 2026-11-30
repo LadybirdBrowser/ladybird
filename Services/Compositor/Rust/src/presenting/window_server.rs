@@ -5,9 +5,10 @@
  */
 
 //! What the window server shows of a frame by itself: the media layers it can show, the painted layers it shows tile by
-//! tile, each in the groups that place and clip it, and the surfaces it shows the overlays of the compositor from.
+//! tile, each in the groups that place and clip it, the surfaces of the effects the compositor precomposites for it,
+//! and the surfaces it shows the overlays of the compositor from.
 
-use super::layers::{CompositionStep, LayerCompositingInFrame, PaintedLayers, walk_composition};
+use super::layers::{CompositionStep, LayerCompositingInFrame, PaintedLayers, PrecompositedEffect, walk_composition};
 use super::tiles::TileDraw;
 use super::{
     ContextPresenting, FrameToPaint, PresentingEnvironment, rect_of_raster_shown_through, rect_of_size, size_of,
@@ -57,6 +58,14 @@ enum PartOfCompositedBand {
     GroupOfEffect,
     GroupClippingToRoundedBackdropRegion,
     Backdrop,
+    SurfaceOfPrecompositedEffect,
+}
+
+/// What the window server shows of a frame: a layer by itself, or the surface of a precomposited effect in place of the
+/// layers inside the effect.
+enum PartShownByWindowServer<'a> {
+    Layer(&'a LayerCompositingInFrame),
+    SurfaceOfPrecompositedEffect(&'a PrecompositedEffect),
 }
 
 fn identity_of_sublayer_that_is(part: impl Hash, of_layer_or_composited_band: impl Hash) -> u64 {
@@ -110,6 +119,7 @@ pub(super) enum WhyMediaIsReplayed {
     WindowServerCannotShowThePlacement,
     TilesWerePaintedStraightIntoTheFrame,
     InsideAnEffectTheCompositorComposites,
+    InsideAPrecompositedEffect,
     UnderALayerTheFrameHolds,
 }
 
@@ -136,6 +146,7 @@ impl std::fmt::Display for WhyMediaIsReplayed {
             WhyMediaIsReplayed::InsideAnEffectTheCompositorComposites => {
                 "it is inside an effect the compositor composites"
             }
+            WhyMediaIsReplayed::InsideAPrecompositedEffect => "it is inside a precomposited effect",
             WhyMediaIsReplayed::UnderALayerTheFrameHolds => "it is under a layer the frame holds",
         })
     }
@@ -514,6 +525,49 @@ impl ContextPresenting {
         index_of_group_of_effect
     }
 
+    /// What the window server shows of a frame that did `painted` with its layers, bottom to top, each with the bands of
+    /// the effects the window server composites around it, innermost first.
+    fn parts_shown_by_window_server<'a>(
+        &self,
+        painted: &'a PaintedLayers,
+    ) -> impl Iterator<Item = (PartShownByWindowServer<'a>, Vec<BandIndex>)> {
+        let stack = &painted.stack;
+        let layers_shown_by_themselves = painted
+            .compositing_of_layers
+            .iter()
+            .filter(|compositing| compositing.presentation == LayerPresentation::ShownByWindowServer)
+            .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity))
+            .map(|compositing| {
+                let bands_around = stack
+                    .composited_bands_around_layer_innermost_first(compositing.layer_index)
+                    .collect();
+                (
+                    compositing.layer_index,
+                    PartShownByWindowServer::Layer(compositing),
+                    bands_around,
+                )
+            });
+        let surfaces_of_precomposited_effects = painted.precomposited_effects.iter().map(|precomposited| {
+            let bottom_layer_inside_effect = stack.bands[precomposited.band_index.0].layer_below_all_cuts;
+            let bands_around = stack
+                .composited_bands_around_band_innermost_first(precomposited.band_index)
+                .collect();
+            (
+                bottom_layer_inside_effect,
+                PartShownByWindowServer::SurfaceOfPrecompositedEffect(precomposited),
+                bands_around,
+            )
+        });
+        let mut parts_by_layer_index: Vec<(LayerIndex, PartShownByWindowServer<'a>, Vec<BandIndex>)> =
+            layers_shown_by_themselves
+                .chain(surfaces_of_precomposited_effects)
+                .collect();
+        parts_by_layer_index.sort_by_key(|(layer_index, _, _)| *layer_index);
+        parts_by_layer_index
+            .into_iter()
+            .map(|(_, part, bands_around)| (part, bands_around))
+    }
+
     /// The sublayers the window server shows of a frame that did `painted` with its layers, bottom to top, each group
     /// before the sublayers in it.
     pub(super) fn sublayers_shown_by_window_server(
@@ -545,24 +599,13 @@ impl ContextPresenting {
                 .is_none_or(AffineTransform::is_whole_pixel_translation);
         let rect_of_raster_shown = rect_of_raster_shown_through(painted.raster_to_frame, self.raster_rect());
         let mut groups_of_entered_composited_bands: Vec<Option<usize>> = Vec::new();
-        let layers_shown_with_bands_around = painted
-            .compositing_of_layers
-            .iter()
-            .filter(|compositing| compositing.presentation == LayerPresentation::ShownByWindowServer)
-            .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity))
-            .map(|compositing| {
-                let bands_around = painted
-                    .stack
-                    .composited_bands_around_layer_innermost_first(compositing.layer_index);
-                (compositing, bands_around)
-            });
         let innermost_group_index = |groups_of_entered_composited_bands: &[Option<usize>]| {
             groups_of_entered_composited_bands
                 .last()
                 .copied()
                 .unwrap_or(index_of_group_of_raster)
         };
-        walk_composition(layers_shown_with_bands_around, |step| {
+        walk_composition(self.parts_shown_by_window_server(painted), |step| {
             let compositing = match step {
                 CompositionStep::EnterBandOfCompositedEffect(band_index) => {
                     let index_of_group_around = innermost_group_index(&groups_of_entered_composited_bands);
@@ -578,7 +621,29 @@ impl ContextPresenting {
                     groups_of_entered_composited_bands.pop();
                     return;
                 }
-                CompositionStep::Composite(compositing) => compositing,
+                CompositionStep::Composite(PartShownByWindowServer::SurfaceOfPrecompositedEffect(precomposited)) => {
+                    let surface_of_effect = self
+                        .layers
+                        .surfaces_of_precomposited_effects
+                        .latest_surface_of(precomposited);
+                    if let Some(surface) = surface_of_effect {
+                        sublayers.push(PlannedSublayer {
+                            identity: identity_of_sublayer_that_is(
+                                PartOfCompositedBand::SurfaceOfPrecompositedEffect,
+                                precomposited.identity,
+                            ),
+                            group_index: innermost_group_index(&groups_of_entered_composited_bands),
+                            content: SublayerContent::Tile {
+                                surface: surface.clone(),
+                                rect: precomposited.rect_in_raster,
+                                rect_in_surface: rect_of_size(size_of(precomposited.rect_in_raster)),
+                                every_pixel_is_opaque: false,
+                            },
+                        });
+                    }
+                    return;
+                }
+                CompositionStep::Composite(PartShownByWindowServer::Layer(compositing)) => compositing,
             };
             let layer_index = compositing.layer_index;
             let layer = compositing.layer_in(&painted.stack);

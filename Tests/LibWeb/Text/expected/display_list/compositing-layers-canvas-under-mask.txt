@@ -1,0 +1,30 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+      [e1 in s1] mask=[0,48 200x120] kind=alpha origin=css-mask-layers (BlockContainer<DIV>.masked)
+      [e2 in s1] effects=[opacity=0.5] (BlockContainer<DIV>)
+        [e3 in s1] mask=[0,168 200x120] kind=alpha origin=css-mask-layers (BlockContainer<DIV>.masked)
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=viewport inside e1
+  [L2] canvas #0 space=viewport inside e1 region=[0,45 203x126] replayed: inside an effect the compositor composites
+  [L6] painted space=viewport inside e3 inside e2
+  [L7] canvas #0 space=viewport inside e3 inside e2 region=[0,165 203x126] replayed: inside an effect the compositor composites
+  composited e1 space=viewport: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
+  composited e2 space=viewport: it holds a canvas with a layer of its own, can be composited by the window server
+  composited e3 space=viewport inside e2: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
+
+DisplayList:
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=28 rect=[0,16 243x16] glyph_bounding_rect=[0,16 247x15] translation=[0,29] color=rgb(0, 0, 0) text="text below the masked canvas" owner=BlockContainer<P> phase=foreground
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=30 rect=[0,304 264x16] glyph_bounding_rect=[0,304 267x15] translation=[0,317] color=rgb(0, 0, 0) text="text above the masked canvases" owner=BlockContainer<P> phase=foreground
+L1 DeclareMaskContent@s1/e1 rect=[0,48 200x120] effect=e1 owner=BlockContainer<DIV>.masked phase=preamble
+     PaintLinearGradient@s1/e1 gradient_rect=[0,48 200x120] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,48 200x120]] owner=BlockContainer<DIV>.masked phase=preamble
+L2 DrawCanvas@s1/e1 dst_rect=[0,48 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#alone phase=foreground
+L6 DeclareMaskContent@s1/e3 rect=[0,168 200x120] effect=e3 owner=BlockContainer<DIV>.masked phase=preamble
+     PaintLinearGradient@s1/e3 gradient_rect=[0,168 200x120] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,168 200x120]] owner=BlockContainer<DIV>.masked phase=preamble
+L7 DrawCanvas@s1/e3 dst_rect=[0,168 200x120] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#inFadedGroup phase=foreground
+

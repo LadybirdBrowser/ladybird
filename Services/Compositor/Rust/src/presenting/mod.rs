@@ -29,7 +29,7 @@ use layers::ContextLayers;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::layers::SpaceToFrame;
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositingInsideEffects, NoCompositedContexts, ReplayFrame, ReplaySelection,
+    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayFrame, ReplaySelection,
     ResolvedCompositedContext, composite_inside_effects, replay_display_list,
 };
 use libcompositing_rust::host::FfiRasterPainter;
@@ -1390,12 +1390,13 @@ pub(crate) fn replay_with_scroll_offsets(
     );
 }
 
-/// Composites rasters of the frame into the target through `composite`, which enters the effects the compositor applies
-/// to them as a replay of the frame's list enters them.
+/// Composites rasters of the frame into the target, which is what `composited_into` says, through `composite`, which
+/// enters the effects the compositor applies to them as a replay of the frame's list enters them.
 pub(crate) fn composite_inside_effects_of_frame(
     env: &PresentingEnvironment<'_>,
     target: &Rc<PaintingSurface>,
     frame: &FrameToPaint<'_>,
+    composited_into: CompositedInto,
     composite: impl FnOnce(&mut CompositingInsideEffects<'_, '_, FfiRasterPainter>),
 ) {
     let frame_inputs = frame.frame_inputs;
@@ -1415,6 +1416,7 @@ pub(crate) fn composite_inside_effects_of_frame(
                 storage,
                 display_list.root_group_color(),
                 &replay_frame,
+                composited_into,
                 painter,
                 composite,
             );
