@@ -895,9 +895,12 @@ void DisplayListPlayerSkia::play_command(PaintLinearGradient const& command)
     SkMatrix matrix;
     matrix.setRotate(command.gradient_angle, rect_center.x(), rect_center.y());
 
+    // NB: A gradient that does not repeat extends its first and last colors past its gradient line. Repeating it
+    //     instead puts its first color where the edges of the box sample just past the end of the line.
+    auto tile_mode = command.color_stops.repeating ? SkTileMode::kRepeat : SkTileMode::kClamp;
     auto color_space = SkColorSpace::MakeSRGB();
     auto interpolation = to_skia_interpolation(command.interpolation_method);
-    SkGradient gradient { SkGradient::Colors { { colors.data(), colors.size() }, { color_stop_positions.data(), color_stop_positions.size() }, SkTileMode::kRepeat, color_space }, interpolation };
+    SkGradient gradient { SkGradient::Colors { { colors.data(), colors.size() }, { color_stop_positions.data(), color_stop_positions.size() }, tile_mode, color_space }, interpolation };
     auto shader = SkShaders::LinearGradient(points.data(), gradient, &matrix);
 
     SkPaint paint;
