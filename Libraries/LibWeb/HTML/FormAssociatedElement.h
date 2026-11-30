@@ -47,14 +47,7 @@ public:
     HTMLFormElement* form();
     HTMLFormElement const* form() const;
 
-    void set_form(HTMLFormElement*);
-
-    void element_id_changed(Badge<DOM::Document>);
-    void element_with_id_was_added_or_removed(Badge<DOM::Document>);
-
     bool enabled() const;
-
-    void set_parser_inserted(Badge<HTMLParser>);
 
     static void reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root);
 
@@ -140,8 +133,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
 
-    void reset_form_owner();
-
     void update_face_disabled_state();
 
     ValidityStateFlags const& face_validity_flags() const;
@@ -159,6 +150,9 @@ public:
 
     void set_custom_validity_error_message(Badge<ElementInternals>, Utf16View value);
 
+    // NB: libweb_rust calls this as the form owner changes, see Rust/src/html/form_owner.rs.
+    virtual void form_associated_element_form_owner_changed();
+
 protected:
     FormAssociatedElement() = default;
     virtual ~FormAssociatedElement() = default;
@@ -166,13 +160,8 @@ protected:
     virtual void form_associated_element_was_inserted();
     virtual void form_associated_element_was_removed(DOM::Node*);
     virtual void form_associated_element_was_moved(GC::Ptr<DOM::Node>);
-    virtual void form_associated_element_form_owner_changed();
     virtual void form_associated_element_attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
 
-    void form_node_was_inserted();
-    void form_node_was_removed();
-    void form_node_was_moved();
-    void form_node_attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&);
     void submit_button_state_changed();
 
     struct FACERareData {

@@ -439,6 +439,12 @@ pub struct ElementStepHooks {
     pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
     /// See [`is_submit_button`].
     pub is_submit_button: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`form_owner_changed`].
+    pub form_owner_changed: unsafe extern "C" fn(element: RawNodeRef, old_form: RawNullableNodeRef),
+    /// See [`default_button_state_maybe_changed`].
+    pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
+    /// See [`enqueue_form_associated_callback_reaction`].
+    pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
     /// See [`create_table_element`].
     pub create_table_element: unsafe extern "C" fn(document: RawNodeRef, name: TableElementName) -> RawNodeRef,
     /// See [`obtain_theme_color`].
@@ -689,6 +695,44 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 pub(crate) fn is_submit_button(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live form-associated element.
     unsafe { (hooks(main_thread).element_steps.is_submit_button)(element) }
+}
+
+/// Tells the systems whose state C++ keeps that the form owner of `element`, a form-associated element, went from
+/// `old_form` to another: the past names map of `old_form`, the version of the form controls of the document, and the
+/// radio button group of an input element.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn form_owner_changed(main_thread: &mut MainThread<'_>, element: NodeRef, old_form: Option<NodeRef>) {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.form_owner_changed)(element, old_form.into()) };
+}
+
+/// Has `form` update the style of its old and new default button, where its default button may have changed.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn default_button_state_maybe_changed(main_thread: &mut MainThread<'_>, form: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live form element.
+    unsafe { (hooks(main_thread).element_steps.default_button_state_maybe_changed)(form) };
+}
+
+/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
+/// "formAssociatedCallback", and « `form` ».
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn enqueue_form_associated_callback_reaction(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    form: Option<NodeRef>,
+) {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .enqueue_form_associated_callback_reaction)(element, form.into());
+    }
 }
 
 /// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that

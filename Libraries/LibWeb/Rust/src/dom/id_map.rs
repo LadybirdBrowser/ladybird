@@ -329,7 +329,7 @@ fn first_inclusive_descendant_with_id(node: NodeRef, id: &Utf16StringUnits<'_>) 
 ///
 /// NB: This looks among node's inclusive descendants, which only differs from its descendants for an element, which C++
 ///     also asks about.
-pub(super) fn get_an_element_by_id(node: NodeRef, element_id: Utf16StringUnits<'_>) -> Option<NodeRef> {
+pub(crate) fn get_an_element_by_id(node: NodeRef, element_id: Utf16StringUnits<'_>) -> Option<NodeRef> {
     // To get an element by ID, given a node node and a string elementId, return the first element, in tree order,
     // within node's descendants, whose ID is elementId; otherwise, if there is no such element, null.
     // OPTIMIZATION: A connected document or shadow root looks the ID up in its map, and so does the document element,

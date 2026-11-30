@@ -1508,9 +1508,6 @@ public:
     // https://drafts.csswg.org/css-anchor-position-1/#determining
     AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
 
-    void add_form_associated_element_with_form_attribute(HTML::FormAssociatedElement&);
-    void remove_form_associated_element_with_form_attribute(HTML::FormAssociatedElement&);
-
     HTML::RadioButtonGroupRegistry& ensure_radio_button_group_registry();
 
     bool design_mode_enabled_state() const { return m_design_mode_enabled; }
@@ -2525,8 +2522,6 @@ private:
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
     bool m_ready_to_run_scripts { false };
     GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
-
-    Vector<HTML::FormAssociatedElement*> m_form_associated_elements_with_form_attribute;
 
     GC::Ptr<HTML::RadioButtonGroupRegistry> m_radio_button_group_registry;
 

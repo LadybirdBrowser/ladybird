@@ -29,6 +29,7 @@ use smallvec::SmallVec;
 
 use crate::dom::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
+use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LISTED;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -39,15 +40,18 @@ use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
+use crate::dom::strings::units_equal;
+use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#parser-inserted-flag
-pub const FORM_ASSOCIATION_PARSER_INSERTED: u8 = 1 << 0;
+const FORM_ASSOCIATION_PARSER_INSERTED: u8 = 1 << 0;
 /// Whether the element is in the associated elements of its form owner, which it is where it was in the form's tree as
 /// it was associated with the form.
-pub const FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST: u8 = 1 << 1;
+const FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST: u8 = 1 << 1;
 
 /// The state of a form-associated element that its form owner decides.
 #[derive(Default)]
@@ -88,21 +92,25 @@ impl FormAssociation {
     }
 }
 
-/// The lists of a form element.
+/// The lists of a form element, or of a document.
 struct FormLists {
     /// The form-associated elements whose form owner is the form and that are in its tree, in tree order.
     associated_elements: NodeListField,
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#default-button
     default_button: NodeMember,
+    /// The listed form-associated elements whose form attribute was last set while the document was their node
+    /// document, and that have it, whose form owners the IDs of the document's elements decide.
+    elements_with_form_attribute: NodeListField,
 }
 
 impl Drop for FormLists {
     fn drop(&mut self) {
         self.associated_elements.free();
+        self.elements_with_form_attribute.free();
     }
 }
 
-/// A field of the extras of a node that points at its FormLists, which only a form element allocates.
+/// A field of the extras of a node that points at its FormLists, which only a form element or a document allocates.
 pub(crate) struct FormListsField(Cell<*mut FormLists>);
 
 impl Default for FormListsField {
@@ -131,6 +139,7 @@ unsafe impl Trace for FormListsField {
             return;
         };
         lists.associated_elements.trace(visitor);
+        lists.elements_with_form_attribute.trace(visitor);
         // SAFETY: See above.
         unsafe { visitor.visit_owned_slots(&lists.default_button) };
     }
@@ -148,6 +157,7 @@ impl FormListsField {
             self.0.set(Box::into_raw(Box::new(FormLists {
                 associated_elements: NodeListField::new(),
                 default_button: NodeMember::null(),
+                elements_with_form_attribute: NodeListField::new(),
             })));
         }
         self.get().expect("the lists were allocated")
@@ -356,6 +366,226 @@ fn submit_button_state_changed(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 }
 
+/// Whether `element`, a form-associated element, is listed.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-listed
+#[inline(always)]
+fn is_listed(element: NodeRef) -> bool {
+    ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_LISTED != 0
+        || is_form_associated_custom_element(element)
+}
+
+#[inline(always)]
+fn is_form_associated_custom_element(element: NodeRef) -> bool {
+    element
+        .element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0)
+}
+
+/// Whether `element` has a form content attribute.
+fn has_form_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    element
+        .read(main_thread)
+        .as_element()
+        .is_some_and(|element| has_attribute(element, "form"))
+}
+
+/// The nearest ancestor form element of `element`, if it has one.
+fn nearest_form_ancestor(element: NodeRef) -> Option<NodeRef> {
+    let mut ancestor = element.parent();
+    while let Some(node) = ancestor {
+        if node.class_id().is_a(NodeClassId::HTMLFormElement) {
+            return Some(node);
+        }
+        ancestor = node.parent();
+    }
+    None
+}
+
+/// The first HTML element, in tree order, among the inclusive descendants of `root` whose ID is the value of the form
+/// content attribute of `element`.
+fn first_html_element_with_form_attribute_id(
+    main_thread: &MainThread<'_>,
+    root: NodeRef,
+    element: NodeRef,
+) -> Option<NodeRef> {
+    let element = element.read(main_thread).as_element()?;
+    let value = attribute(element, "form")?.units();
+    let mut current = Some(root);
+    while let Some(node) = current {
+        if node.class_id().is_a(NodeClassId::HTMLElement)
+            && node
+                .element_core()
+                .and_then(|core| core.id())
+                .is_some_and(|id| units_equal(id.units(), value))
+        {
+            return Some(node);
+        }
+        current = node.next_in_subtree(root);
+    }
+    None
+}
+
+/// Associates `element` with `form`, or with no form, and tells C++ where that changed its form owner.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-association
+fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, form: Option<NodeRef>) {
+    let old_form = form_owner(element);
+    if set_form_owner(main_thread, element, form) {
+        hooks::form_owner_changed(main_thread, element, old_form);
+    }
+}
+
+fn set_parser_inserted_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value: bool) {
+    let association = match value {
+        true => &ensure_rare_extras(main_thread, element).form_association,
+        false => match association(element) {
+            Some(association) => association,
+            None => return,
+        },
+    };
+    association.set_flag(FORM_ASSOCIATION_PARSER_INSERTED, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let old_form = form_owner(element);
+
+    // 1. Unset element's parser inserted flag.
+    set_parser_inserted_flag(main_thread, element, false);
+
+    // 2. If all of the following conditions are true
+    //    - element's form owner is not null
+    //    - element is not listed or its form content attribute is not present
+    //    - element's form owner is its nearest form element ancestor after the change to the ancestor chain
+    //    then do nothing, and return.
+    let is_listed_with_form_attribute = is_listed(element) && has_form_attribute(main_thread, element);
+    if let Some(form) = old_form
+        && !is_listed_with_form_attribute
+        && nearest_form_ancestor(element) == Some(form)
+    {
+        if hooks::is_submit_button(main_thread, element) {
+            hooks::default_button_state_maybe_changed(main_thread, form);
+        }
+        return;
+    }
+
+    // AD-HOC: The spec states:
+    //         - When the user agent resets the form owner of a form-associated custom element and doing so changes the
+    //           form owner, its formAssociatedCallback is called, given the new form owner (or null if no owner) as an
+    //           argument.
+    //         However, this is not specified as algorithmic steps, so we have to do this ourselves.
+    //         Spec issue: https://github.com/whatwg/html/issues/12169
+    // 3. Set element's form owner to null.
+    // OPTIMIZATION: An element with no form owner has nothing to unset.
+    if old_form.is_some() {
+        associate(main_thread, element, None);
+    }
+
+    // 4. If element is listed, has a form content attribute, and is connected, then:
+    if is_listed_with_form_attribute && element.is_connected() {
+        // 1. If the first element in element's tree, in tree order, to have an ID that is identical to element's form
+        //    content attribute's value, is a form element, then associate the element with that form element.
+        let candidate = first_html_element_with_form_attribute_id(main_thread, element.root(), element);
+        if let Some(form) = candidate.filter(|candidate| candidate.class_id().is_a(NodeClassId::HTMLFormElement)) {
+            associate(main_thread, element, Some(form));
+        }
+    }
+    // 5. Otherwise, if element has an ancestor form element, then associate element with the nearest such ancestor
+    //    form element.
+    else if let Some(form) = nearest_form_ancestor(element) {
+        associate(main_thread, element, Some(form));
+    }
+
+    // See the AD-HOC comment above.
+    let new_form = form_owner(element);
+    if new_form != old_form && is_form_associated_custom_element(element) {
+        hooks::enqueue_form_associated_callback_reaction(main_thread, element, new_form);
+    }
+
+    if (old_form.is_some() || new_form.is_some()) && hooks::is_submit_button(main_thread, element) {
+        if let Some(old_form) = old_form {
+            hooks::default_button_state_maybe_changed(main_thread, old_form);
+        }
+        if let Some(new_form) = new_form.filter(|new_form| Some(*new_form) != old_form) {
+            hooks::default_button_state_maybe_changed(main_thread, new_form);
+        }
+    }
+}
+
+/// Whether `element` has a form owner that is not in its tree.
+fn form_owner_is_in_another_tree(element: NodeRef) -> bool {
+    form_owner(element).is_some_and(|form| form.root() != element.root())
+}
+
+/// The insertion steps for form-associated elements.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-inserted
+fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. If the form-associated element's parser inserted flag is set, then return.
+    if let Some(association) = association(element)
+        && association.has_flag(FORM_ASSOCIATION_PARSER_INSERTED)
+    {
+        // NB: The parser associated the element with its form before it was in the form's tree, so it joins the
+        //     form's associated elements now.
+        if let Some(form) = association.form_owner() {
+            if !association.has_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST) {
+                add_associated_element(main_thread, form, element);
+                association.set_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST, true);
+            }
+            if hooks::is_submit_button(main_thread, element) {
+                hooks::default_button_state_maybe_changed(main_thread, form);
+            }
+        }
+        return;
+    }
+
+    // 2. Reset the form owner of the form-associated element.
+    reset_form_owner(main_thread, element);
+}
+
+/// The removing steps for form-associated elements.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-removed
+fn removing_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. If the form-associated element has a form owner and the form-associated element and its form owner are no
+    //    longer in the same tree, then reset the form owner of the form-associated element.
+    if form_owner_is_in_another_tree(element) {
+        reset_form_owner(main_thread, element);
+    }
+}
+
+/// The moving steps for form-associated elements.
+fn moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if form_owner_is_in_another_tree(element) {
+        reset_form_owner(main_thread, element);
+    } else if let Some(form) = form_owner(element)
+        && hooks::is_submit_button(main_thread, element)
+    {
+        hooks::default_button_state_maybe_changed(main_thread, form);
+    }
+}
+
+/// The elements of the document `document` with a form attribute, if it keeps any.
+fn elements_with_form_attribute<'a>(document: NodeRef) -> Option<&'a NodeListField> {
+    form_lists(document).map(|lists| &lists.elements_with_form_attribute)
+}
+
+/// Resets the form owner of every element with a form attribute of `document` that `filter` accepts.
+fn reset_form_owners_of_elements_with_form_attribute(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    filter: impl Fn(NodeRef) -> bool,
+) {
+    // NB: Resetting a form owner leaves the list as it is, but the list is read again for each element anyway.
+    let mut index = 0;
+    while let Some(list) = elements_with_form_attribute(document)
+        && index < list.len()
+    {
+        let element = list.get(index);
+        index += 1;
+        if filter(element) {
+            reset_form_owner(main_thread, element);
+        }
+    }
+}
+
 /// The form owner of `element`, a form-associated element, for C++.
 ///
 /// # Safety
@@ -368,82 +598,6 @@ pub unsafe extern "C" fn rust_html_form_owner(element: &NodeCell) -> *const Node
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     form_owner(element).map_or(core::ptr::null(), |form| form.cell() as *const NodeCell)
-}
-
-/// Sets the form owner of `element` to `form`, which may be null, for C++. Answers whether the form owner changed.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_form_owner(element: &NodeCell, form: *const NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: See above.
-    let form = unsafe { form.as_ref() }.map(|form| unsafe { NodeRef::from_cell(form, &main_thread) });
-    set_form_owner(&mut main_thread, element, form)
-}
-
-/// The FORM_ASSOCIATION_* flags of `element`, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_association_flags(element: &NodeCell) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    association(element).map_or(0, |association| association.flags.get())
-}
-
-/// Sets or clears the parser inserted flag of `element`, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_parser_inserted(element: &NodeCell, value: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let association = match value {
-        true => &ensure_rare_extras(&mut main_thread, element).form_association,
-        false => match association(element) {
-            Some(association) => association,
-            None => return,
-        },
-    };
-    association.set_flag(FORM_ASSOCIATION_PARSER_INSERTED, value);
-}
-
-/// Adds `element`, which has a form owner, to the associated elements of its form owner, if it is not among them yet,
-/// for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_add_to_associated_elements_of_form_owner(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    let Some(association) = association(element) else {
-        return;
-    };
-    let Some(form) = association.form_owner() else {
-        return;
-    };
-    if association.has_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST) {
-        return;
-    }
-    add_associated_element(&mut main_thread, form, element);
-    association.set_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST, true);
 }
 
 /// The associated elements of `form`, as `count` GC::Member<Node>s, for C++, which reads them while it changes no
@@ -513,4 +667,176 @@ pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCel
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     submit_button_state_changed(&mut main_thread, element);
+}
+
+/// Runs the insertion steps of `element`, a form-associated element, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    insertion_steps(&mut main_thread, element);
+}
+
+/// Runs the removing steps of `element`, a form-associated element, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_form_associated_element_was_removed(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    removing_steps(&mut main_thread, element);
+}
+
+/// Runs the moving steps of `element`, a form-associated element, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_form_associated_element_was_moved(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    moving_steps(&mut main_thread, element);
+}
+
+/// Runs the steps for the form content attribute of `element`, a form-associated element, which was set, changed or
+/// removed, and which had a value before where `had_value` is set, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_form_attribute_changed(element: &NodeCell, had_value: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+
+    // NB: The node document keeps the elements with a form attribute, whose form owners the IDs of its elements decide.
+    let document = element.document();
+    if has_form_attribute(&main_thread, element) {
+        let list = &ensure_rare_extras(&mut main_thread, document)
+            .form_lists
+            .ensure()
+            .elements_with_form_attribute;
+        // NB: An element whose attribute changed value is in the list already, unless it was adopted from another
+        //     document since it got the attribute.
+        if !had_value || list.position(element).is_none() {
+            list.push(element);
+        }
+    } else if let Some(list) = elements_with_form_attribute(document) {
+        while let Some(index) = list.position(element) {
+            list.remove(index);
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-3
+    // When a listed form-associated element's form attribute is set, changed, or removed, then the user agent must
+    // reset the form owner of that element.
+    reset_form_owner(&mut main_thread, element);
+}
+
+/// Resets the form owner of `element`, a form-associated element, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_reset_form_owner(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    reset_form_owner(&mut main_thread, element);
+}
+
+/// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.
+///
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-4
+/// When a listed form-associated element has a form attribute and the ID of any of the elements in the tree changes,
+/// then the user agent must reset the form owner of that form-associated element.
+///
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-5
+/// When a listed form-associated element has a form attribute and an element with an ID is inserted into or removed
+/// from the Document, then the user agent must reset the form owner of that form-associated element.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_reset_form_owners_of_elements_with_form_attribute(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The document is live.
+    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    reset_form_owners_of_elements_with_form_attribute(&mut main_thread, document, |_| true);
+}
+
+/// Resets the form owners of the elements with a form attribute of `document` after `subtree` moved: all of them where
+/// `moved_ids` is set, and otherwise those in `subtree` where its root changed, for C++.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_reset_form_owners_after_subtree_move(
+    document: &NodeCell,
+    subtree: &NodeCell,
+    root_changed: bool,
+    moved_ids: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    // SAFETY: See above.
+    let subtree = unsafe { NodeRef::from_cell(subtree, &main_thread) };
+    // NB: An ID-less control can gain a form owner when it enters a different tree scope. Descendants in a nested
+    //     shadow tree keep their scope, so only ordinary descendants need this additional reset.
+    reset_form_owners_of_elements_with_form_attribute(&mut main_thread, document, |element| {
+        moved_ids || (root_changed && is_inclusive_ancestor(subtree, element))
+    });
+}
+
+/// Whether `ancestor` is an inclusive ancestor of `node`.
+fn is_inclusive_ancestor(ancestor: NodeRef, node: NodeRef) -> bool {
+    let mut current = Some(node);
+    while let Some(inclusive_ancestor) = current {
+        if inclusive_ancestor == ancestor {
+            return true;
+        }
+        current = inclusive_ancestor.parent();
+    }
+    false
+}
+
+/// Associates `element`, which the HTML parser creates, with `form`, the element pointed to by the form element
+/// pointer, and sets its parser inserted flag, for C++.
+/// https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_associate_with_parser_form(element: &NodeCell, form: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // SAFETY: See above.
+    let form = unsafe { NodeRef::from_cell(form, &main_thread) };
+    associate(&mut main_thread, element, Some(form));
+    set_parser_inserted_flag(&mut main_thread, element, true);
 }

@@ -3718,6 +3718,27 @@ public:
         return as<HTML::HTMLElement>(*element).is_submit_button();
     }
 
+    static void form_owner_changed(Node* element, Node* old_form)
+    {
+        auto& html_element = as<HTML::HTMLElement>(*element);
+        // If an element listed in a form element's past names map changes form owner, then its entries must be removed
+        // from that map.
+        if (old_form)
+            as<HTML::HTMLFormElement>(*old_form).remove_past_names_of_associated_element(html_element);
+        html_element.document().bump_form_controls_version();
+        html_element.form_associated_element_form_owner_changed();
+    }
+
+    static void default_button_state_maybe_changed(Node* form)
+    {
+        as<HTML::HTMLFormElement>(*form).default_button_state_maybe_changed();
+    }
+
+    static void enqueue_form_associated_callback_reaction(Node* element, Node* form)
+    {
+        as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
+    }
+
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
     {
         auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
@@ -3795,6 +3816,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
         .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
         .is_submit_button = RustDOMHooks::is_submit_button,
+        .form_owner_changed = RustDOMHooks::form_owner_changed,
+        .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
+        .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
         .create_table_element = RustDOMHooks::create_table_element,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
