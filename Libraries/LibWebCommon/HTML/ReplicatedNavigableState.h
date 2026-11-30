@@ -14,16 +14,14 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
-#include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
-#include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
+#include <LibWebCommon/HTML/SerializedPolicyContainer.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
-#include <LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicy.h>
 
 namespace Web::HTML {
 
@@ -39,9 +37,8 @@ struct ReplicatedContainerState {
     // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set, of the container's node document.
     SandboxingFlagSet document_active_sandboxing_flag_set {};
 
-    // https://html.spec.whatwg.org/multipage/browsers.html#policy-container-embedder-policy, of the container's node
-    // document's policy container.
-    EmbedderPolicy document_embedder_policy {};
+    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container, of the container's node document.
+    SerializedPolicyContainer document_policy_container {};
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy, of the container's node
     // document.
@@ -60,18 +57,6 @@ struct ReplicatedContainerState {
     // https://w3c.github.io/webappsec-permissions-policy/#container-policy
     // The result of processing the container's permissions policy attributes.
     PermissionsPolicy::PolicyDirective container_policy {};
-
-    // https://w3c.github.io/webappsec-upgrade-insecure-requests/#insecure-requests-policy, of the container's node
-    // document's policy container, which a document created in the navigable inherits.
-    UpgradeInsecureRequests::InsecureRequestsPolicy document_insecure_requests_policy { UpgradeInsecureRequests::InsecureRequestsPolicy::DoNotUpgrade };
-
-    // https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-insecure-navigations-set, of the container's
-    // node document's policy container.
-    UpgradeInsecureRequests::UpgradeInsecureNavigationsSet document_upgrade_insecure_navigations_set {};
-
-    // https://html.spec.whatwg.org/multipage/browsers.html#policy-container-csp-list, of the container's node
-    // document's policy container, whose frame-src governs where the navigable can be navigated to.
-    Vector<ContentSecurityPolicy::SerializedPolicy> document_csp_list {};
 
     // https://drafts.csswg.org/css-color-adjust-1/#color-scheme-effect
     // The container's used color scheme, which decides whether the canvas of the navigable's document is opaque.

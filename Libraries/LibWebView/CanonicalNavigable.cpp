@@ -1356,7 +1356,7 @@ void CanonicalNavigable::update_container_state(Web::HTML::ReplicatedContainerSt
         return;
     if (m_container_document) {
         state.document_active_sandboxing_flag_set = m_container_document->active_sandboxing_flag_set();
-        state.document_embedder_policy = m_container_document->embedder_policy();
+        state.document_policy_container.embedder_policy = m_container_document->embedder_policy();
         state.document_permissions_policy = m_container_document->permissions_policy();
     }
     m_hosted_state->container = state;

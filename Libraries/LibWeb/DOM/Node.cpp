@@ -3535,7 +3535,12 @@ public:
             return;
 
         // 6. ...set element's node document's policy container's referrer policy to policy.
-        as<Document>(*document).policy_container()->referrer_policy = policy;
+        auto& node_document = as<Document>(*document);
+        node_document.policy_container()->referrer_policy = policy;
+
+        // NB: A process hosting a child navigable reads its container's node document's policy container from the
+        //     container's state.
+        node_document.report_container_state_of_child_navigables();
     }
 
     static void run_shared_declarative_refresh_steps(Node* meta_element, size_t raw_input)
@@ -3578,9 +3583,8 @@ public:
         //     object with the document that created it, which a policy in its markup must never reach.
         document.policy_container()->csp_list.enforce_policy(policy);
 
-        // NB: A process hosting a child navigable reads its container's node document's CSP list from the
-        //     container's state: Its frame-src governs where the child navigable can be navigated to, and a
-        //     document created in the child navigable inherits its insecure requests policy.
+        // NB: A process hosting a child navigable reads its container's node document's policy container from the
+        //     container's state.
         document.report_container_state_of_child_navigables();
     }
 
