@@ -15,5 +15,5 @@ endpoint CameraClient {
     capture_stream_ended(u64 stream_id) =|
 
     // The buffer holds a picture until the client releases it.
-    frame_captured(u64 stream_id, u32 buffer_index, i64 timestamp_in_microseconds) =|
+    frame_captured(u64 stream_id, u32 buffer_index, MonotonicTime captured_at) =|
 }

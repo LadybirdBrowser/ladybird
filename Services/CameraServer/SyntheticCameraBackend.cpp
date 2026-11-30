@@ -71,7 +71,7 @@ public:
                     .height = height,
                     .data = picture.value().bytes(),
                     .bytes_per_row = width,
-                    .timestamp = AK::Duration::from_nanoseconds(frame_duration.to_nanoseconds() * static_cast<i64>(frame_number)),
+                    .captured_at = next_frame_time,
                 });
 
                 next_frame_time += frame_duration;

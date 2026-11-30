@@ -123,6 +123,12 @@ ErrorOr<void> encode(Encoder& encoder, UnixDateTime const& value)
 }
 
 template<>
+ErrorOr<void> encode(Encoder& encoder, MonotonicTime const& value)
+{
+    return encoder.encode(value.nanoseconds());
+}
+
+template<>
 ErrorOr<void> encode(Encoder& encoder, IPv4Address const& ipv4)
 {
     return encoder.encode(ipv4.to_u32());

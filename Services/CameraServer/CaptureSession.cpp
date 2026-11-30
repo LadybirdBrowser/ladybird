@@ -121,11 +121,11 @@ void CaptureSession::frame_arrived(RawFrame const& frame)
         if (m_frame_interval.has_value()) {
             // NB: A quarter of an interval early is close enough, with pictures that never come exactly on time.
             auto tolerance = AK::Duration::from_nanoseconds(m_frame_interval->to_nanoseconds() / 4);
-            if (m_next_frame_time.has_value() && frame.timestamp + tolerance < *m_next_frame_time)
+            if (m_next_frame_time.has_value() && frame.captured_at + tolerance < m_next_frame_time.value())
                 return;
-            auto next = m_next_frame_time.value_or(frame.timestamp) + *m_frame_interval;
+            auto next = m_next_frame_time.value_or(frame.captured_at) + m_frame_interval.value();
             // A camera that stalled is not owed the pictures it missed.
-            m_next_frame_time = max(next, frame.timestamp);
+            m_next_frame_time = max(next, frame.captured_at);
         }
         for (u32 i = 0; i < m_buffer_is_with_client.size(); ++i) {
             if (m_buffer_is_with_client[i])
@@ -148,9 +148,9 @@ void CaptureSession::frame_arrived(RawFrame const& frame)
             m_scaler->scale(m_camera_picture, picture);
     }
 
-    on_owner_loop([buffer_index = *buffer_index, timestamp = frame.timestamp](auto& self) {
+    on_owner_loop([buffer_index = *buffer_index, captured_at = frame.captured_at](auto& self) {
         if (self.m_callbacks.on_frame)
-            self.m_callbacks.on_frame(buffer_index, timestamp);
+            self.m_callbacks.on_frame(buffer_index, captured_at);
     });
 }
 

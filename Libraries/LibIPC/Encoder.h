@@ -120,6 +120,9 @@ template<>
 ErrorOr<void> encode(Encoder&, UnixDateTime const&);
 
 template<>
+ErrorOr<void> encode(Encoder&, MonotonicTime const&);
+
+template<>
 ErrorOr<void> encode(Encoder&, IPv4Address const&);
 
 template<>

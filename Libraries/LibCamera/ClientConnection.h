@@ -53,7 +53,7 @@ private:
     virtual void capture_stream_creation_failed(u64 stream_id, CaptureFailure) override;
     virtual void capture_stream_closed(u64 stream_id) override;
     virtual void capture_stream_ended(u64 stream_id) override;
-    virtual void frame_captured(u64 stream_id, u32 buffer_index, i64 timestamp_in_microseconds) override;
+    virtual void frame_captured(u64 stream_id, u32 buffer_index, MonotonicTime captured_at) override;
 
     struct PendingStream {
         NonnullRefPtr<CaptureStream::CreatePromise> promise;

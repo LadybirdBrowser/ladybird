@@ -176,7 +176,7 @@ void ClientConnection::capture_stream_ended(u64 stream_id)
     end_stream(stream_id);
 }
 
-void ClientConnection::frame_captured(u64 stream_id, u32 buffer_index, i64 timestamp_in_microseconds)
+void ClientConnection::frame_captured(u64 stream_id, u32 buffer_index, MonotonicTime captured_at)
 {
     // The stream may have gone while the picture was on its way; the server forgot its buffers when it heard.
     auto stream = m_streams.get(stream_id);
@@ -184,7 +184,7 @@ void ClientConnection::frame_captured(u64 stream_id, u32 buffer_index, i64 times
         return;
     NonnullRefPtr<CaptureStream> protector = *stream.value();
     if (buffer_index < protector->m_buffers.size())
-        protector->deliver(buffer_index, AK::Duration::from_microseconds(timestamp_in_microseconds));
+        protector->deliver(buffer_index, captured_at);
     // The stream's owner may have let go of it on seeing the picture.
     if (m_streams.contains(stream_id))
         async_release_frame(stream_id, buffer_index);

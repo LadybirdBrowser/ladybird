@@ -35,7 +35,7 @@ struct SessionFixture {
                                                  ready_frame_rate = frame_rate;
                                                  buffers = ready_buffers;
                                                  ++times_ready; },
-                                             .on_frame = [this](u32 buffer_index, AK::Duration) { frames.append(buffer_index); },
+                                             .on_frame = [this](u32 buffer_index, MonotonicTime) { frames.append(buffer_index); },
                                              .on_ended = [this](Camera::CaptureFailure) { ++times_ended; },
                                          },
               request))
@@ -43,10 +43,10 @@ struct SessionFixture {
         picture = MUST(ByteBuffer::create_zeroed(Camera::i420_size(width, height)));
     }
 
-    void deliver(u8 luma, u32 width = WIDTH, u32 height = HEIGHT, AK::Duration timestamp = {})
+    void deliver(u8 luma, u32 width = WIDTH, u32 height = HEIGHT, MonotonicTime captured_at = {})
     {
         picture.bytes().fill(luma);
-        session->frame_arrived({ .format = PixelFormat::I420, .width = width, .height = height, .data = picture, .bytes_per_row = width, .timestamp = timestamp });
+        session->frame_arrived({ .format = PixelFormat::I420, .width = width, .height = height, .data = picture, .bytes_per_row = width, .captured_at = captured_at });
     }
 
     void run() { loop.pump(Core::EventLoop::WaitMode::PollForEvents); }
@@ -180,7 +180,7 @@ TEST_CASE(pictures_that_come_faster_than_asked_for_are_dropped)
 
     size_t kept = 0;
     for (u32 i = 0; i < 30; ++i) {
-        fixture.deliver(1, WIDTH, HEIGHT, AK::Duration::from_nanoseconds(i * 1'000'000'000ll / 30));
+        fixture.deliver(1, WIDTH, HEIGHT, MonotonicTime {} + AK::Duration::from_nanoseconds(i * 1'000'000'000ll / 30));
         fixture.run();
         for (auto buffer_index : fixture.frames)
             fixture.session->release_frame(buffer_index);
@@ -197,7 +197,7 @@ TEST_CASE(a_camera_no_faster_than_asked_for_keeps_its_pictures)
     fixture.run();
     EXPECT_EQ(fixture.ready_frame_rate, 30u);
     for (u32 i = 0; i < 3; ++i)
-        fixture.deliver(1, WIDTH, HEIGHT, AK::Duration::from_nanoseconds(i * 1'000'000'000ll / 30));
+        fixture.deliver(1, WIDTH, HEIGHT, MonotonicTime {} + AK::Duration::from_nanoseconds(i * 1'000'000'000ll / 30));
     fixture.run();
     EXPECT_EQ(fixture.frames.size(), 3u);
 }

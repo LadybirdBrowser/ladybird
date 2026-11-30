@@ -155,10 +155,10 @@ void ServerConnection::capture_permission_decided(u64 stream_id, u64 generation,
                 return;
             stream->is_open = true;
             self->async_capture_stream_created(stream_id, width, height, frame_rate, buffers); },
-                                              .on_frame = [weak_self, stream_id](u32 buffer_index, AK::Duration timestamp) {
+                                              .on_frame = [weak_self, stream_id](u32 buffer_index, MonotonicTime captured_at) {
             auto self = weak_self.strong_ref();
             if (self && self->m_streams.contains(stream_id))
-                self->async_frame_captured(stream_id, buffer_index, timestamp.to_microseconds()); },
+                self->async_frame_captured(stream_id, buffer_index, captured_at); },
                                               .on_ended = [fail](auto reason) { fail(reason); },
                                           },
         request);

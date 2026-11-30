@@ -41,7 +41,7 @@ struct RawFrame {
     ReadonlyBytes data;
     // From the start of one row of the first plane to the start of the next. The chroma planes of I420 have half of it.
     size_t bytes_per_row { 0 };
-    AK::Duration timestamp;
+    MonotonicTime captured_at;
 };
 
 // What a stream's camera has to say, on a thread of the backend's.

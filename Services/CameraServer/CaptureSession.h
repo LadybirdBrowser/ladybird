@@ -28,7 +28,7 @@ public:
     // These run on the event loop of the thread that made the session, and never after close().
     struct Callbacks {
         Function<void(u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer> const&)> on_ready;
-        Function<void(u32 buffer_index, AK::Duration timestamp)> on_frame;
+        Function<void(u32 buffer_index, MonotonicTime captured_at)> on_frame;
         Function<void(Camera::CaptureFailure)> on_ended;
     };
 
@@ -64,7 +64,7 @@ private:
     Optional<PictureScaler> m_scaler;
     // Where the camera is faster than the request, how far apart the pictures kept are, and when the next is due.
     Optional<AK::Duration> m_frame_interval;
-    Optional<AK::Duration> m_next_frame_time;
+    Optional<MonotonicTime> m_next_frame_time;
     bool m_has_ended { false };
 };
 
