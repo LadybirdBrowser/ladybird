@@ -224,7 +224,7 @@ impl ListBeingPlaced<'_> {
                     if effect_reads_below_it(tree, effect) {
                         return Err(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
                     }
-                    if let Some(why) = self.why_compositor_cannot_composite_by_effect_index[effect.0 as usize] {
+                    if let Some(why) = self.facts_of(effect).why_compositor_cannot_composite {
                         return Err(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
                     }
                 }

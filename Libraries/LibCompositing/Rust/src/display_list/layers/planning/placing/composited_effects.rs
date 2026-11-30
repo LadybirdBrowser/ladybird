@@ -94,9 +94,6 @@ impl ListBeingPlaced<'_> {
             );
         }
 
-        let effect_reads_what_is_below_it = |effect: EffectNodeIndex| {
-            self.backdrop_reader_by_effect_index[effect.0 as usize].is_some() || effect_reads_below_it(tree, effect)
-        };
         let canvas_or_video_painted_before_can_show_under =
             |first_run_index: usize, raster_space_index: RasterSpaceIndex, reach: IntRect| {
                 placed_media.iter().any(|media| {
@@ -148,24 +145,12 @@ impl ListBeingPlaced<'_> {
             later_backdrop_readers_once_worked_out
                 .get_or_init(|| self.backdrop_readers_an_animation_may_cut(runs, placed_media))
         };
-        let holds_effect_reading_what_is_below_it_once_worked_out = std::cell::OnceCell::new();
-        let holds_effect_reading_what_is_below_it = |effect: EffectNodeIndex| {
-            holds_effect_reading_what_is_below_it_once_worked_out.get_or_init(|| {
-                let mut marks = [vec![false; tree.effect_nodes.len()]];
-                for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-                    marks[0][effect.0 as usize] = effect_reads_what_is_below_it(effect);
-                }
-                mark_effects_around_marked_effects(tree, &mut marks);
-                let [holds_by_effect_index] = marks;
-                holds_by_effect_index
-            })[effect.0 as usize]
-        };
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
             if !tree.effect_opacity_or_filter_is_animated(effect) {
                 continue;
             }
             let filter_is_animated = tree.effect_filter_is_animated(effect);
-            let first_run_index = self.first_run_index_by_effect_index[effect.0 as usize];
+            let first_run_index = self.facts_of(effect).first_run_index;
             if tree.root_isolation_effect == Some(effect)
                 || !matches!(tree.effect_nodes[effect.0 as usize].data, EffectNodeData::Effects(_))
             {
@@ -178,13 +163,13 @@ impl ListBeingPlaced<'_> {
                 if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(effect) {
                     return Some(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
                 }
-                if self.effect_holds_run_sorted_by_depth_by_effect_index[effect.0 as usize] {
+                if self.facts_of(effect).holds_run_sorted_by_depth {
                     return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
                 }
-                if self.effect_holds_records_blending_with_what_is_below_them_by_effect_index[effect.0 as usize] {
+                if self.facts_of(effect).holds_records_blending_with_what_is_below_them {
                     return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
                 }
-                if holds_effect_reading_what_is_below_it(effect) {
+                if self.facts_of(effect).holds_effect_reading_what_is_below_it {
                     return Some(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
                 }
                 if canvas_or_video_painted_before_can_show_under(
@@ -299,7 +284,7 @@ impl ListBeingPlaced<'_> {
         let list = self.list;
         let mut readers = Vec::new();
         for &reader in &self.effects_in_paint_order_with_outer_before_inner {
-            let Some(backdrop_reader) = self.backdrop_reader_by_effect_index[reader.0 as usize] else {
+            let Some(backdrop_reader) = self.facts_of(reader).backdrop_reader else {
                 continue;
             };
             let Some(backdrop_root) = self.backdrop_root_of_reader(reader) else {
@@ -317,7 +302,7 @@ impl ListBeingPlaced<'_> {
                 Reach::Within(rect) => Reach::Within(CellRange::touched_by(rect).rect()),
                 backdrop_read_reach => backdrop_read_reach,
             };
-            let first_run_index = self.first_run_index_by_effect_index[reader.0 as usize];
+            let first_run_index = self.facts_of(reader).first_run_index;
             let read_tiles_cut_by_earlier_media = placed_media.iter().any(|media| {
                 let effect_of_media = list.run(media.run_index.0 as usize).context.effect;
                 (media.run_index.0 as usize) < first_run_index
@@ -348,7 +333,7 @@ impl ListBeingPlaced<'_> {
         candidate: &BackdropReaderAnAnimationMayCut,
     ) -> bool {
         if composited == candidate.reader
-            || self.first_run_index_by_effect_index[composited.0 as usize] >= candidate.first_run_index
+            || self.facts_of(composited).first_run_index >= candidate.first_run_index
             || !self
                 .nesting_of_live_effects
                 .is_strictly_inside(composited, candidate.backdrop_root)
@@ -359,7 +344,7 @@ impl ListBeingPlaced<'_> {
             return false;
         }
         let mut reach = self.reach_of_effect(runs, composited);
-        if let Some(backdrop_reader) = self.backdrop_reader_by_effect_index[composited.0 as usize]
+        if let Some(backdrop_reader) = self.facts_of(composited).backdrop_reader
             && let Reach::Within(rect) = self.backdrop_read_reach(runs, composited, backdrop_reader).0
         {
             reach = reach.united(rect);
@@ -380,7 +365,7 @@ impl ListBeingPlaced<'_> {
         composited_effects: &[EffectNodeIndex],
     ) -> bool {
         let tree = self.tree;
-        let first_run_index = self.first_run_index_by_effect_index[effect.0 as usize];
+        let first_run_index = self.facts_of(effect).first_run_index;
         later_backdrop_readers.iter().any(|candidate| {
             if candidate.first_run_index <= first_run_index
                 || self.nesting_of_live_effects.is_or_is_inside(candidate.reader, effect)
@@ -414,7 +399,7 @@ impl ListBeingPlaced<'_> {
         // Empty until an effect reads the root group.
         let mut reads_root_group_by_effect_index: Vec<bool> = Vec::new();
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-            let Some(backdrop_reader) = self.backdrop_reader_by_effect_index[effect.0 as usize] else {
+            let Some(backdrop_reader) = self.facts_of(effect).backdrop_reader else {
                 continue;
             };
             let (backdrop_read_reach, reads_nothing_past_mirrored_edge) =
@@ -437,8 +422,7 @@ impl ListBeingPlaced<'_> {
                     .iter()
                     .any(|&other_effect| {
                         other_effect != effect
-                            && self.first_run_index_by_effect_index[other_effect.0 as usize]
-                                < self.first_run_index_by_effect_index[effect.0 as usize]
+                            && self.facts_of(other_effect).first_run_index < self.facts_of(effect).first_run_index
                             && self
                                 .nesting_of_live_effects
                                 .is_strictly_inside(other_effect, backdrop_root)
@@ -454,7 +438,7 @@ impl ListBeingPlaced<'_> {
                     });
                 let read_tiles_cut_by_earlier_media = placed_media.iter().any(|media| {
                     let effect_of_media = list.run(media.run_index.0 as usize).context.effect;
-                    (media.run_index.0 as usize) < self.first_run_index_by_effect_index[effect.0 as usize]
+                    (media.run_index.0 as usize) < self.facts_of(effect).first_run_index
                         && self
                             .nesting_of_live_effects
                             .is_or_is_inside(effect_of_media, backdrop_root)

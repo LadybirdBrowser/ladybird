@@ -35,7 +35,7 @@ impl ListBeingPlaced<'_> {
         let mut may_hold_content_of_several_spaces = vec![false; tree.effect_nodes.len()];
         tree.visit_effect_nodes_parents_first(|index| {
             let effect = EffectNodeIndex(index as u32);
-            let node = &tree.effect_nodes[index];
+            let (node, facts) = (&tree.effect_nodes[index], &self.effect_facts[index]);
             let EffectNodeData::Effects(effects) = &node.data else {
                 return;
             };
@@ -46,13 +46,11 @@ impl ListBeingPlaced<'_> {
                 && groups_runs(effect)
                 && effects.blend_mode == libgfx_rust::CompositingAndBlendingOperator::Normal
                 && effects.backdrop_filter.is_none()
-                && self.backdrop_reader_by_effect_index[index].is_none()
+                && facts.backdrop_reader.is_none()
                 && !filter_may_spread_at_some_sample(tree, effect)
-                && self
-                    .why_compositor_cannot_composite_effect_or_effects_around(effect)
-                    .is_none()
-                && !self.effect_holds_records_blending_with_what_is_below_them_by_effect_index[index]
-                && !self.effect_holds_run_sorted_by_depth_by_effect_index[index];
+                && facts.why_compositor_cannot_composite_it_or_effect_around.is_none()
+                && !facts.holds_records_blending_with_what_is_below_them
+                && !facts.holds_run_sorted_by_depth;
         });
         if !may_hold_content_of_several_spaces.contains(&true) {
             return;

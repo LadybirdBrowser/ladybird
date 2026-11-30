@@ -116,7 +116,11 @@ pub(super) fn place_list(
         animations_without_layers,
         placed_effects,
         backdrop_readers_in_paint_order,
-        why_compositor_cannot_composite_by_effect_index: placing.why_compositor_cannot_composite_by_effect_index,
+        why_compositor_cannot_composite_by_effect_index: placing
+            .effect_facts
+            .iter()
+            .map(|facts| facts.why_compositor_cannot_composite)
+            .collect(),
     };
     (
         placement,
@@ -132,6 +136,21 @@ fn is_animated_space(space: &RasterSpace) -> bool {
     matches!(space.anchor_kind, RasterSpaceAnchorKind::AnimatedTransform { .. })
 }
 
+// Properties of an effect node worked out before placement begins.
+#[derive(Clone, Copy)]
+struct EffectFacts {
+    /// `usize::MAX` for an effect that holds no run.
+    first_run_index: usize,
+    why_compositor_cannot_composite: Option<WhyCompositorCannotCompositeEffect>,
+    /// The root isolation effect has no reason, and no reason passes through it to the effects inside it.
+    why_compositor_cannot_composite_it_or_effect_around: Option<WhyCompositorCannotCompositeEffect>,
+    backdrop_reader: Option<BackdropReader>,
+    holds_run_sorted_by_depth: bool,
+    holds_records_blending_with_what_is_below_them: bool,
+    /// Includes the effect itself. Only effects that hold at least one run are considered.
+    holds_effect_reading_what_is_below_it: bool,
+}
+
 // What placing a list reads: its inputs, and what is worked out of them alone before anything is placed.
 struct ListBeingPlaced<'a> {
     tree: &'a VisualContextTree,
@@ -142,17 +161,9 @@ struct ListBeingPlaced<'a> {
     nesting_of_live_effects: &'a NestingOfLiveEffects<'a>,
     filters_and_clips: FiltersAndClipsOfList<'a>,
     some_space_is_animated: bool,
-    why_compositor_cannot_composite_by_effect_index: Vec<Option<WhyCompositorCannotCompositeEffect>>,
-    why_compositor_cannot_composite_effect_or_effect_around_by_effect_index:
-        std::cell::OnceCell<Vec<Option<WhyCompositorCannotCompositeEffect>>>,
-    backdrop_reader_by_effect_index: Vec<Option<BackdropReader>>,
-    first_run_index_by_effect_index: Vec<usize>,
+    effect_facts: Vec<EffectFacts>,
     effects_in_paint_order_with_outer_before_inner: Vec<EffectNodeIndex>,
     runs_reaching_outside: RunsReachingOutsideTheirContext,
-    /// Per effect node, whether it is or holds the effect of a run sorted by depth, and of a record that blends with what
-    /// is below it.
-    effect_holds_run_sorted_by_depth_by_effect_index: Vec<bool>,
-    effect_holds_records_blending_with_what_is_below_them_by_effect_index: Vec<bool>,
     /// Empty where no effect holds content of several spaces.
     effect_holds_content_of_several_spaces_by_effect_index: Vec<bool>,
 }
@@ -168,39 +179,120 @@ struct RunGroupsPlaced {
     node_by_effect_holding_content_of_several_spaces: Vec<Option<NodeOfEffectHoldingContentOfSeveralSpaces>>,
 }
 
-// Marks in each of `marks_by_effect_index` every effect node that holds a node marked there, in one walk of the tree.
-pub(super) fn mark_effects_around_marked_effects<const MARK_KIND_COUNT: usize>(
+// An animated-transform space rasters at its own scale, so a filter's read reach in tile pixels depends on the
+// filter's deepest space. If another animated transform inside that space can scale the filter, the reach is unknown.
+fn why_compositor_cannot_composite_effect(
     tree: &VisualContextTree,
-    marks_by_effect_index: &mut [Vec<bool>; MARK_KIND_COUNT],
+    tables: &PlacementTables,
+    geometries: &[RasterSpaceGeometryForPlacing],
+    keyframe_filters: &KeyframeFiltersOfEffects,
+    effect: EffectNodeIndex,
+) -> Option<WhyCompositorCannotCompositeEffect> {
+    if keyframe_filters.filter_may_move_what_it_filters(tree, effect) {
+        return Some(WhyCompositorCannotCompositeEffect::FilterMovesWhatItFilters);
+    }
+    if !filter_may_spread_at_some_sample(tree, effect) {
+        return None;
+    }
+    let spatial = tree.effect_nodes[effect.0 as usize].spatial;
+    let deepest_space = tables.deepest_space_of(spatial);
+    let read_reach_in_device_pixels = (!tables.animation_samples_move_spatial_within_space(spatial, deepest_space))
+        .then(|| {
+            let effect_to_device = geometries[deepest_space.0].raster.world.draw_matrix(spatial);
+            keyframe_filters.filter_read_reach_in_device_pixels(tree, effect, &effect_to_device)
+        })
+        .flatten();
+    read_reach_in_device_pixels
+        .is_none()
+        .then_some(WhyCompositorCannotCompositeEffect::FilterReadsFartherThanTilesAreFollowed)
+}
+
+// Marks `effect` and its ancestors, stopping at the first ancestor already marked (whose own ancestors were marked
+// with it).
+fn mark_effect_chain(
+    tree: &VisualContextTree,
+    effect_facts: &mut [EffectFacts],
+    effect: EffectNodeIndex,
+    mark_of: fn(&mut EffectFacts) -> &mut bool,
 ) {
-    let mut live_effects_parents_first = Vec::with_capacity(tree.effect_nodes.len());
-    tree.visit_effect_nodes_parents_first(|index| live_effects_parents_first.push(index));
-    for &index in live_effects_parents_first.iter().rev() {
-        let parent = tree.effect_nodes[index].parent;
-        if parent.is_none() {
-            continue;
-        }
-        for marked_by_effect_index in marks_by_effect_index.iter_mut() {
-            if marked_by_effect_index[index] {
-                marked_by_effect_index[parent.0 as usize] = true;
-            }
+    for effect in tree.effect_chain_from(effect) {
+        if std::mem::replace(mark_of(&mut effect_facts[effect.0 as usize]), true) {
+            break;
         }
     }
 }
 
-// Marks the effect of each run that `marks_run` marks.
-pub(super) fn effects_of_marked_runs(
-    list: &DisplayListStorage,
+// Lists effects that hold at least one run in paint order, with outer effects before inner ones.
+fn effect_facts_and_effects_in_paint_order(
     tree: &VisualContextTree,
-    marks_run: impl Fn(usize) -> bool,
-) -> Vec<bool> {
-    let mut marked_by_effect_index = vec![false; tree.effect_nodes.len()];
+    list: &DisplayListStorage,
+    tables: &PlacementTables,
+    geometries: &[RasterSpaceGeometryForPlacing],
+    run_groups: &RunGroups,
+) -> (Vec<EffectFacts>, Vec<EffectNodeIndex>) {
+    let keyframe_filters = KeyframeFiltersOfEffects::of(tree);
+    let mut effect_facts: Vec<EffectFacts> = backdrop_reader_by_reading_effect_index(tree)
+        .into_iter()
+        .enumerate()
+        .map(|(index, backdrop_reader)| EffectFacts {
+            first_run_index: usize::MAX,
+            why_compositor_cannot_composite: why_compositor_cannot_composite_effect(
+                tree,
+                tables,
+                geometries,
+                &keyframe_filters,
+                EffectNodeIndex(index as u32),
+            ),
+            why_compositor_cannot_composite_it_or_effect_around: None,
+            backdrop_reader,
+            holds_run_sorted_by_depth: false,
+            holds_records_blending_with_what_is_below_them: false,
+            holds_effect_reading_what_is_below_it: false,
+        })
+        .collect();
+    tree.visit_effect_nodes_parents_first(|index| {
+        if tree.root_isolation_effect == Some(EffectNodeIndex(index as u32)) {
+            return;
+        }
+        let why_of_effect_around = effect_facts
+            .get(tree.effect_nodes[index].parent.0 as usize)
+            .and_then(|facts| facts.why_compositor_cannot_composite_it_or_effect_around);
+        let facts = &mut effect_facts[index];
+        facts.why_compositor_cannot_composite_it_or_effect_around =
+            facts.why_compositor_cannot_composite.or(why_of_effect_around);
+    });
+    let mut effects_in_paint_order_with_outer_before_inner = Vec::new();
     for (run_index, run) in list.runs().enumerate() {
-        if !run.context.effect.is_none() && marks_run(run_index) {
-            marked_by_effect_index[run.context.effect.0 as usize] = true;
+        let mut newly_reached_effects_inner_to_outer = Vec::new();
+        for effect in tree.effect_chain_from(run.context.effect) {
+            let facts = &mut effect_facts[effect.0 as usize];
+            if facts.first_run_index != usize::MAX {
+                break;
+            }
+            facts.first_run_index = run_index;
+            newly_reached_effects_inner_to_outer.push(effect);
+        }
+        effects_in_paint_order_with_outer_before_inner.extend(newly_reached_effects_inner_to_outer.into_iter().rev());
+        if run_groups.run_is_sorted_by_depth(run_index) {
+            mark_effect_chain(tree, &mut effect_facts, run.context.effect, |facts| {
+                &mut facts.holds_run_sorted_by_depth
+            });
         }
     }
-    marked_by_effect_index
+    for record in &list.summary().destination_blending_records {
+        let effect = list.run(record.run_index as usize).context.effect;
+        mark_effect_chain(tree, &mut effect_facts, effect, |facts| {
+            &mut facts.holds_records_blending_with_what_is_below_them
+        });
+    }
+    for &effect in &effects_in_paint_order_with_outer_before_inner {
+        if effect_facts[effect.0 as usize].backdrop_reader.is_some() || effect_reads_below_it(tree, effect) {
+            mark_effect_chain(tree, &mut effect_facts, effect, |facts| {
+                &mut facts.holds_effect_reading_what_is_below_it
+            });
+        }
+    }
+    (effect_facts, effects_in_paint_order_with_outer_before_inner)
 }
 
 impl<'a> ListBeingPlaced<'a> {
@@ -217,71 +309,9 @@ impl<'a> ListBeingPlaced<'a> {
         if some_space_is_animated {
             tables.note_animated_spaces_holding_every_run_of_effects(tree, list);
         }
-        let keyframe_filters = KeyframeFiltersOfEffects::of(tree);
-        // A space whose anchor the compositor animates rasters at a scale of its own, so how far a filter reads in the
-        // pixels of tiles is told by the deepest space of the filter. Where a transform the compositor animates within
-        // that space scales the filter, it is not known.
-        let why_compositor_cannot_composite_by_effect_index: Vec<Option<WhyCompositorCannotCompositeEffect>> = tree
-            .effect_nodes
-            .iter()
-            .enumerate()
-            .map(|(index, effect_node)| {
-                let effect = EffectNodeIndex(index as u32);
-                if keyframe_filters.filter_may_move_what_it_filters(tree, effect) {
-                    return Some(WhyCompositorCannotCompositeEffect::FilterMovesWhatItFilters);
-                }
-                if !filter_may_spread_at_some_sample(tree, effect) {
-                    return None;
-                }
-                let deepest_space = tables.deepest_space_of(effect_node.spatial);
-                let read_reach_in_device_pixels = (!tables
-                    .animation_samples_move_spatial_within_space(effect_node.spatial, deepest_space))
-                .then(|| {
-                    keyframe_filters.filter_read_reach_in_device_pixels(
-                        tree,
-                        effect,
-                        &geometries[deepest_space.0]
-                            .raster
-                            .world
-                            .draw_matrix(effect_node.spatial),
-                    )
-                })
-                .flatten();
-                read_reach_in_device_pixels
-                    .is_none()
-                    .then_some(WhyCompositorCannotCompositeEffect::FilterReadsFartherThanTilesAreFollowed)
-            })
-            .collect();
-        let mut first_run_index_by_effect_index = vec![usize::MAX; tree.effect_nodes.len()];
-        let mut effects_in_paint_order_with_outer_before_inner = Vec::new();
-        for run_index in 0..list.run_count() {
-            let mut newly_reached_effects_inner_to_outer = Vec::new();
-            for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
-                if first_run_index_by_effect_index[effect.0 as usize] != usize::MAX {
-                    break;
-                }
-                first_run_index_by_effect_index[effect.0 as usize] = run_index;
-                newly_reached_effects_inner_to_outer.push(effect);
-            }
-            effects_in_paint_order_with_outer_before_inner
-                .extend(newly_reached_effects_inner_to_outer.into_iter().rev());
-        }
         let run_groups = list.run_groups(tree);
-        let mut runs_holding_records_blending_with_what_is_below_them = vec![false; list.run_count()];
-        for record in &list.summary().destination_blending_records {
-            runs_holding_records_blending_with_what_is_below_them[record.run_index as usize] = true;
-        }
-        let mut marks = [
-            effects_of_marked_runs(list, tree, |run_index| run_groups.run_is_sorted_by_depth(run_index)),
-            effects_of_marked_runs(list, tree, |run_index| {
-                runs_holding_records_blending_with_what_is_below_them[run_index]
-            }),
-        ];
-        mark_effects_around_marked_effects(tree, &mut marks);
-        let [
-            effect_holds_run_sorted_by_depth_by_effect_index,
-            effect_holds_records_blending_with_what_is_below_them_by_effect_index,
-        ] = marks;
+        let (effect_facts, effects_in_paint_order_with_outer_before_inner) =
+            effect_facts_and_effects_in_paint_order(tree, list, &tables, geometries, &run_groups);
         let mut placing = Self {
             tree,
             list,
@@ -291,48 +321,30 @@ impl<'a> ListBeingPlaced<'a> {
             nesting_of_live_effects,
             filters_and_clips,
             some_space_is_animated,
-            why_compositor_cannot_composite_by_effect_index,
-            why_compositor_cannot_composite_effect_or_effect_around_by_effect_index: std::cell::OnceCell::new(),
-            backdrop_reader_by_effect_index: backdrop_reader_by_reading_effect_index(tree),
-            first_run_index_by_effect_index,
+            effect_facts,
             effects_in_paint_order_with_outer_before_inner,
             runs_reaching_outside: RunsReachingOutsideTheirContext::new(list),
-            effect_holds_run_sorted_by_depth_by_effect_index,
-            effect_holds_records_blending_with_what_is_below_them_by_effect_index,
             effect_holds_content_of_several_spaces_by_effect_index: Vec::new(),
         };
         placing.note_effects_holding_content_of_several_spaces();
         placing
     }
 
-    // The walk up from an effect stops at the root isolation effect, which holds no reason.
+    fn facts_of(&self, effect: EffectNodeIndex) -> &EffectFacts {
+        &self.effect_facts[effect.0 as usize]
+    }
+
     fn why_compositor_cannot_composite_effect_or_effects_around(
         &self,
         effect: EffectNodeIndex,
     ) -> Option<WhyCompositorCannotCompositeEffect> {
-        let tree = self.tree;
-        self.why_compositor_cannot_composite_effect_or_effect_around_by_effect_index
-            .get_or_init(|| {
-                let mut why_by_effect_index: Vec<Option<WhyCompositorCannotCompositeEffect>> =
-                    vec![None; tree.effect_nodes.len()];
-                tree.visit_effect_nodes_parents_first(|index| {
-                    if tree.root_isolation_effect == Some(EffectNodeIndex(index as u32)) {
-                        return;
-                    }
-                    let parent = tree.effect_nodes[index].parent;
-                    why_by_effect_index[index] = self.why_compositor_cannot_composite_by_effect_index[index]
-                        .or_else(|| why_by_effect_index.get(parent.0 as usize).copied().flatten());
-                });
-                why_by_effect_index
-            })
+        self.effect_facts
             .get(effect.0 as usize)
-            .copied()
-            .flatten()
+            .and_then(|facts| facts.why_compositor_cannot_composite_it_or_effect_around)
     }
 
     fn run_group_of_effect(&self, effect: EffectNodeIndex) -> RunGroupIndex {
-        self.run_groups
-            .group_of_run(self.first_run_index_by_effect_index[effect.0 as usize])
+        self.run_groups.group_of_run(self.facts_of(effect).first_run_index)
     }
 
     fn space_of_run(&self, runs: &RunGroupsPlaced, run_index: usize) -> RasterSpaceIndex {
