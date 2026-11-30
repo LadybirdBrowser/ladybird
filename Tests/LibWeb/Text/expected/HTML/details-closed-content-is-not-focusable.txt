@@ -1,0 +1,11 @@
+details open=false
+  Tab: before -> summary -> inline -> contents -> after
+  Shift+Tab: after -> contents -> inline -> summary -> before
+  focus() on the button inside: BODY
+details open=true
+  Tab: before -> summary -> inside -> inline -> contents -> after
+  Shift+Tab: after -> contents -> inline -> inside -> summary -> before
+  focus() on the button inside: inside
+focus() on #skipped under content-visibility: hidden: BODY
+focus() on #inline under content-visibility: hidden: inline
+focus() on #contents under content-visibility: hidden: contents
