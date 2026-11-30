@@ -1798,7 +1798,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_unbox_cell(object, value);
                 self.branch_unless_cacheable_for_property_absence(object, class, exit);
             }
-            Op::CheckNonNegativeInt32 => {
+            Op::CheckNonNegativeInt32 | Op::CheckUint32IsInt32 => {
                 let exit = self.exit_site(node_id);
                 self.masm
                     .branch32_imm(Condition::LessThan, self.input(node_id, 0), 0, exit);
