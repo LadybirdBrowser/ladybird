@@ -11,6 +11,7 @@ use libcompositing_rust::display_list::layers::{LayerStack, UnvalidatedLayerPlan
 use libcompositing_rust::display_list::placement::spatial_nodes_whose_scroll_offset_placement_leaves_out;
 use libcompositing_rust::scrolling::{DisplayList, ScrollStateSnapshot, TransformWithOrigin};
 use libcompositing_rust::time::MonotonicTime;
+use libcompositing_rust::visual_animation::VisualAnimationSample;
 use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::{
     AffineTransform, FloatMatrix4x4, FloatPoint, FloatRect, IntRect, IntSize, enclosing_int_rect, scale_matrix,
@@ -52,7 +53,7 @@ pub struct ContextScene {
     async_visual_viewport_transform: Option<TransformWithOrigin>,
     visual_context_tree_for_compositing: Option<Arc<VisualContextTree>>,
     sampled_visual_context_tree: Option<Arc<VisualContextTree>>,
-    visual_animation_sample_time_ns: Option<i64>,
+    samples_of_visual_animations: Option<SamplesOfVisualAnimations>,
     has_active_visual_animations: bool,
     /// The published tree with its visual viewport at identity, which plans of layers are made under and checked
     /// against. It stays the same copy while the trees WebContent publishes differ from it only in the visual viewport.
@@ -64,11 +65,33 @@ pub struct ContextScene {
     /// The tree of layer plans with its visual viewport at a raster scale other than 1, by that scale and the number of
     /// the copy of the tree of layer plans.
     tree_at_raster_scale: Option<(i32, u64, Arc<VisualContextTree>)>,
-    /// The tree frames raster with, with the visual animations sampled, by the number of its copy and the time of the
-    /// sample.
-    sampled_raster_tree: Option<(u64, i64, Arc<VisualContextTree>)>,
+    sampled_raster_tree: Option<SampledRasterTree>,
     /// The raster scale frames hold while the compositor zooms the page, or none at rest.
     raster_scale_while_zooming: Option<i32>,
+}
+
+/// The values the visual animations took when the compositor last sampled them, and the time of that sample. A sample
+/// at which no animation takes another value, as between two steps of a stepped easing, keeps the values it had, so
+/// that the trees that hold them stay the same copies and frames keep what they worked out of those.
+struct SamplesOfVisualAnimations {
+    time_ns: i64,
+    values: Rc<[Option<VisualAnimationSample>]>,
+}
+
+/// The tree frames raster with, holding the samples of the visual animations, with the number of the copy the samples
+/// were written into and the values of the samples.
+struct SampledRasterTree {
+    copy_without_samples: u64,
+    values_of_samples: Rc<[Option<VisualAnimationSample>]>,
+    tree: Arc<VisualContextTree>,
+}
+
+/// What sampling the visual animations for a frame found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AdvanceOfVisualAnimations {
+    pub some_animation_is_active: bool,
+    /// Whether an animation took another value than at the sample before, which a frame is to show.
+    pub some_animation_took_another_value: bool,
 }
 
 #[derive(PartialEq)]
@@ -193,13 +216,46 @@ impl ContextScene {
         self.take_visual_context_tree_unless_content_is_unchanged(visual_context_tree);
         let visual_context_tree = self.visual_context_tree.as_ref().unwrap();
         self.has_active_visual_animations = visual_context_tree.has_active_visual_animation_at(now.nanoseconds());
-        // A replacement tree can be presented before the next vsync. Keep the most recent sample so that presentation
-        // remains continuous, but sample dormant and completed descriptors at the current boundary when necessary.
-        if !visual_context_tree.has_visual_animations() {
-            self.visual_animation_sample_time_ns = None;
+        // A replacement tree can be presented before the next vsync. Keep the time of the most recent sample so that
+        // presentation remains continuous, but sample dormant and completed descriptors at the current boundary when
+        // necessary.
+        let sample_time_ns = if !visual_context_tree.has_visual_animations() {
+            None
         } else if !self.has_active_visual_animations {
-            self.visual_animation_sample_time_ns = Some(now.nanoseconds());
+            Some(now.nanoseconds())
+        } else {
+            self.samples_of_visual_animations
+                .as_ref()
+                .map(|samples| samples.time_ns)
+        };
+        match sample_time_ns {
+            Some(sample_time_ns) => {
+                self.sample_visual_animations_at(sample_time_ns);
+            }
+            None => self.samples_of_visual_animations = None,
         }
+    }
+
+    /// Samples the visual animations of the tree at `time_ns`, and answers whether any of them took another value than
+    /// at the sample before.
+    fn sample_visual_animations_at(&mut self, time_ns: i64) -> bool {
+        let values = self
+            .visual_context_tree
+            .as_ref()
+            .unwrap()
+            .visual_animation_samples_at(time_ns);
+        if let Some(samples) = &mut self.samples_of_visual_animations
+            && *samples.values == *values
+        {
+            samples.time_ns = time_ns;
+            return false;
+        }
+        self.samples_of_visual_animations = Some(SamplesOfVisualAnimations {
+            time_ns,
+            values: values.into(),
+        });
+        self.sampled_visual_context_tree = None;
+        true
     }
 
     // Keeping the held tree keeps what frames cached under the number of its copy, and the main thread publishes most
@@ -396,12 +452,13 @@ impl ContextScene {
             .visual_context_tree_for_compositing
             .as_ref()
             .unwrap_or_else(|| self.visual_context_tree.as_ref().unwrap());
-        let Some(sample_time_ns) = self.visual_animation_sample_time_ns else {
+        let Some(samples) = &self.samples_of_visual_animations else {
             return unsampled_tree;
         };
         if self.sampled_visual_context_tree.is_none() {
-            self.sampled_visual_context_tree =
-                Some(Arc::new(unsampled_tree.with_visual_animation_samples(sample_time_ns)));
+            self.sampled_visual_context_tree = Some(Arc::new(
+                unsampled_tree.with_samples_of_visual_animations(&samples.values),
+            ));
         }
         self.sampled_visual_context_tree.as_ref().unwrap()
     }
@@ -482,18 +539,22 @@ impl ContextScene {
                 }
             }
         };
-        let Some(sample_time_ns) = self.visual_animation_sample_time_ns else {
+        let Some(samples) = &self.samples_of_visual_animations else {
             return tree;
         };
-        let copy = tree.copy.number();
-        if let Some((sampled_copy, sampled_time_ns, sampled)) = &self.sampled_raster_tree
-            && *sampled_copy == copy
-            && *sampled_time_ns == sample_time_ns
+        let copy_without_samples = tree.copy.number();
+        if let Some(sampled) = &self.sampled_raster_tree
+            && sampled.copy_without_samples == copy_without_samples
+            && Rc::ptr_eq(&sampled.values_of_samples, &samples.values)
         {
-            return sampled.clone();
+            return sampled.tree.clone();
         }
-        let sampled = Arc::new(tree.with_visual_animation_samples(sample_time_ns));
-        self.sampled_raster_tree = Some((copy, sample_time_ns, sampled.clone()));
+        let sampled = Arc::new(tree.with_samples_of_visual_animations(&samples.values));
+        self.sampled_raster_tree = Some(SampledRasterTree {
+            copy_without_samples,
+            values_of_samples: samples.values.clone(),
+            tree: sampled.clone(),
+        });
         sampled
     }
 
@@ -540,18 +601,17 @@ impl ContextScene {
         self.raster_scale_while_zooming = None;
     }
 
-    pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> bool {
-        if !self.visual_context_tree.as_ref().unwrap().has_visual_animations() {
-            return false;
+    /// Samples the visual animations at `now`, for a frame that shows them as of then.
+    pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> AdvanceOfVisualAnimations {
+        let visual_context_tree = self.visual_context_tree.as_ref().unwrap();
+        if !visual_context_tree.has_visual_animations() {
+            return AdvanceOfVisualAnimations::default();
         }
-        self.sampled_visual_context_tree = None;
-        self.visual_animation_sample_time_ns = Some(now.nanoseconds());
-        self.has_active_visual_animations = self
-            .visual_context_tree
-            .as_ref()
-            .unwrap()
-            .has_active_visual_animation_at(now.nanoseconds());
-        self.has_active_visual_animations
+        self.has_active_visual_animations = visual_context_tree.has_active_visual_animation_at(now.nanoseconds());
+        AdvanceOfVisualAnimations {
+            some_animation_is_active: self.has_active_visual_animations,
+            some_animation_took_another_value: self.sample_visual_animations_at(now.nanoseconds()),
+        }
     }
 
     /// Whether the visual animations need a frame in a viewport of `viewport_size` scrolled as `scroll_state_snapshot`
@@ -577,7 +637,10 @@ impl ContextScene {
         let Some(part_of_viewport_frames_show) = self.part_of_layout_viewport_frames_show(viewport_rect) else {
             return true;
         };
-        let sample_time_ns = self.visual_animation_sample_time_ns.unwrap_or(now.nanoseconds());
+        let sample_time_ns = self
+            .samples_of_visual_animations
+            .as_ref()
+            .map_or(now.nanoseconds(), |samples| samples.time_ns);
         let animations = held.tree_of_layer_plans.visual_animations();
         let stack = &held.plan.stack;
         stack.running_animations_can_show_within(
@@ -634,7 +697,7 @@ mod tests {
     use libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan;
     use libcompositing_rust::display_list::layers::{LayerPlan, StackOnWire};
     use libcompositing_rust::display_list::storage::DisplayListStorage;
-    use libcompositing_rust::easing::Easing;
+    use libcompositing_rust::easing::{Easing, STEP_POSITION_JUMP_START};
     use libcompositing_rust::host::FfiVisualAnimationTargetKind;
     use libcompositing_rust::ipc_types::LayerPlanOnWire;
     use libcompositing_rust::node_slot_id::NodeSlotId;
@@ -775,16 +838,19 @@ mod tests {
     const BOX_BELOW_SCREEN: IntRect = IntRect::new(100, 1500, 50, 50);
     const RUNS_FOREVER: f64 = f64::INFINITY;
 
-    // A box of the document that an animation of one-second iterations, from time zero, fades out.
+    // A box of the document that an animation of one-second iterations, from time zero, fades out: evenly, or in
+    // `step_count` steps.
     struct FadingBox {
         rect: IntRect,
         iteration_count: f64,
+        step_count: Option<i32>,
     }
 
     const fn fading_forever(rect: IntRect) -> FadingBox {
         FadingBox {
             rect,
             iteration_count: RUNS_FOREVER,
+            step_count: None,
         }
     }
 
@@ -856,6 +922,12 @@ mod tests {
                     iteration_count: fading_box.iteration_count,
                     ..VisualAnimation::default().timing
                 },
+                easing: fading_box
+                    .step_count
+                    .map_or_else(Easing::default, |interval_count| Easing::Steps {
+                        interval_count,
+                        position: STEP_POSITION_JUMP_START,
+                    }),
                 keyframes: vec![keyframe(0.0, 1.0), keyframe(1.0, 0.0)],
                 ..VisualAnimation::default()
             });
@@ -952,17 +1024,47 @@ mod tests {
                 FadingBox {
                     rect: BOX_ON_SCREEN,
                     iteration_count: 1.0,
+                    step_count: None,
                 },
                 fading_forever(BOX_BELOW_SCREEN),
             ],
             true,
         );
         let (before_end_ns, past_end_ns) = (900_000_000, 1_100_000_000);
-        assert!(scene.advance_visual_animations(MonotonicTime::from_nanoseconds(before_end_ns)));
+        let advance_to = |scene: &mut ContextScene, time_ns: i64| {
+            scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ns))
+        };
+        assert!(advance_to(&mut scene, before_end_ns).some_animation_is_active);
         // Sampled before it ended, the animation of the box on screen needs the frame that shows its end.
         assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
-        assert!(scene.advance_visual_animations(MonotonicTime::from_nanoseconds(past_end_ns)));
+        assert!(advance_to(&mut scene, past_end_ns).some_animation_is_active);
         // The animation below the viewport runs on, and needs no frame.
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
+    }
+
+    #[test]
+    fn a_stepped_animation_takes_another_value_and_frames_another_tree_only_at_its_steps() {
+        let mut scene = scene_with_fading_boxes(
+            &[FadingBox {
+                rect: BOX_ON_SCREEN,
+                iteration_count: RUNS_FOREVER,
+                step_count: Some(4),
+            }],
+            true,
+        );
+        let mut value_changed_and_tree_of_frame_at = |time_ms: i64| {
+            let advance = scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ms * 1_000_000));
+            (
+                advance.some_animation_took_another_value,
+                scene.raster_of_frame(VIEWPORT).visual_context_tree,
+            )
+        };
+        let (_, tree_within_first_step) = value_changed_and_tree_of_frame_at(50);
+        let (value_changed, tree) = value_changed_and_tree_of_frame_at(200);
+        assert!(!value_changed);
+        assert!(Arc::ptr_eq(&tree, &tree_within_first_step));
+        let (value_changed, tree) = value_changed_and_tree_of_frame_at(300);
+        assert!(value_changed);
+        assert!(!Arc::ptr_eq(&tree, &tree_within_first_step));
     }
 }

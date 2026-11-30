@@ -1224,15 +1224,9 @@ impl CompositorCore {
             if !tick.presents_on_display {
                 continue;
             }
+            // What the tick advanced asked for a frame with it. An animation that showed nothing new at this tick, as
+            // between two steps of a stepped easing, asks only for the next tick.
             if !presenting.borrow().presents_to_client {
-                let viewport_rect = presenting.borrow().viewport_rect_of_current_frame();
-                if tick.needs_animation_frames
-                    && let Some(viewport_rect) = viewport_rect
-                {
-                    presenting
-                        .borrow_mut()
-                        .queue_present_frame(PendingFrame::within(viewport_rect));
-                }
                 let has_pending_present_frame = presenting.borrow().has_pending_present_frame();
                 if has_pending_present_frame {
                     self.schedule_pending_present_frame(context_id, now);
@@ -1255,7 +1249,7 @@ impl CompositorCore {
                 continue;
             };
             if tick.needs_animation_frames {
-                self.schedule_present_frame(context_id, PendingFrame::within(pending_frame.viewport_rect), now);
+                self.request_vsync_for(context_id);
             }
             self.present_frame(context_id, pending_frame, now);
         }
