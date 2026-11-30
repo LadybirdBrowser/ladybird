@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<main></main>
+<script>
+    const displayWhenOpen = () => {
+        const dialog = document.createElement("dialog");
+        document.body.append(dialog);
+        dialog.getBoundingClientRect();
+        dialog.showModal();
+        const display = getComputedStyle(dialog).display;
+        dialog.close();
+        dialog.remove();
+        return display;
+    };
+
+    test(() => {
+        println(`Before: ${displayWhenOpen()}`);
+        // NB: Enough new names to make the style engine sweep the names nothing holds any more.
+        const main = document.querySelector("main");
+        for (let i = 0; i < 512; ++i) {
+            const row = document.createElement("div");
+            row.id = "row-" + i;
+            main.append(row);
+        }
+        main.getBoundingClientRect();
+        println(`After: ${displayWhenOpen()}`);
+    });
+</script>
