@@ -29,7 +29,7 @@
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
                     "HTML::HTMLDataListElement": {},
-                    "HTML::HTMLDetailsElement": {},
+                    "HTML::HTMLDetailsElement": ["shell", "insertion steps", "children changed steps"],
                     "HTML::HTMLDialogElement": {},
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",

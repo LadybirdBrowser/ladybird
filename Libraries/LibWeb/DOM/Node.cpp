@@ -68,6 +68,7 @@
 #include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/StaticNodeList.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
+#include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -76,6 +77,8 @@
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -108,6 +111,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/ToggleEvent.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
@@ -3850,6 +3854,102 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static Node* details_step(Node* details, RustFFI::DetailsStep step, bool flag)
+    {
+        auto& element = as<HTML::HTMLElement>(*details);
+        auto& document = element.document();
+        switch (step) {
+        case RustFFI::DetailsStep::CreateShadowTree: {
+            // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
+            // The details element is expected to have an internal shadow tree with three child elements:
+            auto shadow_root = ShadowRoot::create(document, element, ShadowRootMode::Closed);
+            shadow_root->set_user_agent_internal(true);
+            shadow_root->set_slot_assignment(SlotAssignmentMode::Manual);
+            element.set_shadow_root(shadow_root);
+
+            // - The first child element is a slot that is expected to take the details element's first summary
+            //   element child, if any. This element has a single child summary element called the default summary
+            //   which has text content that is implementation-defined (and probably locale-specific).
+            auto summary_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
+            auto default_summary = MUST(create_element(document, HTML::TagNames::summary, Namespace::HTML));
+            MUST(default_summary->append_child(Text::create(document, "Details"_utf16)));
+            MUST(summary_slot->append_child(default_summary));
+            MUST(shadow_root->append_child(summary_slot));
+
+            // - The second child element is a slot that is expected to take the details element's remaining
+            //   descendants, if any. This element has no contents.
+            //   This element is expected to match the '::details-content' pseudo-element.
+            auto descendants_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
+            MUST(shadow_root->append_child(descendants_slot));
+            descendants_slot->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::DetailsContent);
+
+            // - The third child element is either a link or style element with the following styles for the default
+            //   summary:
+            auto style = MUST(create_element(document, HTML::TagNames::style, Namespace::HTML));
+            auto style_text = Text::create(document, R"~~~(
+        :host summary {
+            display: list-item;
+            counter-increment: list-item 0;
+            list-style: disclosure-closed inside;
+        }
+        :host([open]) summary {
+            list-style-type: disclosure-open;
+        }
+    )~~~"_utf16);
+            MUST(style->append_child(style_text));
+            MUST(shadow_root->append_child(style));
+            return summary_slot.ptr();
+        }
+        case RustFFI::DetailsStep::UpdateShadowTreeStyle: {
+            // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements:the-details-element-6
+            // This element is expected to have its style attribute set to "display: block; content-visibility: hidden;"
+            // when the details element does not have an open attribute. When it does have the open attribute, the style
+            // attribute is expected to be set to "display: block;".
+            auto shadow_root = element.shadow_root();
+            auto& descendants_slot = as<Element>(*shadow_root->first_child()->next_sibling());
+            if (flag) {
+                descendants_slot.set_attribute_value(HTML::AttributeNames::style, R"~~~(
+            display: block;
+        )~~~"_utf16);
+            } else {
+                descendants_slot.set_attribute_value(HTML::AttributeNames::style, R"~~~(
+            display: block;
+            content-visibility: hidden;
+        )~~~"_utf16);
+            }
+            shadow_root->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::DetailsElementOpenedOrClosed);
+            return nullptr;
+        }
+        case RustFFI::DetailsStep::OpenStateChanged:
+            CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);
+            return nullptr;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static u64 queue_details_toggle_event_task(Node* details, bool old_state_is_open, bool new_state_is_open)
+    {
+        auto& element = as<HTML::HTMLElement>(*details);
+        auto old_state = old_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
+        auto new_state = new_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
+        auto task_id = element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, old_state, new_state), [](auto& self, auto& old_state, auto& new_state) {
+            // 1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
+            //    oldState and the newState attribute initialized to newState.
+            self.dispatch_event(HTML::create_toggle_event(HTML::relevant_realm(self), HTML::EventNames::toggle, {}, old_state, new_state, nullptr));
+
+            // 2. Set element's details toggle task tracker to null.
+            RustFFI::rust_html_details_toggle_task_ran(&self);
+        }));
+        return task_id.value();
+    }
+
+    static void remove_task(u64 task_id)
+    {
+        HTML::main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
+            return task.id() == HTML::TaskID { task_id };
+        });
+    }
+
     static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
     {
         QualifiedName name { *name_parts };
@@ -4119,6 +4219,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .reset_form = RustDOMHooks::reset_form,
         .command_step = RustDOMHooks::command_step,
         .popover_step = RustDOMHooks::popover_step,
+        .details_step = RustDOMHooks::details_step,
+        .queue_details_toggle_event_task = RustDOMHooks::queue_details_toggle_event_task,
+        .remove_task = RustDOMHooks::remove_task,
     },
 };
 
