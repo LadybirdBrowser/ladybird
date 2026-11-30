@@ -1207,7 +1207,7 @@ void TabBar::paintEvent(QPaintEvent*)
     // bar on every step without changing any title.
     // NB: QFont equality ignores the DPI, so the titles are also shaped again when the tab bar moves to a screen of
     //     another DPI.
-    auto title_font = ChromeStyle::chrome_title_font(font());
+    auto title_font = ChromeStyle::chrome_title_font();
     if (m_tab_title_texts_font != title_font || m_tab_title_texts_dpi != logicalDpiY()) {
         m_tab_title_texts.clear();
         m_tab_title_texts_font = title_font;

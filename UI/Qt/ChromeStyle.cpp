@@ -16,7 +16,6 @@
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QFont>
-#include <QGuiApplication>
 #include <QImage>
 #include <QMenu>
 #include <QPainter>
@@ -187,19 +186,7 @@ QColor chrome_muted_text(QPalette const& palette)
     return Theme::chrome(palette).muted;
 }
 
-// The titles of tabs and bookmarks share one size, a point smaller than the application's font, which follows the
-// system's interface font.
-QFont chrome_title_font(QFont font)
-{
-#if !defined(AK_OS_WINDOWS)
-    // NB: The macOS style gives tab bars and tool buttons small fonts of different sizes when it polishes them, so the
-    //     titles are sized from the application's font rather than from the font of their widget.
-    if (auto application_point_size = QGuiApplication::font().pointSizeF(); application_point_size > 0)
-        font.setPointSizeF(application_point_size - 1);
-#endif
-    return font;
-}
-
+// The titles of tabs and bookmarks share one size, which follows the system's interface font.
 QFont chrome_title_font()
 {
     auto font = QApplication::font();
