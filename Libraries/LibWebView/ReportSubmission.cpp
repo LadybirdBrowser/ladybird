@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
 #include <AK/Array.h>
+#include <AK/CharacterTypes.h>
 #include <AK/Hex.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
@@ -183,6 +185,24 @@ static Optional<u64> solve_challenge(ByteString const& token, u64 expected_work,
 static bool is_transient_status(u32 status)
 {
     return status == 408 || status == 409 || status == 429 || (status >= 500 && status < 600);
+}
+
+// The server says why it refused a request in an "error" member. It is shown to the user, so only a short line of
+// printable text is taken from it.
+static Optional<String> server_error_reason(ReadonlyBytes body)
+{
+    static constexpr size_t maximum_reason_length = 200;
+
+    auto response = parse_json_object(StringView { body });
+    if (!response.has_value())
+        return {};
+    auto reason = response->get_string("error"sv);
+    if (!reason.has_value())
+        return {};
+    auto text = reason->bytes_as_string_view().trim_whitespace();
+    if (text.is_empty() || text.length() > maximum_reason_length || !all_of(text, is_ascii_printable))
+        return {};
+    return to_string(text);
 }
 
 // Only a delay in seconds is honored. A date falls back to the regular delay between attempts.
@@ -511,7 +531,11 @@ void ReportSubmission::did_receive_response(StringView activity, bool had_networ
         return;
     }
     if (*response_code < 200 || *response_code >= 300) {
-        fail(MUST(String::formatted("Report server returned {} while {}.", *response_code, activity)),
+        auto reason = server_error_reason(body);
+        auto message = reason.has_value()
+            ? MUST(String::formatted("Report server returned {} while {}: {}.", *response_code, activity, *reason))
+            : MUST(String::formatted("Report server returned {} while {}.", *response_code, activity));
+        fail(move(message),
             is_transient_status(*response_code) ? ShouldRetry::Yes : ShouldRetry::No,
             retry_after_ms(response_headers));
         return;
