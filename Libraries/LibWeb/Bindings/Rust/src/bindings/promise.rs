@@ -604,7 +604,7 @@ pub(crate) fn deferred_invoke<C: Trace + Clone + 'static>(vm: &Vm, captures: C, 
 
 /// Performs the steps with the captures in parallel, https://html.spec.whatwg.org/multipage/infrastructure.html#in-parallel,
 /// with an execution context of the realm on the stack.
-pub(crate) fn in_parallel<C: Trace + Copy + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
+pub(crate) fn in_parallel<C: Trace + Clone + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
     let cell = pending_steps(vm, captures, steps);
     // SAFETY: The realm and the cell are live.
     unsafe { web_bindings_run_in_parallel(realm.as_ptr().cast(), cell, run_pending_steps) };

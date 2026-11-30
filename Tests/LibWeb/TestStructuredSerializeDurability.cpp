@@ -778,6 +778,16 @@ TEST_CASE(file_name_with_lone_surrogate_round_trips)
     EXPECT_EQ(file.name(), Utf16String::from_utf16({ expected_name_units.data(), expected_name_units.size() }));
 }
 
+TEST_CASE(file_system_handles_decode_from_frozen_bytes)
+{
+    for (auto const& golden : file_system_handle_goldens())
+        EXPECT(MUST(principal_storage_deserialize(golden.record)).is_object());
+
+    // A FileSystemFileHandle does not locate a directory entry.
+    Array path { ""sv, "directory"sv };
+    EXPECT(principal_storage_deserialize(file_system_handle_record("FileSystemFileHandle"sv, FileSystemHandleRecordKind::Directory, path)).is_error());
+}
+
 TEST_CASE(serializable_registry_completeness)
 {
     // Every registry entry must have a decode golden.
@@ -794,6 +804,9 @@ TEST_CASE(serializable_registry_completeness)
         "DOMRectReadOnly"sv,
         "File"sv,
         "FileList"sv,
+        "FileSystemDirectoryHandle"sv,
+        "FileSystemFileHandle"sv,
+        "FileSystemHandle"sv,
         "ImageBitmap"sv,
         "ImageData"sv,
         "Module"sv,
