@@ -4,7 +4,34 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Places the parts of a list among the raster spaces of a tree.
+//! Places the parts of a display list among the raster spaces of a tree. `place_list` runs the steps in order.
+//!
+//! Terminology used across placement (alongside the layer-stack terms in `layers`):
+//!
+//! - **Run / run group**: A run is a contiguous sequence of records sharing one visual context. A run group is a
+//!   range of runs kept together by an outermost group effect or a depth-sorted 3D sorting context; the entire group
+//!   is placed in a single raster space.
+//! - **Reach**: The bounding rect in a space's raster coordinates where content can appear across all compositor
+//!   scroll offsets and animation samples.
+//! - **Moves within its space**: Content whose position in its space changes when something other than the space's
+//!   anchor moves (a deeper space the content could not enter, an unpromoted scroller, or an animation). Its tiles
+//!   must be re-rastered as that state changes.
+//! - **Composite clip**: A clip omitted when rastering tiles in a space and applied by the compositor instead.
+//! - **Media / placed media**: Live content—a canvas, video, nested context, caret or scrollbar. Placed media gets
+//!   its own layer.
+//! - **Root group**: The isolated group of `tree.root_isolation_effect`, or the whole frame if there is none. Content
+//!   composites into the root group when no enclosing effect between it and the root pushes a replay layer.
+//! - **Backdrop reader**: An effect node that reads pixels painted below its layer: either a non-normal blend mode,
+//!   or a backdrop filter (attributed to the outermost backdrop-masking node of its box when masked).
+//! - **Effect holding content of several spaces**: A group effect whose runs land in multiple raster spaces. The
+//!   compositor applies it around the placement nodes for those spaces, so it does not merge its runs into one run
+//!   group (see `effects_holding_several_spaces`).
+//! - **Composited effect**: An effect applied by the compositor around its content's layers; all other effects are
+//!   baked into tiles.
+//! - **Placed effect**: Either an unconditionally composited effect, or a backdrop reader of the root group (which
+//!   `stack_building` later resolves to composited or in-tiles once bands are known).
+//! - **Record stretch**: A contiguous span of records from one run group sharing the same enclosing placed effects,
+//!   or the single-record run of a placed media item.
 
 use super::LayerStackInputs;
 use super::list_placement::{

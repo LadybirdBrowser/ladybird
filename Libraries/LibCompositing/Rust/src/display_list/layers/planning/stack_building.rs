@@ -4,8 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Builds the stack of a plan from where the parts of a list are placed. The stack has the placement nodes, the
-//! bands that the records of each node are cut into, and the cuts of each band.
+//! Builds the layer stack of a plan from a `ListPlacement`: its placement nodes, the bands each node's records are
+//! cut into, and the barrier cuts within each band. `assemble_plan` runs four steps:
+//!
+//! 1. `add_nodes_of_run_groups` creates placement nodes for the viewport, each run group, and each effect holding
+//!    content of several spaces.
+//! 2. `limit_reach_of_moving_space_nodes_to_content_swept_over_how_they_move` tightens the parent-space reach of
+//!    sticky and animated-transform nodes to their swept content bounds.
+//! 3. `cut_into_bands` assigns record stretches to bands in paint order, creating nodes for remaining composited
+//!    effects when their first stretch is reached.
+//! 4. `emit_band` serializes the bands and computes each cut's painted-layer reach.
+//!
+//! If any step finds an obstacle that prevents layering, `assemble_plan` returns `Err(WhyListIsOneLayer)` so the
+//! list falls back to a single full-replay layer.
 
 use super::placing::WhatPlacingCarriesIntoPlan;
 use super::raster_spaces_for_placing::rect_swept_over_translations;
