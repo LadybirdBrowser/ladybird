@@ -291,6 +291,8 @@ static constexpr StringView show_bookmarks_bar_to_string(ShowBookmarksBar show_b
         return "never"sv;
     case ShowBookmarksBar::OnHover:
         return "onHover"sv;
+    case ShowBookmarksBar::OnNewTabPage:
+        return "onNewTabPage"sv;
     }
     VERIFY_NOT_REACHED();
 }
@@ -303,6 +305,8 @@ static constexpr Optional<ShowBookmarksBar> bookmarks_bar_position_from_string(S
         return ShowBookmarksBar::Never;
     if (show_bookmarks_bar == "onHover"sv)
         return ShowBookmarksBar::OnHover;
+    if (show_bookmarks_bar == "onNewTabPage"sv)
+        return ShowBookmarksBar::OnNewTabPage;
     return {};
 }
 

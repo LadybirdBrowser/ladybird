@@ -631,6 +631,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_state_change = [this](Hub::ViewState const& previous_state) {
+        if (previous_state.url != view().url())
+            emit url_changed();
         if (previous_state.page_mute_state != view().page_mute_state())
             emit audio_state_changed(tab_index());
     };
