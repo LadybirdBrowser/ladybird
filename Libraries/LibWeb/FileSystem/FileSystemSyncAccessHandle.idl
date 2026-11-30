@@ -1,0 +1,19 @@
+// https://fs.spec.whatwg.org/#dictdef-filesystemreadwriteoptions
+dictionary FileSystemReadWriteOptions {
+    [EnforceRange] unsigned long long at;
+};
+
+// https://fs.spec.whatwg.org/#filesystemsyncaccesshandle
+[Exposed=DedicatedWorker, SecureContext, ImplementedIn=Rust]
+interface FileSystemSyncAccessHandle {
+    unsigned long long read(AllowSharedBufferSource buffer, optional FileSystemReadWriteOptions options = {});
+    unsigned long long write(AllowSharedBufferSource buffer, optional FileSystemReadWriteOptions options = {});
+
+    undefined truncate([EnforceRange] unsigned long long newSize);
+    unsigned long long getSize();
+    undefined flush();
+    undefined close();
+
+    // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
+    readonly attribute FileSystemSyncAccessHandleMode mode;
+};

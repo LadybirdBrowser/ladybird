@@ -10,6 +10,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/ImageDecoderManager.h>
@@ -36,6 +37,7 @@ WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, Browsi
 WebWorkerClient::~WebWorkerClient()
 {
     remove_blob_url_entries();
+    release_file_system_handles();
 }
 
 void WebWorkerClient::set_host(WebContentClient& host)
@@ -58,6 +60,7 @@ void WebWorkerClient::did_misbehave(StringView message_name, StringView reason)
 void WebWorkerClient::die()
 {
     remove_blob_url_entries();
+    release_file_system_handles();
     WorkerAgentManager::the().worker_did_die(m_agent_id);
 
     // NB: The process of a worker on a thread goes on, and so may its use of the decoder.
@@ -98,6 +101,13 @@ void WebWorkerClient::remove_blob_url_entries()
 {
     if (auto session = m_session.strong_ref())
         session->blob_url_store->remove_entries_added_by(WeakPtr<WebWorkerClient> { *this });
+}
+
+void WebWorkerClient::release_file_system_handles()
+{
+    auto session = m_session.strong_ref();
+    if (session && session->file_system_store)
+        session->file_system_store->release_handles_owned_by(bit_cast<FlatPtr>(this));
 }
 
 void WebWorkerClient::set_inside_settings(NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> inside_settings, bool may_read_local_files)
@@ -154,6 +164,20 @@ Messages::WebWorkerClient::DidRequestCookieResponse WebWorkerClient::did_request
     if (auto session = m_session.strong_ref())
         cookie.cookie = session->cookie_jar->get_cookie(url, source, partition_context, HTTP::Cookie::non_http_same_site_context(partition_context));
     return cookie;
+}
+
+Messages::WebWorkerClient::DidRequestFileSystemOperationResponse WebWorkerClient::did_request_file_system_operation(Web::HTML::EnvironmentId environment_id, Web::FileSystem::Request request)
+{
+    auto session = m_session.strong_ref();
+    auto environment = hosted_environment(environment_id);
+    if (!session || !session->file_system_store || !environment.has_value())
+        return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
+
+    // NB: The storage key is the one of the environment as this process knows it, not one that the worker names.
+    auto storage_key = obtain_a_storage_key(*environment);
+    if (!storage_key.has_value())
+        return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
+    return session->file_system_store->handle_request(storage_key->to_string(), bit_cast<FlatPtr>(this), environment_id, request);
 }
 
 Messages::WebWorkerClient::DidAddBlobUrlEntryResponse WebWorkerClient::did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry)

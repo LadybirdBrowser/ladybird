@@ -420,8 +420,50 @@ inline JS::Realm& principal_test_realm()
         auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_page(*realm), *window, settings.creation_url);
         window->set_associated_document(document);
         document->set_window(*window);
+
+        // A FileSystemHandle is only deserialized in an environment of the origin that it was serialized in.
+        document->set_origin(URL::Origin { "https"_string, URL::Host { "example.com"_string }, {} });
     }
     return *realm;
+}
+
+// The origin of the principal realm, serialized.
+static constexpr auto PRINCIPAL_TEST_ORIGIN = "https://example.com"sv;
+
+enum class FileSystemHandleRecordKind : u8 {
+    File = 0,
+    Directory = 1,
+};
+
+// A FileSystemHandle, FileSystemFileHandle or FileSystemDirectoryHandle of the origin of the principal realm, which
+// locates the entry at the path in the bucket file system of that origin.
+inline Web::HTML::StorageSerializationRecord file_system_handle_record(StringView identifier, FileSystemHandleRecordKind kind, ReadonlySpan<StringView> path)
+{
+    Vector<u8> body;
+    append_storage_string(body, PRINCIPAL_TEST_ORIGIN); // [[Origin]]
+    body.append(to_underlying(kind));
+    append_storage_string(body, PRINCIPAL_TEST_ORIGIN); // the root of the locator
+    append_storage_leb128(body, path.size());
+    for (auto item : path)
+        append_storage_string(body, item);
+    return serializable_storage_record(identifier, 1, body);
+}
+
+struct FileSystemHandleGolden {
+    StringView identifier;
+    Web::HTML::StorageSerializationRecord record;
+};
+
+// The path of the root directory is the empty string alone.
+inline Vector<FileSystemHandleGolden> file_system_handle_goldens()
+{
+    Array file_path { ""sv, "directory"sv, "file.txt"sv };
+    Array directory_path { ""sv, "directory"sv };
+    Vector<FileSystemHandleGolden> goldens;
+    goldens.append({ "FileSystemHandle"sv, file_system_handle_record("FileSystemHandle"sv, FileSystemHandleRecordKind::File, file_path) });
+    goldens.append({ "FileSystemFileHandle"sv, file_system_handle_record("FileSystemFileHandle"sv, FileSystemHandleRecordKind::File, file_path) });
+    goldens.append({ "FileSystemDirectoryHandle"sv, file_system_handle_record("FileSystemDirectoryHandle"sv, FileSystemHandleRecordKind::Directory, directory_path) });
+    return goldens;
 }
 
 inline Web::WebIDL::ExceptionOr<JS::Value> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)

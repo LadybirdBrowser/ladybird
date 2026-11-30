@@ -1,0 +1,27 @@
+// https://fs.spec.whatwg.org/#enumdef-writecommandtype
+enum WriteCommandType {
+    "write",
+    "seek",
+    "truncate",
+};
+
+// https://fs.spec.whatwg.org/#dictdef-writeparams
+dictionary WriteParams {
+    required WriteCommandType type;
+    unsigned long long? size;
+    unsigned long long? position;
+    (BufferSource or Blob or USVString)? data;
+};
+
+typedef (BufferSource or Blob or USVString or WriteParams) FileSystemWriteChunkType;
+
+// https://fs.spec.whatwg.org/#filesystemwritablefilestream
+[Exposed=(Window,Worker), SecureContext, ImplementedIn=Rust]
+interface FileSystemWritableFileStream : WritableStream {
+    Promise<undefined> write(FileSystemWriteChunkType data);
+    Promise<undefined> seek(unsigned long long position);
+    Promise<undefined> truncate(unsigned long long size);
+
+    // https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
+    readonly attribute FileSystemWritableFileStreamMode mode;
+};

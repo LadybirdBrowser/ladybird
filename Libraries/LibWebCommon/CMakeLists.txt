@@ -17,6 +17,7 @@ set(SOURCES
     Fetch/Infrastructure/URL.cpp
     FileAPI/BlobURLStore.cpp
     FileAPI/SerializedBlobURLEntry.cpp
+    FileSystem/FileSystemRequest.cpp
     Gamepad/GamepadInput.cpp
     Gamepad/GamepadSharedState.cpp
     Gamepad/GamepadSnapshot.cpp

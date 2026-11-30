@@ -257,6 +257,9 @@ static Vector<CorpusEntry> build_corpus_entries()
         add("serializable-ImageBitmap-display-p3"_string, image_bitmap_record(2, 2, 8, "BGRA8888"sv, "premultiplied"sv, { bitmap_pixels.data(), bitmap_pixels.size() }, { display_p3.data(), display_p3.size() }));
     }
 
+    for (auto& golden : file_system_handle_goldens())
+        add(MUST(String::formatted("serializable-{}", golden.identifier)), move(golden.record));
+
     add("serializable-CryptoKey"_string, crypto_key_full_record("secret"sv, "deriveKey"sv, alg_key_algorithm("HKDF"sv), handle_byte_buffer("0123456789abcdef"sv.bytes())));
     for (auto const& golden : crypto_algorithm_goldens())
         add(MUST(String::formatted("cryptokey-algorithm-{}", to_underlying(golden.tag))), crypto_key_full_record(golden.type, golden.usage, golden.algorithm, golden.handle));

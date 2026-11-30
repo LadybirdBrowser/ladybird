@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/MimeData.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/HostObject.h>
 #include <LibJS/Runtime/Promise.h>
@@ -17,9 +18,11 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
+#include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactions.h>
+#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -117,6 +120,42 @@ bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
 bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
 void web_bindings_window_give_transient_activation(HTML::Window*);
+bool web_bindings_is_dedicated_worker_global_scope(JSObject* global_object);
+void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
+
+// What the bucket file system of an environment answered, declared on the Rust side in
+// Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs.
+struct FfiFileSystemResponse {
+    u8 error;
+    bool has_child;
+    u8 child_kind;
+    i32 fd;
+    i32 lock_fd;
+    u64 handle;
+    u64 capacity;
+};
+// What the bucket file system of an environment is asked, declared on the Rust side in
+// Libraries/LibWeb/Bindings/Rust/src/file_system/entry.rs. The strings are UTF-8.
+struct FfiFileSystemRequest {
+    u8 operation;
+    u8 kind;
+    u8 lock_mode;
+    bool flag;
+    bool has_after;
+    u8 const* const* path_items;
+    size_t const* path_item_lengths;
+    size_t path_size;
+    u8 const* const* destination_path_items;
+    size_t const* destination_path_item_lengths;
+    size_t destination_path_size;
+    u8 const* name;
+    size_t name_length;
+    u8 const* after;
+    size_t after_length;
+    u64 handle;
+    u64 capacity;
+};
+void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_is_service_worker_global_scope(JSObject* global_object);
 DOM::EventTarget* web_bindings_window_as_event_target(HTML::Window*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
@@ -312,6 +351,64 @@ void web_bindings_window_give_transient_activation(HTML::Window* window)
 {
     window->set_last_activation_timestamp(HighResolutionTime::current_high_resolution_time(HTML::relevant_realm(*window).global_object()));
     window->set_has_sticky_activation(true);
+}
+
+bool web_bindings_is_dedicated_worker_global_scope(JSObject* global_object)
+{
+    auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
+    return worker_global_scope && is<HTML::DedicatedWorkerGlobalScope>(*worker_global_scope);
+}
+
+void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environment, FfiFileSystemRequest const* ffi_request, FfiFileSystemResponse* ffi_response, void* ctx, void (*on_child_name)(void*, u8 const*, size_t))
+{
+    auto to_string = [](u8 const* characters, size_t length) {
+        return String::from_utf8_without_validation({ characters, length });
+    };
+    auto to_path = [&](u8 const* const* items, size_t const* item_lengths, size_t size) {
+        Vector<String> path;
+        path.ensure_capacity(size);
+        for (size_t i = 0; i < size; ++i)
+            path.unchecked_append(to_string(items[i], item_lengths[i]));
+        return path;
+    };
+
+    FileSystem::Request request;
+    request.operation = static_cast<FileSystem::Operation>(ffi_request->operation);
+    request.path = to_path(ffi_request->path_items, ffi_request->path_item_lengths, ffi_request->path_size);
+    request.destination_path = to_path(ffi_request->destination_path_items, ffi_request->destination_path_item_lengths, ffi_request->destination_path_size);
+    request.name = to_string(ffi_request->name, ffi_request->name_length);
+    if (ffi_request->has_after)
+        request.after = to_string(ffi_request->after, ffi_request->after_length);
+    request.kind = static_cast<FileSystem::EntryKind>(ffi_request->kind);
+    request.lock_mode = static_cast<FileSystem::LockMode>(ffi_request->lock_mode);
+    request.flag = ffi_request->flag;
+    request.handle = ffi_request->handle;
+    request.capacity = ffi_request->capacity;
+
+    // NB: The process that keeps the files derives the storage key from the environment, and answers for its bucket.
+    auto response = Bindings::principal_host_defined_page(environment->realm()).client().page_did_request_file_system_operation(*environment, request);
+
+    auto took_lock = request.operation == FileSystem::Operation::OpenForSyncAccess || request.operation == FileSystem::Operation::OpenForWriting;
+    if (took_lock && response.error == FileSystem::Error::None)
+        FileSystem::did_take_lock(*environment);
+
+    ffi_response->error = to_underlying(response.error);
+    ffi_response->fd = response.file.has_value() ? response.file->take_fd() : -1;
+    ffi_response->lock_fd = response.lock.has_value() ? response.lock->take_fd() : -1;
+    ffi_response->handle = response.handle;
+    ffi_response->capacity = response.capacity;
+    ffi_response->has_child = response.child_name.has_value();
+    ffi_response->child_kind = to_underlying(response.child_kind);
+    if (response.child_name.has_value()) {
+        auto bytes = response.child_name->bytes();
+        on_child_name(ctx, bytes.data(), bytes.size());
+    }
+}
+
+void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t))
+{
+    auto mime_type = Core::guess_mime_type_based_on_filename({ name, name_length });
+    on_mime_type(ctx, mime_type.bytes().data(), mime_type.length());
 }
 
 bool web_bindings_is_service_worker_global_scope(JSObject* global_object)

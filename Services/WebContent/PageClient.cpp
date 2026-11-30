@@ -2333,6 +2333,14 @@ void PageClient::request_file_for_webdriver(u64 command_id, Web::FileRequest fil
     client().request_file_for_webdriver(m_id, command_id, move(file_request));
 }
 
+Web::FileSystem::Response PageClient::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)
+{
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestFileSystemOperation>(m_id, environment.id, request);
+    if (!response)
+        return Web::FileSystem::Response::failure(Web::FileSystem::Error::Failed);
+    return response->take_response();
+}
+
 URL::BlobURLEntry::Token PageClient::page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const& environment, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const& entry)
 {
     auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidAddBlobUrlEntry>(m_id, environment.id, url, entry);

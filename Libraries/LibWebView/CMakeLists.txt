@@ -37,6 +37,7 @@ set(SOURCES
     ExternalURLHandler.cpp
     FaviconStore.cpp
     FileDownloader.cpp
+    FileSystemStore.cpp
     FontService.cpp
     FontServiceHost.cpp
     GamepadManager.cpp

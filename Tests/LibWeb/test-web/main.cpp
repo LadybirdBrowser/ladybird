@@ -145,6 +145,10 @@ static ErrorOr<void> load_test_config(StringView test_root_path)
         } else if (group == "RequiresPDFJS"sv) {
             if (!HAS_PDFJS)
                 TRY(add_config_paths(test_root_path, config->keys(group), s_skipped_tests));
+        } else if (group == "SkippedOnWindows"sv) {
+#if defined(AK_OS_WINDOWS)
+            TRY(add_config_paths(test_root_path, config->keys(group), s_skipped_tests));
+#endif
         } else if (group == "LoadFromHttpServer"sv) {
             TRY(add_config_paths(test_root_path, config->keys(group), s_loaded_from_http_server));
         } else if (group == "LoadFromHttpsServer"sv) {
