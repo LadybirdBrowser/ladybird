@@ -284,3 +284,18 @@ test("replacement patterns of matches found natively", () => {
     expect("x".repeat(40).replace(/(x)(x)/g, "$2")).toBe("x".repeat(20));
     expect("a1b2".replace(/(\d)/g, "{$1}")).toBe("a{1}b{2}");
 });
+
+test("no-op replacements preserve semantics and legacy properties", () => {
+    const re = /\s+/g;
+    re.lastIndex = 3;
+    expect("a b c".replace(re, " ")).toBe("a b c");
+    expect(re.lastIndex).toBe(0);
+    expect(RegExp.lastMatch).toBe(" ");
+
+    expect("a b  c\td".replace(/[ \t\r\n\f]+/g, " ")).toBe("a b c d");
+    expect("a b c".replace(/[ \t\r\n\f]+/g, " ")).toBe("a b c");
+    expect("abc".replace(/\s+/g, " ")).toBe("abc");
+    expect("foo bar foo".replace(/foo/g, "foo")).toBe("foo bar foo");
+    expect(RegExp.lastMatch).toBe("foo");
+    expect("foo bar baz".replace(/foo/, "foo")).toBe("foo bar baz");
+});
