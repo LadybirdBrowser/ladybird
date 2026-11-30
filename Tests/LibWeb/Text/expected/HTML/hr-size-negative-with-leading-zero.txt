@@ -1,0 +1,10 @@
+"-03": height=17895700px border-top-width=1px
+"-03" noshade: height=0px border-top-width=33554431px
+"-01": height=17895700px border-top-width=1px
+"-01" noshade: height=0px border-top-width=33554431px
+"-0": height=0px border-top-width=1px
+"-0" noshade: height=0px border-top-width=0px
+"-00": height=0px border-top-width=1px
+"-00" noshade: height=0px border-top-width=0px
+"03": height=1px border-top-width=1px
+"03" noshade: height=0px border-top-width=1px
