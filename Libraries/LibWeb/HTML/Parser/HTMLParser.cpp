@@ -514,7 +514,8 @@ void HTMLParser::process_meta_element_from_rust_parser(HTMLMetaElement& element)
     //    "Content-Type", and the element has a content attribute, and applying the algorithm for extracting a character
     //    encoding from a meta element to that attribute's value returns an encoding, and the confidence is currently
     //    tentative, then change the encoding to the extracted encoding.
-    if (element.http_equiv_state() != HTMLMetaElement::HttpEquivAttributeState::EncodingDeclaration)
+    auto http_equiv = element.get_attribute_ns({}, AttributeNames::http_equiv);
+    if (!http_equiv.has_value() || !http_equiv->equals_ignoring_ascii_case(u"content-type"sv))
         return;
 
     auto content = element.get_attribute(AttributeNames::content);

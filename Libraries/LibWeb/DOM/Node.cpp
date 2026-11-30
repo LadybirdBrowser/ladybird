@@ -79,6 +79,7 @@
 #include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
+#include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
@@ -115,6 +116,9 @@
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/XLink/AttributeNames.h>
+#include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
+#include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
 
@@ -3474,6 +3478,92 @@ public:
             navigable->page().client().page_did_change_title(document.title());
     }
 
+    static void obtain_theme_color(Node* document_node)
+    {
+        auto& document = as<Document>(*document_node);
+        Layout::ForcedReadScope read { document };
+        document.obtain_theme_color(read);
+    }
+
+    static void obtain_supported_color_schemes(Node* document)
+    {
+        as<Document>(*document).obtain_supported_color_schemes();
+    }
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#meta-referrer
+    static void set_referrer_policy_from_meta_content(Node* document, size_t raw_content)
+    {
+        auto content = Utf16String::from_raw(raw_content);
+
+        // 4. Let value be the value of element's content attribute, converted to ASCII lowercase.
+        auto value = content.utf16_view();
+
+        // 5. If value is one of the values given in the first column of the following table, then set value to the value given in the second column:
+        ReferrerPolicy::ReferrerPolicy policy;
+        if (value.equals_ignoring_ascii_case(u"never"sv))
+            policy = ReferrerPolicy::ReferrerPolicy::NoReferrer;
+        else if (value.equals_ignoring_ascii_case(u"default"sv))
+            policy = ReferrerPolicy::DEFAULT_REFERRER_POLICY;
+        else if (value.equals_ignoring_ascii_case(u"always"sv))
+            policy = ReferrerPolicy::ReferrerPolicy::UnsafeURL;
+        else if (value.equals_ignoring_ascii_case(u"origin-when-crossorigin"sv))
+            policy = ReferrerPolicy::ReferrerPolicy::OriginWhenCrossOrigin;
+        // 6. If value is a referrer policy, then...
+        else if (auto parsed_policy = ReferrerPolicy::from_string(value); parsed_policy.has_value())
+            policy = *parsed_policy;
+        else
+            return;
+
+        // 6. ...set element's node document's policy container's referrer policy to policy.
+        as<Document>(*document).policy_container()->referrer_policy = policy;
+    }
+
+    static void run_shared_declarative_refresh_steps(Node* meta_element, size_t raw_input)
+    {
+        auto input = Utf16String::from_raw(raw_input);
+        auto& element = as<HTML::HTMLMetaElement>(*meta_element);
+        element.document().shared_declarative_refresh_steps(input, &element);
+    }
+
+    static void set_pragma_set_default_language(Node* document_node, size_t raw_candidate)
+    {
+        auto& document = as<Document>(*document_node);
+        // 9. Set the pragma-set default language to candidate.
+        document.set_pragma_set_default_language(Utf16String::from_raw(raw_candidate));
+        CSS::Invalidation::invalidate_style_after_language_change(*document.document_element());
+    }
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy
+    static void enforce_meta_content_security_policy(Node* document_node, size_t raw_input)
+    {
+        auto& document = as<Document>(*document_node);
+        auto input = Utf16String::from_raw(raw_input);
+
+        // 3. Let policy be the result of executing Content Security Policy's parse a serialized Content Security
+        //    Policy algorithm on the meta element's content attribute's value, with a source of "meta", and a
+        //    disposition of "enforce".
+        auto policy = ContentSecurityPolicy::Policy::parse_a_serialized_csp(input, ContentSecurityPolicy::Policy::Source::Meta, ContentSecurityPolicy::Policy::Disposition::Enforce);
+
+        // 4. Remove all occurrences of the report-uri, frame-ancestors, and sandbox directives from policy.
+        policy->remove_directive(ContentSecurityPolicy::Directives::Names::ReportUri);
+        policy->remove_directive(ContentSecurityPolicy::Directives::Names::FrameAncestors);
+        policy->remove_directive(ContentSecurityPolicy::Directives::Names::Sandbox);
+
+        // FIXME: File spec issue stating the policy's self origin isn't set here.
+        policy->set_self_origin(document.origin());
+
+        // 5. Enforce the policy policy.
+        // NB: This goes in the document's own policy container, which for a document with a browsing context is
+        //     its settings object's too. A document without one, e.g. from DOMParser, shares its relevant settings
+        //     object with the document that created it, which a policy in its markup must never reach.
+        document.policy_container()->csp_list.enforce_policy(policy);
+
+        // NB: A process hosting a child navigable reads its container's node document's CSP list from the
+        //     container's state: Its frame-src governs where the child navigable can be navigated to, and a
+        //     document created in the child navigable inherits its insecure requests policy.
+        document.report_container_state_of_child_navigables();
+    }
+
     static void refresh_disabled_state_of_descendant_form_controls(Node* field_set)
     {
         as<HTML::HTMLFieldSetElement>(*field_set).refresh_disabled_state_of_descendant_form_controls();
@@ -3553,6 +3643,12 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
+        .obtain_theme_color = RustDOMHooks::obtain_theme_color,
+        .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
+        .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
+        .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
+        .set_pragma_set_default_language = RustDOMHooks::set_pragma_set_default_language,
+        .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
     },
 };
 

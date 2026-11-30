@@ -54,7 +54,7 @@
                         "HTML::HTMLVideoElement": {}
                     },
                     "HTML::HTMLMenuElement": "shell",
-                    "HTML::HTMLMetaElement": {},
+                    "HTML::HTMLMetaElement": ["shell", "insertion steps", "removing steps"],
                     "HTML::HTMLMeterElement": {},
                     "HTML::HTMLModElement": "shell",
                     "HTML::HTMLOListElement": "shell",
