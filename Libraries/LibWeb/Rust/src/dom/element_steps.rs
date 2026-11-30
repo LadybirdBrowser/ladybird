@@ -56,6 +56,7 @@ use crate::html::frameset;
 use crate::html::legend;
 use crate::html::map;
 use crate::html::meta;
+use crate::html::output;
 use crate::html::presentational_hints as html;
 use crate::html::summary;
 use crate::html::template;
@@ -165,6 +166,10 @@ pub(crate) struct ElementSteps {
     /// The reset algorithm of a class of resettable elements, which html/form_controls.rs runs. That of a class that
     /// Rust has none for is that of its C++ class.
     pub(crate) reset_algorithm: Option<ResetStep>,
+    /// The clear algorithm of a class of resettable elements, which html/form_controls.rs runs. Where Rust has a reset
+    /// algorithm for a class but no clear algorithm, the clear algorithm invokes the reset algorithm.
+    /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+    pub(crate) clear_algorithm: Option<ResetStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -186,6 +191,7 @@ impl ElementSteps {
         cloning_steps: None,
         creation_steps: None,
         reset_algorithm: None,
+        clear_algorithm: None,
         payload: None,
     };
 
@@ -262,6 +268,22 @@ impl ElementSteps {
     const fn with_creation_steps(self, creation_steps: CreationStep) -> Self {
         Self {
             creation_steps: Some(creation_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `reset_algorithm` as the reset algorithm.
+    const fn with_reset_algorithm(self, reset_algorithm: ResetStep) -> Self {
+        Self {
+            reset_algorithm: Some(reset_algorithm),
+            ..self
+        }
+    }
+
+    /// These steps, with `clear_algorithm` as the clear algorithm.
+    const fn with_clear_algorithm(self, clear_algorithm: ResetStep) -> Self {
+        Self {
+            clear_algorithm: Some(clear_algorithm),
             ..self
         }
     }
@@ -366,6 +388,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLOptGroupElement,
         ElementSteps::NONE.with_attribute_change_steps(attribute_change_steps::optgroup),
+    ),
+    (
+        NodeClassId::HTMLOutputElement,
+        ElementSteps::NONE
+            .with_payload(&output::PAYLOAD)
+            .with_attribute_change_steps(output::attribute_change_steps)
+            .with_reset_algorithm(output::reset_algorithm)
+            .with_clear_algorithm(output::clear_algorithm),
     ),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
@@ -586,6 +616,12 @@ pub(super) fn creation_steps(class: NodeClassId) -> Option<CreationStep> {
 #[inline(always)]
 pub(super) fn cloning_steps(class: NodeClassId) -> Option<CloningStep> {
     element_steps(class).cloning_steps
+}
+
+/// The clear algorithm that Rust has for the class `class`, if any.
+#[inline(always)]
+pub(crate) fn clear_algorithm(class: NodeClassId) -> Option<ResetStep> {
+    element_steps(class).clear_algorithm
 }
 
 /// The reset algorithm that Rust has for the class `class`, if any.

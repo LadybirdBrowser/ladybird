@@ -39,6 +39,7 @@
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/CommitMessages.h>
+#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentType.h>
@@ -3744,6 +3745,20 @@ public:
         as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
     }
 
+    static void* create_dom_token_list(Node* element, RustFFI::TokenListAttribute attribute)
+    {
+        VERIFY(attribute == RustFFI::TokenListAttribute::For);
+        return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::for_).ptr();
+    }
+
+    static void dom_token_list_attribute_changed(void* list, size_t value, bool has_value)
+    {
+        Optional<Utf16String> new_value;
+        if (has_value)
+            new_value = Utf16String::from_raw(value);
+        static_cast<DOMTokenList*>(list)->associated_attribute_changed(new_value);
+    }
+
     static void enqueue_form_disabled_callback_reaction(Node* element, bool is_disabled)
     {
         as<HTML::HTMLElement>(*element).enqueue_a_form_disabled_callback_reaction(is_disabled);
@@ -3839,6 +3854,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
+        .create_dom_token_list = RustDOMHooks::create_dom_token_list,
+        .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
         .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,
         .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,

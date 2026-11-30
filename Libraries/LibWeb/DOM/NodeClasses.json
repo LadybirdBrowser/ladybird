@@ -60,7 +60,7 @@
                     "HTML::HTMLOListElement": "shell",
                     "HTML::HTMLOptGroupElement": "shell",
                     "HTML::HTMLOptionElement": {},
-                    "HTML::HTMLOutputElement": {},
+                    "HTML::HTMLOutputElement": "shell",
                     "HTML::HTMLParagraphElement": "shell",
                     "HTML::HTMLParamElement": "shell",
                     "HTML::HTMLPictureElement": "shell",

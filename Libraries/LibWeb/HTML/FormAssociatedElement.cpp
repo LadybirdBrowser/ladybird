@@ -202,13 +202,11 @@ void FormAssociatedElement::submit_button_state_changed()
 }
 
 // https://w3c.github.io/webdriver/#dfn-clear-algorithm
+// NB: libweb_rust runs the clear algorithm of a class that has one in Rust, or else the reset algorithm, which the
+//     class defines in either language, see Rust/src/html/form_controls.rs.
 void FormAssociatedElement::clear_algorithm()
 {
-    // When the clear algorithm is invoked for an element that does not define its own clear algorithm, its reset
-    // algorithm must be invoked instead.
-    // NB: libweb_rust invokes the reset algorithm, which the class of the element defines in either language, see
-    //     Rust/src/html/form_controls.rs.
-    DOM::RustFFI::rust_html_run_reset_algorithm(&form_associated_element_to_html_element());
+    DOM::RustFFI::rust_html_run_clear_algorithm(&form_associated_element_to_html_element());
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction

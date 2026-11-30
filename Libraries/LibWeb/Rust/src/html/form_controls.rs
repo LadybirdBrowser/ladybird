@@ -114,6 +114,28 @@ pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
     reset_algorithm(&mut main_thread, element);
 }
 
+/// Invokes the clear algorithm of `element`, a resettable element whose C++ class has none, which its class has in
+/// Rust, or else its reset algorithm, for C++.
+/// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_run_clear_algorithm(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    if let Some(clear_algorithm) = element_steps::clear_algorithm(element.class_id()) {
+        clear_algorithm(&mut main_thread, element);
+        return;
+    }
+    // When the clear algorithm is invoked for an element that does not define its own clear algorithm, its reset
+    // algorithm must be invoked instead.
+    reset_algorithm(&mut main_thread, element);
+}
+
 /// The attribute change steps of `element`, a form-associated element, for a change to its attribute without a namespace
 /// whose local name is `local_name`, which had a value before where `had_value` is set.
 pub(crate) fn attribute_change_steps(
