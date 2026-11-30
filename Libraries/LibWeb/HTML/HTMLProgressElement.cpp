@@ -50,7 +50,6 @@ void HTMLProgressElement::set_value(double value)
         value = 0;
 
     set_attribute_value(HTML::AttributeNames::value, Utf16String::number(value));
-    update_progress_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-progress-max
@@ -70,7 +69,6 @@ void HTMLProgressElement::set_max(double value)
         return;
 
     set_attribute_value(HTML::AttributeNames::max, Utf16String::number(value));
-    update_progress_value_element();
 }
 
 double HTMLProgressElement::position() const
@@ -79,6 +77,17 @@ double HTMLProgressElement::position() const
         return -1;
 
     return value() / max();
+}
+
+void HTMLProgressElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+{
+    Base::attribute_changed(local_name, old_value, value, namespace_);
+
+    if (namespace_.has_value())
+        return;
+
+    if (local_name == HTML::AttributeNames::value || local_name == HTML::AttributeNames::max)
+        update_progress_value_element();
 }
 
 void HTMLProgressElement::inserted()

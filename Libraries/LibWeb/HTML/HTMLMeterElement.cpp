@@ -51,7 +51,6 @@ double HTMLMeterElement::value() const
 void HTMLMeterElement::set_value(double value)
 {
     set_attribute_value(HTML::AttributeNames::value, Utf16String::number(value));
-    update_meter_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-minimum
@@ -68,7 +67,6 @@ double HTMLMeterElement::min() const
 void HTMLMeterElement::set_min(double value)
 {
     set_attribute_value(HTML::AttributeNames::min, Utf16String::number(value));
-    update_meter_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-maximum
@@ -88,7 +86,6 @@ double HTMLMeterElement::max() const
 void HTMLMeterElement::set_max(double value)
 {
     set_attribute_value(HTML::AttributeNames::max, Utf16String::number(value));
-    update_meter_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-low
@@ -110,7 +107,6 @@ double HTMLMeterElement::low() const
 void HTMLMeterElement::set_low(double value)
 {
     set_attribute_value(HTML::AttributeNames::low, Utf16String::number(value));
-    update_meter_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-high
@@ -132,7 +128,6 @@ double HTMLMeterElement::high() const
 void HTMLMeterElement::set_high(double value)
 {
     set_attribute_value(HTML::AttributeNames::high, Utf16String::number(value));
-    update_meter_value_element();
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-meter-optimum
@@ -154,7 +149,17 @@ double HTMLMeterElement::optimum() const
 void HTMLMeterElement::set_optimum(double value)
 {
     set_attribute_value(HTML::AttributeNames::optimum, Utf16String::number(value));
-    update_meter_value_element();
+}
+
+void HTMLMeterElement::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+{
+    Base::attribute_changed(local_name, old_value, value, namespace_);
+
+    if (namespace_.has_value())
+        return;
+
+    if (local_name == HTML::AttributeNames::value || local_name == HTML::AttributeNames::min || local_name == HTML::AttributeNames::max || local_name == HTML::AttributeNames::low || local_name == HTML::AttributeNames::high || local_name == HTML::AttributeNames::optimum)
+        update_meter_value_element();
 }
 
 void HTMLMeterElement::inserted()
@@ -201,7 +206,9 @@ void HTMLMeterElement::update_meter_value_element()
     }
     // Otherwise, if the optimum point is less than the low boundary, then the region between the minimum value and the low boundary must be treated as the optimum region, the region from the low boundary up to the high boundary must be treated as a suboptimal region, and the remaining region must be treated as an even less good region.
     else if (optimum < low) {
-        if (value >= low && value <= high)
+        if (value <= low)
+            m_cached_value_state = ValueState::Optimal;
+        else if (value <= high)
             m_cached_value_state = ValueState::Suboptimal;
         else
             m_cached_value_state = ValueState::EvenLessGood;
