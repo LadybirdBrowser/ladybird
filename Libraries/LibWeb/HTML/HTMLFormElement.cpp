@@ -440,7 +440,7 @@ ReadonlySpan<GC::Member<DOM::Node>> HTMLFormElement::associated_elements_in_tree
     return { elements, count };
 }
 
-void HTMLFormElement::remove_past_names_of_associated_element(Badge<FormAssociatedElement>, HTMLElement& element)
+void HTMLFormElement::remove_past_names_of_associated_element(HTMLElement& element)
 {
     // If an element listed in a form element's past names map changes form owner, then its entries must be removed from that map.
     m_past_names_map.remove_all_matching([&](auto&, auto const& entry) { return entry.node.ptr() == &element; });

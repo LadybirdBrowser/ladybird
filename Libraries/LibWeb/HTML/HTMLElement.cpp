@@ -1217,7 +1217,9 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     }();
 
     if (!namespace_.has_value() && is_form_associated_element()) {
-        form_node_attribute_changed(name, value);
+        // NB: libweb_rust resets the form owner, see Rust/src/html/form_owner.rs.
+        if (name == HTML::AttributeNames::form)
+            DOM::RustFFI::rust_html_form_attribute_changed(this, old_value.has_value());
         form_associated_element_attribute_changed(name, old_value, value, namespace_);
         if (name == HTML::AttributeNames::disabled) {
             if (auto* input = as_if<HTMLInputElement>(*this))
@@ -1298,7 +1300,7 @@ void HTMLElement::inserted()
         set_subtree_inertness(true);
 
     if (is_form_associated_element()) {
-        form_node_was_inserted();
+        DOM::RustFFI::rust_html_form_associated_element_was_inserted(this);
         form_associated_element_was_inserted();
 
         // The control brought its constraints into a form and whatever fieldsets are above it, and
@@ -2910,7 +2912,7 @@ void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor
     //    no longer in the same tree, then reset the form owner of removedNode.
     // FIXME: Follow the spec here.
     if (is_form_associated_element()) {
-        form_node_was_removed();
+        DOM::RustFFI::rust_html_form_associated_element_was_removed(this);
         form_associated_element_was_removed(old_ancestor);
 
         // The control took its constraints out of the form and fieldsets it was under, and they
@@ -2945,7 +2947,7 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     //    longer in the same tree, then reset the form owner of movedNode.
     // FIXME: Follow the spec here.
     if (is_form_associated_element()) {
-        form_node_was_moved();
+        DOM::RustFFI::rust_html_form_associated_element_was_moved(this);
         form_associated_element_was_moved(old_ancestor);
     }
 

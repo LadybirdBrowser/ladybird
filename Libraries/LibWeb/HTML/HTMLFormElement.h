@@ -71,7 +71,7 @@ public:
     // NOTE: This is for the JS bindings. Use submit_form instead.
     void reset();
 
-    void remove_past_names_of_associated_element(Badge<FormAssociatedElement>, HTMLElement&);
+    void remove_past_names_of_associated_element(HTMLElement&);
 
     GC::RootVector<GC::Ref<DOM::Element>> get_submittable_elements();
 

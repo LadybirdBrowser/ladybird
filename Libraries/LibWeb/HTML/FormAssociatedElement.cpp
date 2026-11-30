@@ -174,17 +174,6 @@ void FormAssociatedElement::reset_algorithm()
     html_element.enqueue_a_custom_element_callback_reaction(CustomElementReactionNames::formResetCallback);
 }
 
-void FormAssociatedElement::set_form(HTMLFormElement* form)
-{
-    auto& element = form_associated_element_to_html_element();
-    if (auto* old_form = this->form())
-        old_form->remove_past_names_of_associated_element({}, element);
-    if (DOM::RustFFI::rust_html_set_form_owner(&element, form)) {
-        element.document().bump_form_controls_version();
-        form_associated_element_form_owner_changed();
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validity
 GC::Ref<ValidityState const> FormAssociatedElement::validity() const
 {
@@ -233,49 +222,6 @@ bool FormAssociatedElement::enabled() const
     return true;
 }
 
-void FormAssociatedElement::set_parser_inserted(Badge<HTMLParser>)
-{
-    DOM::RustFFI::rust_html_set_parser_inserted(&form_associated_element_to_html_element(), true);
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-inserted
-void FormAssociatedElement::form_node_was_inserted()
-{
-    // 1. If the form-associated element's parser inserted flag is set, then return.
-    auto& element = form_associated_element_to_html_element();
-    if (DOM::RustFFI::rust_html_form_association_flags(&element) & DOM::RustFFI::FORM_ASSOCIATION_PARSER_INSERTED) {
-        if (auto* form = this->form()) {
-            DOM::RustFFI::rust_html_add_to_associated_elements_of_form_owner(&element);
-            if (is_submit_button())
-                form->default_button_state_maybe_changed();
-        }
-        return;
-    }
-
-    // 2. Reset the form owner of the form-associated element.
-    reset_form_owner();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-removed
-void FormAssociatedElement::form_node_was_removed()
-{
-    // 1. If the form-associated element has a form owner and the form-associated element and its form owner are no longer in the same tree, then reset the form owner of the form-associated element.
-    auto* form = this->form();
-    if (form && &form_associated_element_to_html_element().root() != &form->root())
-        reset_form_owner();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:attr-fae-form-2
-void FormAssociatedElement::form_node_was_moved()
-{
-    // When a listed form-associated element's form attribute is set, changed, or removed, then the user agent must reset the form owner of that element.
-    auto* form = this->form();
-    if (form && &form_associated_element_to_html_element().root() != &form->root())
-        reset_form_owner();
-    else if (form && is_submit_button())
-        form->default_button_state_maybe_changed();
-}
-
 void FormAssociatedElement::reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root)
 {
     DOM::RustFFI::rust_html_reposition_associated_elements_after_move(&moved_subtree_root);
@@ -284,122 +230,6 @@ void FormAssociatedElement::reposition_associated_elements_after_move(Badge<DOM:
 void FormAssociatedElement::submit_button_state_changed()
 {
     DOM::RustFFI::rust_html_submit_button_state_changed(&form_associated_element_to_html_element());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-3
-void FormAssociatedElement::form_node_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& value)
-{
-    // When a listed form-associated element's form attribute is set, changed, or removed, then the user agent must
-    // reset the form owner of that element.
-    if (name == HTML::AttributeNames::form) {
-        auto& html_element = form_associated_element_to_html_element();
-
-        if (value.has_value())
-            html_element.document().add_form_associated_element_with_form_attribute(*this);
-        else
-            html_element.document().remove_form_associated_element_with_form_attribute(*this);
-
-        reset_form_owner();
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-4
-void FormAssociatedElement::element_id_changed(Badge<DOM::Document>)
-{
-    // When a listed form-associated element has a form attribute and the ID of any of the elements in the tree changes,
-    // then the user agent must reset the form owner of that form-associated element.
-    VERIFY(form_associated_element_to_html_element().has_attribute(HTML::AttributeNames::form));
-    reset_form_owner();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-5
-void FormAssociatedElement::element_with_id_was_added_or_removed(Badge<DOM::Document>)
-{
-    // When a listed form-associated element has a form attribute and an element with an ID is inserted into or removed
-    // from the Document, then the user agent must reset the form owner of that form-associated element.
-    VERIFY(form_associated_element_to_html_element().has_attribute(HTML::AttributeNames::form));
-    reset_form_owner();
-}
-
-static HTMLFormElement* nearest_form_ancestor(HTMLElement& element)
-{
-    auto* subtree_insertion_scope = element.document().subtree_insertion_scope();
-    for (auto* ancestor = element.parent(); ancestor; ancestor = ancestor->parent()) {
-        if (subtree_insertion_scope && ancestor == &subtree_insertion_scope->parent())
-            return subtree_insertion_scope->nearest_inclusive_form_ancestor_of_parent().ptr();
-        if (auto* form = as_if<HTMLFormElement>(*ancestor))
-            return form;
-    }
-    return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
-void FormAssociatedElement::reset_form_owner()
-{
-    auto& html_element = form_associated_element_to_html_element();
-    GC::Ptr<HTMLFormElement> old_form { form() };
-
-    // 1. Unset element's parser inserted flag.
-    DOM::RustFFI::rust_html_set_parser_inserted(&html_element, false);
-
-    // 2. If all of the following conditions are true
-    //    - element's form owner is not null
-    //    - element is not listed or its form content attribute is not present
-    //    - element's form owner is its nearest form element ancestor after the change to the ancestor chain
-    //    then do nothing, and return.
-    if (auto* form = this->form(); form
-        && (!is_listed() || !html_element.has_attribute(HTML::AttributeNames::form))
-        && nearest_form_ancestor(html_element) == form) {
-        if (is_submit_button())
-            form->default_button_state_maybe_changed();
-        return;
-    }
-
-    // AD-HOC: The spec states:
-    //         - When the user agent resets the form owner of a form-associated custom element and doing so changes the
-    //           form owner, its formAssociatedCallback is called, given the new form owner (or null if no owner) as an
-    //           argument.
-    //         However, this is not specified as algorithmic steps, so we have to do this ourselves.
-    //         Spec issue: https://github.com/whatwg/html/issues/12169
-    // 3. Set element's form owner to null.
-    // OPTIMIZATION: An element with no form owner has nothing to unset.
-    if (old_form)
-        set_form(nullptr);
-
-    // 4. If element is listed, has a form content attribute, and is connected, then:
-    // OPTIMIZATION: The subtree attribute name filter rules out the attribute for most elements without a lookup.
-    auto might_have_form_attribute = (html_element.subtree_name_filter() & DOM::Element::name_filter_bit(HTML::AttributeNames::form)) != 0;
-    if (might_have_form_attribute && is_listed() && html_element.is_connected() && html_element.has_attribute(HTML::AttributeNames::form)) {
-        // 1. If the first element in element's tree, in tree order, to have an ID that is identical to element's form content attribute's value, is a form element, then associate the element with that form element.
-        auto form_value = html_element.attribute(HTML::AttributeNames::form);
-        html_element.root().for_each_in_inclusive_subtree_of_type<HTMLElement>([this, &form_value](auto& element) {
-            if (element.id() == form_value) {
-                if (is<HTMLFormElement>(element))
-                    set_form(as<HTMLFormElement>(&element));
-                return TraversalDecision::Break;
-            }
-
-            return TraversalDecision::Continue;
-        });
-    }
-
-    // 5. Otherwise, if element has an ancestor form element, then associate element with the nearest such ancestor form element.
-    else {
-        if (auto* form_ancestor = nearest_form_ancestor(html_element))
-            set_form(form_ancestor);
-    }
-
-    // See the AD-HOC comment above.
-    auto* new_form = form();
-    if (new_form != old_form.ptr() && html_element.is_form_associated_custom_element())
-        html_element.enqueue_a_form_associated_callback_reaction(new_form);
-
-    if ((old_form || new_form) && is_submit_button()) {
-        if (old_form)
-            old_form->default_button_state_maybe_changed();
-        if (new_form && new_form != old_form.ptr())
-            new_form->default_button_state_maybe_changed();
-    }
 }
 
 void FormAssociatedElement::form_associated_element_was_inserted()

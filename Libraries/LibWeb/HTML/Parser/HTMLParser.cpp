@@ -404,8 +404,7 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString 
         if (html_element && html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
             if ((!html_element->is_listed() || !html_element->has_attribute(HTML::AttributeNames::form))
                 && &intended_parent.root() == &form_element->root()) {
-                html_element->set_form(form_element.ptr());
-                html_element->set_parser_inserted({});
+                DOM::RustFFI::rust_html_associate_with_parser_form(html_element, form_element.ptr());
             }
         }
     }
