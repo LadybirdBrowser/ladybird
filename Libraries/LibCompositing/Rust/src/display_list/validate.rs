@@ -459,6 +459,7 @@ fn validate_command_fields(
         }
         T::PaintPathBoxShadow => {
             p.span_at(offset_of!(PaintPathBoxShadow, shape_path_data))?;
+            p.span_at(offset_of!(PaintPathBoxShadow, spread_shadow_shape_path_data))?;
             p.bool_at(offset_of!(PaintPathBoxShadow, inner))?;
         }
         T::FillPath => {

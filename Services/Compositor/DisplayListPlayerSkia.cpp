@@ -944,7 +944,9 @@ void DisplayListPlayerSkia::play_command(PaintPathBoxShadow const& command)
     // The spread distance grows the shape of an outer shadow, and shrinks the shape whose outside casts an inner one,
     // by the outline of a stroke along the shape twice as wide.
     auto shadow_shape = shape;
-    if (command.spread_distance != 0) {
+    if (command.spread_shadow_shape_path_data.size != 0) {
+        shadow_shape = path_from_data(command.spread_shadow_shape_path_data);
+    } else if (command.spread_distance != 0) {
         SkPaint outline_paint;
         outline_paint.setStyle(SkPaint::kStroke_Style);
         outline_paint.setStrokeWidth(2 * AK::abs(command.spread_distance));
