@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<select id="size"><option>one</option><option>two</option></select>
+<select id="multiple"><option>one</option><option>two</option></select>
+<select id="source"><option>one</option><option>two</option></select>
+<select id="destination" size="4"></select>
+<select id="events"><option>one</option><option>two</option></select>
+<script>
+    test(() => {
+        const isRendered = option => option.getBoundingClientRect().height > 0;
+
+        const sizeSelect = document.getElementById("size");
+        sizeSelect.size = 4;
+        println(`Option is rendered in a list box: ${isRendered(sizeSelect.options[0])}`);
+        sizeSelect.size = 1;
+        println(`Option is rendered after the list box became a drop-down box: ${isRendered(sizeSelect.options[0])}`);
+        sizeSelect.size = 4;
+        println(`Option is rendered after the drop-down box became a list box: ${isRendered(sizeSelect.options[0])}`);
+
+        const multipleSelect = document.getElementById("multiple");
+        multipleSelect.multiple = true;
+        multipleSelect.multiple = false;
+        multipleSelect.multiple = true;
+        println(`Option is rendered after multiple was added, removed and added: ${isRendered(multipleSelect.options[1])}`);
+
+        const detachedParent = document.createElement("div");
+        detachedParent.innerHTML = "<select><option>one</option><option>two</option></select>";
+        const detachedSelect = detachedParent.firstChild;
+        detachedSelect.size = 4;
+        detachedSelect.size = 1;
+        detachedSelect.size = 4;
+        println(`Size of a select outside the document after it changed to 4, 1 and 4: ${detachedSelect.size}`);
+
+        const source = document.getElementById("source");
+        const destination = document.getElementById("destination");
+        source.size = 4;
+        source.size = 1;
+        destination.append(...source.options);
+        destination.size = 5;
+        println(`Option is rendered after it moved from a former list box to another list box: ${isRendered(destination.options[0])}`);
+
+        const events = document.getElementById("events");
+        const eventPath = () => {
+            let path = [];
+            events.addEventListener("probe", event => {
+                path = event.composedPath().map(target => target.nodeName ?? "Window");
+            }, { once: true });
+            events.options[0].dispatchEvent(new Event("probe", { bubbles: true }));
+            return path.join(" ");
+        };
+        events.size = 4;
+        println(`Path of an event dispatched at an option of a list box: ${eventPath()}`);
+        events.size = 1;
+        println(`Path of an event dispatched at an option of a former list box: ${eventPath()}`);
+    });
+</script>
