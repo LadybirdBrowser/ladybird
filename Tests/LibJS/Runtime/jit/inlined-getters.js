@@ -218,4 +218,37 @@ describe("Inlined getters in JIT code", () => {
         expect(get(new other(1))).toBe("replaced");
         expect(get(new classes[2](3))).toBe(300);
     });
+
+    test("getter inherited by subclasses", () => {
+        class BaseNode {
+            constructor(size) {
+                this._size = size;
+            }
+            get inherited() {
+                return this._size + 1;
+            }
+        }
+        class TextNode extends BaseNode {
+            constructor(text) {
+                super(text.length);
+                this.text = text;
+            }
+        }
+        function getInherited(node) {
+            return node.inherited;
+        }
+        const a = new BaseNode(10);
+        const b = new TextNode("hello");
+        for (let i = 0; i < iterations; ++i) {
+            expect(getInherited(i % 2 === 0 ? a : b)).toBe(i % 2 === 0 ? 11 : 6);
+        }
+        Object.defineProperty(BaseNode.prototype, "inherited", {
+            get() {
+                return this._size * 10;
+            },
+            configurable: true,
+        });
+        expect(getInherited(a)).toBe(100);
+        expect(getInherited(b)).toBe(50);
+    });
 });
