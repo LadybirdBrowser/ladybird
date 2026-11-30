@@ -432,7 +432,14 @@ pub(super) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize)
         }
         Utf16StringUnits::Latin1(units) => {
             let (start, end) = clamp(units.len());
-            Utf16StringUnits::Latin1(&units[start..end])
+            let units = &units[start..end];
+            // NB: Part of a string with non-ASCII code units may hold none of them, and ASCII code units are never
+            //     Latin-1 units.
+            if units.is_ascii() {
+                Utf16StringUnits::Ascii(units)
+            } else {
+                Utf16StringUnits::Latin1(units)
+            }
         }
         Utf16StringUnits::Utf16(units) => {
             let (start, end) = clamp(units.len());
