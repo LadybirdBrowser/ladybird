@@ -33,6 +33,7 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
 #include <LibWeb/HTML/HTMLTableColElement.h>
+#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -402,6 +403,25 @@ void publish_writing_suggestion(DOM::Document& document, DOM::Text const* text, 
     RustFFI::render_state_set_writing_suggestion(document.layout_node_arena().host(), identity, offset, code_units.span());
 }
 
+// https://html.spec.whatwg.org/multipage/tables.html#dom-colgroup-span
+// NB: The span of a column or column group element, which the table forming algorithm reads, is the value its span IDL
+//     attribute reflects.
+static WebIDL::UnsignedLong table_column_span(HTML::HTMLTableColElement const& column)
+{
+    // The span IDL attribute must reflect the content attribute of the same name. It is clamped to the range [1, 1000], and its default value is 1.
+    if (auto span_string = column.get_attribute(HTML::AttributeNames::span); span_string.has_value()) {
+        if (auto span_digits = HTML::parse_non_negative_integer_digits(*span_string); span_digits.has_value()) {
+            auto span = span_digits->to_number<i64>();
+            // NB: If span has no value at this point, its magnitude is larger than NumericLimits<i64>::max(). The digits
+            //     can have a minus sign in front of leading zeros, and a negative value is clamped to 1 like any other.
+            if (!span.has_value())
+                return span_digits->code_unit_at(0) == '-' ? 1 : 1000;
+            return clamp(*span, 1, 1000);
+        }
+    }
+    return 1;
+}
+
 void publish_table_spans(DOM::Element const& element)
 {
     if (element.style_node_id().value() == 0)
@@ -412,7 +432,7 @@ void publish_table_spans(DOM::Element const& element)
         column_span = static_cast<u16>(cell->col_span());
         row_span = static_cast<u16>(cell->row_span());
     } else if (auto const* column = as_if<HTML::HTMLTableColElement>(element)) {
-        column_span = static_cast<u16>(column->span());
+        column_span = static_cast<u16>(table_column_span(*column));
     } else {
         return;
     }

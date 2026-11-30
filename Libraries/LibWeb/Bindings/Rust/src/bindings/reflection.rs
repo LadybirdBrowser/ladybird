@@ -46,8 +46,16 @@ pub(crate) enum ReflectedType {
     /// USVString that is a URL, [URL].
     Url,
     Boolean,
-    Long,
-    UnsignedLong,
+    /// long, with the default value of [ReflectDefault], if it has one.
+    Long {
+        default_value: Option<i32>,
+    },
+    /// unsigned long, with the default value of [ReflectDefault] and the range [clampedMin, clampedMax] of
+    /// [ReflectRange], if it has them.
+    UnsignedLong {
+        default_value: Option<u32>,
+        clamped_range: Option<(u32, u32)>,
+    },
     /// DOMString limited to the keywords of an enumerated attribute, [Enumerated].
     Enumerated(&'static ReflectedEnumeration),
     /// DOMString? limited to the keywords of an enumerated attribute, [Enumerated], which is null for a missing
@@ -205,7 +213,13 @@ impl ReflectedAttribute {
         name: &'static str,
         content_attribute: &'static str,
     ) -> Self {
-        Self::new(class, interface, name, content_attribute, ReflectedType::Long)
+        Self::new(
+            class,
+            interface,
+            name,
+            content_attribute,
+            ReflectedType::Long { default_value: None },
+        )
     }
 
     pub(crate) const fn unsigned_long(
@@ -214,7 +228,16 @@ impl ReflectedAttribute {
         name: &'static str,
         content_attribute: &'static str,
     ) -> Self {
-        Self::new(class, interface, name, content_attribute, ReflectedType::UnsignedLong)
+        Self::new(
+            class,
+            interface,
+            name,
+            content_attribute,
+            ReflectedType::UnsignedLong {
+                default_value: None,
+                clamped_range: None,
+            },
+        )
     }
 
     pub(crate) const fn enumerated(
@@ -247,6 +270,42 @@ impl ReflectedAttribute {
             content_attribute,
             ReflectedType::NullableEnumerated(enumeration),
         )
+    }
+
+    /// The attribute, a long or an unsigned long, with the default value of its [ReflectDefault].
+    pub(crate) const fn with_default_value(self, default_value: i64) -> Self {
+        let reflected_type = match self.reflected_type {
+            ReflectedType::Long { .. } => {
+                assert!(default_value >= i32::MIN as i64 && default_value <= i32::MAX as i64);
+                ReflectedType::Long {
+                    default_value: Some(default_value as i32),
+                }
+            }
+            ReflectedType::UnsignedLong { clamped_range, .. } => {
+                assert!(default_value >= 0 && default_value <= MAXIMUM_UNSIGNED_LONG as i64);
+                ReflectedType::UnsignedLong {
+                    default_value: Some(default_value as u32),
+                    clamped_range,
+                }
+            }
+            _ => panic!("only a long or an unsigned long has a default value"),
+        };
+        Self { reflected_type, ..self }
+    }
+
+    /// The attribute, an unsigned long, clamped to the range [clampedMin, clampedMax] of its [ReflectRange].
+    pub(crate) const fn clamped_to_range(self, clamped_min: u32, clamped_max: u32) -> Self {
+        let ReflectedType::UnsignedLong { default_value, .. } = self.reflected_type else {
+            panic!("only an unsigned long is clamped to a range");
+        };
+        assert!(clamped_min <= clamped_max && clamped_max <= MAXIMUM_UNSIGNED_LONG);
+        Self {
+            reflected_type: ReflectedType::UnsignedLong {
+                default_value,
+                clamped_range: Some((clamped_min, clamped_max)),
+            },
+            ..self
+        }
     }
 
     /// The attribute, whose setter is not [CEReactions].
@@ -372,14 +431,18 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             Value::from_bool(unsafe { dom_bindings::has_reflected_attribute(element, content_attribute) })
         }
-        // If a reflected IDL attribute has the type long:
+        // If a reflected IDL attribute has the type long, optionally limited to only non-negative numbers and
+        // optionally with a default value defaultValue:
         // 1. Let contentAttributeValue be the result of running this's get the content attribute.
         // 2. If contentAttributeValue is not null:
-        //    1. Let parsedValue be the result of integer parsing contentAttributeValue.
+        //    1. Let parsedValue be the result of integer parsing contentAttributeValue if the reflected IDL attribute
+        //       is not limited to only non-negative numbers; otherwise the result of non-negative integer parsing
+        //       contentAttributeValue.
         //    2. If parsedValue is not an error and is within the long range, then return parsedValue.
-        // 3. FIXME: If the reflected IDL attribute has a default value, then return it.
-        // 4. Return 0.
-        ReflectedType::Long => {
+        // 3. If the reflected IDL attribute has a default value, then return defaultValue.
+        // 4. FIXME: If the reflected IDL attribute is limited to only non-negative numbers, then return -1.
+        // 5. Return 0.
+        ReflectedType::Long { default_value } => {
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
                 dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
@@ -388,36 +451,49 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                         .and_then(|value| i32::try_from(value).ok())
                 })
             };
-            Value::from_i32(value.unwrap_or(0))
+            Value::from_i32(value.or(default_value).unwrap_or(0))
         }
-        // If a reflected IDL attribute has the type unsigned long:
+        // If a reflected IDL attribute has the type unsigned long, optionally limited to only positive numbers,
+        // limited to only positive numbers with fallback, or clamped to the range [clampedMin, clampedMax], and
+        // optionally with a default value defaultValue:
         // 1. Let contentAttributeValue be the result of running this's get the content attribute.
         // 2. Let minimum be 0.
-        // FIXME: 3. If the reflected IDL attribute is limited to only positive numbers or limited to only positive
+        // 3. FIXME: If the reflected IDL attribute is limited to only positive numbers or limited to only positive
         //           numbers with fallback, then set minimum to 1.
-        // FIXME: 4. If the reflected IDL attribute is clamped to the range, then set minimum to clampedMin.
+        // 4. If the reflected IDL attribute is clamped to the range, then set minimum to clampedMin.
         // 5. Let maximum be 2147483647 if the reflected IDL attribute is not clamped to the range; otherwise
         //    clampedMax.
         // 6. If contentAttributeValue is not null:
         //    1. Let parsedValue be the result of non-negative integer parsing contentAttributeValue.
         //    2. If parsedValue is not an error and is in the range minimum to maximum, inclusive, then return
         //       parsedValue.
-        // NB: A value that integer parsing makes negative is out of the range, which is all that non-negative integer
-        //     parsing adds.
-        // FIXME: 7. If parsedValue is an error, it is less than minimum, or it is greater than maximum, and the
-        //           reflected IDL attribute has a default value, then return it.
+        //    3. If parsedValue is not an error and the reflected IDL attribute is clamped to the range:
+        //       1. If parsedValue is less than minimum, then return minimum.
+        //       2. Return maximum.
+        // 7. If the reflected IDL attribute has a default value, then return defaultValue.
         // 8. Return minimum.
-        ReflectedType::UnsignedLong => {
+        ReflectedType::UnsignedLong {
+            default_value,
+            clamped_range,
+        } => {
+            let (minimum, maximum) = clamped_range.unwrap_or((0, MAXIMUM_UNSIGNED_LONG));
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
                 dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
-                    value
-                        .and_then(|value| parse_integer(value.units()))
-                        .and_then(|value| u32::try_from(value).ok())
-                        .filter(|value| *value <= MAXIMUM_UNSIGNED_LONG)
+                    let parsed_value = parse_non_negative_integer(value?.units())?;
+                    if (u64::from(minimum)..=u64::from(maximum)).contains(&parsed_value) {
+                        return u32::try_from(parsed_value).ok();
+                    }
+                    clamped_range.map(|_| {
+                        if parsed_value < u64::from(minimum) {
+                            minimum
+                        } else {
+                            maximum
+                        }
+                    })
                 })
             };
-            Value::from_i32(value.unwrap_or(0).cast_signed())
+            Value::from_i32(value.or(default_value).unwrap_or(minimum).cast_signed())
         }
         // If a reflected IDL attribute is an enumerated attribute:
         ReflectedType::Enumerated(enumeration) => {
@@ -522,10 +598,12 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                 }
                 Utf16String::default()
             }
-            // If a reflected IDL attribute has the type long, then its setter steps are to run this's set the content
-            // attribute with the given value converted to the shortest possible string representing the number as a
-            // valid integer.
-            ReflectedType::Long => integer_string(i64::from(to_long(vm, value)?)),
+            // If a reflected IDL attribute has the type long, then its setter steps are:
+            // 1. FIXME: If the reflected IDL attribute is limited to only non-negative numbers and the given value is
+            //           negative, then throw an "IndexSizeError" DOMException.
+            // 2. Run this's set the content attribute with the given value converted to the shortest possible string
+            //    representing the number as a valid integer.
+            ReflectedType::Long { .. } => integer_string(i64::from(to_long(vm, value)?)),
             // If a reflected IDL attribute has the type unsigned long, then its setter steps are:
             // 1. FIXME: If the reflected IDL attribute is limited to only positive numbers and the given value is 0,
             //           then throw an "IndexSizeError" DOMException.
@@ -533,16 +611,16 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             // 3. FIXME: If the reflected IDL attribute is limited to only positive numbers or limited to only positive
             //           numbers with fallback, then set minimum to 1.
             // 4. Let newValue be minimum.
-            // 5. FIXME: If the reflected IDL attribute has a default value, then set newValue to it.
+            // 5. If the reflected IDL attribute has a default value, then set newValue to defaultValue.
             // 6. If the given value is in the range minimum to 2147483647, inclusive, then set newValue to it.
             // 7. Run this's set the content attribute with newValue converted to the shortest possible string
             //    representing the number as a valid non-negative integer.
-            ReflectedType::UnsignedLong => {
+            ReflectedType::UnsignedLong { default_value, .. } => {
                 let given_value = to_unsigned_long(vm, value)?;
                 let new_value = if given_value <= MAXIMUM_UNSIGNED_LONG {
                     given_value
                 } else {
-                    0
+                    default_value.unwrap_or(0)
                 };
                 integer_string(i64::from(new_value))
             }
@@ -611,6 +689,32 @@ fn integer_string(value: i64) -> Utf16String {
 /// The rules for parsing integers, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
 /// NB: As in LibWeb's C++ (HTML/Numbers.cpp), a value that is not a 64-bit integer is an error.
 fn parse_integer(input: Utf16StringUnits<'_>) -> Option<i64> {
+    let (is_negative, magnitude) = parse_integer_sign_and_magnitude(input)?;
+    if is_negative && magnitude == i64::MIN.unsigned_abs() {
+        return Some(i64::MIN);
+    }
+    let value = i64::try_from(magnitude).ok()?;
+    Some(if is_negative { -value } else { value })
+}
+
+/// The rules for parsing non-negative integers, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
+/// NB: A value too large for a u64 is u64::MAX, which is larger than any maximum a reflected attribute has.
+fn parse_non_negative_integer(input: Utf16StringUnits<'_>) -> Option<u64> {
+    // 1. Let input be the string being parsed.
+    // 2. Let value be the result of parsing input using the rules for parsing integers.
+    // 3. If value is an error, return an error.
+    let (is_negative, magnitude) = parse_integer_sign_and_magnitude(input)?;
+    // 4. If value is less than zero, return an error.
+    if is_negative && magnitude != 0 {
+        return None;
+    }
+    // 5. Return value.
+    Some(magnitude)
+}
+
+/// The sign and the magnitude of the integer that the rules for parsing integers parse, or none for an error, with a
+/// magnitude too large for a u64 as u64::MAX.
+fn parse_integer_sign_and_magnitude(input: Utf16StringUnits<'_>) -> Option<(bool, u64)> {
     match input {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
             parse_integer_units(units.iter().map(|&unit| u16::from(unit)))
@@ -619,7 +723,7 @@ fn parse_integer(input: Utf16StringUnits<'_>) -> Option<i64> {
     }
 }
 
-fn parse_integer_units(mut input: impl Iterator<Item = u16>) -> Option<i64> {
+fn parse_integer_units(mut input: impl Iterator<Item = u16>) -> Option<(bool, u64)> {
     // 1. Let input be the string being parsed.
     // 2. Let position be a pointer into input, initially pointing at the start of the string.
     // 3. Let sign have the value "positive".
@@ -649,16 +753,12 @@ fn parse_integer_units(mut input: impl Iterator<Item = u16>) -> Option<i64> {
     let mut magnitude = u64::from(current - u16::from(b'0'));
     for unit in input.take_while(|&unit| is_ascii_digit(unit)) {
         magnitude = magnitude
-            .checked_mul(10)?
-            .checked_add(u64::from(unit - u16::from(b'0')))?;
+            .saturating_mul(10)
+            .saturating_add(u64::from(unit - u16::from(b'0')));
     }
 
     // 10. If sign is "positive", return value, otherwise return the result of subtracting value from zero.
-    if is_negative && magnitude == i64::MIN.unsigned_abs() {
-        return Some(i64::MIN);
-    }
-    let value = i64::try_from(magnitude).ok()?;
-    Some(if is_negative { -value } else { value })
+    Some((is_negative, magnitude))
 }
 
 /// https://infra.spec.whatwg.org/#ascii-whitespace
@@ -730,6 +830,18 @@ mod tests {
         assert_eq!(parse("-9223372036854775809"), None);
         assert_eq!(parse("99999999999999999999"), None);
         assert_eq!(parse("1.5"), Some(1));
+    }
+
+    #[test]
+    fn parses_non_negative_integers() {
+        let parse = |string: &str| parse_non_negative_integer(Utf16String::from_utf8(string).as_units());
+        assert_eq!(parse(""), None);
+        assert_eq!(parse("-1"), None);
+        assert_eq!(parse("-0"), Some(0));
+        assert_eq!(parse(" 7x"), Some(7));
+        assert_eq!(parse("+1000"), Some(1000));
+        assert_eq!(parse("99999999999999999999"), Some(u64::MAX));
+        assert_eq!(parse("-99999999999999999999"), None);
     }
 
     #[test]

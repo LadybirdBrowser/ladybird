@@ -27,13 +27,12 @@ from Utils.webidl_parser import Interface
 DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT = "web_rust_define_reflected_attribute"
 
 # The extended attributes that a reflected attribute implemented in Rust can have.
-# NB: [ReflectRange] makes an attribute clamped to the range, which the reflection does not implement yet, as the
-#     FIXMEs of the getter and the setter of an unsigned long in bindings/reflection.rs say.
 SUPPORTED_EXTENDED_ATTRIBUTES = {
     "CEReactions",
     "Enumerated",
     "LegacyNullToEmptyString",
     "Reflect",
+    "ReflectDefault",
     "ReflectRange",
     "URL",
     "Unscopable",
@@ -88,6 +87,10 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return False
     if "URL" in extended_attributes and attribute.type.name != "USVString":
         return False
+    if "ReflectDefault" in extended_attributes and attribute.type.name not in ("long", "unsigned long"):
+        return False
+    if "ReflectRange" in extended_attributes and attribute.type.name != "unsigned long":
+        return False
     return is_element_interface(interface, context)
 
 
@@ -138,6 +141,17 @@ def check_implemented_in_cpp(interface: Interface, attribute: Attribute, context
         )
 
 
+def reflect_range(interface: Interface, attribute: Attribute) -> Tuple[int, int]:
+    """The clampedMin and clampedMax of the [ReflectRange] of an attribute, which takes a list of two integers."""
+    value = attribute.extended_attributes["ReflectRange"].strip()
+    bounds = value[1:-1].split(",") if value.startswith("(") and value.endswith(")") else []
+    if len(bounds) != 2:
+        raise UnsupportedByRustBindings(
+            f"{interface.path}: {interface.name}.{attribute.name} has a [ReflectRange] that is not two integers"
+        )
+    return int(bounds[0]), int(bounds[1])
+
+
 def rust_string_literal(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -175,6 +189,11 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
         elif "LegacyNullToEmptyString" in extended_attributes:
             function = "string_treating_null_as_empty"
         entry = f"R::{function}({', '.join(arguments)})"
+        if "ReflectDefault" in extended_attributes:
+            entry += f".with_default_value({int(extended_attributes['ReflectDefault'])})"
+        if "ReflectRange" in extended_attributes:
+            clamped_min, clamped_max = reflect_range(interface, attribute)
+            entry += f".clamped_to_range({clamped_min}, {clamped_max})"
         if "CEReactions" not in extended_attributes:
             entry += ".without_custom_element_reactions()"
         lines.append(f"        {number} => {entry},\n")

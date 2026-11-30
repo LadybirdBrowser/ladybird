@@ -17,13 +17,6 @@ class HTMLMarqueeElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLMarqueeElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    WebIDL::UnsignedLong scroll_amount();
-    void set_scroll_amount(WebIDL::UnsignedLong);
-
-    WebIDL::UnsignedLong scroll_delay();
-    void set_scroll_delay(WebIDL::UnsignedLong);
-
 private:
     explicit HTMLMarqueeElement(DOM::VtableProbe);
     virtual ~HTMLMarqueeElement() override = default;

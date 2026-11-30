@@ -33,9 +33,6 @@ public:
         return ARIA::Role::none;
     }
 
-    WebIDL::Long value();
-    void set_value(WebIDL::Long value);
-
 private:
     explicit HTMLLIElement(DOM::VtableProbe);
     virtual ~HTMLLIElement() override = default;

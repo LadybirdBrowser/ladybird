@@ -33,7 +33,6 @@ interface HTMLElement : Element {
     boolean togglePopover(optional (TogglePopoverOptions or boolean) options = {});
     [CEReactions] attribute DOMString? popover;
 
-    // FIXME: Should be `[CEReactions, Reflect, ReflectRange=(0, 8)]`
     [CEReactions, Reflect, ReflectRange=(0, 8)] attribute unsigned long headingOffset;
     [CEReactions, Reflect] attribute boolean headingReset;
 
