@@ -8,6 +8,7 @@
 #include <AK/ByteBuffer.h>
 #include <AK/QuickSort.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
+#include <LibFetch/Fetch/Fetching/RequestHeaders.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/Fetch/Infrastructure/PortBlocking.h>
