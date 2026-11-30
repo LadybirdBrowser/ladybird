@@ -103,7 +103,9 @@ public:
     HTMLElement const& form_associated_element_to_html_element() const { return const_cast<FormAssociatedElement&>(*this).form_associated_element_to_html_element(); }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
-    virtual void reset_algorithm();
+    // NB: libweb_rust invokes the reset algorithm of an element, and calls this only for an element whose class
+    //     overrides it, see Rust/src/html/form_controls.rs.
+    virtual void reset_algorithm() { VERIFY_NOT_REACHED(); }
 
     virtual void clear_algorithm();
 

@@ -135,6 +135,9 @@ pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
 /// has.
 /// https://dom.spec.whatwg.org/#concept-node-adopt-ext
 pub const NODE_CLASS_HAS_ADOPTING_STEPS: u16 = 1 << 9;
+/// Whether the class has a reset algorithm, which only a class that overrides reset_algorithm() has in C++.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
+pub const NODE_CLASS_HAS_RESET_ALGORITHM: u16 = 1 << 10;
 
 #[cfg(not(test))]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]

@@ -34,6 +34,7 @@ use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
+use super::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
 use super::node_class::SHELL_FORWARDED_STEPS;
@@ -115,6 +116,10 @@ pub(crate) type CloningStep =
 /// https://dom.spec.whatwg.org/#concept-node-adopt-ext
 pub(crate) type AdoptingStep = fn(&mut MainThread<'_>, NodeRef, NodeRef);
 
+/// The reset algorithm of a class of resettable elements, with the element.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
+pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -155,6 +160,9 @@ pub(crate) struct ElementSteps {
     /// The creation steps of a class, which Rust runs as it makes an element of the class. C++ has none for a class
     /// whose objects Rust defines.
     pub(crate) creation_steps: Option<CreationStep>,
+    /// The reset algorithm of a class of resettable elements, which html/form_controls.rs runs. That of a class that
+    /// Rust has none for is that of its C++ class.
+    pub(crate) reset_algorithm: Option<ResetStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -175,6 +183,7 @@ impl ElementSteps {
         adopting_steps: None,
         cloning_steps: None,
         creation_steps: None,
+        reset_algorithm: None,
         payload: None,
     };
 
@@ -490,6 +499,9 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.attribute_change_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
         }
+        if steps.reset_algorithm.is_some() {
+            bits[index] |= NODE_CLASS_HAS_RESET_ALGORITHM;
+        }
         index += 1;
     }
     bits
@@ -572,6 +584,12 @@ pub(super) fn creation_steps(class: NodeClassId) -> Option<CreationStep> {
 #[inline(always)]
 pub(super) fn cloning_steps(class: NodeClassId) -> Option<CloningStep> {
     element_steps(class).cloning_steps
+}
+
+/// The reset algorithm that Rust has for the class `class`, if any.
+#[inline(always)]
+pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
+    element_steps(class).reset_algorithm
 }
 
 /// Whether the attribute change steps of the class `class`, which has some, are in Rust.

@@ -195,6 +195,11 @@ fn form_lists<'a>(form: NodeRef) -> Option<&'a FormLists> {
     rare_extras(form)?.form_lists.get()
 }
 
+/// The form-associated elements whose form owner is `form` and that are in its tree, in tree order, if it has any.
+pub(crate) fn associated_elements<'a>(form: NodeRef) -> Option<&'a NodeListField> {
+    form_lists(form).map(|lists| &lists.associated_elements)
+}
+
 /// The default button of `form`.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#default-button
 fn default_button(form: NodeRef) -> Option<NodeRef> {
@@ -375,8 +380,10 @@ fn is_listed(element: NodeRef) -> bool {
         || is_form_associated_custom_element(element)
 }
 
+/// Whether `element` is a form-associated custom element.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
 #[inline(always)]
-fn is_form_associated_custom_element(element: NodeRef) -> bool {
+pub(crate) fn is_form_associated_custom_element(element: NodeRef) -> bool {
     element
         .element_core()
         .is_some_and(|core| core.flags() & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0)

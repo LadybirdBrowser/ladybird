@@ -372,20 +372,9 @@ void HTMLFormElement::reset_form()
     bool reset = dispatch_event(reset_event);
 
     // 2. If reset is true, then invoke the reset algorithm of each resettable element whose form owner is form.
-    if (reset) {
-        // NB: Whether an element is resettable depends on its class and on whether it is a form-associated custom
-        //     element, which no reset algorithm changes, so the elements are picked out before any of them runs.
-        auto associated_elements = associated_elements_in_tree_order();
-        GC::RootVector<GC::Ref<HTMLElement>> resettable_elements;
-        resettable_elements.ensure_capacity(associated_elements.size());
-        for (auto const& node : associated_elements) {
-            auto& element = static_cast<HTMLElement&>(*node);
-            if (element.is_resettable())
-                resettable_elements.unchecked_append(element);
-        }
-        for (auto element : resettable_elements)
-            as<FormAssociatedElement>(*element).reset_algorithm();
-    }
+    // NB: libweb_rust invokes the reset algorithms, see Rust/src/html/form_controls.rs.
+    if (reset)
+        DOM::RustFFI::rust_html_reset_resettable_elements(this);
 }
 
 WebIDL::ExceptionOr<void> HTMLFormElement::submit()
