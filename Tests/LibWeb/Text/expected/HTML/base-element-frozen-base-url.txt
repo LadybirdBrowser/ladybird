@@ -1,0 +1,18 @@
+No base element: baseURI=the document's URL link=page
+Insert a base element: baseURI=https://first.example/dir/ link=https://first.example/dir/page
+Change the href of the first base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
+Insert a later base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
+Change the href of a later base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
+Insert a base element before the first one: baseURI=https://earlier.example/dir/ link=https://earlier.example/dir/page
+Remove the first base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
+Remove the href of the first base element: baseURI= link=:/page
+Add an href to a base element before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Move the first base element after a later one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Move a base element before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Remove a later base element: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Insert a base element without an href before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Add an href to that base element: baseURI=https://without-href.example/dir/ link=https://without-href.example/dir/page
+Remove every base element: baseURI=the document's URL link=page
+Insert a base element with a javascript: href: baseURI=the document's URL link=page
+Insert a base element into a shadow tree: baseURI=the document's URL link=page
+Insert a base element into a disconnected tree: baseURI=the document's URL link=page

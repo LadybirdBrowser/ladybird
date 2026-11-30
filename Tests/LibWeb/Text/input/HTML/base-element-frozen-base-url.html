@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const doc = document.implementation.createHTMLDocument("");
+        const link = doc.createElement("a");
+        link.setAttribute("href", "page");
+        doc.body.append(link);
+
+        const report = step => {
+            const baseURI = doc.baseURI === doc.URL ? "the document's URL" : doc.baseURI;
+            println(`${step}: baseURI=${baseURI} link=${link.href}`);
+        };
+        const createBase = href => {
+            const base = doc.createElement("base");
+            if (href !== null)
+                base.setAttribute("href", href);
+            return base;
+        };
+
+        report("No base element");
+
+        const first = createBase("https://first.example/dir/");
+        doc.head.append(first);
+        report("Insert a base element");
+
+        first.setAttribute("href", "https://first-changed.example/dir/");
+        report("Change the href of the first base element");
+
+        const second = createBase("https://second.example/dir/");
+        doc.head.append(second);
+        report("Insert a later base element");
+
+        second.setAttribute("href", "https://second-changed.example/dir/");
+        report("Change the href of a later base element");
+
+        const earlier = createBase("https://earlier.example/dir/");
+        doc.head.prepend(earlier);
+        report("Insert a base element before the first one");
+
+        earlier.remove();
+        report("Remove the first base element");
+
+        first.removeAttribute("href");
+        report("Remove the href of the first base element");
+
+        first.setAttribute("href", "https://first-again.example/dir/");
+        report("Add an href to a base element before the first one");
+
+        doc.head.moveBefore(first, null);
+        report("Move the first base element after a later one");
+
+        doc.head.moveBefore(first, second);
+        report("Move a base element before the first one");
+
+        second.remove();
+        report("Remove a later base element");
+
+        const withoutHref = createBase(null);
+        doc.head.prepend(withoutHref);
+        report("Insert a base element without an href before the first one");
+
+        withoutHref.setAttribute("href", "https://without-href.example/dir/");
+        report("Add an href to that base element");
+
+        first.remove();
+        withoutHref.remove();
+        report("Remove every base element");
+
+        const javascript = createBase("javascript:alert(1)");
+        doc.head.append(javascript);
+        report("Insert a base element with a javascript: href");
+
+        javascript.remove();
+        const shadowHost = doc.createElement("div");
+        doc.body.append(shadowHost);
+        shadowHost.attachShadow({ mode: "open" }).append(createBase("https://shadow.example/dir/"));
+        report("Insert a base element into a shadow tree");
+
+        const disconnected = doc.createElement("div");
+        disconnected.append(createBase("https://disconnected.example/dir/"));
+        report("Insert a base element into a disconnected tree");
+    });
+</script>
