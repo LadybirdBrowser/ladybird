@@ -473,6 +473,11 @@ pub struct ElementStepHooks {
     pub set_manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef, slot: RawNullableNodeRef),
     /// See [`invalidate_cached_accessibility_data`].
     pub invalidate_cached_accessibility_data: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`set_link_color`].
+    pub set_link_color: unsafe extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
+    /// See [`event_handler_content_attribute_changed`].
+    pub event_handler_content_attribute_changed:
+        unsafe extern "C" fn(element: RawNodeRef, name: NonNull<QualifiedNameImpl>, value: usize, has_value: bool),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -757,6 +762,56 @@ pub(crate) fn set_manual_slot_assignment(main_thread: &mut MainThread<'_>, slott
 pub(crate) fn invalidate_cached_accessibility_data(main_thread: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.invalidate_cached_accessibility_data)(node) }
+}
+
+/// Which of the colors of the links of a document the link, alink or vlink attribute of a body element gives.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkColor {
+    Normal,
+    Active,
+    Visited,
+}
+
+/// Sets the color of the links of `document` that `kind` names to `color`, as red, green, blue and alpha, or to none.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_link_color(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    kind: LinkColor,
+    color: Option<[u8; 4]>,
+) {
+    // NB: C++ reads the color as a Gfx::Color, whose value has the alpha, red, green and blue from its top byte down.
+    let [red, green, blue, alpha] = color.unwrap_or_default();
+    let value = u32::from_be_bytes([alpha, red, green, blue]);
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.set_link_color)(document, kind, color.is_some(), value) }
+}
+
+/// Runs the attribute change steps of the event handler content attribute of `element` named `name`, whose value is
+/// now the string whose raw word is `value`, or none.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn event_handler_content_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    value: Option<usize>,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, whose name and value the caller holds
+    //         references to.
+    unsafe {
+        (hooks(main_thread).element_steps.event_handler_content_attribute_changed)(
+            element,
+            NonNull::from(name),
+            value.unwrap_or(0),
+            value.is_some(),
+        );
+    }
 }
 
 /// The local names of the elements that the methods of tables, table sections and rows create.

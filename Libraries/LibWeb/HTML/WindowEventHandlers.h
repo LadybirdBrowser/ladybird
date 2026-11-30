@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Forward.h>
+#include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 #define ENUMERATE_WINDOW_EVENT_HANDLERS(E)                             \
@@ -31,21 +32,15 @@
     E(onunhandledrejection, HTML::EventNames::unhandledrejection)      \
     E(onunload, HTML::EventNames::unload)
 
-namespace Web::HTML {
+namespace Web::Bindings {
 
-class WindowEventHandlers {
-public:
-    virtual ~WindowEventHandlers();
-
+// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
+// NB: The bindings of Window, HTMLBodyElement and HTMLFrameSetElement call these for the attributes of the mixin.
 #undef __ENUMERATE
-#define __ENUMERATE(attribute_name, event_name)       \
-    void set_##attribute_name(WebIDL::CallbackType*); \
-    WebIDL::CallbackType* attribute_name();
-    ENUMERATE_WINDOW_EVENT_HANDLERS(__ENUMERATE)
+#define __ENUMERATE(attribute_name, event_name)                                  \
+    WEB_API void set_##attribute_name(DOM::EventTarget&, WebIDL::CallbackType*); \
+    WEB_API WebIDL::CallbackType* attribute_name(DOM::EventTarget&);
+ENUMERATE_WINDOW_EVENT_HANDLERS(__ENUMERATE)
 #undef __ENUMERATE
-
-protected:
-    virtual GC::Ptr<DOM::EventTarget> window_event_handlers_to_event_target() = 0;
-};
 
 }

@@ -92,6 +92,9 @@ public:
 
     // Whether the target may have a listener of any of the types whose bits are set in types, see
     // event_type_summary_bit(). A type whose bit is clear has none.
+    // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-attributes:concept-element-attributes-change-ext
+    void element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value);
+
     bool may_have_event_listener(u16 types) const { return ((m_event_target_core.capture_listener_types | m_event_target_core.bubble_listener_types) & types) != 0; }
 
 protected:
@@ -101,7 +104,6 @@ protected:
     // Says what the target's class is, which its constructor does. See the EVENT_TARGET_* flags.
     void set_event_target_core_flag(u8 flag) { m_event_target_core.flags |= flag; }
 
-    void element_event_handler_attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& value);
     // NB: A class that overrides this sets EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS, without which libweb_rust
     //     does not run it.
     virtual void event_listener_list_changed() { }

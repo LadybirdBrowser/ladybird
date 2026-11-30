@@ -21,12 +21,10 @@
 
 namespace Web::HTML {
 
-HTMLFrameSetElement::HTMLFrameSetElement(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
+HTMLFrameSetElement::HTMLFrameSetElement(DOM::VtableProbe probe)
+    : HTMLElement(probe)
 {
 }
-
-HTMLFrameSetElement::~HTMLFrameSetElement() = default;
 
 using Dimension = CSS::StyleEngineFFI::FfiFrameSetDimension;
 using DimensionUnit = CSS::StyleEngineFFI::FfiFrameSetDimensionUnit;
@@ -319,23 +317,6 @@ void HTMLFrameSetElement::attribute_changed(Utf16FlyString const& name, Optional
                 parent_frameset->own_layout_data_changed();
         }
     }
-}
-
-GC::Ptr<DOM::EventTarget> HTMLFrameSetElement::global_event_handlers_to_event_target(Utf16FlyString const& event_name)
-{
-    // NOTE: This is a little weird, but IIUC document.body.onload actually refers to window.onload
-    // NOTE: document.body can return either a HTMLBodyElement or HTMLFrameSetElement, so both these elements must support this mapping.
-    if (DOM::is_window_reflecting_body_element_event_handler(event_name))
-        return document().window();
-
-    return *this;
-}
-
-GC::Ptr<DOM::EventTarget> HTMLFrameSetElement::window_event_handlers_to_event_target()
-{
-    // All WindowEventHandlers on HTMLFrameSetElement (e.g. document.body.onrejectionhandled) are mapped to window.on{event}.
-    // NOTE: document.body can return either a HTMLBodyElement or HTMLFrameSetElement, so both these elements must support this mapping.
-    return document().window();
 }
 
 }

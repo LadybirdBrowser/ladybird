@@ -3628,6 +3628,35 @@ public:
         return true;
     }
 
+    static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
+    {
+        auto& node_document = as<Document>(*document);
+        Optional<Color> value;
+        if (has_color)
+            value = Color::from_bgra(color);
+        switch (kind) {
+        case RustFFI::LinkColor::Normal:
+            node_document.set_normal_link_color(value);
+            return;
+        case RustFFI::LinkColor::Active:
+            node_document.set_active_link_color(value);
+            return;
+        case RustFFI::LinkColor::Visited:
+            node_document.set_visited_link_color(value);
+            return;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
+    {
+        QualifiedName name { *name_parts };
+        Optional<Utf16String> value;
+        if (has_value)
+            value = Utf16String::from_raw(raw_value);
+        element->element_event_handler_attribute_changed(name.local_name(), value);
+    }
+
     static Node* navigable_container(Node* node)
     {
         auto navigable = node->document().navigable();
@@ -3760,6 +3789,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
         .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
         .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
+        .set_link_color = RustDOMHooks::set_link_color,
+        .event_handler_content_attribute_changed = RustDOMHooks::event_handler_content_attribute_changed,
     },
 };
 

@@ -41,6 +41,7 @@
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/HTML/HTMLFrameSetElement.h>
 #include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -3376,6 +3377,17 @@ void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const
         slider_track.set_inline_style(nullptr);
     else
         set_own_inline_style(slider_track, slider_track_style_without_native_appearance());
+}
+
+GC::Ptr<DOM::EventTarget> HTMLElement::global_event_handlers_to_event_target(Utf16FlyString const& event_name)
+{
+    // NB: The event handlers of the Window-reflecting body element event handler set on a body or frameset element,
+    //     the one that document.body returns, are those of the window of its node document.
+    // AD-HOC: This is the window of the node document even where that document is not active, which determining the
+    //         target of an event handler has no target for.
+    if ((is<HTMLBodyElement>(*this) || is<HTMLFrameSetElement>(*this)) && DOM::is_window_reflecting_body_element_event_handler(event_name))
+        return document().window();
+    return *this;
 }
 
 void assign_slottables_if_needed(HTMLSlotElement const& slot)

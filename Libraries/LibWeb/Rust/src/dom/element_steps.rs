@@ -47,6 +47,7 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
 use crate::html::base;
+use crate::html::body;
 use crate::html::box_kinds;
 use crate::html::legend;
 use crate::html::map;
@@ -292,7 +293,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_removing_steps(base::removing_steps)
             .with_moving_steps(base::moving_steps),
     ),
-    (NodeClassId::HTMLBodyElement, html::BODY),
+    (
+        NodeClassId::HTMLBodyElement,
+        html::BODY.with_attribute_change_steps(body::attribute_change_steps),
+    ),
     (
         NodeClassId::HTMLCanvasElement,
         html::CANVAS.with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas)),
