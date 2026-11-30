@@ -19,6 +19,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::collection::CollectionCell;
+use super::collection::CollectionFilter;
+use super::collection::CollectionScope;
 use super::element_steps::FfiPresentationalHint;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
@@ -347,6 +349,12 @@ pub struct DomHooks {
     pub collection_filter_matches: unsafe extern "C" fn(collection: &CollectionCell, node: RawNodeRef) -> bool,
     /// See [`ensure_rare_data`].
     pub ensure_rare_data: unsafe extern "C" fn(node: RawNodeRef),
+    /// See [`create_collection`].
+    pub create_collection: unsafe extern "C" fn(
+        root: RawNodeRef,
+        scope: CollectionScope,
+        filter: CollectionFilter,
+    ) -> NonNull<CollectionCell>,
     /// See [`mutation_side_effects`].
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
@@ -1107,6 +1115,21 @@ pub(crate) fn collection_filter_matches(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live collection and node.
     unsafe { (hooks(main_thread).collection_filter_matches)(collection, node) }
+}
+
+/// A new HTMLCollection that C++ allocates, rooted at `root`, with the scope `scope` and the filter `filter`, which
+/// needs no C++ state.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_collection(
+    main_thread: &mut MainThread<'_>,
+    root: NodeRef,
+    scope: CollectionScope,
+    filter: CollectionFilter,
+) -> NonNull<CollectionCell> {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).create_collection)(root, scope, filter) }
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.

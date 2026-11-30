@@ -32,6 +32,8 @@ use core::mem::offset_of;
 use libgc_api::Trace;
 use libgc_api::member::write_barrier;
 
+use super::collection::CachedCollections;
+use super::collection::RARE_DATA_CACHED_COLLECTIONS_OFFSET;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -374,18 +376,23 @@ impl RegisteredObserverList {
 }
 
 /// DOM::Node::m_rare_data, an OwnPtr<Node::RareData> that C++ allocates and frees, and which keeps the node's
-/// registered observer list at RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET.
+/// registered observer list at RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, and the collections it keeps at
+/// RARE_DATA_CACHED_COLLECTIONS_OFFSET.
 #[repr(transparent)]
 pub struct RareDataField(Cell<*mut u8>);
 
-// SAFETY: Visits the entries of the registered observer list as owned slots. Only the DOM algorithms write the list
-//         while the node lives, and C++ frees it as it destroys the node, never in a finalizer.
+// SAFETY: Visits the entries of the registered observer list as owned slots, and the collections the node keeps. Only
+//         the DOM algorithms write the list while the node lives, and C++ frees it as it destroys the node, never in a
+//         finalizer.
 unsafe impl Trace for RareDataField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         if let Some(list) = self.registered_observer_list() {
             // SAFETY: See above.
             unsafe { visitor.visit_owned_slots(list) };
+        }
+        if let Some(collections) = self.cached_collections() {
+            collections.trace(visitor);
         }
     }
 }
@@ -412,6 +419,18 @@ impl RareDataField {
         }
         // SAFETY: Node::RareData keeps its list at the offset, which Node.h asserts, and lives as long as its node.
         Some(unsafe { &*rare_data.add(RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET).cast() })
+    }
+
+    /// The collections the node keeps, or none where the node has no rare data.
+    #[inline(always)]
+    pub(super) fn cached_collections<'a>(&self) -> Option<&'a CachedCollections> {
+        let rare_data = self.0.get();
+        if rare_data.is_null() {
+            return None;
+        }
+        // SAFETY: Node::RareData keeps the collections at the offset, which Node.cpp asserts, and lives as long as its
+        //         node.
+        Some(unsafe { &*rare_data.add(RARE_DATA_CACHED_COLLECTIONS_OFFSET).cast() })
     }
 }
 

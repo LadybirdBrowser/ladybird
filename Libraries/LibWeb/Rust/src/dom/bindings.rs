@@ -39,6 +39,8 @@ use super::character_data::split_text_after_checking_offset;
 use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
+pub use super::collection::CollectionFilter;
+use super::collection::cached_collection;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
@@ -615,6 +617,22 @@ pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
     let legend = unsafe { NodeRef::from_cell(this, &main_thread) };
     let form = legend::form(&mut main_thread, legend)?;
     Some(cell_of(this, form))
+}
+
+/// The collection rooted at `this` with the filter `filter`, which `this` keeps and returns each time, as the start of
+/// its cell, a Bindings::GCAllocatedWrappable.
+///
+/// # Safety
+///
+/// The node must be live, the filter one that a collection that the node keeps can have, and the call must be made on
+/// the main thread.
+#[inline(always)]
+pub unsafe fn kept_collection(this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let root = unsafe { NodeRef::from_cell(this, &main_thread) };
+    cached_collection(&mut main_thread, root, filter).cast()
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
