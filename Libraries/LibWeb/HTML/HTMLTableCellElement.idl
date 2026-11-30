@@ -12,8 +12,8 @@ interface HTMLTableCellElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute unsigned long colSpan;
-    [CEReactions] attribute unsigned long rowSpan;
+    [CEReactions, Reflect, ReflectDefault=1, ReflectRange=(1, 1000)] attribute unsigned long colSpan;
+    [CEReactions, Reflect, ReflectDefault=1, ReflectRange=(0, 65534)] attribute unsigned long rowSpan;
     [CEReactions, Reflect] attribute DOMString headers;
     [ImplementedIn=Rust] readonly attribute long cellIndex;
 
