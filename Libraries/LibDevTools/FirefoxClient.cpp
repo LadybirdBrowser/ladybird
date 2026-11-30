@@ -8,6 +8,8 @@
 #include <AK/ByteString.h>
 #include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Random.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/ConfigFile.h>
 #include <LibCore/Directory.h>
 #include <LibCore/Environment.h>
@@ -53,6 +55,16 @@ user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("toolkit.startup.max_resumed_crashes", -1);
 )~~~"sv;
 
+static constexpr auto CUSTOM_KEYS_JSON = R"~~~(
+{
+    "key_newNavigator": {},
+    "key_newNavigatorTab": {},
+    "key_privatebrowsing": {},
+    "key_restoreLastClosedTabOrWindowOrSession": {},
+    "key_undoCloseWindow": {}
+}
+)~~~"sv;
+
 static constexpr auto USER_CHROME_CSS = R"~~~(
 #nav-bar,
 #PersonalToolbar,
@@ -67,23 +79,45 @@ static LexicalPath const& profile_directory()
     return *path;
 }
 
+static ErrorOr<void> write_profile_file(Core::Directory const& directory, StringView filename, StringView contents)
+{
+    // Avoid following symbolic links in any existing profile, so entries such as "user.js" cannot redirect writes
+    // outside the profile.
+    auto mode = Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow;
+#if !defined(AK_OS_WINDOWS)
+    mode |= Core::File::OpenMode::Nonblocking;
+#endif
+
+    if (auto existing_file = directory.open(filename, mode); !existing_file.is_error()) {
+        if (!S_ISREG(TRY(existing_file.value()->stat()).st_mode))
+            return Error::from_errno(EINVAL);
+    } else if (!existing_file.error().is_errno() || existing_file.error().code() != ENOENT) {
+        return existing_file.release_error();
+    }
+
+    auto temporary_filename = ByteString::formatted("{}-{:016x}.tmp", filename, get_random<u64>());
+    auto temporary_path = directory.path().append(temporary_filename);
+
+    auto temporary_file = TRY(directory.open(temporary_filename, Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew, 0600));
+    ArmedScopeGuard cleanup = [&]() { (void)FileSystem::remove(temporary_path.string(), FileSystem::RecursionMode::Disallowed); };
+    {
+        auto file = move(temporary_file);
+        TRY(file->write_until_depleted(contents));
+    }
+
+    auto destination = directory.path().append(filename);
+    TRY(FileSystem::move_file(destination.string(), temporary_path.string()));
+
+    cleanup.disarm();
+    return {};
+}
+
 static ErrorOr<void> prepare_firefox_profile(LexicalPath const& profile)
 {
-    auto open_regular_file = [](Core::Directory const& directory, StringView filename) -> ErrorOr<NonnullOwnPtr<Core::File>> {
-        auto file = TRY(directory.open(filename, Core::File::OpenMode::ReadWrite | Core::File::OpenMode::NoFollow));
-        if (!S_ISREG(TRY(file->stat()).st_mode))
-            return Error::from_errno(EINVAL);
-
-        TRY(file->truncate(0));
-        return file;
-    };
-
-    // Below we go out of our way to avoid following symbolic links in any existing profile. So entries such as
-    // "user.js" cannot redirect writes outside the profile.
     auto profile_directory = TRY(Core::Directory::create(profile, Core::Directory::CreateDirectories::Yes));
 
-    auto prefs = TRY(open_regular_file(profile_directory, "user.js"sv));
-    TRY(prefs->write_until_depleted(PROFILE_PREFS.bytes()));
+    TRY(write_profile_file(profile_directory, "user.js"sv, PROFILE_PREFS));
+    TRY(write_profile_file(profile_directory, "customKeys.json"sv, CUSTOM_KEYS_JSON));
 
     auto chrome = profile.append("chrome"sv);
     TRY(Core::Directory::create(chrome, Core::Directory::CreateDirectories::Yes));
@@ -93,10 +127,7 @@ static ErrorOr<void> prepare_firefox_profile(LexicalPath const& profile)
         return Error::from_errno(ENOTDIR);
     auto chrome_directory = TRY(Core::Directory::adopt_fd(chrome_file->leak_fd(), move(chrome)));
 
-    auto user_chrome = TRY(open_regular_file(chrome_directory, "userChrome.css"sv));
-    TRY(user_chrome->write_until_depleted(USER_CHROME_CSS.bytes()));
-
-    return {};
+    return write_profile_file(chrome_directory, "userChrome.css"sv, USER_CHROME_CSS);
 }
 
 struct FirefoxInstallation {
