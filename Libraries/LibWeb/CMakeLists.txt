@@ -565,7 +565,6 @@ set(SOURCES
     Layout/UpdateLayout.cpp
     Layout/Viewport.cpp
     Loader/FileRequest.cpp
-    Loader/GeneratedPagesLoader.cpp
     Loader/ResourceLoader.cpp
     Loader/SourceHighlighter.cpp
     MathML/AttributeNames.cpp

@@ -11,8 +11,8 @@
 #include <LibCore/Directory.h>
 #include <LibCore/Resource.h>
 #include <LibCore/System.h>
+#include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Loader/GeneratedPagesLoader.h>
 
 namespace Web {
 
