@@ -16,24 +16,88 @@ fn spatial_nodes_of_clip_chain(
         .map(|clip| tree.clip_nodes[clip.0 as usize].spatial)
 }
 
+type ReachByAnimationAndSpace = BTreeMap<(u32, RasterSpaceIndex), IntRect>;
+
+// Appends transform animations on `node` or its ancestors to `animations`, jumping from each animated ancestor to the
+// next via `nearest_animated_node_at_or_above`. Returns false if `node`'s parent chain is out of bounds or cyclic.
+fn add_transform_animations_at_or_above(
+    tree: &VisualContextTree,
+    transform_animations_by_spatial_index: &[Vec<u32>],
+    nearest_animated_node_at_or_above: &mut ValuesFoldedDownSpatialChains<Option<SpatialNodeIndex>>,
+    node: SpatialNodeIndex,
+    animations: &mut Vec<u32>,
+) -> bool {
+    let animated_node_or_none = |node: SpatialNodeIndex| {
+        transform_animations_by_spatial_index
+            .get(node.0 as usize)
+            .is_some_and(|animations_of_node| !animations_of_node.is_empty())
+            .then_some(node)
+    };
+    let mut node_on_chain = node;
+    loop {
+        let Some(nearest_animated_node) = nearest_animated_node_at_or_above.value_of(
+            tree,
+            node_on_chain,
+            animated_node_or_none(VISUAL_VIEWPORT_NODE_INDEX),
+            |node, nearest_animated_node_above| animated_node_or_none(node).or(nearest_animated_node_above),
+        ) else {
+            return false;
+        };
+        let Some(animated_node) = nearest_animated_node else {
+            return true;
+        };
+        animations.extend_from_slice(&transform_animations_by_spatial_index[animated_node.0 as usize]);
+        if animated_node == VISUAL_VIEWPORT_NODE_INDEX {
+            return true;
+        }
+        node_on_chain = tree.spatial_nodes[animated_node.0 as usize].parent;
+    }
+}
+
 impl ListBeingPlaced<'_> {
-    /// Per animation of the tree and raster space, where content whose pixels the animation changes can show, sorted by
-    /// animation and space, or none past the most a plan carries or where a spatial chain of the tree breaks.
-    ///
-    /// A run depends on the opacity and filter animations of the effects around it, and on the transform animations at
-    /// or above each spatial node it is drawn, clipped or composited in: its own, those of its clips, of its effects and
-    /// their clips, and the spaces of its inline clips. A backdrop reader painted after a run reads what changes of it,
-    /// and draws that change as far past each pixel as it reads, so the reach of an animation widens by that much for
-    /// each backdrop reader painted after its first run. A background color animation can show anywhere in the
-    /// viewport.
+    /// Per visual animation and raster space, the region where pixels affected by that animation can appear (sorted by
+    /// animation and space), or `None` if a spatial chain is invalid or the entry count exceeds the wire limit.
     pub(super) fn reach_of_animated_content(&self, placed: &PlacedBeforeEffects) -> Option<Vec<AnimatedContentReach>> {
-        let (tree, list) = (self.tree, self.list);
-        let animations = tree.visual_animations();
-        if animations.is_empty() {
+        if self.tree.visual_animations().is_empty() {
             return Some(Vec::new());
         }
+        let (reach_by_animation_and_space, first_run_index_by_animation_index) =
+            self.reach_and_first_run_of_what_each_animation_changes(placed)?;
+        let widened_reach_by_animation_and_space = self.reaches_widened_by_backdrop_readers_painted_after(
+            placed,
+            reach_by_animation_and_space,
+            &first_run_index_by_animation_index,
+        );
+        if widened_reach_by_animation_and_space.len() > MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK {
+            return None;
+        }
+        Some(
+            widened_reach_by_animation_and_space
+                .into_iter()
+                .filter(|(_, reach)| !reach.is_empty())
+                .map(|((animation_index, raster_space_index), reach)| AnimatedContentReach {
+                    animation_index,
+                    raster_space_index,
+                    reach,
+                })
+                .collect(),
+        )
+    }
+
+    // Computes the direct reach of runs affected by each animation (per animation and space) and the earliest run
+    // index each animation affects, or `None` if a spatial chain is invalid.
+    //
+    // A run is affected by opacity and filter animations on its enclosing effects, and by transform animations at or
+    // above any spatial node used to draw, clip or composite it (its own spatial node, its clip chain, its enclosing
+    // effects and their local clips, and its own-space inline clips). Background-color animations cover the viewport.
+    fn reach_and_first_run_of_what_each_animation_changes(
+        &self,
+        placed: &PlacedBeforeEffects,
+    ) -> Option<(ReachByAnimationAndSpace, Vec<usize>)> {
+        let (tree, list) = (self.tree, self.list);
+        let animations = tree.visual_animations();
         let viewport_extent = self.geometries[RasterSpaceIndex::VIEWPORT.0].extent;
-        let mut reach_by_animation_and_space: BTreeMap<(u32, RasterSpaceIndex), IntRect> = BTreeMap::new();
+        let mut reach_by_animation_and_space = ReachByAnimationAndSpace::new();
         let mut first_run_index_by_animation_index = vec![usize::MAX; animations.len()];
         let mut opacity_and_filter_animations_by_effect_index: Vec<Vec<u32>> =
             vec![Vec::new(); tree.effect_nodes.len()];
@@ -56,42 +120,10 @@ impl ListBeingPlaced<'_> {
                 }
             }
         }
-
         let some_transform_is_animated = transform_animations_by_spatial_index
             .iter()
             .any(|animations_of_node| !animations_of_node.is_empty());
-        let transform_animated_node_or_none = |node: SpatialNodeIndex| {
-            transform_animations_by_spatial_index
-                .get(node.0 as usize)
-                .is_some_and(|animations_of_node| !animations_of_node.is_empty())
-                .then_some(node)
-        };
-        let mut nearest_transform_animated_node_at_or_above =
-            ValuesFoldedDownSpatialChains::<Option<SpatialNodeIndex>>::new();
-        // Answers false where the chain of `node` leaves the tree or loops.
-        let mut add_transform_animations_at_or_above = |node: SpatialNodeIndex, animations_of_run: &mut Vec<u32>| {
-            let mut node_on_chain = node;
-            loop {
-                let Some(nearest_animated_node) = nearest_transform_animated_node_at_or_above.value_of(
-                    tree,
-                    node_on_chain,
-                    transform_animated_node_or_none(VISUAL_VIEWPORT_NODE_INDEX),
-                    |node, nearest_animated_node_above| {
-                        transform_animated_node_or_none(node).or(nearest_animated_node_above)
-                    },
-                ) else {
-                    return false;
-                };
-                let Some(animated_node) = nearest_animated_node else {
-                    return true;
-                };
-                animations_of_run.extend_from_slice(&transform_animations_by_spatial_index[animated_node.0 as usize]);
-                if animated_node == VISUAL_VIEWPORT_NODE_INDEX {
-                    return true;
-                }
-                node_on_chain = tree.spatial_nodes[animated_node.0 as usize].parent;
-            }
-        };
+        let mut nearest_transform_animated_node_at_or_above = ValuesFoldedDownSpatialChains::new();
 
         let mut animations_of_run: Vec<u32> = Vec::new();
         let mut spatial_nodes_of_run: Vec<SpatialNodeIndex> = Vec::new();
@@ -118,7 +150,13 @@ impl ListBeingPlaced<'_> {
                 spatial_nodes_of_run.sort_unstable();
                 spatial_nodes_of_run.dedup();
                 for &node in &spatial_nodes_of_run {
-                    if !add_transform_animations_at_or_above(node, &mut animations_of_run) {
+                    if !add_transform_animations_at_or_above(
+                        tree,
+                        &transform_animations_by_spatial_index,
+                        &mut nearest_transform_animated_node_at_or_above,
+                        node,
+                        &mut animations_of_run,
+                    ) {
                         return None;
                     }
                 }
@@ -140,9 +178,20 @@ impl ListBeingPlaced<'_> {
                 *first_run_index = (*first_run_index).min(run_index);
             }
         }
+        Some((reach_by_animation_and_space, first_run_index_by_animation_index))
+    }
 
-        // The backdrop readers in paint order, by the first run each reads what is painted before, with how far the
-        // readers from each one on read past each pixel, summed, or none where one reads farther than is known.
+    // A backdrop reader painted after an animated run can sample changed pixels and spread them by its filter read
+    // radius, so each animation's reach is inflated by the summed read radii of all backdrop readers painted after its
+    // first run (or expanded to the full viewport if any such reader has an unbounded read radius).
+    fn reaches_widened_by_backdrop_readers_painted_after(
+        &self,
+        placed: &PlacedBeforeEffects,
+        reach_by_animation_and_space: ReachByAnimationAndSpace,
+        first_run_index_by_animation_index: &[usize],
+    ) -> ReachByAnimationAndSpace {
+        // Suffix sum of per-pixel read radii across backdrop readers in paint order (`None` if any reader in the
+        // suffix has an unknown radius).
         let reads = &placed.backdrop_reads.in_paint_order;
         let mut summed_read_spread_of_backdrop_readers_from: Vec<Option<i32>> = vec![Some(0); reads.len() + 1];
         for (position, read) in reads.iter().enumerate().rev() {
@@ -154,7 +203,8 @@ impl ListBeingPlaced<'_> {
                     summed_spread <= LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS
                 });
         }
-        let mut widened_reach_by_animation_and_space: BTreeMap<(u32, RasterSpaceIndex), IntRect> = BTreeMap::new();
+        let viewport_extent = self.geometries[RasterSpaceIndex::VIEWPORT.0].extent;
+        let mut widened_reach_by_animation_and_space = ReachByAnimationAndSpace::new();
         for ((animation_index, raster_space_index), reach) in reach_by_animation_and_space {
             let first_run_index = first_run_index_by_animation_index[animation_index as usize];
             let position_of_first_reader_painted_after =
@@ -173,20 +223,7 @@ impl ListBeingPlaced<'_> {
                 .or_default();
             *united_reach = united_reach.united(reach);
         }
-        if widened_reach_by_animation_and_space.len() > MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK {
-            return None;
-        }
-        Some(
-            widened_reach_by_animation_and_space
-                .into_iter()
-                .filter(|(_, reach)| !reach.is_empty())
-                .map(|((animation_index, raster_space_index), reach)| AnimatedContentReach {
-                    animation_index,
-                    raster_space_index,
-                    reach,
-                })
-                .collect(),
-        )
+        widened_reach_by_animation_and_space
     }
 
     /// Where content of a run can show, in the raster coordinates of a space, or none where it draws nothing: where the
