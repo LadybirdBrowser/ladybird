@@ -107,9 +107,7 @@ pub(crate) fn parse_integer(input: &[u16]) -> Option<i32> {
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
-/// NB: As in HTML/Numbers.cpp, which checks step 4 on the digits: a value of a U+002D HYPHEN-MINUS character followed by
-///     a zero is not less than zero, whatever digits follow, and is taken as an i64 cast to u32, and a value above
-///     u32::MAX is an error.
+/// NB: As in HTML/Numbers.cpp, which checks step 4 on the digits, and where a value above u32::MAX is an error.
 pub(crate) fn parse_non_negative_integer(input: &[u16]) -> Option<u32> {
     // 1. Let input be the string being parsed.
     // 2. Let value be the result of parsing input using the rules for parsing integers.
@@ -117,16 +115,16 @@ pub(crate) fn parse_non_negative_integer(input: &[u16]) -> Option<u32> {
 
     // 3. If value is an error, return an error.
     // 4. If value is less than zero, return an error.
-    if digits.len() > 1 && digits[0] == u16::from(b'-') && digits[1] != u16::from(b'0') {
+    if let Some((&sign, rest)) = digits.split_first()
+        && sign == u16::from(b'-')
+        && rest.iter().any(|&digit| digit != u16::from(b'0'))
+    {
         return None;
     }
 
     // 5. Return value.
     let value = integer_digits_value(digits)?;
-    if value > i64::from(u32::MAX) {
-        return None;
-    }
-    Some(value as u32)
+    u32::try_from(value).ok()
 }
 
 /// A dimension value, which the rules for parsing dimension values return.
@@ -398,7 +396,9 @@ mod tests {
         assert_eq!(parse_integer(&units("-")), None);
         assert_eq!(parse_integer(&units("")), None);
         assert_eq!(parse_non_negative_integer(&units("-0")), Some(0));
-        assert_eq!(parse_non_negative_integer(&units("-01")), Some(u32::MAX));
+        assert_eq!(parse_non_negative_integer(&units("-00")), Some(0));
+        assert_eq!(parse_non_negative_integer(&units("-01")), None);
+        assert_eq!(parse_non_negative_integer(&units("-03")), None);
         assert_eq!(parse_non_negative_integer(&units("-1")), None);
         assert_eq!(parse_non_negative_integer(&units("4294967295")), Some(u32::MAX));
         assert_eq!(parse_non_negative_integer(&units("4294967296")), None);
