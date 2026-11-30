@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<svg><g id="svg-first"></g></svg>
+<form id="svg-first"></form>
+<form id="kept"></form>
+<input id="by-attribute" form="svg-first">
+<input id="kept-by-attribute" form="kept" name="attribute-old-name">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const byAttribute = document.getElementById("by-attribute");
+        println(`Owner with an SVG element first to have the ID: ${byAttribute.form ? byAttribute.form.id : "null"}`);
+
+        const kept = document.forms[1];
+        const keptByAttribute = document.getElementById("kept-by-attribute");
+        println(`Before rename: ${kept["attribute-old-name"] === keptByAttribute}`);
+        keptByAttribute.name = "attribute-new-name";
+        println(`Past name after rename: ${kept["attribute-old-name"] === keptByAttribute}`);
+        const unrelated = document.createElement("div");
+        unrelated.id = "unrelated";
+        document.body.appendChild(unrelated);
+        println(`Owner after an unrelated ID was added: ${keptByAttribute.form === kept}`);
+        println(`Past name after an unrelated ID was added: ${kept["attribute-old-name"] === keptByAttribute}`);
+    });
+</script>
