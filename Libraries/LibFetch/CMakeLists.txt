@@ -40,6 +40,7 @@ set(SOURCES
     SRI/IntegrityPolicy.cpp
     SRI/SRI.cpp
     UpgradeInsecureRequests/AbstractOperations.cpp
+    WebDriver/BiDiNetwork.cpp
 )
 
 ladybird_lib(LibFetch fetch EXPLICIT_SYMBOL_EXPORT)
