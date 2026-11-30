@@ -17,6 +17,7 @@
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
+#include <LibFetch/Loader/LocalResources.h>
 #include <LibGC/Function.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/HSTSPreloadData.h>
@@ -419,69 +420,31 @@ void ResourceLoader::handle_about_load_request(Fetch::Engine::NetworkLoadRequest
 
     dbgln_if(SPAM_DEBUG, "Loading about: URL {}", url);
 
-    auto response_headers = HTTP::HeaderList::create({
-        { "Content-Type"sv, "text/html; charset=UTF-8"sv },
-    });
-
     // FIXME: Implement timing info for about requests.
     Requests::RequestTimingInfo timing_info {};
 
-    auto serialized_path = URL::percent_decode(url.serialize_path());
-    auto target_file = ByteString::formatted("{}.html", serialized_path);
-
-    auto about_directory = MUST(Core::Resource::load_from_uri("resource://ladybird/about-pages"_string));
-    if (about_directory->children().contains_slow(target_file.view())) {
-        auto resource = Core::Resource::load_from_uri(ByteString::formatted("resource://ladybird/about-pages/{}", target_file));
-        if (!resource.is_error()) {
-            auto const& buffer = resource.value()->data();
-            ReadonlyBytes data(buffer.data(), buffer.size());
-            on_resource(data, timing_info, response_headers);
-            return;
-        }
+    auto page = load_about_page(url);
+    if (page.is_error()) {
+        on_error(page.release_error());
+        return;
     }
-
-    on_error(ByteString::formatted("No such about page: {}", serialized_path));
+    on_resource(page.value().data.bytes(), timing_info, *page.value().response_headers);
 }
 
 template<typename ResourceHandler, typename ErrorHandler>
 void ResourceLoader::handle_resource_load_request(Fetch::Engine::NetworkLoadRequest const& request, ResourceHandler on_resource, ErrorHandler on_error)
 {
-    auto const& url = request.url().value();
-
-    auto resource = Core::Resource::load_from_uri(url.serialize());
+    auto resource = load_resource(request.url().value());
     if (resource.is_error()) {
-        on_error(ByteString::formatted("{}", resource.error()));
-        return;
-    }
-
-    auto resource_value = resource.release_value();
-
-    // When resource URI is a directory use file directory loader to generate response
-    if (resource_value->is_directory()) {
-        auto directory_url = URL::Parser::basic_parse(resource_value->file_url());
-        VERIFY(directory_url.has_value());
-
-        auto maybe_response = load_file_directory_page(directory_url.release_value());
-        if (maybe_response.is_error()) {
-            on_error(ByteString::formatted("{}", maybe_response.error()));
-            return;
-        }
-
-        FileLoadResult load_result {
-            .data = maybe_response.value().bytes(),
-            .response_headers = HTTP::HeaderList::create({ { "Content-Type"sv, "text/html"sv } }),
-        };
-        on_resource(load_result);
+        on_error(resource.release_error());
         return;
     }
 
     // FIXME: Implement timing info for resource requests.
-    Requests::RequestTimingInfo timing_info {};
-
     FileLoadResult load_result {
-        .data = resource_value->data(),
-        .response_headers = response_headers_for_file(url.file_path(), resource_value->data().size(), resource_value->modified_time()),
-        .timing_info = timing_info,
+        .data = resource.value().data.bytes(),
+        .response_headers = resource.value().response_headers,
+        .timing_info = {},
     };
     on_resource(load_result);
 }
