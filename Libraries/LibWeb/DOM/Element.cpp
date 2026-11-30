@@ -6210,6 +6210,30 @@ bool Element::not_rendered(Layout::BegunRead const& read) const
     return false;
 }
 
+// https://drafts.csswg.org/css-contain-2/#content-visibility
+// content-visibility applies to elements for which size containment can apply, so a content-visibility: hidden element
+// skips its contents only if it has a principal box that is not an internal table or ruby box (except a table cell),
+// and not a non-atomic inline-level box.
+// https://drafts.csswg.org/css-contain-2/#containment-size
+static bool content_visibility_hidden_skips_contents(Element const& element)
+{
+    auto const* misc_layout_values = element.style_group<CSS::ComputedValues::MiscLayoutValues>();
+    if (!misc_layout_values || static_cast<CSS::ContentVisibility>(misc_layout_values->content_visibility) != CSS::ContentVisibility::Hidden)
+        return false;
+
+    auto const* box_values = element.style_group<CSS::ComputedValues::BoxValues>();
+    if (!box_values)
+        return false;
+    auto display = CSS::display_from_ffi_display(box_values->display);
+    if (display.is_none() || display.is_contents())
+        return false;
+    if (display.is_internal() && !display.is_table_cell())
+        return false;
+    if (display.is_inline_outside() && display.is_flow_inside())
+        return false;
+    return true;
+}
+
 bool Element::meets_focusable_area_rendering_requirements() const
 {
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
@@ -6224,7 +6248,16 @@ bool Element::meets_focusable_area_rendering_requirements() const
 
     // NB: Elements whose boxes are not visible cannot be focused.
     auto const* values = style_inherited_set_values();
-    return values && CSS::visibility_from_inherited_bits(values->bits) == CSS::Visibility::Visible;
+    if (!values || CSS::visibility_from_inherited_bits(values->bits) != CSS::Visibility::Visible)
+        return false;
+
+    // NB: Skipped contents of a content-visibility: hidden element are not focusable, as in a closed details element.
+    for (auto const* ancestor = flat_tree_parent_element(); ancestor; ancestor = ancestor->flat_tree_parent_element()) {
+        if (content_visibility_hidden_skips_contents(*ancestor))
+            return false;
+    }
+
+    return true;
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name

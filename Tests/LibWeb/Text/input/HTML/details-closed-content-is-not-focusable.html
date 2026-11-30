@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="before">Before</button>
+<details>
+    <summary id="summary">Details</summary>
+    <button id="inside">Inside</button>
+</details>
+<div style="content-visibility: hidden"><button id="skipped">Skipped</button></div>
+<span style="content-visibility: hidden"><button id="inline">Inline</button></span>
+<div style="content-visibility: hidden; display: contents"><button id="contents">Contents</button></div>
+<button id="after">After</button>
+<script>
+    test(() => {
+        const details = document.querySelector("details");
+        const activeId = () => document.activeElement.id || document.activeElement.tagName;
+
+        const walk = (start, end, backwards) => {
+            const ids = [start.id];
+            start.focus();
+            for (let i = 0; i < 10 && document.activeElement !== end; ++i) {
+                internals.sendKey(document.activeElement, "Tab", backwards ? internals.MOD_SHIFT : 0);
+                ids.push(activeId());
+            }
+            return ids.join(" -> ");
+        };
+
+        for (const open of [false, true]) {
+            details.open = open;
+            println(`details open=${open}`);
+            println(`  Tab: ${walk(document.getElementById("before"), document.getElementById("after"), false)}`);
+            println(`  Shift+Tab: ${walk(document.getElementById("after"), document.getElementById("before"), true)}`);
+            document.activeElement.blur();
+            document.getElementById("inside").focus();
+            println(`  focus() on the button inside: ${activeId()}`);
+        }
+
+        // NB: content-visibility does not apply to non-atomic inline boxes or to elements without a box.
+        for (const id of ["skipped", "inline", "contents"]) {
+            document.activeElement.blur();
+            document.getElementById(id).focus();
+            println(`focus() on #${id} under content-visibility: hidden: ${activeId()}`);
+        }
+    });
+</script>
