@@ -2043,7 +2043,7 @@ ErrorOr<void> Application::launch_services()
     return {};
 }
 
-static constexpr u32 system_facts_cache_format = 2;
+static constexpr u32 system_facts_cache_format = 3;
 
 static ByteString platform_features_cache_path()
 {
