@@ -1243,7 +1243,9 @@ impl DisplayListRecorder {
         self.append_command(&shadow, &[]);
     }
 
-    /// Paints a box shadow cast from the shape `shape_path`, outside the shape, or inside it when `inner`.
+    /// Paints a box shadow cast from the shape `shape_path`, outside the shape, or inside it when `inner`. The shadow's
+    /// shape before its offset is `spread_shadow_shape_path` when given, and otherwise `shape_path` grown or shrunk by
+    /// the spread distance.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_path_box_shadow(
         &mut self,
@@ -1252,12 +1254,17 @@ impl DisplayListRecorder {
         spread_distance: f32,
         offset: FloatPoint,
         shape_path: &libgfx_rust::path::Path,
+        spread_shadow_shape_path: Option<&libgfx_rust::path::Path>,
         inner: bool,
         force_dark_role: ForceDarkRole,
     ) {
         let color = self.resolve_color(color, force_dark_role);
         let mut payload = CommandPayloadBuilder::new::<PaintPathBoxShadow>(&self.builder);
         let shape_path_data = payload.append_data(&shape_path.serialize_to_bytes(), std::mem::align_of::<u32>());
+        let spread_shadow_shape_path_data = match spread_shadow_shape_path {
+            Some(path) => payload.append_data(&path.serialize_to_bytes(), std::mem::align_of::<u32>()),
+            None => DisplayListDataSpan::default(),
+        };
         let command = PaintPathBoxShadow {
             color,
             blur_radius,
@@ -1265,6 +1272,7 @@ impl DisplayListRecorder {
             offset,
             shape_path_bounding_rect: FloatRect::from_array(shape_path.bounding_box()),
             shape_path_data,
+            spread_shadow_shape_path_data,
             inner,
         };
         self.append_command(&command, payload.inline_data());

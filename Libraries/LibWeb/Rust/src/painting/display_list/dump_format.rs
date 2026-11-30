@@ -176,6 +176,8 @@ pub(crate) fn dumped_record_field(
         RecordFieldValue::EffectNode(value) => DumpValue::EffectNode(value),
         RecordFieldValue::Resource(kind, raw) => DumpValue::Resource(kind, raw),
         RecordFieldValue::Span(_) if is_span_of_nested_records(name) => return None,
+        // NB: A box shadow leaves out its spread shape when the player grows its shape instead.
+        RecordFieldValue::Span(span) if name == "spread_shadow_shape_path_data" && span.is_empty() => return None,
         RecordFieldValue::Span(span) => dumped_span(name, span, payload),
         RecordFieldValue::GradientColorStops(stops) => {
             let colors = span_bytes(payload, stops.colors)
@@ -225,7 +227,9 @@ fn dumped_span(name: &str, span: DisplayListDataSpan, payload: &[u8]) -> DumpVal
                 })
                 .collect(),
         ),
-        "path_data" | "shape_path_data" => DumpValue::Path(path_description(&Path::from_serialized_bytes(bytes))),
+        "path_data" | "shape_path_data" | "spread_shadow_shape_path_data" => {
+            DumpValue::Path(path_description(&Path::from_serialized_bytes(bytes)))
+        }
         "dash_array" => DumpValue::List(
             bytes
                 .as_chunks::<{ size_of::<f32>() }>()

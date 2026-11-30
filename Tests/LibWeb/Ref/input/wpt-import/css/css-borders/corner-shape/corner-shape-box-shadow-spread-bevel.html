@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<head>
+<title>CSS Borders and Box Decorations 4: 'box-shadow' spread with elliptical 'corner-shape: bevel' corners</title>
+<link rel="help" href="https://drafts.csswg.org/css-borders-4/#corner-shaping">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-borders/corner-shape/corner-shape-box-shadow-spread-bevel-ref.html">
+<meta name="fuzzy" content="maxDifference=0-64; totalPixels=0-336">
+<style>
+    body { margin: 0; }
+    .target {
+        position: absolute;
+        left: 40px;
+        top: 40px;
+        width: 80px;
+        height: 80px;
+        background: red;
+        box-shadow: 0 0 0 15px green;
+        border-radius: 8px / 30px;
+        corner-shape: bevel;
+    }
+</style>
+</head>
+<div class=target></div>
