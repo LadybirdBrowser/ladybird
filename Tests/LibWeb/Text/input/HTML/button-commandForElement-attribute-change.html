@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="first"></div>
+<div id="second"></div>
+<script>
+    test(() => {
+        const button = document.createElement("button");
+        document.body.append(button);
+        const first = document.getElementById("first");
+
+        button.commandForElement = first;
+        println(`after setting commandForElement: ${button.commandForElement.id}`);
+
+        button.setAttribute("commandfor", "second");
+        println(`after setting the commandfor attribute: ${button.commandForElement.id}`);
+    });
+</script>
