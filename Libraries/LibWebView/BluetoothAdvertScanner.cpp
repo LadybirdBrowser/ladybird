@@ -9,8 +9,8 @@
 
 namespace WebView {
 
-#if !defined(AK_OS_MACOS)
-// FIXME: Scan with BlueZ on Linux, and with the Windows Runtime on Windows.
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX)
+// FIXME: Scan with the Windows Runtime on Windows.
 bool BluetoothAdvertScanner::is_supported()
 {
     return false;
