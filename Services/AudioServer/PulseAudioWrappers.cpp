@@ -44,8 +44,16 @@ ErrorOr<NonnullRefPtr<PulseAudioContext>> PulseAudioContext::the()
         strong_instance_pointer = adopt_ref(*s_pulse_audio_context);
 
     // A daemon that went away leaves the context failed for good, so the next user connects anew.
-    if (strong_instance_pointer != nullptr && !strong_instance_pointer->connection_is_good())
-        strong_instance_pointer = nullptr;
+    if (strong_instance_pointer != nullptr) {
+        bool connection_is_good = false;
+        {
+            auto locker = strong_instance_pointer->main_loop_locker();
+            connection_is_good = strong_instance_pointer->connection_is_good();
+        }
+        // Released outside the lock, since this may destroy the context.
+        if (!connection_is_good)
+            strong_instance_pointer = nullptr;
+    }
 
     if (strong_instance_pointer == nullptr) {
         auto* main_loop = pa_threaded_mainloop_new();
