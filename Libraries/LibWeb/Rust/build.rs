@@ -2573,6 +2573,9 @@ struct NodeClass {
     shell: Option<ShellInterface>,
     /// The steps that Rust has for the class, which its shell forwards to.
     forwarded_steps: Vec<ForwardedStep>,
+    /// Whether the shell of the class ends by including the handwritten {name}Inlines.h next to it, which holds the
+    /// inline functions that need the class to be complete, which DOM/NodeClasses.json says with "inlines".
+    has_inlines: bool,
 }
 
 /// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
@@ -2696,6 +2699,7 @@ fn collect_node_classes(
             "non-IDL shell" => Some(ShellInterface::NonIdl),
             _ => None,
         };
+        let mut has_inlines = false;
         let (subclasses, shell, forwarded_steps) = match subclasses {
             serde_json::Value::Object(subclasses) => (subclasses, None, Vec::new()),
             serde_json::Value::String(kind) if shell_kind(kind).is_some() => (&empty, shell_kind(kind), Vec::new()),
@@ -2706,8 +2710,10 @@ fn collect_node_classes(
                     .and_then(shell_kind)
                     .is_some() =>
             {
+                has_inlines = entries[1..].iter().any(|entry| entry.as_str() == Some("inlines"));
                 let steps = entries[1..]
                     .iter()
+                    .filter(|entry| entry.as_str() != Some("inlines"))
                     .map(|step| step.as_str().and_then(ForwardedStep::from_name))
                     .collect::<Option<Vec<_>>>()
                     .ok_or_else(|| {
@@ -2732,6 +2738,7 @@ fn collect_node_classes(
             rust_owned,
             shell,
             forwarded_steps,
+            has_inlines,
         });
         collect_node_classes(subclasses, Some(index), list)?;
         list[index].last_descendant = list.len() - 1;
@@ -2945,7 +2952,7 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
              virtual ~{name}() override = default;\n\
              {forwarders}\
              }};\n\n\
-             }}\n",
+             }}\n{inlines}",
             base_namespace = base.namespace,
             namespace = class.namespace,
             forwarders = class
@@ -2953,6 +2960,11 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
                 .iter()
                 .map(|step| format!("\n{}", step.forwarder()))
                 .collect::<String>(),
+            inlines = if class.has_inlines {
+                format!("\n#include <LibWeb/{}/{name}Inlines.h>\n", class.namespace)
+            } else {
+                String::new()
+            },
         );
         std::fs::create_dir_all(out_dir.join(&class.namespace))?;
         std::fs::write(out_dir.join(&class.namespace).join(format!("{name}.h")), header)?;
@@ -3116,7 +3128,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "ElementPrefix".to_string(),
         "HTMLElementPrefix".to_string(),
         "MathMLElementPrefix".to_string(),
-        "HTMLSlotElementPrefix".to_string(),
         "TextObject".to_string(),
         "CDATASectionObject".to_string(),
         "CommentObject".to_string(),

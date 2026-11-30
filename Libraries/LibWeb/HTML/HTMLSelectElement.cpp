@@ -1137,19 +1137,19 @@ void HTMLSelectElement::update_list_box()
     m_list_box_options.clear();
     m_list_box_anchor_index = {};
     m_list_box_focus_index = {};
-    GC::RootVector<HTMLSlotElement::SlottableHandle> assigned;
+    GC::RootVector<GC::Ref<DOM::Node>> assigned;
     auto append_option = [&](HTMLOptionElement& option) {
         option.update_list_box_label();
         m_list_box_options.append(option);
     };
     for (auto& child : children_as_vector()) {
         if (auto* option = as_if<HTMLOptionElement>(*child)) {
-            assigned.append(GC::Ref { static_cast<DOM::Element&>(*option) });
+            assigned.append(*option);
             append_option(*option);
         } else if (auto* separator = as_if<HTMLHRElement>(*child)) {
-            assigned.append(GC::Ref { static_cast<DOM::Element&>(*separator) });
+            assigned.append(*separator);
         } else if (auto* group = as_if<HTMLOptGroupElement>(*child)) {
-            assigned.append(GC::Ref { static_cast<DOM::Element&>(*group) });
+            assigned.append(*group);
             group->for_each_in_subtree_of_type<HTMLOptionElement>([&](auto& option) {
                 if (option.nearest_select_element().ptr() == this)
                     append_option(option);
@@ -1157,7 +1157,7 @@ void HTMLSelectElement::update_list_box()
             });
         }
     }
-    m_list_box_slot->assign(move(assigned));
+    DOM::RustFFI::rust_html_slot_assign(m_list_box_slot.ptr(), assigned.span());
 
     auto index_of = [&](GC::Ptr<HTMLOptionElement> option) -> Optional<size_t> {
         if (!option)

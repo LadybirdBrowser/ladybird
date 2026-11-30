@@ -1046,12 +1046,12 @@ static GC::RootVector<GC::Ref<DOM::Element>> focus_navigation_scope(DOM::Node& o
         //          ordered by tabindex among the other elements of the shadow tree. Browsers instead put it in the
         //          slot's own scope, so it is navigated at the position of the slot, where it is rendered. We match
         //          them. The fallback content is only rendered while the slot has no assigned nodes.
-        if (slot->assigned_nodes_internal().is_empty()) {
+        if (HTML::assigned_nodes_internal(*slot).is_empty()) {
             append_focus_navigation_scope_descendants(*slot, scope);
             return scope;
         }
 
-        for (auto const& slottable : slot->assigned_nodes_internal()) {
+        for (auto const& slottable : HTML::assigned_nodes_internal(*slot)) {
             auto* element = as_if<DOM::Element>(*slottable);
             if (!element)
                 continue;

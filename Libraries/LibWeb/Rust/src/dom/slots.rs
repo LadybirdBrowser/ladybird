@@ -7,8 +7,8 @@
 //! The slots of shadow trees and the slottables assigned to them.
 //! https://dom.spec.whatwg.org/#shadow-tree-slots
 //!
-//! A slot keeps its name and its two lists of nodes in a [`SlotCore`], which HTML::HTMLSlotElement embeds, and a shadow
-//! root keeps its slot assignment and the slots of its tree in a [`ShadowRootCore`], which DOM::ShadowRoot embeds. The
+//! A slot keeps its name and its two lists of nodes in a [`SlotCore`], the payload of its element (see
+//! element_objects.rs), and a shadow root keeps its slot assignment and the slots of its tree in a [`ShadowRootCore`], which DOM::ShadowRoot embeds. The
 //! lists are [`NodeListField`]s: buffers Rust allocates, grows and frees, which hold their nodes strongly. The cells that
 //! embed them visit every node of them in place, as DOM::Event does the path in its core, so the nodes stay alive for
 //! as long as a list names them, with no rooting and no weak references to clear.
@@ -32,9 +32,13 @@ use core::cell::Cell;
 use core::mem::offset_of;
 
 use ak::Utf16StringUnits;
+use hashbrown::HashSet;
 use libgc_api::Trace;
 
 use super::attributes::fly_string_of;
+use super::element_objects::PayloadClass;
+use super::element_objects::RustPayload;
+use super::element_objects::payload_class;
 use super::hooks;
 use super::hooks::SLOT_CHANGE_INVALIDATE;
 use super::hooks::SLOT_CHANGE_RECORD_ASSIGNED_NODES;
@@ -46,8 +50,8 @@ use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
+use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
@@ -230,7 +234,7 @@ impl NodeListField {
 /// Whether the slot's assigned nodes are to be recomputed before they are read, see the module documentation.
 pub const SLOT_NEEDS_ASSIGNMENT: u8 = 1 << 0;
 
-/// The state of a slot, which C++ embeds in HTML::HTMLSlotElement as its only storage of it.
+/// The state of a slot, the payload of the element.
 /// https://dom.spec.whatwg.org/#concept-slot
 #[derive(Trace)]
 #[repr(C)]
@@ -264,6 +268,32 @@ impl SlotCore {
         &self.manually_assigned_nodes
     }
 }
+
+impl RustPayload for SlotCore {
+    const NAME: &'static str = "HTMLSlotElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            name: OptionalFlyStringField::from_owned(None),
+            assigned_nodes: NodeListField::new(),
+            manually_assigned_nodes: NodeListField::new(),
+            flags: Cell::new(0),
+        }
+    }
+
+    /// Frees the buffers of the lists and the name, as LibGC destroys the slot. NB: This runs as the cell is swept,
+    /// not as it is finalized, so that the finalizer of another dead cell can still read the lists.
+    fn release(&self) {
+        self.assigned_nodes.free();
+        self.manually_assigned_nodes.free();
+        // SAFETY: Nothing borrows the name of a slot that is being destroyed.
+        drop(unsafe { self.name.replace(None) });
+    }
+}
+
+/// The class of the slots, whose state is a SlotCore.
+pub(crate) static PAYLOAD: PayloadClass = payload_class::<SlotCore>();
 
 /// Whether a slot of the shadow tree has SLOT_NEEDS_ASSIGNMENT.
 pub const SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT: u8 = 1 << 0;
@@ -1037,83 +1067,137 @@ pub unsafe extern "C" fn rust_dom_slot_finds_slottables(slot: &NodeCell) -> bool
     found
 }
 
-/// Finds flattened slottables for `slot` into `result`, a list C++ roots.
-///
-/// # Safety
-///
-/// The slot must be live, `result` the core of a DOM::RootedNodeList that lives for the call, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_find_flattened_slottables(slot: &NodeCell, result: &RootedNodeListCore) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The slot is live.
-    let slot = unsafe { NodeRef::from_cell(slot, &main_thread) };
-    // SAFETY: The list lives for the call, and nothing else uses it.
-    let mut result = unsafe { RootedNodes::from_core(result) };
-    find_flattened_slottables(slot, &mut result);
-}
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
+pub(crate) fn assign(main_thread: &mut MainThread<'_>, slot: NodeRef, nodes: &[NodeRef]) {
+    // AD-HOC: Assigned nodes are recomputed lazily.
+    // NB: This leaves the shadow root among those of its document that need slot assignment, which the next flush
+    //     finds have none.
+    let root = slot.root();
+    if root.is_shadow_root() {
+        assign_slottables_if_needed(main_thread, root);
+    }
 
-/// Runs assign slottables for a tree with `root`, for HTML::HTMLSlotElement::assign().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_assign_slottables_for_a_tree(root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
-    assign_slottables_for_a_tree(&mut main_thread, root);
-}
+    // NB: A name that comes from content can come from the nodes assigned to a slot.
+    hooks::invalidate_cached_accessibility_data(main_thread, slot);
 
-/// Removes `node` from the manually assigned nodes of `slot`, for HTML::HTMLSlotElement::assign().
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_slot_remove_manually_assigned_node(slot: &NodeCell, node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (slot, node) = unsafe {
-        (
-            NodeRef::from_cell(slot, &main_thread),
-            NodeRef::from_cell(node, &main_thread),
-        )
-    };
-    let list = slot_core(&slot).manually_assigned_nodes();
-    if let Some(index) = list.position(node) {
-        list.remove(index);
+    // 1. For each node of this's manually assigned nodes, set node's manual slot assignment to null.
+    let mut index = 0;
+    while index < slot_core(&slot).manually_assigned_nodes().len() {
+        let node = slot_core(&slot).manually_assigned_nodes().get(index);
+        hooks::set_manual_slot_assignment(main_thread, node, None);
+        index += 1;
+    }
+
+    // SAFETY: The call is made on the main thread.
+    unsafe {
+        with_rooted_node_list(|nodes_set| {
+            with_rooted_node_list(|roots_of_previous_slots| {
+                assign_nodes(main_thread, slot, nodes, nodes_set, roots_of_previous_slots);
+            });
+        });
     }
 }
 
-/// Sets the manually assigned nodes of `slot` to `nodes`, for HTML::HTMLSlotElement::assign().
+/// Steps 2 to 5 of assign(), with `nodes_set` and `roots_of_previous_slots` empty.
+fn assign_nodes(
+    main_thread: &mut MainThread<'_>,
+    slot: NodeRef,
+    nodes: &[NodeRef],
+    nodes_set: &mut RootedNodes<'_>,
+    roots_of_previous_slots: &mut RootedNodes<'_>,
+) {
+    // 2. Let nodesSet be a new ordered set.
+    let mut nodes_in_nodes_set = HashSet::with_capacity(nodes.len());
+
+    // INTEROP: The spec only assigns slottables for this's root below, so a slot in another tree that loses a node
+    //          to this slot keeps it as an assigned node and fires no slotchange event. Browsers also assign
+    //          slottables for the trees of those slots, and so do we.
+
+    // 3. For each node of nodes:
+    for &node in nodes {
+        // 1. If node's manual slot assignment refers to a slot, then remove node from that slot's manually assigned
+        //    nodes.
+        if let Some(previous_slot) = hooks::manual_slot_assignment(main_thread, node) {
+            let list = slot_core(&previous_slot).manually_assigned_nodes();
+            if let Some(index) = list.position(node) {
+                list.remove(index);
+            }
+
+            let previous_slot_root = previous_slot.root();
+            if previous_slot_root != slot.root() && !roots_of_previous_slots.as_slice().contains(&previous_slot_root) {
+                roots_of_previous_slots.push(previous_slot_root);
+            }
+        }
+
+        // 2. Set node's manual slot assignment to this.
+        hooks::set_manual_slot_assignment(main_thread, node, Some(slot));
+
+        // 3. Append node to nodesSet.
+        // NB: nodesSet is an ordered set, so a node that is already in it is not appended again.
+        if nodes_in_nodes_set.insert(node.pointer().compressed()) {
+            nodes_set.push(node);
+        }
+    }
+
+    // 4. Set this's manually assigned nodes to nodesSet.
+    let pointers: Vec<NodePointer> = nodes_set.as_slice().iter().map(|node| node.pointer()).collect();
+    slot_core(&slot).manually_assigned_nodes().set_to(&pointers);
+
+    // 5. Run assign slottables for a tree for this's root.
+    assign_slottables_for_a_tree(main_thread, slot.root());
+
+    // INTEROP: See roots_of_previous_slots above.
+    for &previous_slot_root in roots_of_previous_slots.as_slice() {
+        assign_slottables_for_a_tree(main_thread, previous_slot_root);
+    }
+}
+
+/// The assigned nodes of `slot`, brought up to date first, or the result of finding flattened slottables for it where
+/// `flatten` says so, each passed to `callback` in order, for the assignedNodes() and assignedElements() methods.
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignednodes
+pub(crate) fn for_each_assigned_node(
+    main_thread: &mut MainThread<'_>,
+    slot: NodeRef,
+    flatten: bool,
+    mut callback: impl FnMut(NodeRef),
+) {
+    // 1. If options["flatten"] is false, then return this's assigned nodes.
+    if !flatten {
+        let root = slot.root();
+        if root.is_shadow_root() {
+            assign_slottables_if_needed(main_thread, root);
+        }
+        let list = slot_core(&slot).assigned_nodes();
+        for index in 0..list.len() {
+            callback(list.get(index));
+        }
+        return;
+    }
+
+    // 2. Return the result of finding flattened slottables with this.
+    // SAFETY: The call is made on the main thread.
+    unsafe {
+        with_rooted_node_list(|result| {
+            find_flattened_slottables(slot, result);
+            for &node in result.as_slice() {
+                callback(node);
+            }
+        });
+    }
+}
+
+/// Runs the assign() method of `slot` with `nodes`, for the C++ elements that assign the slots of their shadow trees.
 ///
 /// # Safety
 ///
 /// The nodes must be live and rooted for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_slot_set_manually_assigned_nodes(slot: &NodeCell, nodes: ak::Span<'_, NodeRef>) {
+pub unsafe extern "C" fn rust_html_slot_assign(slot: &NodeCell, nodes: ak::Span<'_, NodeRef>) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { main_thread() };
     // SAFETY: The slot is live.
     let slot = unsafe { NodeRef::from_cell(slot, &main_thread) };
-    let pointers: Vec<NodePointer> = nodes.as_slice().iter().map(|node| node.pointer()).collect();
-    slot_core(&slot).manually_assigned_nodes().set_to(&pointers);
-}
-
-/// Frees the buffers of a slot's core, as C++ destroys the slot.
-///
-/// # Safety
-///
-/// The core must be that of a slot that is being destroyed, and nothing may read it after.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_slot_core_destroy(core: &SlotCore) {
-    core.assigned_nodes.free();
-    core.manually_assigned_nodes.free();
+    assign(&mut main_thread, slot, nodes.as_slice());
 }
 
 #[cfg(test)]

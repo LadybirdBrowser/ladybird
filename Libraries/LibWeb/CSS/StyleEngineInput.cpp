@@ -730,8 +730,8 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
             dom_order_arrivals.append(*element);
             ++element_count;
             if (auto* slot = as_if<HTML::HTMLSlotElement>(*element)) {
-                slot->assign_slottables_if_needed();
-                for (auto const& slottable : slot->assigned_nodes_internal()) {
+                HTML::assign_slottables_if_needed(*slot);
+                for (auto const& slottable : HTML::assigned_nodes_internal(*slot)) {
                     if (auto* assigned = as_if<DOM::Element>(*slottable); assigned && assigned->style_node_id() != no_style_node)
                         slottables_identified_earlier.append(*assigned);
                 }
@@ -1813,7 +1813,7 @@ void record_slot_assignment_changed(HTML::HTMLSlotElement& slot)
     if (slot.style_node_id() == no_style_node || !slot.document().style_engine_tracks_tree())
         return;
 
-    auto const& assigned = slot.assigned_nodes_internal();
+    auto const& assigned = HTML::assigned_nodes_internal(slot);
     Vector<StyleNodeID, 8> identities;
     identities.ensure_capacity(assigned.size());
     for (auto const& slottable : assigned) {
@@ -1861,7 +1861,7 @@ static void republish_assigned_slots_of(ReadonlySpan<GC::Ref<DOM::Node>> nodes)
     };
     for (auto const& node : nodes) {
         if (auto slot = DOM::assigned_slot_for_node(node)) {
-            slot->assign_slottables_if_needed();
+            HTML::assign_slottables_if_needed(*slot);
             add_slot(*slot);
         }
         if (auto* slot = as_if<HTML::HTMLSlotElement>(*node))
@@ -1883,8 +1883,8 @@ static void record_element_disconnecting(DOM::Element& element, StyleEngine::Pre
     // old slot by then. If another slot takes over, the ordinary assignment path publishes the
     // subsequent arrival.
     if (auto* slot = as_if<HTML::HTMLSlotElement>(element)) {
-        slot->assign_slottables_if_needed();
-        for (auto const& slottable : slot->assigned_nodes_internal()) {
+        HTML::assign_slottables_if_needed(*slot);
+        for (auto const& slottable : HTML::assigned_nodes_internal(*slot)) {
             auto* assigned_element = as_if<DOM::Element>(*slottable);
             if (!assigned_element || assigned_element->style_node_id() == no_style_node)
                 continue;

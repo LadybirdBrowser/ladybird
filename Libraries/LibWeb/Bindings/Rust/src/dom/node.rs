@@ -331,31 +331,55 @@ pub(crate) fn remove_child(this: &DomNode, _: &mut CallContext, child: DomNode) 
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-prepend
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn prepend(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::Prepend, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-append
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn append(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::Append, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn replace_children(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceChildren, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-before
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn before(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::Before, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-after
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn after(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::After, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-replacewith
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
+)]
 pub(crate) fn replace_with(this: &DomNode, _: &mut CallContext, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
     insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceWith, &nodes)
 }

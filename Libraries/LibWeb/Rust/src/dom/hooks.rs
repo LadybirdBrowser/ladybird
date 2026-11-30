@@ -467,6 +467,12 @@ pub struct ElementStepHooks {
     pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
     pub appropriate_template_contents_owner_document: unsafe extern "C" fn(document: RawNodeRef) -> RawNodeRef,
+    /// See [`manual_slot_assignment`].
+    pub manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef) -> RawNullableNodeRef,
+    /// See [`set_manual_slot_assignment`].
+    pub set_manual_slot_assignment: unsafe extern "C" fn(slottable: RawNodeRef, slot: RawNullableNodeRef),
+    /// See [`invalidate_cached_accessibility_data`].
+    pub invalidate_cached_accessibility_data: unsafe extern "C" fn(node: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -721,6 +727,36 @@ pub(crate) fn appropriate_template_contents_owner_document(
             .element_steps
             .appropriate_template_contents_owner_document)(document)
     }
+}
+
+/// The manual slot assignment of `slottable`, which C++ keeps in the rare data of the node.
+/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn manual_slot_assignment(main_thread: &mut MainThread<'_>, slottable: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live slottable, and returns a live slot or null.
+    unsafe { (hooks(main_thread).element_steps.manual_slot_assignment)(slottable) }.into()
+}
+
+/// Sets the manual slot assignment of `slottable` to `slot`, or to null.
+/// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
+///
+/// May allocate. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_manual_slot_assignment(main_thread: &mut MainThread<'_>, slottable: NodeRef, slot: Option<NodeRef>) {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.set_manual_slot_assignment)(slottable, slot.into()) }
+}
+
+/// Drops what the document of `node` has cached of the accessibility data of `node`, if the page is interested in
+/// accessibility.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn invalidate_cached_accessibility_data(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.invalidate_cached_accessibility_data)(node) }
 }
 
 /// The local names of the elements that the methods of tables, table sections and rows create.

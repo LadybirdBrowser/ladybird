@@ -82,7 +82,6 @@ use super::node_core::NodeType;
 use super::node_core::ParentNodeCore;
 use super::node_core::TextCore;
 use super::slots::ShadowRootCore;
-use super::slots::SlotCore;
 
 /// The prefix `P` of the object whose cell starts at `cell`, read for `'a`.
 ///
@@ -311,7 +310,7 @@ pub struct ElementPrefix {
     lang_value: OpaqueCxx<u64, 1>,
 }
 
-/// The start of every HTML::HTMLElement, which only HTMLSlotElementPrefix starts with. Rust reads none of it.
+/// The start of every HTML::HTMLElement. Rust reads none of it.
 #[derive(Trace)]
 #[repr(C)]
 pub struct HTMLElementPrefix {
@@ -330,14 +329,6 @@ pub struct HTMLElementPrefix {
 pub struct MathMLElementPrefix {
     pub(super) element: ElementPrefix,
     global_event_handlers_vtable: OpaqueCxx<u64, 1>,
-}
-
-/// The start of every HTML::HTMLSlotElement.
-#[derive(Trace)]
-#[repr(C)]
-pub struct HTMLSlotElementPrefix {
-    pub(super) html_element: HTMLElementPrefix,
-    pub(super) core: SlotCore,
 }
 
 /// What C++ writes into a node it constructs that Rust has to write into a node it makes: the vtable pointers of the
@@ -803,7 +794,6 @@ const _: () = assert!(
         && offset_of!(HTMLElementPrefix, popover_visibility_state) == 314
         && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 315
 );
-const _: () = assert!(size_of::<HTMLSlotElementPrefix>() == 368 && offset_of!(HTMLSlotElementPrefix, core) == 320);
 const _: () = assert!(
     size_of::<MathMLElementPrefix>() == 304 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 296
 );

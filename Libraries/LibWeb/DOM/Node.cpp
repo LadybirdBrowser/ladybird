@@ -1520,8 +1520,8 @@ void Node::update_inside_blocking_wheel_event_handler_state_for_subtree()
         auto flipped = node.update_inside_blocking_wheel_event_handler_state();
         // Assigned nodes are outside the slot's DOM subtree, but their wheel events pass through it.
         if (auto* slot = as_if<HTML::HTMLSlotElement>(node); slot && flipped) {
-            slot->assign_slottables_if_needed();
-            for (auto const& assigned : slot->assigned_nodes_internal())
+            HTML::assign_slottables_if_needed(*slot);
+            for (auto const& assigned : HTML::assigned_nodes_internal(*slot))
                 assigned->update_inside_blocking_wheel_event_handler_state_for_subtree();
         }
         if (!flipped)
@@ -2672,7 +2672,8 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
             if (auto const* slot_element = as_if<HTML::HTMLSlotElement>(element)) {
                 total_accumulated_text.append(element->text_content().value());
                 child_nodes.clear();
-                for (auto const& assigned_node : slot_element->assigned_nodes())
+                HTML::assign_slottables_if_needed(*slot_element);
+                for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot_element))
                     child_nodes.append(*assigned_node);
             }
 
@@ -3640,6 +3641,29 @@ public:
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
     }
 
+    static SlottableMixin& slottable_mixin_of(Node& node)
+    {
+        if (auto* element = as_if<Element>(node))
+            return *element;
+        return as<Text>(node);
+    }
+
+    static Node* manual_slot_assignment(Node* slottable)
+    {
+        return slottable_mixin_of(*slottable).manual_slot_assignment().ptr();
+    }
+
+    static void set_manual_slot_assignment(Node* slottable, Node* slot)
+    {
+        slottable_mixin_of(*slottable).set_manual_slot_assignment(slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
+    }
+
+    static void invalidate_cached_accessibility_data(Node* node)
+    {
+        if (node->document().page().accessibility_interested())
+            node->document().invalidate_cached_accessibility_data(*node);
+    }
+
     static Node* form_owner_of_field_set(Node* field_set)
     {
         return as<HTML::HTMLFieldSetElement>(*field_set).form();
@@ -3733,6 +3757,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
+        .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,
+        .set_manual_slot_assignment = RustDOMHooks::set_manual_slot_assignment,
+        .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
     },
 };
 
