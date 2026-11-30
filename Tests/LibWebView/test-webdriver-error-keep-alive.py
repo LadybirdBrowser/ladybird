@@ -57,9 +57,7 @@ def check_screenshot_error_preserves_element(connection, session_id, left):
 
 
 def run_test(webdriver_binary):
-    webdriver, webdriver_port = webdriver_helpers.launch_webdriver(
-        webdriver_binary, "--headless", "--force-cpu-painting"
-    )
+    webdriver, webdriver_port = webdriver_helpers.launch_webdriver(webdriver_binary, "--headless")
     connection = None
     try:
         # Every request in this test is sent over the same keep-alive connection, matching how the

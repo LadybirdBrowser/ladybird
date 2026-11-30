@@ -35,9 +35,13 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-def launch_webdriver(webdriver_binary, *arguments, output=None, **popen_arguments):
+def launch_webdriver(webdriver_binary, *arguments, output=None, gpu_painting=False, **popen_arguments):
     # A free port picked here could be taken by another test first, so WebDriver picks one and reports it.
     command = [webdriver_binary, *arguments, "-l", "127.0.0.1", "-p", "0"]
+    # The tests run side by side, and the GPU of a CI machine can report a hang to every Compositor that paints on it
+    # when many browsers start at once. A Compositor that loses its GPU exits, and a test that isn't about that fails.
+    if not gpu_painting:
+        command.append("--force-cpu-painting")
     if output is None:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, bufsize=0, **popen_arguments)
         assert process.stdout is not None
