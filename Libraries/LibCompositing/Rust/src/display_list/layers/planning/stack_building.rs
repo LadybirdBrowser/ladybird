@@ -7,11 +7,9 @@
 //! Builds the stack of a plan from where the parts of a list are placed. The stack has the placement nodes, the
 //! bands that the records of each node are cut into, and the cuts of each band.
 
+use super::placing::{WhatPlacingCarriesIntoPlan, effects_of_marked_runs, mark_effects_around_marked_effects};
 use super::raster_spaces_for_placing::rect_swept_over_translations;
-use super::{
-    LayerStackInputs, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedRecordStretch, WhatPlacingCarriesIntoPlan,
-    effects_of_marked_runs, mark_effects_around_marked_effects,
-};
+use super::{LayerStackInputs, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedRecordStretch};
 use crate::display_list::commands::EffectNodeIndex;
 use crate::display_list::layers::wire::plan_holds_more_than_compositor_decodes;
 use crate::display_list::layers::{
