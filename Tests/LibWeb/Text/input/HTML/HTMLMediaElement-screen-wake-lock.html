@@ -44,6 +44,23 @@
         video.videoTracks[0].selected = true;
         logState("video track re-enabled");
 
+        await setSystemVisibilityState("hidden");
+        logState("hidden");
+
+        await setSystemVisibilityState("visible");
+        logState("visible again");
+
+        internals.grantTransientActivation();
+        await video.requestPictureInPicture();
+        await setSystemVisibilityState("hidden");
+        logState("hidden in picture-in-picture");
+
+        await document.exitPictureInPicture();
+        logState("hidden after leaving picture-in-picture");
+
+        await setSystemVisibilityState("visible");
+        logState("visible after leaving picture-in-picture");
+
         video.removeAttribute("src");
         video.load();
         logState("src cleared and loaded");
