@@ -9,20 +9,18 @@
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
-#include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/RefPtr.h>
 #include <AK/Vector.h>
-#include <LibCore/Forward.h>
 #include <LibWebView/NotificationBackend.h>
 #include <LibWebView/NotificationFreedesktopArguments.h>
 
 struct DBusConnection;
 struct DBusMessage;
-struct DBusPendingCall;
-struct DBusTimeout;
-struct DBusWatch;
 
 namespace WebView {
+
+class DBusEventLoopConnection;
 
 // Shows notifications through the Desktop Notifications daemon on the session bus (org.freedesktop.Notifications),
 // over libdbus, with its sockets and timers on the browser's event loop. Without a session bus or a daemon, every show
@@ -46,16 +44,10 @@ private:
     void daemon_owner_changed(char const* new_owner);
     void did_receive_notify_reply(u64 id, u64 daemon_generation, DBusMessage* reply);
     void did_receive_signal(DBusMessage*);
-    void dispatch();
 
-    static unsigned add_watch(DBusWatch*, void* data);
-    static void remove_watch(DBusWatch*, void* data);
-    static void toggle_watch(DBusWatch*, void* data);
-    static unsigned add_timeout(DBusTimeout*, void* data);
-    static void remove_timeout(DBusTimeout*, void* data);
-    static void toggle_timeout(DBusTimeout*, void* data);
-
+    // The connection to the session bus, and what keeps it on the event loop and owns it.
     DBusConnection* m_connection { nullptr };
+    RefPtr<DBusEventLoopConnection> m_event_loop_connection;
 
     // The daemon names notifications by its own ids, handed out in the Notify reply. They mean something only to the
     // daemon that handed them out, which its replies name; a daemon that replaces it numbers from one again.
@@ -73,18 +65,6 @@ private:
     // Those are taken down as soon as the daemon's id for them arrives.
     HashTable<u64> m_awaiting_reply;
     HashTable<u64> m_close_when_acknowledged;
-
-    struct Watch {
-        DBusWatch* watch { nullptr };
-        RefPtr<Core::Notifier> notifier;
-    };
-    Vector<Watch> m_watches;
-
-    struct Timeout {
-        DBusTimeout* timeout { nullptr };
-        RefPtr<Core::Timer> timer;
-    };
-    Vector<Timeout> m_timeouts;
 };
 
 }
