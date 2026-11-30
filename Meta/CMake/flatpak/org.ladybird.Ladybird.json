@@ -346,6 +346,10 @@
           "x-branch": "chrome/m148"
         },
         {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/skia/015-dont-merge-dmsaa-and-texture-barrier-ops-tasks.patch"
+        },
+        {
           "type": "file",
           "path": "skia/skia-configure.sh"
         },
