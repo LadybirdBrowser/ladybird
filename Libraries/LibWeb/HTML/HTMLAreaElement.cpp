@@ -130,8 +130,9 @@ bool HTMLAreaElement::is_focusable() const
     // inert.
     // NB: Area elements are never rendered themselves, so the rendering and inertness requirements apply to an
     //     associated image element instead.
-    auto const* map_element = first_ancestor_of_type<HTMLMapElement>();
-    return map_element && map_element->first_image_with_focusable_shapes();
+    return first_associated_image([](HTMLImageElement& image_element) {
+        return image_element.meets_focusable_area_rendering_requirements() && !image_element.is_inert();
+    }) != nullptr;
 }
 
 void HTMLAreaElement::did_receive_focus()
@@ -146,14 +147,26 @@ void HTMLAreaElement::did_lose_focus()
 
 void HTMLAreaElement::repaint_associated_images()
 {
+    first_associated_image([](HTMLImageElement& image_element) {
+        image_element.set_needs_repaint();
+        return false;
+    });
+}
+
+GC::Ptr<HTMLImageElement> HTMLAreaElement::first_associated_image(Function<bool(HTMLImageElement&)> const& predicate) const
+{
     auto const* map_element = first_ancestor_of_type<HTMLMapElement>();
     if (!map_element)
-        return;
+        return {};
 
-    map_element->for_each_associated_image([](HTMLImageElement& image_element) {
-        image_element.set_needs_repaint();
-        return TraversalDecision::Continue;
+    GC::Ptr<HTMLImageElement> first_image;
+    const_cast<DOM::Node&>(map_element->root()).for_each_in_inclusive_subtree_of_type<HTMLImageElement>([&](HTMLImageElement& image_element) {
+        if (image_element.associated_map_element().ptr() != map_element || !predicate(image_element))
+            return TraversalDecision::Continue;
+        first_image = image_element;
+        return TraversalDecision::Break;
     });
+    return first_image;
 }
 
 Optional<ARIA::Role> HTMLAreaElement::default_role() const

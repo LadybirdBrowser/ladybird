@@ -15,7 +15,6 @@
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLMapElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
@@ -448,10 +447,10 @@ Layout::RustFFI::FfiFocusedAreaOutline resolve_focused_area_outline(Layout::Begu
     auto const* area_element = as_if<HTML::HTMLAreaElement>(document.focused_area().ptr());
     if (!area_element)
         return outline;
-    auto const* map_element = area_element->first_ancestor_of_type<HTML::HTMLMapElement>();
-    if (!map_element)
-        return outline;
-    auto image_element = map_element->first_painted_image_with_focusable_shapes(read);
+    auto image_element = area_element->first_associated_image([&read](HTML::HTMLImageElement& image_element) {
+        auto const* layout_node = image_element.layout_node(read);
+        return layout_node && has_committed_box(*layout_node) && !image_element.is_inert();
+    });
     if (!image_element)
         return outline;
     auto const* layout_node = image_element->layout_node(read);

@@ -47,7 +47,7 @@
                     "HTML::HTMLLabelElement": {},
                     "HTML::HTMLLegendElement": ["shell", "insertion steps", "moving steps"],
                     "HTML::HTMLLinkElement": {},
-                    "HTML::HTMLMapElement": {},
+                    "HTML::HTMLMapElement": ["shell", "insertion steps", "removing steps"],
                     "HTML::HTMLMarqueeElement": "shell",
                     "HTML::HTMLMediaElement": {
                         "HTML::HTMLAudioElement": "shell",

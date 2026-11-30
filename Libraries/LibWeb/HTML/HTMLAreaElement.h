@@ -30,6 +30,9 @@ public:
     ShapeState shape_state() const;
     Vector<double> shape_coords() const;
 
+    // The first img element in tree order that uses the image map this area belongs to, and matches the predicate.
+    GC::Ptr<HTMLImageElement> first_associated_image(Function<bool(HTMLImageElement&)> const& predicate) const;
+
 private:
     explicit HTMLAreaElement(DOM::RustMadePrefix);
 
