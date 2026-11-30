@@ -250,10 +250,13 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
         fetch_params->set_blob_url_entry(move(blob_url_entry));
     }
 
+    // 10. Run the WebDriver BiDi clone network request body steps with request.
+    // FIXME: Run the WebDriver BiDi clone network request body steps.
+
     auto local_client = HTML::settings_object_of_fetch_client(client);
     auto* client_window = local_client ? HTML::window_from_global_object(local_client->global_object()) : nullptr;
 
-    // 10. If all of the following conditions are true:
+    // 11. If all of the following conditions are true:
     if (
         // - request’s URL’s scheme is an HTTP(S) scheme
         Infrastructure::is_http_or_https_scheme(request.url().scheme())
@@ -310,7 +313,7 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
             fetch_params->set_preloaded_response_candidate(Infrastructure::FetchParams::PreloadedResponseCandidatePendingTag {});
     }
 
-    // 11. If request’s header list does not contain `Accept`, then:
+    // 12. If request’s header list does not contain `Accept`, then:
     if (!request.header_list()->contains("Accept"sv)) {
         // 1. Let value be `*/*`.
         auto value = "*/*"sv;
@@ -365,17 +368,20 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
         request.header_list()->append(move(header));
     }
 
-    // 12. If request’s header list does not contain `Accept-Language`, then user agents should append
+    // 13. If request’s header list does not contain `Accept-Language` and request’s client is non-null:
+    // FIXME: Append the WebDriver BiDi emulated language for request’s client.
+
+    // 14. If request’s header list does not contain `Accept-Language`, then user agents should append
     //     (`Accept-Language, an appropriate header value) to request’s header list.
     append_accept_language_header_if_missing(request, fetch_params->loader_config());
 
-    // 13. If request’s internal priority is null, then use request’s priority, initiator, destination, and
+    // 15. If request’s internal priority is null, then use request’s priority, initiator, destination, and
     //     render-blocking in an implementation-defined manner to set request’s internal priority to an
     //     implementation-defined object.
     // NOTE: The user-agent-defined object could encompass stream weight and dependency for HTTP/2, and equivalent
     //       information used to prioritize dispatch and processing of HTTP/1 fetches.
 
-    // 14. If request is a subresource request, then:
+    // 16. If request is a subresource request, then:
     if (request.is_subresource_request()) {
         // 1. Let record be a new fetch record whose request is request and controller is fetchParams’s controller.
         auto record = Infrastructure::FetchRecord::create(request, controller);
@@ -400,10 +406,10 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
     if (Core::StatsLog::the() && client_window && request.is_subresource_request())
         begin_rendering_pending_operation(controller.ptr(), client_window->associated_document(), RenderingPendingReason::ResourceFetchesInFlight);
 
-    // 15. Run main fetch given fetchParams.
+    // 17. Run main fetch given fetchParams.
     main_fetch(fetch_params, ContentSecurityPolicy::violation_reporter_for_request(realm, request), agent.fetch_executor->known_hsts_host_provider());
 
-    // 16. Return fetchParams’s controller.
+    // 18. Return fetchParams’s controller.
     return controller;
 }
 
