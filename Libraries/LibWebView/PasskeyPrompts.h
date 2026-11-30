@@ -35,6 +35,22 @@ enum class SecurityKeyPromptKind : u8 {
     CreatePasskey,
 };
 
+// How far a ceremony is with a phone, which the prompt for a security key also offers when it has a QR code.
+enum class PhonePromptState : u8 {
+    // The user can scan the QR code with a phone.
+    ShowsQRCode,
+    // No phone can answer while Bluetooth is off.
+    BluetoothIsOff,
+    // No phone can answer while the browser is not allowed to use Bluetooth.
+    BluetoothIsNotAllowed,
+    // No phone can answer on a machine without Bluetooth.
+    NoBluetooth,
+    // A phone scanned the QR code, and the browser connects to it.
+    Connecting,
+    // The phone has the request, and its user goes on there.
+    WaitingForUser,
+};
+
 // Which PIN the user is asked for, and why.
 enum class PinPromptReason : u8 {
     // The PIN of a security key.
@@ -58,6 +74,10 @@ enum class PasskeyMessage : u8 {
     SecurityKeyAlreadyHasPasskey,
     SecurityKeyPinBlocked,
     SecurityKeyNotSupported,
+    // The same as the first two and the last, for a phone that the user scanned the QR code with.
+    PhoneHasNoPasskey,
+    PhoneAlreadyHasPasskey,
+    PhoneNotSupported,
 };
 
 }

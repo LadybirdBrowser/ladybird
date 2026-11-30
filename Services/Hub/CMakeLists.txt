@@ -32,4 +32,5 @@ target_include_directories(Hub PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 target_link_libraries(Hub PRIVATE hubservice hubipc LibCore LibHTTP LibIPC LibMain LibRequests LibThreading LibURL LibWebView)
 
 set_target_properties(Hub PROPERTIES OUTPUT_NAME ladybird-hub)
-ladybird_sign_helper_process(Hub)
+# The Hub listens for the Bluetooth advert of a phone that is the authenticator of a passkey ceremony.
+ladybird_sign_helper_process(Hub ENTITLEMENTS com.apple.security.device.bluetooth)
