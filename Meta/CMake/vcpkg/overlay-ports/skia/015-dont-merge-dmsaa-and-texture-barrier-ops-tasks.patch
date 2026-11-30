@@ -1,0 +1,27 @@
+diff --git a/src/gpu/ganesh/ops/OpsTask.cpp b/src/gpu/ganesh/ops/OpsTask.cpp
+--- a/src/gpu/ganesh/ops/OpsTask.cpp
++++ b/src/gpu/ganesh/ops/OpsTask.cpp
+@@ -701,11 +701,23 @@
+ 
+ int OpsTask::mergeFrom(SkSpan<const sk_sp<GrRenderTask>> tasks) {
+     int mergedCount = 0;
++    bool mergedUsesMSAASurface = fUsesMSAASurface;
++    GrXferBarrierFlags mergedRenderPassXferBarriers = fRenderPassXferBarriers;
+     for (const sk_sp<GrRenderTask>& task : tasks) {
+         auto opsTask = task->asOpsTask();
+         if (!opsTask || !this->canMerge(opsTask)) {
+             break;
+         }
++        // Texture barriers can't be moved to a DMSAA attachment, so recording splits an opsTask
++        // rather than let it use both (see SurfaceDrawContext::addDrawOp and setupDstProxyView).
++        // Tasks that were not adjacent while recording never got that split, so merging must not
++        // combine them either.
++        mergedUsesMSAASurface |= opsTask->fUsesMSAASurface;
++        mergedRenderPassXferBarriers |= opsTask->fRenderPassXferBarriers;
++        if (mergedUsesMSAASurface &&
++            (mergedRenderPassXferBarriers & GrXferBarrierFlags::kTexture)) {
++            break;
++        }
+         SkASSERT(fTargetSwizzle == opsTask->fTargetSwizzle);
+         SkASSERT(fTargetOrigin == opsTask->fTargetOrigin);
+         if (GrLoadOp::kClear == opsTask->fColorLoadOp) {

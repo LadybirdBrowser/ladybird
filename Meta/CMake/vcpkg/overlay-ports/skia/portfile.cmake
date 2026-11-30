@@ -22,6 +22,8 @@ vcpkg_from_github(
 
         # Used in src/gpu/ganesh/d3d/GrD3DBackendSurface.cpp:118, next time we update skia port, check if this patch is still needed
         014-fix-direct3d.patch
+
+        015-dont-merge-dmsaa-and-texture-barrier-ops-tasks.patch
 )
 
 # De-vendor
