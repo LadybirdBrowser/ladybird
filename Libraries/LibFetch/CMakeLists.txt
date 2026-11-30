@@ -36,6 +36,7 @@ set(SOURCES
     Loader/ContentBlocker.cpp
     Loader/GeneratedPagesLoader.cpp
     Loader/LoaderConfig.cpp
+    Loader/LocalResources.cpp
     MixedContent/AbstractOperations.cpp
     ReferrerPolicy/AbstractOperations.cpp
     SRI/IntegrityPolicy.cpp
