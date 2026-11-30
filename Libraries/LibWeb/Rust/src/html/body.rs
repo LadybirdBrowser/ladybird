@@ -19,9 +19,9 @@ use crate::dom::strings::StringField;
 use crate::stage::MainThread;
 
 /// The local names of the event handler content attributes of the WindowEventHandlers interface mixin, which a body
-/// element has as the event handlers of the window of its node document.
+/// element and a frameset element have as the event handlers of the window of their node document.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
-const WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES: [&[u8]; 20] = [
+pub(super) const WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES: [&[u8]; 20] = [
     b"onafterprint",
     b"onbeforeprint",
     b"onbeforeunload",
@@ -82,7 +82,7 @@ pub(crate) fn attribute_change_steps(
 
 /// What `read` reads of the value of the attribute of `element` whose namespace and local name are those of `name`,
 /// the attribute that changed, or none where the element has no such attribute any more.
-fn changed_attribute_value<R>(
+pub(super) fn changed_attribute_value<R>(
     main_thread: &MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,

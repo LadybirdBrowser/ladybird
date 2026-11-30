@@ -36,7 +36,7 @@
                     "HTML::HTMLFieldSetElement": {},
                     "HTML::HTMLFontElement": "shell",
                     "HTML::HTMLFormElement": {},
-                    "HTML::HTMLFrameSetElement": {},
+                    "HTML::HTMLFrameSetElement": ["shell", "children changed steps"],
                     "HTML::HTMLHRElement": "shell",
                     "HTML::HTMLHeadElement": "shell",
                     "HTML::HTMLHeadingElement": "shell",
