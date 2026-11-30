@@ -16,7 +16,7 @@ use crate::painting::display_list::commands::{PaintInnerBoxShadow, PaintOuterBox
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
 use libgfx_rust::path::Path;
-use libgfx_rust::{Color, CornerRadii, FloatPoint, IntRect};
+use libgfx_rust::{Color, CornerRadii, FloatPoint, FloatRect, IntRect};
 
 fn add_spread_distance_to_border_radius(border_radius: &mut i32, spread_distance: i32) {
     if *border_radius == 0 || spread_distance == 0 {
@@ -142,6 +142,7 @@ fn paint_box_shadow_layers<O: Observer>(
         let device_content_rect = converter.rounded_device_rect(geometry.content_rect);
 
         if let Some(shadow_shapes) = &shadow_shapes {
+            let spread_shadow_shape = shadow_shapes.spread_shadow_shape(inner, spread_distance);
             recorder.recorder.paint_path_box_shadow(
                 color,
                 blur_radius,
@@ -155,6 +156,7 @@ fn paint_box_shadow_layers<O: Observer>(
                 } else {
                     &shadow_shapes.outer
                 },
+                spread_shadow_shape.as_ref(),
                 inner,
                 ForceDarkRole::Background,
             );
@@ -238,6 +240,15 @@ fn paint_box_shadow_layers<O: Observer>(
 struct ShadowShapes {
     outer: Path,
     inner: Path,
+    // The contour the shapes trace when they come from `corner-shape`, which shapes each spread shadow as well.
+    contour: Option<ShadowContour>,
+}
+
+struct ShadowContour {
+    border_rect: FloatRect,
+    corner_radii: CornerRadii,
+    shapes: CornerShapes,
+    border_widths: Insets,
 }
 
 impl ShadowShapes {
@@ -253,7 +264,11 @@ impl ShadowShapes {
             crate::painting::border_shape::BorderShape::for_paintable(recorder.source, paintable, &converter)
         {
             let (outer, inner) = border_shape.into_shadow_paths();
-            return Some(Self { outer, inner });
+            return Some(Self {
+                outer,
+                inner,
+                contour: None,
+            });
         }
         // https://drafts.csswg.org/css-borders-4/#corner-shape-rendering
         // Each shadow of an element's box-shadow is shaped by the border contour path given the element and the inset
@@ -274,6 +289,53 @@ impl ShadowShapes {
         Some(Self {
             outer: border_contour_path(border_rect, corner_radii, shapes, Insets::default()),
             inner: border_contour_path(border_rect, corner_radii, shapes, border_widths),
+            contour: Some(ShadowContour {
+                border_rect,
+                corner_radii,
+                shapes,
+                border_widths,
+            }),
         })
+    }
+
+    /// The shape of a shadow with a spread distance, before its offset, when the shapes come from `corner-shape`.
+    /// Otherwise, the player grows or shrinks the shape the shadow is cast from by the spread distance.
+    fn spread_shadow_shape(&self, inner: bool, spread_distance: i32) -> Option<Path> {
+        let contour = self.contour.as_ref()?;
+        if spread_distance == 0 {
+            return None;
+        }
+        // An outer shadow's edge lies outside the border edge by the spread distance, and an inner shadow's edge lies
+        // inside the padding edge by it.
+        let spread = f64::from(spread_distance);
+        let insets = if inner {
+            Insets {
+                top: contour.border_widths.top + spread,
+                right: contour.border_widths.right + spread,
+                bottom: contour.border_widths.bottom + spread,
+                left: contour.border_widths.left + spread,
+            }
+        } else {
+            Insets {
+                top: -spread,
+                right: -spread,
+                bottom: -spread,
+                left: -spread,
+            }
+        };
+        // NB: A spread that reaches past the middle of the box leaves no rect for the contour to trace, so the player
+        //     grows or shrinks the shape instead.
+        let rect = contour.border_rect;
+        if f64::from(rect.width) - insets.left - insets.right <= 0.0
+            || f64::from(rect.height) - insets.top - insets.bottom <= 0.0
+        {
+            return None;
+        }
+        Some(border_contour_path(
+            contour.border_rect,
+            contour.corner_radii,
+            contour.shapes,
+            insets,
+        ))
     }
 }

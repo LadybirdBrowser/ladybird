@@ -931,7 +931,8 @@ impl DisplayListCommand for PaintInnerBoxShadow {
 
 /// A box shadow of a box whose shape is a path: an outer shadow drawn outside the shape, or an inner one drawn inside
 /// it. The shadow's shape is the box's shape grown by the spread distance for an outer shadow, or what lies outside
-/// the box's shape shrunk by it for an inner one, moved by the offset.
+/// the box's shape shrunk by it for an inner one, moved by the offset. When the spread shadow shape path is not empty,
+/// it is the box's shape grown or shrunk by the spread distance, so the player does not have to compute that.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct PaintPathBoxShadow {
@@ -941,6 +942,7 @@ pub struct PaintPathBoxShadow {
     pub offset: FloatPoint,
     pub shape_path_bounding_rect: FloatRect,
     pub shape_path_data: DisplayListDataSpan,
+    pub spread_shadow_shape_path_data: DisplayListDataSpan,
     pub inner: bool,
 }
 display_list_record_fields!(PaintPathBoxShadow {
@@ -950,6 +952,7 @@ display_list_record_fields!(PaintPathBoxShadow {
     offset,
     shape_path_bounding_rect,
     shape_path_data,
+    spread_shadow_shape_path_data,
     inner
 });
 
@@ -960,10 +963,16 @@ impl DisplayListCommand for PaintPathBoxShadow {
         if self.inner {
             return Some(shape_rect);
         }
-        // NB: The player grows the shape by the outline of a miter-joined stroke, whose miters reach out to Skia's default
-        //     miter limit of 4 times half the stroke width, so up to 4 times the spread at sharp corners.
+        // NB: A spread shadow shape lies within the shape's bounds grown by the spread. Otherwise, the player grows the
+        //     shape by the outline of a miter-joined stroke, whose miters reach out to Skia's default miter limit of 4
+        //     times half the stroke width, so up to 4 times the spread at sharp corners.
         const MITER_LIMIT: f32 = 4.0;
-        let margin = (self.spread_distance.max(0.0) * MITER_LIMIT).ceil() as i64 + i64::from(self.blur_radius) * 2;
+        let spread_reach = if self.spread_shadow_shape_path_data.is_empty() {
+            self.spread_distance.max(0.0) * MITER_LIMIT
+        } else {
+            self.spread_distance.max(0.0)
+        };
+        let margin = spread_reach.ceil() as i64 + i64::from(self.blur_radius) * 2;
         let left = i64::from(shape_rect.x) - margin + self.offset.x.floor() as i64;
         let top = i64::from(shape_rect.y) - margin + self.offset.y.floor() as i64;
         Some(int_rect_of_edges_within_record_bounds_limit(

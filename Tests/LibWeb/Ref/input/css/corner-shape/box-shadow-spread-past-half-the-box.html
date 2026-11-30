@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../../../expected/css/corner-shape/box-shadow-spread-past-half-the-box-ref.html">
+<meta name="fuzzy" content="maxDifference=0-255;totalPixels=0-60">
+<style>
+    body { margin: 20px; }
+    div { width: 100px; height: 60px; margin-bottom: 20px; border-radius: 12px; corner-shape: bevel; }
+    .inset { background: red; box-shadow: inset 0 0 0 100px blue; }
+    .outer { background: blue; box-shadow: 0 0 0 -100px red; }
+</style>
+<div class="inset"></div>
+<div class="outer"></div>
