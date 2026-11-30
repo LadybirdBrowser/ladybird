@@ -21,6 +21,7 @@ private:
     explicit HTMLLegendElement(DOM::VtableProbe);
     virtual ~HTMLLegendElement() override = default;
 
+    // NB: These forward to the steps of the class that libweb_rust has, see Rust/src/html/legend.rs.
     virtual void inserted() override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
 };

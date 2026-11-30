@@ -128,6 +128,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use crate::html::title;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -598,6 +599,36 @@ pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(this, &main_thread) };
     text_whole_text(&main_thread, node)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
+///
+/// # Safety
+///
+/// The node must be a live title element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn title_element_text(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    title::text(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
+///
+/// # Safety
+///
+/// The node must be a live title element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // SAFETY: The value lives for the call.
+    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    title::set_text(&mut main_thread, element, value);
 }
 
 /// https://dom.spec.whatwg.org/#dom-processinginstruction-target

@@ -415,6 +415,18 @@ pub struct DomHooks {
     pub presentational_hints: PresentationalHintHooks,
     /// See [`box_kind`].
     pub box_kind: unsafe extern "C" fn(element: RawNodeRef) -> u8,
+    /// See [`ElementStepHooks`].
+    pub element_steps: ElementStepHooks,
+}
+
+/// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, reach the
+/// systems that C++ keeps.
+#[repr(C)]
+pub struct ElementStepHooks {
+    /// See [`document_title_changed`].
+    pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`refresh_disabled_state_of_descendant_form_controls`].
+    pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -504,7 +516,7 @@ fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
 /// No node may exist yet, and the call must be made on the main thread, before any other thread starts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
-    super::element_steps::verify_steps_are_not_in_cxx_too();
+    super::element_steps::verify_class_steps();
     // SAFETY: Guaranteed by the caller.
     unsafe {
         super::node_class::add_cxx_class_steps();
@@ -578,6 +590,30 @@ pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut Ma
 pub(crate) fn list_box_options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live select element.
     unsafe { (hooks(main_thread).list_box_options_changed)(select) }
+}
+
+/// Tells the page of the title of `document`, which may have changed, where the document is the active document of a
+/// traversable navigable.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.document_title_changed)(document) }
+}
+
+/// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
+/// state, which its disabled attribute and its first legend element child decide.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &mut MainThread<'_>, field_set: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live fieldset element.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .refresh_disabled_state_of_descendant_form_controls)(field_set);
+    }
 }
 
 /// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,

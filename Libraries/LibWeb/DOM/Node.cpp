@@ -3466,6 +3466,19 @@ public:
         return to_underlying(as<Element>(*element).box_kind());
     }
 
+    static void document_title_changed(Node* document_node)
+    {
+        auto& document = as<Document>(*document_node);
+        auto navigable = document.navigable();
+        if (navigable && navigable->is_traversable())
+            navigable->page().client().page_did_change_title(document.title());
+    }
+
+    static void refresh_disabled_state_of_descendant_form_controls(Node* field_set)
+    {
+        as<HTML::HTMLFieldSetElement>(*field_set).refresh_disabled_state_of_descendant_form_controls();
+    }
+
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
     {
         auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
@@ -3537,6 +3550,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     },
     .box_kind = RustDOMHooks::box_kind,
+    .element_steps = {
+        .document_title_changed = RustDOMHooks::document_title_changed,
+        .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
+    },
 };
 
 static struct RustDOMHooksRegistration {

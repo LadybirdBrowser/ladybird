@@ -19,12 +19,18 @@ use smallvec::SmallVec;
 
 use super::element::Element;
 use super::hooks;
+use super::hooks::IsSubtreeRoot;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
+use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
+use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
+use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
+use super::node_class::SHELL_FORWARDED_TREE_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::strings::BorrowedString;
@@ -32,7 +38,9 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
 use crate::html::box_kinds;
+use crate::html::legend;
 use crate::html::presentational_hints as html;
+use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
 
@@ -48,6 +56,26 @@ pub(crate) type PresentationalHintsStep = fn(Element<'_>, &mut PresentationalHin
 /// to the attribute of an element whose qualified name is given, which changes its value where the flag says so.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
 pub(crate) type AttributeChangeStep = fn(&mut MainThread<'_>, NodeRef, &QualifiedNameImpl, bool);
+
+/// The insertion steps of a class, which run after those of every node, every element and every HTML element, with the
+/// inserted node.
+/// https://dom.spec.whatwg.org/#concept-node-insert-ext
+pub(crate) type InsertionStep = fn(&mut MainThread<'_>, NodeRef);
+
+/// The removing steps of a class, which run after those of every node, every element and every HTML element, with the
+/// removed node, isSubtreeRoot, oldAncestor, the parent that the removed subtree left, and the root of oldAncestor.
+/// https://dom.spec.whatwg.org/#concept-node-remove-ext
+pub(crate) type RemovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, NodeRef, NodeRef);
+
+/// The moving steps of a class, which run after those of every node, every element and every HTML element, with the
+/// moved node, isSubtreeRoot, and oldAncestor, the parent that the moved subtree left.
+/// https://dom.spec.whatwg.org/#concept-node-move-ext
+pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, NodeRef);
+
+/// The children changed steps of a class, which run after those of every node and every element, with the node whose
+/// children changed.
+/// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
+pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef);
 
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
@@ -69,6 +97,14 @@ pub(crate) struct ElementSteps {
     /// The attribute change steps of a class that Rust has none for are those of its C++ class, which the C++
     /// attribute change steps of every element run.
     pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
+    /// The insertion steps, the removing steps and the moving steps of a class, which its C++ class forwards to, see
+    /// RUST_TREE_STEPS. Those of a class that Rust has none for are those of its C++ class.
+    pub(crate) insertion_steps: Option<InsertionStep>,
+    pub(crate) removing_steps: Option<RemovingStep>,
+    pub(crate) moving_steps: Option<MovingStep>,
+    /// The children changed steps of a class, which its C++ class forwards to, see RUST_TREE_STEPS. Those of a class
+    /// that Rust has none for are those of its C++ class.
+    pub(crate) children_changed_steps: Option<ChildrenChangedStep>,
 }
 
 impl ElementSteps {
@@ -78,6 +114,10 @@ impl ElementSteps {
         presentational_hints: None,
         box_kind: None,
         attribute_change_steps: None,
+        insertion_steps: None,
+        removing_steps: None,
+        moving_steps: None,
+        children_changed_steps: None,
     };
 
     /// The steps of a class whose elements all ask for the box `box_kind`, and for which Rust runs no other step.
@@ -89,6 +129,38 @@ impl ElementSteps {
     const fn with_attribute_change_steps(self, attribute_change_steps: AttributeChangeStep) -> Self {
         Self {
             attribute_change_steps: Some(attribute_change_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `insertion_steps` as the insertion steps.
+    const fn with_insertion_steps(self, insertion_steps: InsertionStep) -> Self {
+        Self {
+            insertion_steps: Some(insertion_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `removing_steps` as the removing steps.
+    const fn with_removing_steps(self, removing_steps: RemovingStep) -> Self {
+        Self {
+            removing_steps: Some(removing_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `moving_steps` as the moving steps.
+    const fn with_moving_steps(self, moving_steps: MovingStep) -> Self {
+        Self {
+            moving_steps: Some(moving_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `children_changed_steps` as the children changed steps.
+    const fn with_children_changed_steps(self, children_changed_steps: ChildrenChangedStep) -> Self {
+        Self {
+            children_changed_steps: Some(children_changed_steps),
             ..self
         }
     }
@@ -140,7 +212,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLLegendElement,
-        ElementSteps::box_kind(ElementBoxKind::Legend),
+        ElementSteps::box_kind(ElementBoxKind::Legend)
+            .with_insertion_steps(legend::insertion_steps)
+            .with_moving_steps(legend::moving_steps),
     ),
     (NodeClassId::HTMLMarqueeElement, html::MARQUEE),
     (
@@ -163,6 +237,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLTextAreaElement,
         ElementSteps::box_kind(ElementBoxKind::TextArea),
+    ),
+    (
+        NodeClassId::HTMLTitleElement,
+        ElementSteps::NONE
+            .with_insertion_steps(title::insertion_steps)
+            .with_removing_steps(title::removing_steps)
+            .with_children_changed_steps(title::children_changed_steps),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
     (NodeClassId::NavigableContainer, ElementSteps::NONE),
@@ -257,18 +338,56 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     bits
 };
 
+/// The NODE_CLASS_HAS_* bits of the tree steps that Rust has for each class, by class id: the insertion, removing,
+/// moving and children changed steps. The C++ class of each such class forwards to them from its overrides of
+/// inserted(), removed_from(), moved_from() and children_changed(), after those of its base class, so they run where
+/// the steps of a C++ class run, and the classes whose steps C++ has bits for are those that have them in either
+/// language.
+// OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
+//               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
+const RUST_TREE_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
+    let mut bits = [0; NODE_CLASS_ID_COUNT];
+    let mut index = 0;
+    while index < NODE_CLASS_ID_COUNT {
+        let steps = &ELEMENT_STEPS_BY_CLASS[index];
+        if steps.insertion_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_INSERTION_STEPS;
+        }
+        if steps.removing_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_REMOVING_STEPS;
+        }
+        if steps.moving_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
+        }
+        if steps.children_changed_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+        }
+        index += 1;
+    }
+    bits
+};
+
 #[inline(always)]
 fn element_steps(class: NodeClassId) -> &'static ElementSteps {
     &ELEMENT_STEPS[class.index()]
 }
 
-/// Checks that no class has a step both in Rust and in C++, whose C++ code nothing would run, as C++ registers its
-/// hooks.
-pub(super) fn verify_steps_are_not_in_cxx_too() {
-    for (index, rust_steps) in RUST_CLASS_STEPS.iter().enumerate() {
+/// Checks, as C++ registers its hooks, that no class has a step both in Rust and in C++, whose C++ code nothing would
+/// run, and that the C++ class of each class with tree steps in Rust forwards to them, and to no others.
+pub(super) fn verify_class_steps() {
+    for index in 0..NODE_CLASS_ID_COUNT {
+        let cxx_steps = NodeClassId::from_index(index).cxx_steps();
         assert!(
-            NodeClassId::from_index(index).cxx_steps() & rust_steps == 0,
+            cxx_steps & RUST_CLASS_STEPS[index] == 0,
             "a class has a step both in Rust and in C++"
+        );
+        assert!(
+            cxx_steps & RUST_TREE_STEPS[index] == RUST_TREE_STEPS[index],
+            "the C++ class of a class does not forward to its tree steps in Rust"
+        );
+        assert!(
+            SHELL_FORWARDED_TREE_STEPS[index] & !RUST_TREE_STEPS[index] == 0,
+            "the shell of a class forwards to tree steps that Rust does not have"
         );
     }
 }
@@ -292,6 +411,98 @@ pub(super) fn run_attribute_change_steps(
     if let Some(attribute_change_steps) = element_steps(element.class_id()).attribute_change_steps {
         attribute_change_steps(main_thread, element, name, value_changed);
     }
+}
+
+/// Runs the insertion steps that Rust has for the class of `node`, for the override of DOM::Node::inserted() in its
+/// C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_insertion_steps(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let insertion_steps = element_steps(node.class_id())
+        .insertion_steps
+        .expect("only the C++ class of a class with insertion steps in Rust forwards to them");
+    insertion_steps(&mut main_thread, node);
+}
+
+/// Runs the removing steps that Rust has for the class of `node`, with `is_subtree_root`, `old_ancestor` and
+/// `old_root`, for the override of DOM::Node::removed_from() in its C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_removing_steps(
+    node: &NodeCell,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: &NodeCell,
+    old_root: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (node, old_ancestor, old_root) = unsafe {
+        (
+            NodeRef::from_cell(node, &main_thread),
+            NodeRef::from_cell(old_ancestor, &main_thread),
+            NodeRef::from_cell(old_root, &main_thread),
+        )
+    };
+    let removing_steps = element_steps(node.class_id())
+        .removing_steps
+        .expect("only the C++ class of a class with removing steps in Rust forwards to them");
+    removing_steps(&mut main_thread, node, is_subtree_root, old_ancestor, old_root);
+}
+
+/// Runs the moving steps that Rust has for the class of `node`, with `is_subtree_root` and `old_ancestor`, for the
+/// override of DOM::Node::moved_from() in its C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
+    node: &NodeCell,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (node, old_ancestor) = unsafe {
+        (
+            NodeRef::from_cell(node, &main_thread),
+            NodeRef::from_cell(old_ancestor, &main_thread),
+        )
+    };
+    let moving_steps = element_steps(node.class_id())
+        .moving_steps
+        .expect("only the C++ class of a class with moving steps in Rust forwards to them");
+    moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
+}
+
+/// Runs the children changed steps that Rust has for the class of `node`, for the override of
+/// DOM::Node::children_changed() in its C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let children_changed_steps = element_steps(node.class_id())
+        .children_changed_steps
+        .expect("only the C++ class of a class with children changed steps in Rust forwards to them");
+    children_changed_steps(&mut main_thread, node);
 }
 
 /// A presentational hint, a value for a property that an attribute of an element maps to, as Rust hands it to C++,

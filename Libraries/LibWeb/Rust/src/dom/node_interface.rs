@@ -59,7 +59,7 @@ pub(super) fn replace_all_data(main_thread: &mut MainThread<'_>, node: NodeRef, 
 /// https://dom.spec.whatwg.org/#string-replace-all
 ///
 /// `list` holds the lists of replacing all, above the nodes it holds as the call starts.
-pub(super) fn string_replace_all(
+pub(crate) fn string_replace_all(
     main_thread: &mut MainThread<'_>,
     parent: NodeRef,
     string: BorrowedString,

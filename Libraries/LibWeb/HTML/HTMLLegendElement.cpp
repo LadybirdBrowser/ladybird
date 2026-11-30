@@ -15,6 +15,18 @@ HTMLLegendElement::HTMLLegendElement(DOM::VtableProbe probe)
 {
 }
 
+void HTMLLegendElement::inserted()
+{
+    Base::inserted();
+    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
+}
+
+void HTMLLegendElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
+{
+    Base::moved_from(is_subtree_root, old_ancestor);
+    DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());
+}
+
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form
 HTMLFormElement* HTMLLegendElement::form()
 {
@@ -26,28 +38,6 @@ HTMLFormElement* HTMLLegendElement::form()
 
     // Otherwise, it must return null.
     return nullptr;
-}
-
-static void refresh_disabled_state_of_form_controls_under_disabled_field_set(DOM::Node* node)
-{
-    if (auto* field_set = as_if<HTMLFieldSetElement>(node); field_set && field_set->has_attribute(HTML::AttributeNames::disabled))
-        field_set->refresh_disabled_state_of_descendant_form_controls();
-}
-
-void HTMLLegendElement::inserted()
-{
-    Base::inserted();
-    refresh_disabled_state_of_form_controls_under_disabled_field_set(parent_element().ptr());
-}
-
-void HTMLLegendElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
-{
-    Base::moved_from(is_subtree_root, old_ancestor);
-    if (is_subtree_root != IsSubtreeRoot::Yes)
-        return;
-    refresh_disabled_state_of_form_controls_under_disabled_field_set(old_ancestor.ptr());
-    if (parent_element().ptr() != old_ancestor.ptr())
-        refresh_disabled_state_of_form_controls_under_disabled_field_set(parent_element().ptr());
 }
 
 }
