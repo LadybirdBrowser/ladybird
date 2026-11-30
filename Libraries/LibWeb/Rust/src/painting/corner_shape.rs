@@ -124,6 +124,21 @@ fn line_intersection(a1: Point, a2: Point, b1: Point, b2: Point) -> Option<Point
     Some(a1.extended_by(a.scaled(t)))
 }
 
+/// The intersection between the segment from `s1` to `s2` and the line through `l1` and `l2`, if they intersect.
+fn segment_line_intersection(s1: Point, s2: Point, l1: Point, l2: Point) -> Option<Point> {
+    let segment = s1.vector_to(s2);
+    let line = l1.vector_to(l2);
+    let denominator = segment.x * line.y - segment.y * line.x;
+    if denominator.abs() < 1e-12 {
+        return None;
+    }
+    let t = ((l1.x - s1.x) * line.y - (l1.y - s1.y) * line.x) / denominator;
+    if !(0.0..=1.0).contains(&t) {
+        return None;
+    }
+    Some(s1.extended_by(segment.scaled(t)))
+}
+
 // https://drafts.csswg.org/css-borders-4/#normalized-superellipse-half-corner
 fn normalized_superellipse_half_corner(k: f64) -> f64 {
     if k == f64::NEG_INFINITY {
@@ -346,13 +361,15 @@ fn border_aligned_corner_clip_out_path(inputs: CornerInputs) -> Option<Vec<Point
         if -end_inset >= start_radius {
             // 1. Set selfIntersection to the intersection between the segment (miterStart, adjustedCornerStart) and
             //    the line (miterEnd, adjustedCornerEnd).
-            self_intersection = line_intersection(miter_start, adjusted_corner_start, miter_end, adjusted_corner_end);
+            self_intersection =
+                segment_line_intersection(miter_start, adjusted_corner_start, miter_end, adjusted_corner_end);
         }
         // 2. If -startInset is greater than or equal to endRadius, and selfIntersection is undefined:
         if -start_inset >= end_radius && self_intersection.is_none() {
             // 1. Set selfIntersection to the intersection between the segment (miterEnd, adjustedCornerEnd) and
             //    the line (miterStart, adjustedCornerStart).
-            self_intersection = line_intersection(miter_end, adjusted_corner_end, miter_start, adjusted_corner_start);
+            self_intersection =
+                segment_line_intersection(miter_end, adjusted_corner_end, miter_start, adjusted_corner_start);
         }
     }
 
