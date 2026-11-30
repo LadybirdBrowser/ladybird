@@ -50,7 +50,7 @@
                     "HTML::HTMLMapElement": {},
                     "HTML::HTMLMarqueeElement": "shell",
                     "HTML::HTMLMediaElement": {
-                        "HTML::HTMLAudioElement": {},
+                        "HTML::HTMLAudioElement": "shell",
                         "HTML::HTMLVideoElement": {}
                     },
                     "HTML::HTMLMenuElement": "shell",
@@ -107,12 +107,12 @@
                         "SVG::SVGSetElement": {}
                     },
                     "SVG::SVGComponentTransferFunctionElement": {
-                        "SVG::SVGFEFuncAElement": {},
-                        "SVG::SVGFEFuncBElement": {},
-                        "SVG::SVGFEFuncGElement": {},
-                        "SVG::SVGFEFuncRElement": {}
+                        "SVG::SVGFEFuncAElement": "shell",
+                        "SVG::SVGFEFuncBElement": "shell",
+                        "SVG::SVGFEFuncGElement": "shell",
+                        "SVG::SVGFEFuncRElement": "shell"
                     },
-                    "SVG::SVGDescElement": {},
+                    "SVG::SVGDescElement": "shell",
                     "SVG::SVGFEBlendElement": {},
                     "SVG::SVGFEColorMatrixElement": {},
                     "SVG::SVGFEComponentTransferElement": {},
@@ -141,14 +141,14 @@
                     "SVG::SVGGraphicsElement": {
                         "SVG::SVGAElement": {},
                         "SVG::SVGClipPathElement": {},
-                        "SVG::SVGDefsElement": {},
+                        "SVG::SVGDefsElement": "shell",
                         "SVG::SVGForeignObjectElement": {},
-                        "SVG::SVGGElement": {},
+                        "SVG::SVGGElement": "shell",
                         "SVG::SVGGeometryElement": {
                             "SVG::SVGCircleElement": {},
                             "SVG::SVGEllipseElement": {},
                             "SVG::SVGLineElement": {},
-                            "SVG::SVGPathElement": {},
+                            "SVG::SVGPathElement": "shell",
                             "SVG::SVGPolygonElement": {},
                             "SVG::SVGPolylineElement": {},
                             "SVG::SVGRectElement": {}
@@ -156,7 +156,7 @@
                         "SVG::SVGImageElement": {},
                         "SVG::SVGMaskElement": {},
                         "SVG::SVGSVGElement": {},
-                        "SVG::SVGSwitchElement": {},
+                        "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": {},
                         "SVG::SVGTextContentElement": {
                             "SVG::SVGTextPathElement": {},
@@ -170,7 +170,7 @@
                     },
                     "SVG::SVGMPathElement": {},
                     "SVG::SVGMarkerElement": {},
-                    "SVG::SVGMetadataElement": {},
+                    "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": {},
                     "SVG::SVGScriptElement": {},
                     "SVG::SVGStopElement": {},

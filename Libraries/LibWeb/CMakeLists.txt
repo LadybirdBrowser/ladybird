@@ -367,7 +367,6 @@ set(SOURCES
     HTML/HTMLAllCollection.cpp
     HTML/HTMLAnchorElement.cpp
     HTML/HTMLAreaElement.cpp
-    HTML/HTMLAudioElement.cpp
     HTML/HTMLBaseElement.cpp
     HTML/HTMLBodyElement.cpp
     HTML/HTMLButtonElement.cpp
@@ -700,7 +699,6 @@ set(SOURCES
     SVG/SVGClipPathElement.cpp
     SVG/SVGComponentTransferFunctionElement.cpp
     SVG/SVGDecodedImageData.cpp
-    SVG/SVGDefsElement.cpp
     SVG/SVGElement.cpp
     SVG/SVGEllipseElement.cpp
     SVG/SVGFEBlendElement.cpp
@@ -713,10 +711,6 @@ set(SOURCES
     SVG/SVGFEDistantLightElement.cpp
     SVG/SVGFEDropShadowElement.cpp
     SVG/SVGFEFloodElement.cpp
-    SVG/SVGFEFuncAElement.cpp
-    SVG/SVGFEFuncBElement.cpp
-    SVG/SVGFEFuncGElement.cpp
-    SVG/SVGFEFuncRElement.cpp
     SVG/SVGFEGaussianBlurElement.cpp
     SVG/SVGFEImageElement.cpp
     SVG/SVGFEMergeElement.cpp
@@ -746,7 +740,6 @@ set(SOURCES
     SVG/SVGMPathElement.cpp
     SVG/SVGNumber.cpp
     SVG/SVGNumberList.cpp
-    SVG/SVGPathElement.cpp
     SVG/SVGPatternElement.cpp
     SVG/SVGPointList.cpp
     SVG/SVGPolygonElement.cpp
@@ -761,7 +754,6 @@ set(SOURCES
     SVG/SVGStringList.cpp
     SVG/SVGStyleElement.cpp
     SVG/SVGSVGElement.cpp
-    SVG/SVGSwitchElement.cpp
     SVG/SVGSymbolElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextElement.cpp
@@ -972,6 +964,7 @@ sync_rust_crate_ffi_headers(
         DOM/RustFFI.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        HTML/HTMLAudioElement.h
         HTML/HTMLBRElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
@@ -1002,6 +995,16 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLUnknownElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
+        SVG/SVGDefsElement.h
+        SVG/SVGDescElement.h
+        SVG/SVGFEFuncAElement.h
+        SVG/SVGFEFuncBElement.h
+        SVG/SVGFEFuncGElement.h
+        SVG/SVGFEFuncRElement.h
+        SVG/SVGGElement.h
+        SVG/SVGMetadataElement.h
+        SVG/SVGPathElement.h
+        SVG/SVGSwitchElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
