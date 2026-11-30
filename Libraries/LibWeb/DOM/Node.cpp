@@ -65,6 +65,7 @@
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/DOM/UserSelect.h>
 #include <LibWeb/DOM/XMLDocument.h>
+#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -3628,6 +3629,18 @@ public:
         return true;
     }
 
+    static bool parse_and_serialize_url_with_fallback_base_url(Node* document, size_t raw_url, size_t* serialized)
+    {
+        auto url_string = Utf16String::from_raw(raw_url);
+        auto& node_document = as<Document>(*document);
+        auto encoding = node_document.encoding_or_default();
+        auto url_record = DOMURL::parse(url_string, node_document.fallback_base_url(), encoding.utf16_view());
+        if (!url_record.has_value())
+            return false;
+        *serialized = static_cast<size_t>(utf16_string_from_url_ascii(url_record->to_string()).into_raw());
+        return true;
+    }
+
     static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
     {
         auto& node_document = as<Document>(*document);
@@ -3784,6 +3797,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,
+        .parse_and_serialize_url_with_fallback_base_url = RustDOMHooks::parse_and_serialize_url_with_fallback_base_url,
         .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .manual_slot_assignment = RustDOMHooks::manual_slot_assignment,

@@ -367,7 +367,6 @@ set(SOURCES
     HTML/HTMLAllCollection.cpp
     HTML/HTMLAnchorElement.cpp
     HTML/HTMLAreaElement.cpp
-    HTML/HTMLBaseElement.cpp
     HTML/HTMLButtonElement.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLDataListElement.cpp
@@ -956,6 +955,7 @@ sync_rust_crate_ffi_headers(
         DOM/NodeClassesGenerated.h
         HTML/HTMLAudioElement.h
         HTML/HTMLBRElement.h
+        HTML/HTMLBaseElement.h
         HTML/HTMLBodyElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
