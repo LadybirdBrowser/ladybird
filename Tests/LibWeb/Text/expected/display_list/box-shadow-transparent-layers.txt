@@ -1,0 +1,21 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+
+DisplayList:
+L0 FillRectWithRoundedCorners@s1/e0 rect=[28,20 50x30] color=rgb(173, 216, 230) corner_radii=[6x6,6x6,6x6,6x6] owner=BlockContainer<DIV>#rounded phase=background
+L0 PaintOuterBoxShadow@s1/e0 color=rgba(0, 0, 0, 0) device_content_rect=[28,20 50x30] content_corner_radii=[6x6,6x6,6x6,6x6] shadow_rect=[24,16 58x38] shadow_corner_radii=[10x10,10x10,10x10,10x10] owner=BlockContainer<DIV>#rounded phase=background
+L0 PaintOuterBoxShadow@s1/e0 color=rgb(0, 128, 0) device_content_rect=[28,20 50x30] content_corner_radii=[6x6,6x6,6x6,6x6] shadow_rect=[26,18 54x34] shadow_corner_radii=[8x8,8x8,8x8,8x8] owner=BlockContainer<DIV>#rounded phase=background
+L0 FillRect@s1/e0 rect=[28,70 50x30] color=rgb(173, 216, 230) inline_clips=[clip_path=[bounds: [28,70 50x30], path: M28 76L34 70L72 70L78 76L78 94L72 100L34 100L28 94L28 76Z]] owner=BlockContainer<DIV>#shaped phase=background
+L0 PaintPathBoxShadow@s1/e0 color=rgba(0, 0, 0, 0) spread_distance=4 shape_path_bounding_rect=[28,70 50x30] shape_path_data=[path: M28 76L34 70L72 70L78 76L78 94L72 100L34 100L28 94L28 76Z] owner=BlockContainer<DIV>#shaped phase=background
+L0 PaintPathBoxShadow@s1/e0 color=rgb(0, 128, 0) spread_distance=2 shape_path_bounding_rect=[28,70 50x30] shape_path_data=[path: M28 76L34 70L72 70L78 76L78 94L72 100L34 100L28 94L28 76Z] owner=BlockContainer<DIV>#shaped phase=background
+L0 FillRectWithRoundedCorners@s1/e0 rect=[28,120 50x30] color=rgb(173, 216, 230) corner_radii=[6x6,6x6,6x6,6x6] owner=BlockContainer<DIV>#inset phase=background
+L0 PaintInnerBoxShadow@s1/e0 color=rgb(0, 0, 255) device_content_rect=[28,120 50x30] content_corner_radii=[6x6,6x6,6x6,6x6] outer_shadow_rect=[28,120 54x34] inner_shadow_rect=[31,123 48x28] inner_shadow_corner_radii=[5x5,5x5,5x5,5x5] owner=BlockContainer<DIV>#inset phase=background
+L0 PaintInnerBoxShadow@s1/e0 color=rgba(0, 0, 0, 0) device_content_rect=[28,120 50x30] content_corner_radii=[6x6,6x6,6x6,6x6] outer_shadow_rect=[28,120 50x30] inner_shadow_rect=[31,123 44x24] inner_shadow_corner_radii=[3x3,3x3,3x3,3x3] owner=BlockContainer<DIV>#inset phase=background
+

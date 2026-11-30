@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div { width: 50px; height: 30px; margin: 20px; background: lightblue; border-radius: 6px; }
+    /* Like a Tailwind ring: transparent layers around one visible layer. */
+    div {
+        box-shadow: 0 0 #0000, 0 0 #0000, 0 0 0 2px green, 0 0 0 4px rgba(0, 0, 0, 0), 0 0 #0000;
+    }
+    #shaped { corner-shape: bevel; }
+    #inset { box-shadow: inset 0 0 0 3px transparent, inset 2px 2px 0 1px blue; }
+</style>
+<div id="rounded"></div><div id="shaped"></div><div id="inset"></div>
+<script>
+    test(() => {
+        println(internals.dumpDisplayList());
+    });
+</script>
