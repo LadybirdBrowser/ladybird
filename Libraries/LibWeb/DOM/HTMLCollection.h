@@ -64,7 +64,6 @@ public:
     };
 
     using Filter = GC::Ref<GC::Function<bool(Element const&)>>;
-    using Sort = GC::Ptr<GC::Function<bool(Element const&, Element const&)>>;
 
     // A filter that libweb_rust matches, see RustFFI::CollectionFilter for what each compares with its names.
     struct BuiltinFilter {
@@ -75,7 +74,7 @@ public:
         bool in_quirks_mode { false };
     };
 
-    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter, AttributeInvalidationType, Sort = nullptr, Kind = Kind::Generic);
+    [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, Filter, AttributeInvalidationType, Kind = Kind::Generic);
     [[nodiscard]] static GC::Ref<HTMLCollection> create(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType = AttributeInvalidationType::None);
 
     // NB: The core forgets the nodes the collection found when the collection is swept, not when it is finalized, as
@@ -95,7 +94,7 @@ public:
     bool element_matches_filter(Element const& element) const { return (*m_filter)(element); }
 
 protected:
-    HTMLCollection(ParentNode& root, Scope, Filter, AttributeInvalidationType, Sort = nullptr, Kind = Kind::Generic);
+    HTMLCollection(ParentNode& root, Scope, Filter, AttributeInvalidationType, Kind = Kind::Generic);
     HTMLCollection(ParentNode& root, Scope, BuiltinFilter, AttributeInvalidationType);
 
     GC::Ref<ParentNode> root();
@@ -157,7 +156,6 @@ private:
     struct RareData {
         AK_ALLOC_WITH_KMALLOC;
 
-        Sort sort;
         // The version of the state of the document a collection of another kind than Generic reads.
         u64 cached_kind_version { 0 };
         Optional<NameToElementMappings> name_to_element_mappings;

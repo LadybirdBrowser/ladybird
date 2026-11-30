@@ -25,6 +25,7 @@ use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
 use core::mem::offset_of;
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
@@ -43,9 +44,11 @@ use super::node_ref::NodeRef;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
 use super::strings::equals_ignoring_ascii_case;
+use super::strings::units_equal_ascii;
 use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
+use crate::html::table;
 use crate::stage::MainThread;
 
 super::trace::fields_without_cells!(CollectionFilter, CollectionScope, CollectionValidity);
@@ -98,13 +101,43 @@ pub enum CollectionFilter {
     /// The option elements, which the options attribute of a datalist element matches.
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-datalist-options
     OptionElements,
+    /// The tr elements, which the rows attribute of a table section matches among its children.
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-rows
+    RowElements,
+    /// The td and th elements, which the cells attribute of a tr element matches among its children.
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-cells
+    CellElements,
+    /// The elements whose local name is "tbody", which the tBodies attribute of a table matches among its children.
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tbodies
+    TBodyElements,
+    /// The rows of a table, in the order of its rows collection rather than in tree order, see html/table.rs.
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-rows
+    TableRows,
 }
 
 impl CollectionFilter {
+    /// The scope of the collection with this filter that its root keeps, see CachedCollections.
+    pub const fn scope_of_cached_collection(self) -> CollectionScope {
+        match self {
+            Self::RowElements | Self::CellElements | Self::TBodyElements => CollectionScope::Children,
+            _ => CollectionScope::Descendants,
+        }
+    }
+
     /// Whether the filter matches the nodes of a class, or local name, of its own, and so has no names.
     #[inline(always)]
     const fn is_unnamed(self) -> bool {
-        matches!(self, Self::Host | Self::All | Self::AreaElements | Self::OptionElements)
+        matches!(
+            self,
+            Self::Host
+                | Self::All
+                | Self::AreaElements
+                | Self::OptionElements
+                | Self::RowElements
+                | Self::CellElements
+                | Self::TBodyElements
+                | Self::TableRows
+        )
     }
 }
 
@@ -406,7 +439,11 @@ fn element_matches(collection: &CollectionCell, element: Element<'_>) -> bool {
         CollectionFilter::Host
         | CollectionFilter::All
         | CollectionFilter::AreaElements
-        | CollectionFilter::OptionElements => unreachable!("the filter is a named one"),
+        | CollectionFilter::OptionElements
+        | CollectionFilter::RowElements
+        | CollectionFilter::CellElements
+        | CollectionFilter::TBodyElements
+        | CollectionFilter::TableRows => unreachable!("the filter is a named one"),
         CollectionFilter::QualifiedName => qualified_name() == name().raw_identity(),
         CollectionFilter::QualifiedNameInHtmlDocument => {
             // NB: An element is in the HTML namespace exactly when it is an HTMLElement.
@@ -464,6 +501,10 @@ fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionC
         CollectionFilter::All => true,
         CollectionFilter::AreaElements => node.class_id() == NodeClassId::HTMLAreaElement,
         CollectionFilter::OptionElements => node.class_id() == NodeClassId::HTMLOptionElement,
+        CollectionFilter::RowElements => node.class_id() == NodeClassId::HTMLTableRowElement,
+        CollectionFilter::CellElements => node.class_id() == NodeClassId::HTMLTableCellElement,
+        CollectionFilter::TBodyElements => units_equal_ascii(element().local_name().units(), "tbody"),
+        CollectionFilter::TableRows => unreachable!("a table's rows are found in an order of their own"),
         _ => element_matches(collection, element()),
     }
 }
@@ -565,6 +606,10 @@ fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     if core.validate(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
         return core.length.get();
     }
+    if core.filter == CollectionFilter::TableRows {
+        remember_table_rows(main_thread, core);
+        return core.length.get();
+    }
     // NB: The nodes up to the cursor are counted already.
     let (mut length, mut node) = match core.cursor() {
         Some((cursor, index)) => (
@@ -609,7 +654,7 @@ fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u3
                         return Some(next);
                     }
                 }
-                CollectionFilter::Host => {}
+                CollectionFilter::Host | CollectionFilter::TableRows => {}
                 _ => return next_matching_a_named_filter(main_thread, collection, cursor, index),
             }
         }
@@ -662,6 +707,12 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
         return None;
     }
 
+    if core.filter == CollectionFilter::TableRows && core.list().is_none() {
+        remember_table_rows(main_thread, core);
+        if index >= core.length.get() {
+            return None;
+        }
+    }
     if let Some(list) = core.list() {
         // SAFETY: The versions are current, so the nodes of the list are alive, see the module.
         let node = unsafe { NodeRef::from_member(&list[index as usize]) }.expect("a list holds no null");
@@ -727,6 +778,20 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
     }
     core.set_cursor(node, node_index);
     Some(node)
+}
+
+/// Remembers the list of the rows of the table that is the root of `core`, whose filter is TableRows, which it does not
+/// have, in the order of the table's rows collection.
+#[inline(never)]
+fn remember_table_rows(main_thread: &MainThread<'_>, core: &CollectionCore) {
+    let mut rows = Vec::new();
+    table::for_each_row(main_thread, core.root(), |row| {
+        let member = NodeMember::null();
+        member.set(Some(row.pointer()));
+        rows.push(member);
+        ControlFlow::<()>::Continue(())
+    });
+    core.set_list(rows);
 }
 
 /// The node at `index` among the nodes `collection` represents, or none, from the list of them that it makes and
@@ -988,6 +1053,24 @@ pub(crate) fn cached_collection(
     make_cached_collection(main_thread, root, filter)
 }
 
+/// The collection rooted at `root` with the filter `filter`, which `root` keeps, for the C++ code that reads one.
+///
+/// # Safety
+///
+/// The node must be live, the filter one that a collection that the node keeps can have, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_kept_collection(
+    root: &NodeCell,
+    filter: CollectionFilter,
+) -> NonNull<CollectionCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    cached_collection(&mut main_thread, root, filter)
+}
+
 #[cold]
 #[inline(never)]
 fn make_cached_collection(
@@ -996,7 +1079,7 @@ fn make_cached_collection(
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
     hooks::ensure_rare_data(main_thread, root);
-    let collection = hooks::create_collection(main_thread, root, CollectionScope::Descendants, filter);
+    let collection = hooks::create_collection(main_thread, root, filter.scope_of_cached_collection(), filter);
     root.rare_data()
         .cached_collections()
         .expect("a node has rare data once it was ensured")

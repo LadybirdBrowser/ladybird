@@ -96,6 +96,14 @@ pub(crate) mod html_legend_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;
 #[cfg(not(test))]
+pub(crate) mod html_table_cell_element;
+#[cfg(not(test))]
+pub(crate) mod html_table_element;
+#[cfg(not(test))]
+pub(crate) mod html_table_row_element;
+#[cfg(not(test))]
+pub(crate) mod html_table_section_element;
+#[cfg(not(test))]
 pub(crate) mod html_title_element;
 #[cfg(not(test))]
 pub(crate) mod image_bitmap;

@@ -660,7 +660,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
 
             if (auto const* table = as_if<HTML::HTMLTableElement>(element)) {
                 auto& details = node_data.details.ensure();
-                auto rows = table->rows();
+                auto rows = static_cast<HTMLCollection*>(RustFFI::rust_dom_kept_collection(table, RustFFI::CollectionFilter::TableRows));
                 details.table_row_count = static_cast<i32>(rows->length());
                 // Column count: maximum over all rows of summed col_span.
                 i32 max_cols = 0;

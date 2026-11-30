@@ -131,6 +131,8 @@ use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::html::legend;
+use crate::html::table;
+pub use crate::html::table::TableException;
 use crate::html::title;
 use crate::stage::MainThread;
 
@@ -633,6 +635,224 @@ pub unsafe fn kept_collection(this: &NodeCell, filter: CollectionFilter) -> NonN
     // SAFETY: The node is live.
     let root = unsafe { NodeRef::from_cell(this, &main_thread) };
     cached_collection(&mut main_thread, root, filter).cast()
+}
+
+/// A child of a table that a member of HTMLTableElement gets, sets, creates or deletes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableChild {
+    Caption,
+    THead,
+    TFoot,
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
+///
+/// # Safety
+///
+/// The node must be a live table element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn table_child(this: &NodeCell, child: TableChild) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let child = match child {
+        TableChild::Caption => table::caption(table_element),
+        TableChild::THead => table::t_head(&main_thread, table_element),
+        TableChild::TFoot => table::t_foot(&main_thread, table_element),
+    }?;
+    Some(cell_of(this, child))
+}
+
+/// The setters of the caption, tHead and tFoot attributes.
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
+///
+/// # Safety
+///
+/// The nodes must be live, `this` a table element, the value an element of the interface of the attribute, and the call
+/// must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_table_child(
+    this: &NodeCell,
+    child: TableChild,
+    value: Option<&NodeCell>,
+) -> Result<(), TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (table_element, value) = unsafe {
+        (
+            NodeRef::from_cell(this, &main_thread),
+            value.map(|value| NodeRef::from_cell(value, &main_thread)),
+        )
+    };
+    match child {
+        TableChild::Caption => table::set_caption(&mut main_thread, table_element, value),
+        TableChild::THead => table::set_t_head(&mut main_thread, table_element, value),
+        TableChild::TFoot => table::set_t_foot(&mut main_thread, table_element, value),
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createcaption
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createthead
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtfoot
+///
+/// # Safety
+///
+/// The node must be a live table element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_table_child(this: &NodeCell, child: TableChild) -> Result<&NodeCell, TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let child = match child {
+        TableChild::Caption => table::create_caption(&mut main_thread, table_element),
+        TableChild::THead => table::create_t_head(&mut main_thread, table_element),
+        TableChild::TFoot => table::create_t_foot(&mut main_thread, table_element),
+    }?;
+    Ok(cell_of(this, child))
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletecaption
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletethead
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletetfoot
+///
+/// # Safety
+///
+/// The node must be a live table element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn delete_table_child(this: &NodeCell, child: TableChild) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    match child {
+        TableChild::Caption => table::delete_caption(&mut main_thread, table_element),
+        TableChild::THead => table::delete_t_head(&mut main_thread, table_element),
+        TableChild::TFoot => table::delete_t_foot(&mut main_thread, table_element),
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
+///
+/// # Safety
+///
+/// The node must be a live table element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_t_body(this: &NodeCell) -> Result<&NodeCell, TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let table_element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let tbody = table::create_t_body(&mut main_thread, table_element)?;
+    Ok(cell_of(this, tbody))
+}
+
+/// The element whose rows insertRow() and deleteRow() work on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowsOf {
+    Table,
+    Section,
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-insertrow
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-insertrow
+///
+/// # Safety
+///
+/// The node must be a live element of the kind `rows_of` says, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn insert_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<&NodeCell, TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let row = match rows_of {
+        RowsOf::Table => table::insert_row_into_table(&mut main_thread, node, index),
+        RowsOf::Section => table::insert_row_into_section(&mut main_thread, node, index),
+    }?;
+    Ok(cell_of(this, row))
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
+///
+/// # Safety
+///
+/// The node must be a live element of the kind `rows_of` says, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn delete_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<(), TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    match rows_of {
+        RowsOf::Table => table::delete_row_from_table(&mut main_thread, node, index),
+        RowsOf::Section => table::delete_row_from_section(&mut main_thread, node, index),
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
+///
+/// # Safety
+///
+/// The node must be a live tr element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn insert_cell(this: &NodeCell, index: i32) -> Result<&NodeCell, TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let row = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let cell = table::insert_cell(&mut main_thread, row, index)?;
+    Ok(cell_of(this, cell))
+}
+
+/// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
+///
+/// # Safety
+///
+/// The node must be a live tr element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn delete_cell(this: &NodeCell, index: i32) -> Result<(), TableException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let row = unsafe { NodeRef::from_cell(this, &main_thread) };
+    table::delete_cell(&mut main_thread, row, index)
+}
+
+/// An index of a table's row or cell that an attribute tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableIndex {
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-rowindex
+    RowIndex,
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-sectionrowindex
+    SectionRowIndex,
+    /// https://html.spec.whatwg.org/multipage/tables.html#dom-tdth-cellindex
+    CellIndex,
+}
+
+/// The rowIndex and sectionRowIndex attributes of a tr element, and the cellIndex attribute of a table cell.
+///
+/// # Safety
+///
+/// The node must be a live element of the interface of the attribute, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    match index {
+        TableIndex::RowIndex => table::row_index(&main_thread, node),
+        TableIndex::SectionRowIndex => table::section_row_index(&main_thread, node),
+        TableIndex::CellIndex => table::cell_index(node),
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text

@@ -4,9 +4,9 @@ interface HTMLTableSectionElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [SameObject] readonly attribute HTMLCollection rows;
-    HTMLTableRowElement insertRow(optional long index = -1);
-    [CEReactions] undefined deleteRow(long index);
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection rows;
+    [ImplementedIn=Rust] HTMLTableRowElement insertRow(optional long index = -1);
+    [CEReactions, ImplementedIn=Rust] undefined deleteRow(long index);
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

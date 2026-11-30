@@ -88,6 +88,7 @@
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
+#include <LibWeb/HTML/HTMLTableCaptionElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -2588,9 +2589,10 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
         // https://w3c.github.io/html-aam/#table-element-accessible-name-computation
         // 2. If the accessible name is still empty, then: if the table element has a child that is a caption element,
         //    then use the subtree of the first such element.
-        if (is<HTML::HTMLTableElement>(*element))
-            if (auto& table = (const_cast<HTML::HTMLTableElement&>(static_cast<HTML::HTMLTableElement const&>(*element))); table.caption())
-                return table.caption()->text_content().value();
+        if (is<HTML::HTMLTableElement>(*element)) {
+            if (auto const* caption = element->first_child_of_type<HTML::HTMLTableCaptionElement>())
+                return caption->text_content().value();
+        }
 
         // https://w3c.github.io/html-aam/#fieldset-element-accessible-name-computation
         // 2. If the accessible name is still empty, then: if the fieldset element has a child that is a legend element,
@@ -3586,6 +3588,30 @@ public:
         as<HTML::HTMLFieldSetElement>(*field_set).refresh_disabled_state_of_descendant_form_controls();
     }
 
+    static Node* create_table_element(Node* document, RustFFI::TableElementName name)
+    {
+        auto local_name = [&] {
+            switch (name) {
+            case RustFFI::TableElementName::Caption:
+                return HTML::TagNames::caption;
+            case RustFFI::TableElementName::THead:
+                return HTML::TagNames::thead;
+            case RustFFI::TableElementName::TBody:
+                return HTML::TagNames::tbody;
+            case RustFFI::TableElementName::TFoot:
+                return HTML::TagNames::tfoot;
+            case RustFFI::TableElementName::Tr:
+                return HTML::TagNames::tr;
+            case RustFFI::TableElementName::Td:
+                return HTML::TagNames::td;
+            }
+            VERIFY_NOT_REACHED();
+        }();
+        // NB: No custom element definition has the name of a table element, so creating one runs no script, and throws
+        //     nothing.
+        return MUST(DOM::create_element(as<Document>(*document), local_name, Namespace::HTML)).ptr();
+    }
+
     static Node* form_owner_of_field_set(Node* field_set)
     {
         return as<HTML::HTMLFieldSetElement>(*field_set).form();
@@ -3667,6 +3693,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
         .form_owner_of_field_set = RustDOMHooks::form_owner_of_field_set,
+        .create_table_element = RustDOMHooks::create_table_element,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,

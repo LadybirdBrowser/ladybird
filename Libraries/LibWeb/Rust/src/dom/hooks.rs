@@ -437,6 +437,8 @@ pub struct ElementStepHooks {
     pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
     /// See [`form_owner_of_field_set`].
     pub form_owner_of_field_set: unsafe extern "C" fn(field_set: RawNodeRef) -> RawNullableNodeRef,
+    /// See [`create_table_element`].
+    pub create_table_element: unsafe extern "C" fn(document: RawNodeRef, name: TableElementName) -> RawNodeRef,
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -653,6 +655,34 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 pub(crate) fn form_owner_of_field_set(main_thread: &mut MainThread<'_>, field_set: NodeRef) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live fieldset element.
     unsafe { (hooks(main_thread).element_steps.form_owner_of_field_set)(field_set) }.into()
+}
+
+/// The local names of the elements that the methods of tables, table sections and rows create.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableElementName {
+    Caption,
+    THead,
+    TBody,
+    TFoot,
+    Tr,
+    Td,
+}
+
+/// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,
+/// which C++ does.
+/// https://dom.spec.whatwg.org/#concept-create-element
+///
+/// Allocates from the heap. Runs no script, as no custom element definition has such a name, and leaves the tree as it
+/// is.
+#[inline]
+pub(crate) fn create_table_element(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    name: TableElementName,
+) -> NodeRef {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.create_table_element)(document, name) }
 }
 
 /// Tells the page of the theme color of `document`, which the meta elements named theme-color give.
