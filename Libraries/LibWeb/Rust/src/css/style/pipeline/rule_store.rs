@@ -568,6 +568,11 @@ impl RuleStore {
                     .map(|layer| StyleAtomID(layer.0)),
             );
         }
+        // NB: The process keeps the names of its user agent rules interned, but what the document derived from their
+        //     selectors, such as the attribute names they test, still names them, so a sweep must not take them.
+        if let Some(user_agent) = &self.user_agent {
+            visited += user_agent.store().collect_atoms(atoms);
+        }
         visited
     }
 
