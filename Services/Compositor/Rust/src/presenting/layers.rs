@@ -978,40 +978,39 @@ enum LayersToComposite {
     ShownByWindowServer,
 }
 
-pub(super) enum CompositionStep<'a> {
+pub(super) enum CompositionStep<Composited> {
     EnterBandOfCompositedEffect(BandIndex),
     LeaveInnermostBandEntered,
-    Layer(&'a LayerCompositingInFrame),
+    Composite(Composited),
 }
 
-/// Walks `layers` from the bottom up, entering the bands of composited effects around each layer that the layer before
-/// was not in, once it left those that this one is not in, and leaves every band entered at the end.
-pub(super) fn walk_composition<'a>(
-    stack: &LayerStack,
-    layers: impl IntoIterator<Item = &'a LayerCompositingInFrame>,
-    mut step: impl FnMut(CompositionStep<'a>),
+/// Walks what is composited from the bottom up, each with the bands of composited effects it is composited inside,
+/// innermost first: enters the bands around each that the one before was not in, once it left those that this one is
+/// not in, and leaves every band entered at the end.
+pub(super) fn walk_composition<Composited>(
+    composited_with_bands_around: impl IntoIterator<Item = (Composited, impl IntoIterator<Item = BandIndex>)>,
+    mut step: impl FnMut(CompositionStep<Composited>),
 ) {
     let mut entered_composited_bands: Vec<BandIndex> = Vec::new();
-    let mut composited_bands_around_layer: Vec<BandIndex> = Vec::new();
-    for compositing in layers {
-        composited_bands_around_layer.clear();
-        composited_bands_around_layer
-            .extend(stack.composited_bands_around_layer_innermost_first(compositing.layer_index));
-        composited_bands_around_layer.reverse();
+    let mut composited_bands_around: Vec<BandIndex> = Vec::new();
+    for (composited, bands_around_innermost_first) in composited_with_bands_around {
+        composited_bands_around.clear();
+        composited_bands_around.extend(bands_around_innermost_first);
+        composited_bands_around.reverse();
         let count_of_bands_still_entered = entered_composited_bands
             .iter()
-            .zip(&composited_bands_around_layer)
-            .take_while(|(entered, around_layer)| entered == around_layer)
+            .zip(&composited_bands_around)
+            .take_while(|(entered, around)| entered == around)
             .count();
         while entered_composited_bands.len() > count_of_bands_still_entered {
             entered_composited_bands.pop();
             step(CompositionStep::LeaveInnermostBandEntered);
         }
-        for &band_index in &composited_bands_around_layer[count_of_bands_still_entered..] {
+        for &band_index in &composited_bands_around[count_of_bands_still_entered..] {
             entered_composited_bands.push(band_index);
             step(CompositionStep::EnterBandOfCompositedEffect(band_index));
         }
-        step(CompositionStep::Layer(compositing));
+        step(CompositionStep::Composite(composited));
     }
     for _ in entered_composited_bands {
         step(CompositionStep::LeaveInnermostBandEntered);
@@ -1996,8 +1995,12 @@ impl ContextPresenting {
             .skip(1)
             .filter(|compositing| compositing.shown_by_window_server == composites_layers_the_window_server_shows)
             .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity));
+        let layers_with_bands_entered = layers.map(|compositing| {
+            let bands_entered = stack.composited_bands_around_layer_innermost_first(compositing.layer_index);
+            (compositing, bands_entered)
+        });
         composite_inside_effects_of_frame(env, surface, frame, |compositing_session| {
-            walk_composition(stack, layers, |step| {
+            walk_composition(layers_with_bands_entered, |step| {
                 let compositing = match step {
                     CompositionStep::EnterBandOfCompositedEffect(band_index) => {
                         let effect = stack.nodes[stack.bands[band_index.0].placement_node_index.0]
@@ -2010,7 +2013,7 @@ impl ContextPresenting {
                         compositing_session.leave_effect();
                         return;
                     }
-                    CompositionStep::Layer(compositing) => compositing,
+                    CompositionStep::Composite(compositing) => compositing,
                 };
                 let layer = compositing.layer_in(stack);
                 let damage_grown_by_filter_reads = inflated(
