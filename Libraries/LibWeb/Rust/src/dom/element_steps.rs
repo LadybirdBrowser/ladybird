@@ -578,7 +578,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLTextAreaElement,
-        ElementSteps::box_kind(ElementBoxKind::TextArea),
+        html::TEXT_AREA.with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea)),
     ),
     (
         NodeClassId::HTMLTitleElement,

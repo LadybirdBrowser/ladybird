@@ -1,0 +1,12 @@
+<!doctype html>
+<script src="../include.js"></script>
+<textarea wrap="off"></textarea>
+<textarea wrap="OFF"></textarea>
+<script>
+    test(() => {
+        for (const textarea of document.querySelectorAll("textarea"))
+            println(
+                `wrap="${textarea.getAttribute("wrap")}" computes white-space: ${getComputedStyle(textarea).whiteSpace}`
+            );
+    });
+</script>
