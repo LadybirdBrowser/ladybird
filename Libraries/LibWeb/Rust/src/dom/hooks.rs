@@ -533,6 +533,21 @@ pub struct ElementStepHooks {
     pub set_slider_fill_width: unsafe extern "C" fn(fill: RawNodeRef, has_width: bool, percentage: f64),
     /// See [`meter_value_state_changed`].
     pub meter_value_state_changed: unsafe extern "C" fn(meter: RawNodeRef),
+    /// See [`invalidate_style_after_validity_change`].
+    pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`is_fully_active`].
+    pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
+    /// See [`clear_search_input_of_cancel_button`].
+    pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
+    /// See [`submit_form`].
+    pub submit_form: unsafe extern "C" fn(form: RawNodeRef, submitter: RawNodeRef, event: RawEventRef),
+    /// See [`reset_form`].
+    pub reset_form: unsafe extern "C" fn(form: RawNodeRef),
+    /// See [`command_step`].
+    pub command_step:
+        unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize, step: CommandStep) -> bool,
+    /// See [`popover_step`].
+    pub popover_step: unsafe extern "C" fn(popover: RawNodeRef, step: PopoverStep, invoker: RawNodeRef) -> bool,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -798,6 +813,129 @@ pub(crate) fn click_labeled_control(
 pub(crate) fn run_focusing_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.run_focusing_steps)(element) };
+}
+
+/// Has the style engine restyle `element`, whose validity may have changed, and the elements whose style depends on it.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn invalidate_style_after_validity_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.invalidate_style_after_validity_change)(element) };
+}
+
+/// Whether `document` is fully active.
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn is_fully_active(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.is_fully_active)(document) }
+}
+
+/// Whether `button`, a button element, is the cancel button in the shadow tree of a search input element, which then
+/// clears the value of that input element.
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.clear_search_input_of_cancel_button)(button) }
+}
+
+/// Submits `form` from `submitter` with userInvolvement set to the user navigation involvement of `event`.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#event-uni
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn submit_form(main_thread: &mut MainThread<'_>, form: NodeRef, submitter: NodeRef, event: EventRef) {
+    // SAFETY: The callback is called on the main thread with a live form, submitter and event.
+    unsafe { (hooks(main_thread).element_steps.submit_form)(form, submitter, event) };
+}
+
+/// Resets `form`.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live form.
+    unsafe { (hooks(main_thread).element_steps.reset_form)(form) };
+}
+
+/// A step of the activation behavior of a button element that acts on the target of its command, see
+/// [`command_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandStep {
+    /// Runs the is valid command steps of the target, given the command, which answer whether the target supports
+    /// it, or answers false where this standard defines none for the target's local name.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#is-valid-command-steps
+    IsValidCommand,
+    /// Fires an event named command at the target, using CommandEvent, with its command attribute initialized to the
+    /// command, its source attribute initialized to the source, and its cancelable attribute initialized to true,
+    /// and answers whether it was not canceled.
+    FireCommandEvent,
+    /// Runs the command steps of the target, given the source and the command, where this standard defines them for
+    /// the target's local name.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#command-steps
+    RunCommandSteps,
+}
+
+/// Runs `step` for `target`, an HTML element but for FireCommandEvent, with `source`, a button element, and `command`,
+/// and answers what the step answers, or false.
+///
+/// Can run script, allocate and change the tree, but for IsValidCommand, which runs no script.
+#[inline]
+pub(crate) fn command_step(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    source: NodeRef,
+    command: &ak::Utf16String,
+    step: CommandStep,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live target and source, and takes the reference to the
+    //         command it is given.
+    unsafe { (hooks(main_thread).element_steps.command_step)(target, source, command.clone().into_raw(), step) }
+}
+
+/// A step that the popover algorithms, which C++ runs, take for a popover target attribute or a command, see
+/// [`popover_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopoverStep {
+    /// Answers whether the popover visibility state of the element is showing.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
+    IsShowing,
+    /// Answers the result of running check popover validity given the element, true, and null, or false where it
+    /// throws an exception.
+    /// https://html.spec.whatwg.org/multipage/popover.html#check-popover-validity
+    CheckValidityExpectingShowing,
+    /// Answers the result of running check popover validity given the element, false, and null, or false where it
+    /// throws an exception.
+    CheckValidityExpectingHidden,
+    /// Runs the show popover algorithm given the element, false, and the invoker.
+    /// https://html.spec.whatwg.org/multipage/popover.html#show-popover
+    Show,
+    /// Runs the hide popover algorithm given the element, true, true, false, and the invoker.
+    /// https://html.spec.whatwg.org/multipage/popover.html#hide-popover-algorithm
+    Hide,
+}
+
+/// Runs `step` for `popover`, an HTML element, with `invoker`, and answers what the step answers, or false.
+///
+/// Can run script, allocate and change the tree, but for IsShowing and the validity checks, which run no script.
+#[inline]
+pub(crate) fn popover_step(
+    main_thread: &mut MainThread<'_>,
+    popover: NodeRef,
+    step: PopoverStep,
+    invoker: NodeRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live popover and invoker.
+    unsafe { (hooks(main_thread).element_steps.popover_step)(popover, step, invoker) }
 }
 
 /// The attribute that a DOMTokenList an element keeps in Rust reflects.

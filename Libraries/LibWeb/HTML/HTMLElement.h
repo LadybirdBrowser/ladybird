@@ -228,7 +228,8 @@ public:
     bool is_form_associated_custom_element() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM); }
 
     // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
-    virtual bool uses_button_layout() const { return false; }
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
+    virtual bool uses_button_layout() const { return is_html_button_element(); }
 
     // https://drafts.csswg.org/css-ui/#devolvable
     bool is_devolvable_widget() const

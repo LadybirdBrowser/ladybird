@@ -6,10 +6,12 @@
 
 //! The steps of HTML elements that Rust runs, see dom/element_steps.rs.
 
+pub(crate) mod attr_associated;
 pub(crate) mod attribute_change_steps;
 pub(crate) mod base;
 pub(crate) mod body;
 pub(crate) mod box_kinds;
+pub(crate) mod button;
 pub(crate) mod field_set;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;

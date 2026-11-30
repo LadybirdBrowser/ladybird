@@ -132,6 +132,9 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use crate::html::attr_associated;
+pub use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::button;
 use crate::html::form_owner;
 use crate::html::gauges;
 use crate::html::hyperlink;
@@ -670,6 +673,78 @@ pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell>
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
     Some(cell_of(this, form))
+}
+
+/// The getter steps of the IDL attribute of type Element? of the element that reflects `attribute`, which return the
+/// result of running its get the attr-associated element.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The node must be a live element whose interface has the IDL attribute, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn attr_associated_element(this: &NodeCell, attribute: ReflectedElementAttribute) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
+    Some(cell_of(this, associated))
+}
+
+/// The setter steps of the IDL attribute of type Element? of the element that reflects `attribute`, given `value`.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The nodes must be live, `this` an element whose interface has the IDL attribute, `value` an element, and the call
+/// must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_attr_associated_element(
+    this: &NodeCell,
+    attribute: ReflectedElementAttribute,
+    value: Option<&NodeCell>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (element, value) = unsafe {
+        (
+            NodeRef::from_cell(this, &main_thread),
+            value.map(|value| NodeRef::from_cell(value, &main_thread)),
+        )
+    };
+    attr_associated::set_the_attr_associated_element(&mut main_thread, element, attribute, value);
+}
+
+pub use crate::html::button::ButtonMember;
+
+/// The value of the member `member` of `this`, a button element.
+///
+/// # Safety
+///
+/// The node must be a live button element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn button_member(this: &NodeCell, member: ButtonMember) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    button::member(&main_thread, element, member)
+}
+
+/// Sets the member `member` of `this`, a button element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live button element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    button::set_member(&mut main_thread, element, member, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control

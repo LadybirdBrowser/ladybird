@@ -938,6 +938,10 @@ public:
     // Unregisters the anchor names this element registered in the tree scope `tree_root` is the root of.
     void unregister_anchor_names_before_leaving_tree_scope(Badge<Node>, Node& tree_root);
 
+    // The state the element's class keeps in its core, which libweb_rust reads and writes, see
+    // Rust/src/dom/element_core.rs.
+    u8 class_state() const { return m_element_core.class_state; }
+
 protected:
     // The presentational hints of the classes whose steps are in C++, see Rust/src/dom/element_steps.rs, which
     // attribute_is_presentational_hint() and append_presentational_hints() run.
@@ -951,8 +955,6 @@ protected:
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
 
-    // The state the element's class keeps in its core for libweb_rust to read, see Rust/src/dom/element_core.rs.
-    u8 class_state() const { return m_element_core.class_state; }
     void set_class_state(u8 state) { m_element_core.class_state = state; }
 
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }

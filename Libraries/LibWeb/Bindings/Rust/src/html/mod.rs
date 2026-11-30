@@ -184,6 +184,8 @@ pub(crate) mod plugin_array;
 #[cfg(not(test))]
 pub(crate) mod pop_state_event;
 #[cfg(not(test))]
+pub(crate) mod popover_target_attributes;
+#[cfg(not(test))]
 pub(crate) mod port_channel;
 #[cfg(not(test))]
 pub(crate) mod promise_rejection_event;

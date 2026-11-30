@@ -186,6 +186,18 @@ void FormAssociatedElement::set_custom_validity(Utf16String error)
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
 // NB: libweb_rust works out whether a form control is disabled, see Rust/src/html/form_controls.rs.
+bool FormAssociatedElement::is_button() const
+{
+    return DOM::RustFFI::rust_html_is_button(&form_associated_element_to_html_element());
+}
+
+Optional<Utf16String> FormAssociatedElement::optional_value_from_rust() const
+{
+    if (auto raw = DOM::RustFFI::rust_html_optional_value(&form_associated_element_to_html_element()))
+        return Utf16String::from_raw(raw);
+    return {};
+}
+
 bool FormAssociatedElement::enabled() const
 {
     return !DOM::RustFFI::rust_html_is_disabled_form_control(&form_associated_element_to_html_element());

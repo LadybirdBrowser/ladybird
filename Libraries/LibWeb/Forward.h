@@ -786,7 +786,6 @@ class Navigator;
 class OffscreenCanvas;
 class OffscreenCanvasRenderingContext2D;
 class PluginArray;
-class PopoverTargetAttributes;
 class PreloadEntry;
 struct PreloadKey;
 class RadioButtonGroupRegistry;

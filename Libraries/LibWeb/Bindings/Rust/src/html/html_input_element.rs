@@ -7,3 +7,4 @@
 //! The members of HTMLInputElement that are implemented in Rust.
 
 pub(crate) use super::form_associated_element::form;
+pub(crate) use super::popover_target_attributes::{popover_target_element, set_popover_target_element};

@@ -18,7 +18,6 @@
 #include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/PopoverTargetAttributes.h>
 #include <LibWeb/Layout/ImageProvider.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
@@ -64,7 +63,6 @@ class WEB_API HTMLInputElement final
     : public HTMLElement
     , public FormAssociatedTextControlElement
     , public Layout::ImageProvider
-    , public PopoverTargetAttributes
     , public AutocompleteElement {
     WEB_WRAPPABLE(HTMLInputElement, HTMLElement);
     AUTOCOMPLETE_ELEMENT(HTMLElement, HTMLInputElement);
@@ -106,7 +104,7 @@ public:
     void set_user_validity(bool);
 
     void commit_pending_changes();
-    void clear_search_value(Badge<HTMLButtonElement>);
+    void clear_search_value();
     bool has_uncommitted_changes() { return m_has_uncommitted_changes; }
 
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { create_shadow_tree_if_needed(); }
@@ -219,8 +217,6 @@ public:
     virtual bool is_focusable() const override;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
-    virtual bool is_button() const override;
-
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
     static bool is_submit_button(TypeAttributeState);
 
