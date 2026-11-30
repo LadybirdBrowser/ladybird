@@ -95,15 +95,13 @@ pub(super) fn spaces_of_runs_by_effect_index(
     let mut spaces_of_runs_by_effect_index = vec![SpacesOfRuns::NoRun; tree.effect_nodes.len()];
     for run_index in 0..list.run_count() {
         let space_of_run = space_of_run(run_index);
-        let mut effect = list.run(run_index).context.effect;
-        while !effect.is_none() {
+        for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
             let spaces_of_runs = &mut spaces_of_runs_by_effect_index[effect.0 as usize];
             *spaces_of_runs = match *spaces_of_runs {
                 SpacesOfRuns::NoRun => SpacesOfRuns::All(space_of_run),
                 SpacesOfRuns::All(space) if space == space_of_run => SpacesOfRuns::All(space),
                 _ => SpacesOfRuns::Several,
             };
-            effect = tree.effect_nodes[effect.0 as usize].parent;
         }
     }
     spaces_of_runs_by_effect_index
@@ -331,15 +329,11 @@ impl PlacementTables {
             return None;
         }
         let mut composite_clips = Vec::new();
-        let mut clip = context.clip;
-        while !clip.is_none() {
-            let node = &tree.clip_nodes[clip.0 as usize];
-            let composite_form = self.composite_form_of_clips[clip.0 as usize];
-            clip = node.parent;
-            if self.moves_with(node.spatial, space) {
+        for clip in tree.clip_chain_from(context.clip) {
+            if self.moves_with(tree.clip_nodes[clip.0 as usize].spatial, space) {
                 continue;
             }
-            let composite_clip = composite_form?;
+            let composite_clip = self.composite_form_of_clips[clip.0 as usize]?;
             if composite_clips.contains(&composite_clip) {
                 continue;
             }
@@ -352,11 +346,9 @@ impl PlacementTables {
             }
             composite_clips.push(composite_clip);
         }
-        let mut effect = context.effect;
-        while !effect.is_none() {
+        for effect in tree.effect_chain_from(context.effect) {
             let node = &tree.effect_nodes[effect.0 as usize];
             if self.effect_is_composited_around_content_of_several_spaces(effect) {
-                effect = node.parent;
                 continue;
             }
             match self.placement_constraint_of_effects[effect.0 as usize] {
@@ -374,7 +366,6 @@ impl PlacementTables {
                     }
                 }
             }
-            effect = node.parent;
         }
         Some(composite_clips)
     }
@@ -468,26 +459,17 @@ impl PlacementTables {
         if moves_within_space(context.spatial) {
             return true;
         }
-        let mut clip = context.clip;
-        while !clip.is_none() {
-            let node = &tree.clip_nodes[clip.0 as usize];
-            if moves_within_space(node.spatial) {
-                return true;
-            }
-            clip = node.parent;
+        if tree
+            .clip_chain_from(context.clip)
+            .any(|clip| moves_within_space(tree.clip_nodes[clip.0 as usize].spatial))
+        {
+            return true;
         }
-        let mut effect = context.effect;
-        while !effect.is_none() {
-            let node = &tree.effect_nodes[effect.0 as usize];
-            if tree.root_isolation_effect != Some(effect)
+        tree.effect_chain_from(context.effect).any(|effect| {
+            tree.root_isolation_effect != Some(effect)
                 && !self.effect_is_composited_around_content_of_several_spaces(effect)
-                && moves_within_space(node.spatial)
-            {
-                return true;
-            }
-            effect = node.parent;
-        }
-        false
+                && moves_within_space(tree.effect_nodes[effect.0 as usize].spatial)
+        })
     }
 }
 

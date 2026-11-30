@@ -10,16 +10,10 @@ use super::*;
 
 fn spatial_nodes_of_clip_chain(
     tree: &VisualContextTree,
-    mut clip: ClipNodeIndex,
+    clip: ClipNodeIndex,
 ) -> impl Iterator<Item = SpatialNodeIndex> + '_ {
-    std::iter::from_fn(move || {
-        if clip.is_none() {
-            return None;
-        }
-        let clip_node = &tree.clip_nodes[clip.0 as usize];
-        clip = clip_node.parent;
-        Some(clip_node.spatial)
-    })
+    tree.clip_chain_from(clip)
+        .map(|clip| tree.clip_nodes[clip.0 as usize].spatial)
 }
 
 impl ListBeingPlaced<'_> {
@@ -112,13 +106,11 @@ impl ListBeingPlaced<'_> {
             spatial_nodes_of_run.clear();
             spatial_nodes_of_run.push(context.spatial);
             spatial_nodes_of_run.extend(spatial_nodes_of_clip_chain(tree, context.clip));
-            let mut effect = context.effect;
-            while !effect.is_none() {
+            for effect in tree.effect_chain_from(context.effect) {
                 let effect_node = &tree.effect_nodes[effect.0 as usize];
                 animations_of_run.extend_from_slice(&opacity_and_filter_animations_by_effect_index[effect.0 as usize]);
                 spatial_nodes_of_run.push(effect_node.spatial);
                 spatial_nodes_of_run.extend(spatial_nodes_of_clip_chain(tree, effect_node.local_clip));
-                effect = effect_node.parent;
             }
             // An inline clip in a space the tree does not hold applies in the space of its record.
             spatial_nodes_of_run.extend(
@@ -226,8 +218,7 @@ impl ListBeingPlaced<'_> {
         let space = self.space_of_run(runs, run_index);
         let space_is_animated = is_animated_space(&spaces[space.0]);
         let mut reach = self.reach_of_run_within_its_inline_clips_in_spaces_of_their_own(runs, run_index);
-        let mut effect = self.list.run(run_index).context.effect;
-        while !effect.is_none() {
+        for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
             if self.backdrop_reader_by_effect_index[effect.0 as usize].is_some() {
                 match backdrop_read_reach_by_effect_index[effect.0 as usize] {
                     Reach::Nothing => {}
@@ -237,7 +228,6 @@ impl ListBeingPlaced<'_> {
                     _ => return anywhere_in_viewport,
                 }
             }
-            effect = self.tree.effect_nodes[effect.0 as usize].parent;
         }
         if reach.is_empty() {
             return None;

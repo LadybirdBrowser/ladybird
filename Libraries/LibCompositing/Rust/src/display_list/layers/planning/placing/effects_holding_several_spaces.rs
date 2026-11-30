@@ -127,8 +127,7 @@ impl ListBeingPlaced<'_> {
             |run_index: usize| placed_run_groups[self.run_groups.group_of_run(run_index).0].raster_space_index;
         let mut space_by_effect_index: Vec<Option<RasterSpaceIndex>> = vec![None; tree.effect_nodes.len()];
         for run_index in 0..list.run_count() {
-            let mut effect = list.run(run_index).context.effect;
-            while !effect.is_none() {
+            for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
                 if self.effect_holds_content_of_several_spaces(effect) {
                     let space = &mut space_by_effect_index[effect.0 as usize];
                     *space = Some(match *space {
@@ -136,7 +135,6 @@ impl ListBeingPlaced<'_> {
                         Some(space) => lowest_common_ancestor_space(tables.spaces(), space, space_of_run(run_index)),
                     });
                 }
-                effect = tree.effect_nodes[effect.0 as usize].parent;
             }
         }
         let mut reach_by_effect_index = vec![IntRect::default(); tree.effect_nodes.len()];
@@ -145,8 +143,7 @@ impl ListBeingPlaced<'_> {
             if run.ink_bounds.is_empty() {
                 continue;
             }
-            let mut effect = run.context.effect;
-            while !effect.is_none() {
+            for effect in tree.effect_chain_from(run.context.effect) {
                 if let Some(space_of_node) = space_by_effect_index[effect.0 as usize] {
                     let reach_in_space_of_node = if space_of_run(run_index) == space_of_node {
                         reach_of_run
@@ -163,7 +160,6 @@ impl ListBeingPlaced<'_> {
                     let reach = &mut reach_by_effect_index[effect.0 as usize];
                     *reach = reach.united(reach_in_space_of_node);
                 }
-                effect = tree.effect_nodes[effect.0 as usize].parent;
             }
         }
         space_by_effect_index

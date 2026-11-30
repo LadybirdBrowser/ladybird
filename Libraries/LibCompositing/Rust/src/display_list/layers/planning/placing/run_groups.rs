@@ -216,11 +216,10 @@ impl ListBeingPlaced<'_> {
             return Err(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
         }
         for &run_index in run_indices_of_space {
-            let mut effect = list.run(run_index).context.effect;
-            while !effect.is_none() {
-                let effect_node = &tree.effect_nodes[effect.0 as usize];
+            for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
+                let effect_spatial = tree.effect_nodes[effect.0 as usize].spatial;
                 let composited_around_space = tables.animated_space_holding_every_run_of_effect(effect) == Some(space)
-                    && !tables.moves_with(effect_node.spatial, space);
+                    && !tables.moves_with(effect_spatial, space);
                 if composited_around_space {
                     if effect_reads_below_it(tree, effect) {
                         return Err(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
@@ -229,7 +228,6 @@ impl ListBeingPlaced<'_> {
                         return Err(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
                     }
                 }
-                effect = effect_node.parent;
             }
         }
 

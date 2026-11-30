@@ -255,12 +255,13 @@ impl<'a> ListBeingPlaced<'a> {
         let mut first_run_index_by_effect_index = vec![usize::MAX; tree.effect_nodes.len()];
         let mut effects_in_paint_order_with_outer_before_inner = Vec::new();
         for run_index in 0..list.run_count() {
-            let mut effect = list.run(run_index).context.effect;
             let mut newly_reached_effects_inner_to_outer = Vec::new();
-            while !effect.is_none() && first_run_index_by_effect_index[effect.0 as usize] == usize::MAX {
+            for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
+                if first_run_index_by_effect_index[effect.0 as usize] != usize::MAX {
+                    break;
+                }
                 first_run_index_by_effect_index[effect.0 as usize] = run_index;
                 newly_reached_effects_inner_to_outer.push(effect);
-                effect = tree.effect_nodes[effect.0 as usize].parent;
             }
             effects_in_paint_order_with_outer_before_inner
                 .extend(newly_reached_effects_inner_to_outer.into_iter().rev());
@@ -354,13 +355,11 @@ impl<'a> ListBeingPlaced<'a> {
         runs.reach_by_effect_index_once_worked_out.get_or_init(|| {
             let mut reach_by_effect_index = vec![IntRect::default(); tree.effect_nodes.len()];
             for (run_index, &reach_of_run) in runs.reach_of_run_by_run_index.iter().enumerate() {
-                let mut effect = list.run(run_index).context.effect;
-                while !effect.is_none() {
+                for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
                     if self.run_group_of_effect(effect) == self.run_groups.group_of_run(run_index) {
                         let reach_of_effect = &mut reach_by_effect_index[effect.0 as usize];
                         *reach_of_effect = reach_of_effect.united(reach_of_run);
                     }
-                    effect = tree.effect_nodes[effect.0 as usize].parent;
                 }
             }
             reach_by_effect_index
