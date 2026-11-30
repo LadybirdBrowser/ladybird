@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Static import of a text module should send a valid HTTP Accept header.
+Pass	Dynamic import of a text module should send a valid HTTP Accept header.
