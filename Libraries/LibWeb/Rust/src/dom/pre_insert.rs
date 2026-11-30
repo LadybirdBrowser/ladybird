@@ -207,7 +207,7 @@ pub(crate) fn ensure_pre_insert_validity_of(
 /// DOMException to throw where step 1 throws one.
 // NB: appendChild() and insertBefore() call this through rust_dom_pre_insert(), which it is inlined into.
 #[inline(always)]
-pub(super) fn pre_insert(
+pub(crate) fn pre_insert(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     parent: NodeRef,

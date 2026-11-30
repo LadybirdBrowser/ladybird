@@ -8,29 +8,19 @@
 #pragma once
 
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
 class HTMLTableSectionElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLTableSectionElement, HTMLElement);
-
-public:
-    virtual ~HTMLTableSectionElement() override;
-
-    GC::Ref<DOM::HTMLCollection> rows() const;
-    WebIDL::ExceptionOr<GC::Ref<HTMLTableRowElement>> insert_row(WebIDL::Long index);
-    WebIDL::ExceptionOr<void> delete_row(WebIDL::Long index);
+    friend struct DOM::RustElementObjectHooks;
 
 private:
-    explicit HTMLTableSectionElement(DOM::RustMadePrefix);
-
-    virtual void visit_edges(Cell::Visitor&) override;
+    explicit HTMLTableSectionElement(DOM::VtableProbe);
+    virtual ~HTMLTableSectionElement() override = default;
 
     virtual bool is_presentational_hint(Utf16FlyString const&) const override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
-    GC::Ptr<DOM::HTMLCollection> mutable m_rows;
 };
 
 }

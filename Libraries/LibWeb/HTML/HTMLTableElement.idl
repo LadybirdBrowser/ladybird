@@ -4,24 +4,24 @@ interface HTMLTableElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute HTMLTableCaptionElement? caption;
-    HTMLTableCaptionElement createCaption();
-    [CEReactions] undefined deleteCaption();
+    [CEReactions, ImplementedIn=Rust] attribute HTMLTableCaptionElement? caption;
+    [ImplementedIn=Rust] HTMLTableCaptionElement createCaption();
+    [CEReactions, ImplementedIn=Rust] undefined deleteCaption();
 
-    [CEReactions] attribute HTMLTableSectionElement? tHead;
-    HTMLTableSectionElement createTHead();
-    [CEReactions] undefined deleteTHead();
+    [CEReactions, ImplementedIn=Rust] attribute HTMLTableSectionElement? tHead;
+    [ImplementedIn=Rust] HTMLTableSectionElement createTHead();
+    [CEReactions, ImplementedIn=Rust] undefined deleteTHead();
 
-    [CEReactions] attribute HTMLTableSectionElement? tFoot;
-    HTMLTableSectionElement createTFoot();
-    [CEReactions] undefined deleteTFoot();
+    [CEReactions, ImplementedIn=Rust] attribute HTMLTableSectionElement? tFoot;
+    [ImplementedIn=Rust] HTMLTableSectionElement createTFoot();
+    [CEReactions, ImplementedIn=Rust] undefined deleteTFoot();
 
-    [SameObject] readonly attribute HTMLCollection tBodies;
-    HTMLTableSectionElement createTBody();
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection tBodies;
+    [ImplementedIn=Rust] HTMLTableSectionElement createTBody();
 
-    [SameObject] readonly attribute HTMLCollection rows;
-    HTMLTableRowElement insertRow(optional long index = -1);
-    [CEReactions] undefined deleteRow(long index);
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection rows;
+    [ImplementedIn=Rust] HTMLTableRowElement insertRow(optional long index = -1);
+    [CEReactions, ImplementedIn=Rust] undefined deleteRow(long index);
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

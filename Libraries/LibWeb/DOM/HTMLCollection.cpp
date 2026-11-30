@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/InsertionSort.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
@@ -29,9 +28,9 @@ static_assert(offsetof(RustFFI::CollectionNames, class_names) == 16);
 // NB: DocumentCore counts the changes to the attributes of each type but None, see Rust/src/dom/attributes.rs.
 static_assert(to_underlying(HTMLCollection::AttributeInvalidationType::FormControls) == RustFFI::COLLECTION_ATTRIBUTE_TYPE_COUNT);
 
-GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Sort sort, Kind kind)
+GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Kind kind)
 {
-    return GC::Heap::the().allocate<HTMLCollection>(root, scope, filter, attribute_invalidation_type, sort, kind);
+    return GC::Heap::the().allocate<HTMLCollection>(root, scope, filter, attribute_invalidation_type, kind);
 }
 
 GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
@@ -59,7 +58,7 @@ static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope
     };
 }
 
-HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Sort sort, Kind kind)
+HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Kind kind)
     : GC::WeakContainer(heap())
     , m_core(make_core(root, scope, attribute_invalidation_type, RustFFI::CollectionFilter::Host, false, kind))
     , m_filter(filter)
@@ -73,10 +72,6 @@ HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, Att
     static_assert(offsetof(HTMLCollection, m_names) == RustFFI::COLLECTION_NAMES_OFFSET);
 
     static_assert(to_underlying(Kind::SelectedOptions) <= kind_mask);
-    if (sort) {
-        keep_elements_in_own_order();
-        ensure_rare_data().sort = sort;
-    }
 }
 
 HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
@@ -100,8 +95,6 @@ void HTMLCollection::visit_edges(GC::Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     RustFFI::rust_dom_trace_collection_core(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_filter);
-    if (m_rare_data)
-        visitor.visit(m_rare_data->sort);
 }
 
 HTMLCollection::RareData& HTMLCollection::ensure_rare_data() const
@@ -187,11 +180,6 @@ void HTMLCollection::update_elements_in_own_order_if_needed() const
         return;
     GC::RootVector<GC::Ref<Node>> elements;
     collect_elements_into(elements);
-    if (m_rare_data && m_rare_data->sort) {
-        insertion_sort(elements, [this](auto const& a, auto const& b) {
-            return (*m_rare_data->sort)(as<Element>(*a), as<Element>(*b));
-        });
-    }
     RustFFI::rust_dom_collection_remember_nodes_in_own_order(this, elements.span());
 }
 

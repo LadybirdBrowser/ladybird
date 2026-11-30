@@ -26,8 +26,6 @@ public:
     // Whether the cell's effective spans differ from what they were when this was last asked.
     bool take_table_span_change();
 
-    WebIDL::Long cell_index() const;
-
     virtual Optional<ARIA::Role> default_role() const override;
 
 private:

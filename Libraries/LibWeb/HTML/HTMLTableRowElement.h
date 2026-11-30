@@ -12,25 +12,14 @@ namespace Web::HTML {
 
 class HTMLTableRowElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLTableRowElement, HTMLElement);
-
-public:
-    virtual ~HTMLTableRowElement() override;
-
-    GC::Ref<DOM::HTMLCollection> cells() const;
-
-    int row_index() const;
-    int section_row_index() const;
-    WebIDL::ExceptionOr<GC::Ref<HTMLTableCellElement>> insert_cell(i32 index);
-    WebIDL::ExceptionOr<void> delete_cell(i32 index);
+    friend struct DOM::RustElementObjectHooks;
 
 private:
-    explicit HTMLTableRowElement(DOM::RustMadePrefix);
+    explicit HTMLTableRowElement(DOM::VtableProbe);
+    virtual ~HTMLTableRowElement() override = default;
 
-    virtual void visit_edges(Cell::Visitor&) override;
     virtual bool is_presentational_hint(Utf16FlyString const&) const override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
-    GC::Ptr<DOM::HTMLCollection> mutable m_cells;
 };
 
 }

@@ -4,11 +4,11 @@ interface HTMLTableRowElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    readonly attribute long rowIndex;
-    readonly attribute long sectionRowIndex;
-    [SameObject] readonly attribute HTMLCollection cells;
-    HTMLTableCellElement insertCell(optional long index = -1);
-    [CEReactions] undefined deleteCell(long index);
+    [ImplementedIn=Rust] readonly attribute long rowIndex;
+    [ImplementedIn=Rust] readonly attribute long sectionRowIndex;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection cells;
+    [ImplementedIn=Rust] HTMLTableCellElement insertCell(optional long index = -1);
+    [CEReactions, ImplementedIn=Rust] undefined deleteCell(long index);
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;
