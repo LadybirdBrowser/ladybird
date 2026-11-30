@@ -200,6 +200,17 @@ QFont chrome_title_font(QFont font)
     return font;
 }
 
+QFont chrome_title_font()
+{
+    auto font = QApplication::font();
+#if defined(AK_OS_MACOS)
+    if (auto point_size = font.pointSizeF(); point_size > 0)
+        font.setPointSizeF(point_size - 1);
+#endif
+    font.setResolveMask(QFont::AllPropertiesResolved);
+    return font;
+}
+
 QColor chrome_destructive_hover()
 {
     return QColor(196, 43, 28);
