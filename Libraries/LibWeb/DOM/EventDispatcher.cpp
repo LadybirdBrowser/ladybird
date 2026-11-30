@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
-#include <LibWeb/HTML/HTMLLabelElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -196,15 +195,9 @@ struct RustEventHooks {
         as<UIEvents::PointerEvent>(*event).set_target_of_coalesced_events(event->target());
     }
 
-    static bool run_legacy_pre_activation_behavior(EventTarget* activation_target, EventTarget* activation_event_target)
+    static void run_legacy_pre_activation_behavior(EventTarget* activation_target)
     {
-        // NB: Keep the original interactive ancestry if listeners remove or reparent the clicked node.
-        bool is_interactive_label_descendant = false;
-        if (auto* label = as_if<HTML::HTMLLabelElement>(*activation_target))
-            is_interactive_label_descendant = label->is_interactive_descendant_event_target(activation_event_target);
-
         activation_target->legacy_pre_activation_behavior();
-        return is_interactive_label_descendant;
     }
 
     static EventTarget* activation_target_after_listeners(Event* event, EventTarget* activation_target)
@@ -220,12 +213,9 @@ struct RustEventHooks {
         return activation_target;
     }
 
-    static void run_activation_behavior(Event* event, EventTarget* activation_target, bool is_interactive_label_descendant)
+    static void run_activation_behavior(Event* event, EventTarget* activation_target)
     {
-        if (auto* label = as_if<HTML::HTMLLabelElement>(*activation_target))
-            label->activation_behavior(*event, is_interactive_label_descendant);
-        else
-            activation_target->activation_behavior(*event);
+        activation_target->activation_behavior(*event);
         activation_target->legacy_cancelled_activation_behavior_was_not_called();
     }
 

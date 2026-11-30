@@ -79,7 +79,7 @@ pub unsafe extern "C" fn rust_html_summary_is_summary_for_its_parent_details(sum
 
 /// The activation behavior of a summary element.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-summary-element:activation-behaviour
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, summary: NodeRef, _event: EventRef) {
+pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, summary: NodeRef, _event: EventRef, _: bool) {
     // The activation behavior of summary elements is to run the following steps:
 
     // 1. If this summary element is not the summary for its parent details, then return.

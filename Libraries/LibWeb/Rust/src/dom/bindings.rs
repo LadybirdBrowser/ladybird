@@ -133,6 +133,7 @@ use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::html::form_owner;
+use crate::html::label;
 use crate::html::legend;
 use crate::html::output;
 use crate::html::table;
@@ -666,6 +667,37 @@ pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell>
     // Listed form-associated elements except for form-associated custom elements have a form IDL attribute, which, on
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
+    Some(cell_of(this, form))
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
+///
+/// # Safety
+///
+/// The node must be a live label element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn label_element_control(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let label = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The control IDL attribute must return the label element's labeled control, if any, or null if there isn't one.
+    let control = label::control(&main_thread, label)?;
+    Some(cell_of(this, control))
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-label-form
+///
+/// # Safety
+///
+/// The node must be a live label element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn label_element_form(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let label = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let form = label::form(&main_thread, label)?;
     Some(cell_of(this, form))
 }
 

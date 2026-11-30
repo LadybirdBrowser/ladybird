@@ -701,8 +701,9 @@ pub struct ElementCore {
     flags: Cell<u8>,
     /// The ELEMENT_REFLECTION_* flags, of the objects that reflect the element's attributes.
     reflection_flags: Cell<u8>,
-    /// A state of the element that its class keeps here for Rust to read: the type attribute state of an input element
-    /// or a button element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes as the state changes.
+    /// A state of the element that its class keeps here: the type attribute state of an input element or a button
+    /// element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes as the state changes, or the flags of a
+    /// label element, which Rust keeps.
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     shadow_root: ShadowRootMember,
@@ -746,6 +747,12 @@ impl ElementCore {
     #[inline(always)]
     pub(crate) fn class_state(&self) -> u8 {
         self.class_state.get()
+    }
+
+    /// Sets the state the element's class keeps in the core, see `class_state`.
+    #[inline(always)]
+    pub(crate) fn set_class_state(&self, state: u8) {
+        self.class_state.set(state);
     }
 
     /// Whether the core holds what new() writes into the core of a new element, but for the name, for C++ to check that

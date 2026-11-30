@@ -176,6 +176,7 @@ ffi_entry!(crate::dom::id_map::MainThreadFfiEntry);
 ffi_entry!(crate::html::form_controls::MainThreadFfiEntry);
 ffi_entry!(crate::html::form_owner::MainThreadFfiEntry);
 ffi_entry!(crate::html::frameset::MainThreadFfiEntry);
+ffi_entry!(crate::html::label::MainThreadFfiEntry);
 ffi_entry!(crate::html::summary::MainThreadFfiEntry);
 ffi_entry!(crate::html::template::MainThreadFfiEntry);
 ffi_entry!(crate::html::title::MainThreadFfiEntry);

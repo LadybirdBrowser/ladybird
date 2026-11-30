@@ -44,7 +44,7 @@
                     "HTML::HTMLImageElement": {},
                     "HTML::HTMLInputElement": {},
                     "HTML::HTMLLIElement": "shell",
-                    "HTML::HTMLLabelElement": {},
+                    "HTML::HTMLLabelElement": ["shell", "activation behavior"],
                     "HTML::HTMLLegendElement": ["shell", "insertion steps", "moving steps"],
                     "HTML::HTMLLinkElement": {},
                     "HTML::HTMLMapElement": ["shell", "insertion steps", "removing steps"],

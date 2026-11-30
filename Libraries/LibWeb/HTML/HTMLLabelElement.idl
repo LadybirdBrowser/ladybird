@@ -4,8 +4,8 @@ interface HTMLLabelElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect=for] attribute DOMString htmlFor;
-    readonly attribute HTMLElement? control;
+    [ImplementedIn=Rust] readonly attribute HTMLElement? control;
 
 };

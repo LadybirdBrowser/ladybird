@@ -38,8 +38,10 @@ use super::event_target::NullableEventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RawNullableEventTargetRef;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use crate::html::label;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -104,17 +106,12 @@ pub struct EventHooks {
     /// See [`set_target_of_coalesced_events`].
     pub set_target_of_coalesced_events: unsafe extern "C" fn(event: RawEventRef),
     /// See [`run_legacy_pre_activation_behavior`].
-    pub run_legacy_pre_activation_behavior:
-        unsafe extern "C" fn(activation_target: RawEventTargetRef, activation_event_target: RawEventTargetRef) -> bool,
+    pub run_legacy_pre_activation_behavior: unsafe extern "C" fn(activation_target: RawEventTargetRef),
     /// See [`activation_target_after_listeners`].
     pub activation_target_after_listeners:
         unsafe extern "C" fn(event: RawEventRef, activation_target: RawEventTargetRef) -> RawEventTargetRef,
     /// See [`run_activation_behavior`].
-    pub run_activation_behavior: unsafe extern "C" fn(
-        event: RawEventRef,
-        activation_target: RawEventTargetRef,
-        is_interactive_label_descendant: bool,
-    ),
+    pub run_activation_behavior: unsafe extern "C" fn(event: RawEventRef, activation_target: RawEventTargetRef),
     /// See [`run_legacy_canceled_activation_behavior`].
     pub run_legacy_canceled_activation_behavior: unsafe extern "C" fn(activation_target: RawEventTargetRef),
 }
@@ -244,7 +241,7 @@ fn set_target_of_coalesced_events(main_thread: &mut MainThread<'_>, event: Event
 
 /// An activation target of an event, with the activation behavior that Rust has for its class, if any, which the
 /// dispatch runs without asking C++ of the target's activation behavior: an element of such a class has no
-/// legacy-pre-activation or legacy-canceled-activation behavior, is no label, and is no button.
+/// legacy-pre-activation or legacy-canceled-activation behavior, and is no button.
 #[derive(Clone, Copy)]
 struct ActivationTarget {
     target: EventTargetRef,
@@ -287,12 +284,19 @@ fn run_legacy_pre_activation_behavior(
     activation_event_target: EventTargetRef,
 ) -> bool {
     if activation_target.rust_activation_behavior.is_some() {
-        return false;
+        // NB: Keep the original interactive ancestry if listeners remove or reparent the clicked node.
+        let Some(label) = activation_target
+            .target
+            .as_node()
+            .filter(|node| node.class_id() == NodeClassId::HTMLLabelElement)
+        else {
+            return false;
+        };
+        return label::is_interactive_descendant_event_target(main_thread, label, activation_event_target.as_node());
     }
-    // SAFETY: The callback is called on the main thread with live targets.
-    unsafe {
-        (hooks(main_thread).run_legacy_pre_activation_behavior)(activation_target.target, activation_event_target)
-    }
+    // SAFETY: The callback is called on the main thread with a live target.
+    unsafe { (hooks(main_thread).run_legacy_pre_activation_behavior)(activation_target.target) };
+    false
 }
 
 /// The activation target of `event` once its listeners have run, for `activation_target`: a link that contains a
@@ -329,13 +333,11 @@ fn run_activation_behavior(
             .target
             .as_node()
             .expect("only a node has activation behavior in Rust");
-        activation_behavior(main_thread, node, event);
+        activation_behavior(main_thread, node, event, is_interactive_label_descendant);
         return;
     }
     // SAFETY: The callback is called on the main thread with a live event and target.
-    unsafe {
-        (hooks(main_thread).run_activation_behavior)(event, activation_target.target, is_interactive_label_descendant);
-    }
+    unsafe { (hooks(main_thread).run_activation_behavior)(event, activation_target.target) };
 }
 
 /// Step 12.2 of dispatching an event: runs `activation_target`'s legacy-canceled-activation behavior, if it has one.
