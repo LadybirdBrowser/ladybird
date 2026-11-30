@@ -928,7 +928,7 @@ size_t ConnectionFromClient::total_websocket_count() const
     return count;
 }
 
-void ConnectionFromClient::websocket_connect(u64 websocket_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString origin, Vector<ByteString> protocols, Vector<ByteString> extensions, Vector<HTTP::Header> additional_request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context)
+void ConnectionFromClient::websocket_connect(u64 websocket_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString origin, Vector<ByteString> protocols, Vector<ByteString> extensions, Vector<HTTP::Header> additional_request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context, HTTP::Cookie::IncludeCredentials include_credentials)
 {
     if (m_pending_websockets.contains(websocket_id) || m_websockets.contains(websocket_id)) {
         did_misbehave("reused live WebSocket ID");
@@ -973,6 +973,12 @@ void ConnectionFromClient::websocket_connect(u64 websocket_id, URL::URL url, Opt
     });
 
     m_pending_websockets.set(websocket_id);
+
+    // NB: A WebSocket of the browser itself can be to a service that must not learn who the user is.
+    if (include_credentials == HTTP::Cookie::IncludeCredentials::No) {
+        connect_websocket(websocket_id, originating_page_id, move(url), move(origin), move(protocols), move(extensions), move(additional_request_headers));
+        return;
+    }
 
     auto control_connection = ControlConnectionFromClient::the();
     if (!control_connection.has_value()) {
