@@ -844,7 +844,16 @@ void run_focusing_steps(GC::Ptr<DOM::Node> new_focus_target, GC::Ptr<DOM::Node> 
 
     // INTEROP: Keyboard input follows the deepest focused navigable. Focus event handlers can move focus reentrantly,
     //          so derive the input target from the final focused area instead of the target which began this update.
-    auto focused_area = root->currently_focused_area();
+    // NB: The walk from root stops at a container another process hosts, so focus in or below a local root below such
+    //     a container is found from the tab's focused navigable, unless a focus event handler has moved the tab's
+    //     focused navigable out of that local root.
+    GC::Ptr<DOM::Node> focused_area;
+    if (auto* local_navigable = as_if<LocalNavigable>(new_focus_target->document().navigable().ptr())) {
+        if (auto local_root = local_navigable->local_root(); local_root.ptr() != root.ptr())
+            focused_area = local_root->currently_focused_area_shown_by_focused_navigable();
+    }
+    if (!focused_area)
+        focused_area = root->currently_focused_area();
     if (focused_area) {
         if (auto navigable = navigable_of_focused_area(*focused_area))
             navigable->page().set_focused_navigable(*navigable);
