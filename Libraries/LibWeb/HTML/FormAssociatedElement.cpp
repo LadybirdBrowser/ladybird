@@ -28,11 +28,8 @@
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
-#include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -187,26 +184,11 @@ void FormAssociatedElement::set_custom_validity(Utf16String error)
     CSS::Invalidation::invalidate_style_after_validity_change(form_associated_element_to_html_element());
 }
 
+// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
+// NB: libweb_rust works out whether a form control is disabled, see Rust/src/html/form_controls.rs.
 bool FormAssociatedElement::enabled() const
 {
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
-    auto const& html_element = form_associated_element_to_html_element();
-
-    // A form control is disabled if any of the following are true:
-    // - The element is a button, input, select, textarea, or form-associated custom element, and the disabled attribute is specified on this element (regardless of its value); or
-    if ((is<HTMLButtonElement>(html_element) || is<HTMLInputElement>(html_element) || is<HTMLSelectElement>(html_element) || is<HTMLTextAreaElement>(html_element) || form_associated_element_to_html_element().is_form_associated_custom_element()) && html_element.has_attribute(HTML::AttributeNames::disabled))
-        return false;
-
-    // - The element is a descendant of a fieldset element whose disabled attribute is specified, and is not a descendant of that fieldset element's first legend element child, if any.
-    for (auto* fieldset_ancestor = html_element.first_ancestor_of_type<HTMLFieldSetElement>(); fieldset_ancestor; fieldset_ancestor = fieldset_ancestor->first_ancestor_of_type<HTMLFieldSetElement>()) {
-        if (fieldset_ancestor->has_attribute(HTML::AttributeNames::disabled)) {
-            auto* first_legend_element_child = fieldset_ancestor->first_child_of_type<HTMLLegendElement>();
-            if (!first_legend_element_child || !html_element.is_descendant_of(*first_legend_element_child))
-                return false;
-        }
-    }
-
-    return true;
+    return !DOM::RustFFI::rust_html_is_disabled_form_control(&form_associated_element_to_html_element());
 }
 
 void FormAssociatedElement::reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root)
@@ -221,17 +203,17 @@ void FormAssociatedElement::submit_button_state_changed()
 
 void FormAssociatedElement::form_associated_element_was_inserted()
 {
-    update_face_disabled_state();
+    DOM::RustFFI::rust_html_update_face_disabled_state(&form_associated_element_to_html_element());
 }
 
 void FormAssociatedElement::form_associated_element_was_removed(DOM::Node*)
 {
-    update_face_disabled_state();
+    DOM::RustFFI::rust_html_update_face_disabled_state(&form_associated_element_to_html_element());
 }
 
 void FormAssociatedElement::form_associated_element_was_moved(GC::Ptr<DOM::Node>)
 {
-    update_face_disabled_state();
+    DOM::RustFFI::rust_html_update_face_disabled_state(&form_associated_element_to_html_element());
 }
 
 void FormAssociatedElement::form_associated_element_form_owner_changed()
@@ -241,26 +223,7 @@ void FormAssociatedElement::form_associated_element_form_owner_changed()
 void FormAssociatedElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&)
 {
     if (name == HTML::AttributeNames::disabled)
-        update_face_disabled_state();
-}
-
-// AD-HOC: The specification states that when the disabled state of a form-associated custom element is changed,
-//         its formDisabledCallback should be enqueued. However, there are no explicit algorithmic steps for this
-//         outside of "upgrade an element". We track the disabled state and enqueue the callback when it changes.
-//         See: https://github.com/whatwg/html/issues/12169
-void FormAssociatedElement::update_face_disabled_state()
-{
-    auto& html_element = form_associated_element_to_html_element();
-    if (!html_element.is_form_associated_custom_element())
-        return;
-
-    bool is_disabled = !enabled();
-    if (is_disabled == face_rare_data().disabled_state)
-        return;
-
-    ensure_face_rare_data().disabled_state = is_disabled;
-
-    html_element.enqueue_a_form_disabled_callback_reaction(is_disabled);
+        DOM::RustFFI::rust_html_update_face_disabled_state(&form_associated_element_to_html_element());
 }
 
 // https://w3c.github.io/webdriver/#dfn-clear-algorithm

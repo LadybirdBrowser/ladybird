@@ -6,16 +6,8 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLObjectElement.h>
-#include <LibWeb/HTML/HTMLOutputElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/Layout/Box.h>
-#include <LibWeb/Painting/PaintFacts.h>
 
 namespace Web::HTML {
 
@@ -33,23 +25,10 @@ void HTMLFieldSetElement::visit_edges(Cell::Visitor& visitor)
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
+// NB: libweb_rust works out whether a fieldset is disabled, see Rust/src/html/form_controls.rs.
 bool HTMLFieldSetElement::is_disabled() const
 {
-    // A fieldset element is a disabled fieldset if it matches any of the following conditions:
-    // - Its disabled attribute is specified
-    if (has_attribute(AttributeNames::disabled))
-        return true;
-
-    // - It is a descendant of another fieldset element whose disabled attribute is specified, and is not a descendant of that fieldset element's first legend element child, if any.
-    for (auto* fieldset_ancestor = first_ancestor_of_type<HTMLFieldSetElement>(); fieldset_ancestor; fieldset_ancestor = fieldset_ancestor->first_ancestor_of_type<HTMLFieldSetElement>()) {
-        if (fieldset_ancestor->has_attribute(HTML::AttributeNames::disabled)) {
-            auto* first_legend_element_child = fieldset_ancestor->first_child_of_type<HTMLLegendElement>();
-            if (!first_legend_element_child || !is_descendant_of(*first_legend_element_child))
-                return true;
-        }
-    }
-
-    return false;
+    return DOM::RustFFI::rust_html_is_disabled_field_set(this);
 }
 
 void HTMLFieldSetElement::inserted()
@@ -65,7 +44,7 @@ void HTMLFieldSetElement::attribute_changed(Utf16FlyString const& name, Optional
     Base::attribute_changed(name, old_value, value, namespace_);
 
     if (name == HTML::AttributeNames::disabled)
-        refresh_disabled_state_of_descendant_form_controls();
+        DOM::RustFFI::rust_html_refresh_disabled_state_of_descendant_form_controls(this);
 }
 
 void HTMLFieldSetElement::children_changed(ChildrenChangedMetadata const& metadata)
@@ -73,21 +52,7 @@ void HTMLFieldSetElement::children_changed(ChildrenChangedMetadata const& metada
     Base::children_changed(metadata);
 
     if (metadata.type == ChildrenChangedMetadata::Type::Removal && is<HTMLLegendElement>(*metadata.node) && has_attribute(HTML::AttributeNames::disabled))
-        refresh_disabled_state_of_descendant_form_controls();
-}
-
-void HTMLFieldSetElement::refresh_disabled_state_of_descendant_form_controls()
-{
-    for_each_in_subtree_of_type<HTMLElement>([](auto& element) {
-        if (element.is_form_associated_custom_element())
-            element.update_face_disabled_state();
-        if (element.is_form_associated_element()) {
-            if (auto* input = as_if<HTMLInputElement>(element))
-                Painting::push_form_control_paint_facts(*input);
-            element.set_needs_repaint();
-        }
-        return TraversalDecision::Continue;
-    });
+        DOM::RustFFI::rust_html_refresh_disabled_state_of_descendant_form_controls(this);
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-elements

@@ -28,8 +28,6 @@ public:
 
     GC::Ptr<DOM::HTMLCollection> const& elements();
 
-    void refresh_disabled_state_of_descendant_form_controls();
-
 private:
     explicit HTMLFieldSetElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;

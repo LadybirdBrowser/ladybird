@@ -3594,9 +3594,9 @@ public:
         as<Document>(*document).first_base_elements_changed(base_element(first_base_element_with_href), base_element(first_base_element_with_target), href_of_first_base_element_with_href_changed);
     }
 
-    static void refresh_disabled_state_of_descendant_form_controls(Node* field_set)
+    static void disabled_state_may_have_changed(Node* element)
     {
-        as<HTML::HTMLFieldSetElement>(*field_set).refresh_disabled_state_of_descendant_form_controls();
+        as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
     }
 
     static Node* create_table_element(Node* document, RustFFI::TableElementName name)
@@ -3743,6 +3743,11 @@ public:
         as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
     }
 
+    static void enqueue_form_disabled_callback_reaction(Node* element, bool is_disabled)
+    {
+        as<HTML::HTMLElement>(*element).enqueue_a_form_disabled_callback_reaction(is_disabled);
+    }
+
     static void enqueue_form_reset_callback_reaction(Node* element)
     {
         as<HTML::HTMLElement>(*element).enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::formResetCallback);
@@ -3828,11 +3833,12 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
-        .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
+        .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
         .is_submit_button = RustDOMHooks::is_submit_button,
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
+        .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,
         .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_table_element = RustDOMHooks::create_table_element,

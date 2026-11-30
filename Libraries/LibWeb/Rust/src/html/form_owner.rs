@@ -53,6 +53,9 @@ const FORM_ASSOCIATION_PARSER_INSERTED: u8 = 1 << 0;
 /// Whether the element is in the associated elements of its form owner, which it is where it was in the form's tree as
 /// it was associated with the form.
 const FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST: u8 = 1 << 1;
+/// Whether the element, a form-associated custom element, was disabled as its formDisabledCallback was last enqueued, see
+/// form_controls.rs.
+const FORM_ASSOCIATION_FACE_DISABLED_STATE: u8 = 1 << 2;
 
 /// The state of a form-associated element that its form owner decides.
 #[derive(Default)]
@@ -387,6 +390,23 @@ pub(crate) fn is_form_associated_custom_element(element: NodeRef) -> bool {
     element
         .element_core()
         .is_some_and(|core| core.flags() & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0)
+}
+
+/// Whether `element`, a form-associated custom element, was disabled as its formDisabledCallback was last enqueued.
+pub(crate) fn face_disabled_state(element: NodeRef) -> bool {
+    association(element).is_some_and(|association| association.has_flag(FORM_ASSOCIATION_FACE_DISABLED_STATE))
+}
+
+/// Records whether `element`, a form-associated custom element, was disabled as its formDisabledCallback was enqueued.
+pub(crate) fn set_face_disabled_state(main_thread: &mut MainThread<'_>, element: NodeRef, value: bool) {
+    let association = match value {
+        true => &ensure_rare_extras(main_thread, element).form_association,
+        false => match association(element) {
+            Some(association) => association,
+            None => return,
+        },
+    };
+    association.set_flag(FORM_ASSOCIATION_FACE_DISABLED_STATE, value);
 }
 
 /// Whether `element` has a form content attribute.

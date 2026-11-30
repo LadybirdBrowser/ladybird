@@ -1221,12 +1221,16 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         if (name == HTML::AttributeNames::form)
             DOM::RustFFI::rust_html_form_attribute_changed(this, old_value.has_value());
         form_associated_element_attribute_changed(name, old_value, value, namespace_);
-        if (name == HTML::AttributeNames::disabled) {
-            if (auto* input = as_if<HTMLInputElement>(*this))
-                Painting::push_form_control_paint_facts(*input);
-            set_needs_repaint();
-        }
+        if (name == HTML::AttributeNames::disabled)
+            disabled_state_may_have_changed();
     }
+}
+
+void HTMLElement::disabled_state_may_have_changed()
+{
+    if (auto* input = as_if<HTMLInputElement>(*this))
+        Painting::push_form_control_paint_facts(*input);
+    set_needs_repaint();
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees

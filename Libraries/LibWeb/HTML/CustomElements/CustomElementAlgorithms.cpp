@@ -220,7 +220,7 @@ JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Re
         DOM::RustFFI::rust_html_reset_form_owner(html_element);
 
         // 2. If element is disabled, then enqueue a custom element callback reaction with element, callback name "formDisabledCallback", and « true ».
-        html_element->update_face_disabled_state();
+        DOM::RustFFI::rust_html_update_face_disabled_state(html_element);
     }
 
     // 11. Set element's custom element state to "custom".

@@ -6,9 +6,9 @@
 
 //! The legend element, https://html.spec.whatwg.org/multipage/form-elements.html#the-legend-element
 
+use super::form_controls::refresh_disabled_state_of_descendant_form_controls;
 use super::form_owner::form_owner;
 use super::presentational_hints::has_attribute;
-use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -29,7 +29,7 @@ fn refresh_disabled_state_of_form_controls_under_disabled_field_set(
         .as_element()
         .is_some_and(|field_set| has_attribute(field_set, "disabled"));
     if is_disabled {
-        hooks::refresh_disabled_state_of_descendant_form_controls(main_thread, field_set);
+        refresh_disabled_state_of_descendant_form_controls(main_thread, field_set);
     }
 }
 

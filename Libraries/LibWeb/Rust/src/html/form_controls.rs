@@ -4,17 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The steps that form controls share: their reset algorithms, which each resettable class defines.
+//! The steps that form controls share: their reset algorithms, which each resettable class defines, and whether they
+//! are disabled.
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html
 
 use super::form_owner::associated_elements;
+use super::form_owner::face_disabled_state;
 use super::form_owner::is_form_associated_custom_element;
+use super::form_owner::is_form_associated_element;
+use super::form_owner::set_face_disabled_state;
+use super::presentational_hints::has_attribute;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::stage::MainThread;
@@ -103,4 +109,161 @@ pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     reset_algorithm(&mut main_thread, element);
+}
+
+/// Whether `element` has a disabled attribute.
+#[inline(always)]
+fn has_disabled_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    element
+        .read(main_thread)
+        .as_element()
+        .is_some_and(|element| has_attribute(element, "disabled"))
+}
+
+/// Whether `element` is a descendant of a fieldset element whose disabled attribute is specified, and is not a
+/// descendant of that fieldset element's first legend element child, if any, as both a disabled form control and a
+/// disabled fieldset are.
+fn is_in_disabled_field_set(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    // NB: The walk up remembers the child of each ancestor that it came from, which is the first legend element child
+    //     of a fieldset ancestor exactly where the element is a descendant of that legend.
+    let mut child = element;
+    while let Some(ancestor) = child.parent() {
+        if ancestor.class_id() == NodeClassId::HTMLFieldSetElement && has_disabled_attribute(main_thread, ancestor) {
+            let first_legend_element_child = core::iter::successors(ancestor.first_child(), |node| node.next_sibling())
+                .find(|node| node.class_id() == NodeClassId::HTMLLegendElement);
+            if child == element || first_legend_element_child != Some(child) {
+                return true;
+            }
+        }
+        child = ancestor;
+    }
+    false
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
+pub(crate) fn is_disabled_form_control(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    // A form control is disabled if any of the following are true:
+
+    // - the element is a button, input, select, textarea, or form-associated custom element, and the disabled attribute
+    //   is specified on this element (regardless of its value); or
+    let class = element.class_id();
+    if (class == NodeClassId::HTMLButtonElement
+        || class == NodeClassId::HTMLInputElement
+        || class == NodeClassId::HTMLSelectElement
+        || class == NodeClassId::HTMLTextAreaElement
+        || is_form_associated_custom_element(element))
+        && has_disabled_attribute(main_thread, element)
+    {
+        return true;
+    }
+
+    // - the element is a descendant of a fieldset element whose disabled attribute is specified, and the element is
+    //   not a descendant of that fieldset element's first legend element child, if any.
+    is_in_disabled_field_set(main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
+pub(crate) fn is_disabled_field_set(main_thread: &MainThread<'_>, field_set: NodeRef) -> bool {
+    // A fieldset element is a disabled fieldset if it matches any of the following conditions:
+
+    // - Its disabled attribute is specified.
+    if has_disabled_attribute(main_thread, field_set) {
+        return true;
+    }
+
+    // - It is a descendant of another fieldset element whose disabled attribute is specified, and it is not a
+    //   descendant of that fieldset element's first legend element child, if any.
+    is_in_disabled_field_set(main_thread, field_set)
+}
+
+/// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
+/// changed since its callback was last enqueued.
+// AD-HOC: The specification states that when the disabled state of a form-associated custom element is changed, its
+//         formDisabledCallback should be enqueued. However, there are no explicit algorithmic steps for this outside of
+//         "upgrade an element". We track the disabled state and enqueue the callback when it changes.
+//         See: https://github.com/whatwg/html/issues/12169
+pub(crate) fn update_face_disabled_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if !is_form_associated_custom_element(element) {
+        return;
+    }
+    let is_disabled = is_disabled_form_control(main_thread, element);
+    if is_disabled == face_disabled_state(element) {
+        return;
+    }
+    set_face_disabled_state(main_thread, element, is_disabled);
+    hooks::enqueue_form_disabled_callback_reaction(main_thread, element, is_disabled);
+}
+
+/// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
+/// state, which its disabled attribute and its first legend element child decide.
+pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &mut MainThread<'_>, field_set: NodeRef) {
+    // NB: Neither step below changes the tree.
+    let mut current = field_set.next_in_subtree(field_set);
+    while let Some(node) = current {
+        current = node.next_in_subtree(field_set);
+        if node.class_id().is_a(NodeClassId::HTMLElement) && is_form_associated_element(node) {
+            update_face_disabled_state(main_thread, node);
+            hooks::disabled_state_may_have_changed(main_thread, node);
+        }
+    }
+}
+
+/// Whether `element`, a form-associated element, is disabled, for C++.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    is_disabled_form_control(&main_thread, element)
+}
+
+/// Whether `field_set`, a fieldset element, is a disabled fieldset, for C++.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
+///
+/// # Safety
+///
+/// The element must be a live fieldset element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_disabled_field_set(field_set: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let field_set = unsafe { NodeRef::from_cell(field_set, &main_thread) };
+    is_disabled_field_set(&main_thread, field_set)
+}
+
+/// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
+/// changed since its callback was last enqueued, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_update_face_disabled_state(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    update_face_disabled_state(&mut main_thread, element);
+}
+
+/// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
+/// state, for C++.
+///
+/// # Safety
+///
+/// The element must be a live fieldset element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_refresh_disabled_state_of_descendant_form_controls(field_set: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let field_set = unsafe { NodeRef::from_cell(field_set, &main_thread) };
+    refresh_disabled_state_of_descendant_form_controls(&mut main_thread, field_set);
 }
