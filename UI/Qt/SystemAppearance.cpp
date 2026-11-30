@@ -122,18 +122,11 @@ void SystemAppearance::apply_color_theme(WebView::ColorTheme theme)
 }
 
 #if !defined(AK_OS_MACOS)
-#    if defined(AK_OS_LINUX)
-// The color scheme the settings portal reports. Unlike Qt's, it stays the system's while the interface theme overrides
-// Qt's color scheme.
-static Optional<bool> s_portal_prefers_dark;
-#    endif
-
 bool SystemAppearance::query_system_prefers_dark() const
 {
-#    if defined(AK_OS_LINUX)
-    if (s_portal_prefers_dark.has_value())
-        return *s_portal_prefers_dark;
-#    endif
+    // NB: Unlike Qt's color scheme, the portal's stays the system's while the interface theme overrides Qt's.
+    if (auto prefers_dark = Theme::desktop_prefers_dark(); prefers_dark.has_value())
+        return *prefers_dark;
     // FIXME: Ask the platform directly where there is no settings portal. While the interface theme overrides Qt's
     //        color scheme, Qt reports the override, so we keep the appearance we last saw from the system.
     if (m_interface_theme != WebView::ThemePreference::System)
@@ -156,7 +149,6 @@ static constexpr auto GNOME_INTERFACE_NAMESPACE = "org.gnome.desktop.interface"s
 static constexpr auto ENABLE_ANIMATIONS_KEY = "enable-animations"sv;
 static constexpr auto KDE_GLOBALS_NAMESPACE = "org.kde.kdeglobals.KDE"sv;
 static constexpr auto ANIMATION_DURATION_FACTOR_KEY = "AnimationDurationFactor"sv;
-
 // The motion settings the portal reports: its own reduced-motion setting, and where a portal has none, GNOME's switch
 // for animations and KDE's animation speed, where 0 is "Instant". Either of those turned all the way down asks for less
 // motion.
@@ -212,8 +204,10 @@ static Optional<double> animation_duration_factor_from_variant(GVariant* value)
 void SystemAppearance::apply_portal_setting(StringView namespace_, StringView key, GVariant* value)
 {
     if (namespace_ == APPEARANCE_NAMESPACE && key == COLOR_SCHEME_KEY) {
-        s_portal_prefers_dark = prefers_dark_from_variant(value);
+        auto was_dark = Theme::is_dark();
+        Theme::set_desktop_prefers_dark(prefers_dark_from_variant(value));
         update();
+        update_interface_appearance(was_dark);
     } else if (namespace_ == APPEARANCE_NAMESPACE && key == ACCENT_COLOR_KEY) {
         auto accent = accent_color_from_variant(value);
         if (accent == Theme::desktop_accent())

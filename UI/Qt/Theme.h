@@ -71,6 +71,11 @@ struct PanelColors {
 bool is_dark();
 bool has_increased_contrast();
 
+// The light or dark appearance the desktop's settings portal reports. Qt's own color scheme is Unknown where Qt has no
+// platform theme for the desktop, and the chrome then follows this one.
+void set_desktop_prefers_dark(Optional<bool>);
+Optional<bool> desktop_prefers_dark();
+
 // The interface theme decides the appearance, as Qt's color scheme only follows it where the platform theme honors the
 // request.
 void set_interface_theme(WebView::ThemePreference);
