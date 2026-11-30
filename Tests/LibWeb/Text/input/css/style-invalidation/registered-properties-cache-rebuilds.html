@@ -53,5 +53,21 @@
         println(`rebuilds after sheet insertion: ${cacheRebuilds()}`);
         println(`late registration works: ${getComputedStyle(other).color}`);
         println(`early registration works: ${getComputedStyle(document.getElementById("target")).color}`);
+
+        // Inserting a style rule that holds no rule defines no registration,
+        // so the cache stands, and the rule still applies.
+        internals.beginRenderingTrace();
+        style.sheet.insertRule("#other { color: rgb(7, 8, 9); }", style.sheet.cssRules.length);
+        internals.updateStyle();
+        println(`rebuilds after plain rule insertion: ${cacheRebuilds()}`);
+        println(`inserted rule applies: ${getComputedStyle(other).color}`);
+
+        // Inserting a @property rule must rebuild the cache.
+        internals.beginRenderingTrace();
+        style.sheet.insertRule('@property --inserted-color { syntax: "<color>"; inherits: false; initial-value: rgb(10, 11, 12); }', 0);
+        style.sheet.insertRule("#other { color: var(--inserted-color); }", style.sheet.cssRules.length);
+        internals.updateStyle();
+        println(`rebuilds after @property insertion: ${cacheRebuilds()}`);
+        println(`inserted registration works: ${getComputedStyle(other).color}`);
     });
 </script>

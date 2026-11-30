@@ -1032,6 +1032,12 @@ pub extern "C" fn rust_rule_type(rule: &NativeRule) -> NativeRuleType {
     rule.rule_type
 }
 
+/// Whether the rule is a style rule that holds no rule.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_rule_is_style_rule_without_child_rules(rule: &NativeRule) -> bool {
+    rule.rule_type == NativeRuleType::Style && rule.children.get().is_none_or(|children| children.len() == 0)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_declarations(rule: &NativeRule) -> *mut DeclarationBlock {
     rule.declaration_block()

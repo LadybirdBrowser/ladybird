@@ -284,12 +284,14 @@ void StyleSheetState::rule_inserted(RustRule const& rule)
     // OPTIMIZATION: A style rule or a keyframes rule arriving in a style element's own sheet changes only which
     //               rules the scope holds, so dropping the rule cache is enough. Anything else can change what
     //               the sheet as a whole contributes, which is what invalidate_owners() re-reads.
+    // OPTIMIZATION: A style rule that holds no rule defines nothing the rule cache of a scope collects, so the cache
+    //               stands. A page that makes its style rules as it runs inserts one such rule after another.
     auto style_element_sheet = !constructed() && owner_node() && owner_node()->is_html_style_element();
     auto rule_type = rule.type();
-    if (style_element_sheet && (rule_type == CSSRule::Type::Keyframes || rule_type == CSSRule::Type::Style))
-        invalidate_rule_cache_for_style_sheet_owners(*this);
-    else
+    if (!style_element_sheet || (rule_type != CSSRule::Type::Keyframes && rule_type != CSSRule::Type::Style))
         invalidate_owners();
+    else if (!rule.is_style_rule_without_child_rules())
+        invalidate_rule_cache_for_style_sheet_owners(*this);
 
     synchronize_fonts_after_rule_change();
 }

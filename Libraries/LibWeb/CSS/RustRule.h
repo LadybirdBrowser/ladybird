@@ -51,6 +51,7 @@ public:
         return name;
     }
     Type type() const { return Parser::ValueParserFFI::rust_rule_type(m_rule); }
+    bool is_style_rule_without_child_rules() const { return Parser::ValueParserFFI::rust_rule_is_style_rule_without_child_rules(m_rule); }
     Payload payload() const { return Parser::ValueParserFFI::rust_rule_payload(m_rule); }
     Optional<RustDeclarationBlock> declarations() const
     {
