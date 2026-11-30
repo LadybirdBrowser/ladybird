@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of ["-03", "-01", "-0", "-00", "03"]) {
+            for (const noshade of [false, true]) {
+                const hr = document.createElement("hr");
+                hr.setAttribute("size", value);
+                if (noshade)
+                    hr.setAttribute("noshade", "");
+                document.body.append(hr);
+                const style = getComputedStyle(hr);
+                println(`${JSON.stringify(value)}${noshade ? " noshade" : ""}: height=${style.height} border-top-width=${style.borderTopWidth}`);
+                hr.remove();
+            }
+        }
+    });
+</script>
