@@ -1185,8 +1185,11 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
 
     auto client = TRY(WebView::launch_web_content_process(session, initial_page_id, root_navigable_id));
     // A process launched while there is no Compositor is connected to it along with every other process once it is up.
-    if (m_compositor_client)
-        TRY(connect_web_content_to_compositor(*client));
+    // That goes for a Compositor that died too, whether we know of its death yet or learn of it from this connection.
+    if (m_compositor_client && m_compositor_client->is_open()) {
+        if (auto result = connect_web_content_to_compositor(*client); result.is_error() && m_compositor_client && m_compositor_client->is_open())
+            return result.release_error();
+    }
 
     // A tab's first process creates its traversable from this entry. A process hosting a navigable of an existing tab
     // stands in for the canonical current entry.
