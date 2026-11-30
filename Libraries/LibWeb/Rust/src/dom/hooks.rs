@@ -506,7 +506,10 @@ fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
 pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
     super::element_steps::verify_steps_are_not_in_cxx_too();
     // SAFETY: Guaranteed by the caller.
-    unsafe { *HOOKS.0.get() = Some(hooks) };
+    unsafe {
+        super::node_class::add_cxx_class_steps();
+        *HOOKS.0.get() = Some(hooks);
+    }
 }
 
 /// What the DOM's algorithms do as they insert `node` into `parent`, before step 4.2, after step 4.1 has emptied a
