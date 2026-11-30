@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	getFile() provides a file that can be sliced
+Pass	getFile() returns last modified time
+Pass	getFile() returns expected name

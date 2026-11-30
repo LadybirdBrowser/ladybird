@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 13 tests
+
+13 Pass
+Pass	removeEntry() to remove a file
+Pass	removeEntry() on an already removed file should fail
+Pass	removeEntry() to remove an empty directory
+Pass	removeEntry() on a non-empty directory should fail
+Pass	removeEntry() on a directory recursively should delete all sub-items
+Pass	removeEntry() with empty name should fail
+Pass	removeEntry() with "." name should fail
+Pass	removeEntry() with ".." name should fail
+Pass	removeEntry() with a path separator should fail.
+Pass	removeEntry() while the file has an open writable fails
+Pass	removeEntry() of a directory while a containing file has an open writable fails
+Pass	createWritable after removeEntry succeeds but doesnt recreate the file
+Pass	removeEntry() on a non-existent directory recursively should throw NotFoundError

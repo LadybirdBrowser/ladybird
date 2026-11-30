@@ -1,0 +1,95 @@
+Harness status: OK
+
+Found 90 tests
+
+90 Pass
+Pass	A file with an ongoing move operation does not interfere with an open access handle in readwrite mode on another file
+Pass	After a file has finished moving, that file can have an open access handle in readwrite mode
+Pass	A file cannot be moved to a location with an open access handle in readwrite mode
+Pass	A file with an open access handle in readwrite mode cannot be moved
+Pass	A file with an open access handle in readwrite mode does not interfere with moving another file
+Pass	After an open access handle in readwrite mode on a file has been closed, that file can be moved
+Pass	A file with an ongoing remove operation does not interfere with the creation of an open access handle in readwrite mode on another file
+Pass	After a file has finished being removed, that file can have an open access handle in readwrite mode
+Pass	A directory cannot be removed if it contains a file that has an open access handle in readwrite mode.
+Pass	A file with an open access handle in readwrite mode cannot be removed
+Pass	A file with an open access handle in readwrite mode does not interfere with removing another file
+Pass	After an open access handle in readwrite mode on a file has been closed, that file can be removed
+Pass	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in readwrite mode on that same file
+Pass	A file with an open writable stream in siloed mode does not interfere with an open access handle in readwrite mode on another file
+Pass	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in readwrite mode
+Pass	When there's an open access handle in readwrite mode on a file, cannot open an open writable stream in siloed mode on that same file
+Pass	A file with an open access handle in readwrite mode does not interfere with the creation of an open writable stream in siloed mode on another file
+Pass	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in readwrite mode on that same file
+Pass	A file with an open writable stream in exclusive mode does not interfere with an open access handle in readwrite mode on another file
+Pass	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in readwrite mode
+Pass	When there's an open access handle in readwrite mode on a file, cannot open an open writable stream in exclusive mode on that same file
+Pass	A file with an open access handle in readwrite mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+Pass	A file with an ongoing move operation does not interfere with an open access handle in read-only mode on another file
+Pass	After a file has finished moving, that file can have an open access handle in read-only mode
+Pass	A file cannot be moved to a location with an open access handle in read-only mode
+Pass	A file with an open access handle in read-only mode cannot be moved
+Pass	A file with an open access handle in read-only mode does not interfere with moving another file
+Pass	After an open access handle in read-only mode on a file has been closed, that file can be moved
+Pass	A file with an ongoing remove operation does not interfere with the creation of an open access handle in read-only mode on another file
+Pass	After a file has finished being removed, that file can have an open access handle in read-only mode
+Pass	A directory cannot be removed if it contains a file that has an open access handle in read-only mode.
+Pass	A file with an open access handle in read-only mode cannot be removed
+Pass	A file with an open access handle in read-only mode does not interfere with removing another file
+Pass	After an open access handle in read-only mode on a file has been closed, that file can be removed
+Pass	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in read-only mode on that same file
+Pass	A file with an open writable stream in siloed mode does not interfere with an open access handle in read-only mode on another file
+Pass	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in read-only mode
+Pass	When there's an open access handle in read-only mode on a file, cannot open an open writable stream in siloed mode on that same file
+Pass	A file with an open access handle in read-only mode does not interfere with the creation of an open writable stream in siloed mode on another file
+Pass	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in read-only mode on that same file
+Pass	A file with an open writable stream in exclusive mode does not interfere with an open access handle in read-only mode on another file
+Pass	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in read-only mode
+Pass	When there's an open access handle in read-only mode on a file, cannot open an open writable stream in exclusive mode on that same file
+Pass	A file with an open access handle in read-only mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+Pass	A file with an ongoing move operation does not interfere with an open access handle in readwrite-unsafe mode on another file
+Pass	After a file has finished moving, that file can have an open access handle in readwrite-unsafe mode
+Pass	A file cannot be moved to a location with an open access handle in readwrite-unsafe mode
+Pass	A file with an open access handle in readwrite-unsafe mode cannot be moved
+Pass	A file with an open access handle in readwrite-unsafe mode does not interfere with moving another file
+Pass	After an open access handle in readwrite-unsafe mode on a file has been closed, that file can be moved
+Pass	A file with an ongoing remove operation does not interfere with the creation of an open access handle in readwrite-unsafe mode on another file
+Pass	After a file has finished being removed, that file can have an open access handle in readwrite-unsafe mode
+Pass	A directory cannot be removed if it contains a file that has an open access handle in readwrite-unsafe mode.
+Pass	A file with an open access handle in readwrite-unsafe mode cannot be removed
+Pass	A file with an open access handle in readwrite-unsafe mode does not interfere with removing another file
+Pass	After an open access handle in readwrite-unsafe mode on a file has been closed, that file can be removed
+Pass	When there's an open writable stream in siloed mode on a file, cannot have an open access handle in readwrite-unsafe mode on that same file
+Pass	A file with an open writable stream in siloed mode does not interfere with an open access handle in readwrite-unsafe mode on another file
+Pass	After all writable streams in siloed mode have been closed for a file, that file can have an open access handle in readwrite-unsafe mode
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, cannot open an open writable stream in siloed mode on that same file
+Pass	A file with an open access handle in readwrite-unsafe mode does not interfere with the creation of an open writable stream in siloed mode on another file
+Pass	When there's an open writable stream in exclusive mode on a file, cannot have an open access handle in readwrite-unsafe mode on that same file
+Pass	A file with an open writable stream in exclusive mode does not interfere with an open access handle in readwrite-unsafe mode on another file
+Pass	After a writable stream in exclusive mode has been closed for a file, that file can have an open access handle in readwrite-unsafe mode
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, cannot open an open writable stream in exclusive mode on that same file
+Pass	A file with an open access handle in readwrite-unsafe mode does not interfere with the creation of an open writable stream in exclusive mode on another file
+Pass	A file with an ongoing move operation does not interfere with an open writable stream in siloed mode on another file
+Pass	After a file has finished moving, that file can have an open writable stream in siloed mode
+Pass	A file cannot be moved to a location with an open writable stream in siloed mode
+Pass	When there's an open writable stream in siloed mode on a file, cannot have an ongoing move operation on that same file
+Pass	A file with an open writable stream in siloed mode does not interfere with an ongoing move operation on another file
+Pass	After all writable streams in siloed mode have been closed for a file, that file can have an ongoing move operation
+Pass	A file with an ongoing remove operation does not interfere with the creation of an open writable stream in siloed mode on another file
+Pass	After a file has finished being removed, that file can have an open writable stream in siloed mode
+Pass	A directory cannot be removed if it contains a file that has an open writable stream in siloed mode.
+Pass	When there's an open writable stream in siloed mode on a file, cannot have an ongoing remove operation on that same file
+Pass	A file with an open writable stream in siloed mode does not interfere with an ongoing remove operation on another file
+Pass	After all writable streams in siloed mode have been closed for a file, that file can have an ongoing remove operation
+Pass	A file with an ongoing move operation does not interfere with an open writable stream in exclusive mode on another file
+Pass	After a file has finished moving, that file can have an open writable stream in exclusive mode
+Pass	A file cannot be moved to a location with an open writable stream in exclusive mode
+Pass	When there's an open writable stream in exclusive mode on a file, cannot have an ongoing move operation on that same file
+Pass	A file with an open writable stream in exclusive mode does not interfere with an ongoing move operation on another file
+Pass	After a writable stream in exclusive mode has been closed for a file, that file can have an ongoing move operation
+Pass	A file with an ongoing remove operation does not interfere with the creation of an open writable stream in exclusive mode on another file
+Pass	After a file has finished being removed, that file can have an open writable stream in exclusive mode
+Pass	A directory cannot be removed if it contains a file that has an open writable stream in exclusive mode.
+Pass	When there's an open writable stream in exclusive mode on a file, cannot have an ongoing remove operation on that same file
+Pass	A file with an open writable stream in exclusive mode does not interfere with an ongoing remove operation on another file
+Pass	After a writable stream in exclusive mode has been closed for a file, that file can have an ongoing remove operation

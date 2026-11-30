@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	isSameEntry for identical directory handles returns true
+Pass	isSameEntry for different directories returns false
+Pass	isSameEntry for different handles for the same directory
+Pass	isSameEntry for identical file handles returns true
+Pass	isSameEntry for different files returns false
+Pass	isSameEntry for different handles for the same file
+Pass	isSameEntry comparing a file to a file in a different directory returns false
+Pass	isSameEntry comparing a file to a directory returns false
+Pass	isSameEntry comparing two files pointing to the same path returns true
+Pass	isSameEntry comparing two directories pointing to the same path returns true
+Pass	isSameEntry comparing a file to a directory of the same path returns false
+Pass	isSameEntry with a file handle that was just cloned via postMessage
+Pass	isSameEntry with a directory handle that was just cloned via postMessage
+Pass	isSameEntry with a root directory handle that was just cloned via postMessage

@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	can be piped to with a string
+Pass	can be piped to with an ArrayBuffer
+Pass	can be piped to with a Blob
+Pass	can be piped to with a param object with write command
+Pass	can be piped to with a param object with multiple commands
+Pass	multiple operations can be queued
+Pass	plays well with fetch
+Pass	abort() aborts write

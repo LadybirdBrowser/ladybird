@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	SyncAccessHandle.close is idempotent
+Pass	SyncAccessHandle.read fails after SyncAccessHandle.close
+Pass	SyncAccessHandle.write fails after SyncAccessHandle.close
+Pass	SyncAccessHandle.flush fails after SyncAccessHandle.close
+Pass	SyncAccessHandle.getSize fails after SyncAccessHandle.close
+Pass	SyncAccessHandle.truncate fails after SyncAccessHandle.handle.close

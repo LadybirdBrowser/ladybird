@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	getDirectoryHandle(create=false) rejects for non-existing directories
+Pass	getDirectoryHandle(create=true) creates an empty directory
+Pass	getDirectoryHandle(create=false) returns existing directories
+Pass	getDirectoryHandle(create=true) returns existing directories without erasing
+Pass	getDirectoryHandle() when a file already exists with the same name
+Pass	getDirectoryHandle() with empty name
+Pass	getDirectoryHandle() with "." name
+Pass	getDirectoryHandle() with ".." name
+Pass	getDirectoryHandle(create=false) with a path separator when the directory exists
+Pass	getDirectoryHandle(create=true) with a path separator
