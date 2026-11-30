@@ -1,0 +1,3 @@
+button "Publish"
+button "Placeholder"
+button "Text and element"

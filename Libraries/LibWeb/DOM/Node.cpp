@@ -2665,7 +2665,6 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
             }
 
             // iii. Determine Child Nodes: Determine the rendered child nodes of the current node:
-            // iii. Determine Child Nodes: Determine the rendered child nodes of the current node:
             // c. [Otherwise,] set the rendered child nodes to be the child nodes of the current node.
             auto child_nodes = current_node->children_as_vector();
 
@@ -2677,11 +2676,13 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
             // b. Otherwise, if the current node is a slot with assigned nodes, set the rendered child nodes to be the
             //    assigned nodes of the current node.
             if (auto const* slot_element = as_if<HTML::HTMLSlotElement>(element)) {
-                total_accumulated_text.append(element->text_content().value());
-                child_nodes.clear();
                 HTML::assign_slottables_if_needed(*slot_element);
-                for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot_element))
-                    child_nodes.append(*assigned_node);
+                auto const& assigned_nodes = HTML::assigned_nodes_internal(*slot_element);
+                if (!assigned_nodes.is_empty()) {
+                    child_nodes.clear();
+                    for (auto const& assigned_node : assigned_nodes)
+                        child_nodes.append(*assigned_node);
+                }
             }
 
             // iv. Name From Each Child: For each rendered child node of the current node
