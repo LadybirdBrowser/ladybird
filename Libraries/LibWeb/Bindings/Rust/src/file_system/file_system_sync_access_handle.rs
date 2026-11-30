@@ -171,8 +171,9 @@ impl FileSystemSyncAccessHandle {
             assert!(!destination.is_null());
             if extent.buffer.is_shared_array_buffer() {
                 // NB: Another thread can access the bytes of a shared buffer at any time, so they are only written
-                //     through a raw copy of what was read.
-                let mut bytes = vec![0; buffer_size];
+                //     through a raw copy of what was read, which is no more than the file holds from readStart on.
+                let bytes_to_read = (file_size - read_start).min(buffer_size as u64) as usize;
+                let mut bytes = vec![0; bytes_to_read];
                 let bytes_read = file.read_at(read_start, &mut bytes);
                 // SAFETY: The buffer source views `buffer_size` bytes of the buffer from its byte offset, which are
                 //         not fewer than were read, and which nothing frees or moves in between, as reading neither
