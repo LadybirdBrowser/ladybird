@@ -1348,6 +1348,7 @@ fn fake_object_layout() -> RuntimeLayout {
         function_object_builtin: 15,
         builtin_string_prototype_char_code_at: 7,
         builtin_string_prototype_char_at: 8,
+        builtin_string_prototype_code_point_at: 20,
         builtin_math_abs: 9,
         builtin_math_floor: 10,
         builtin_math_ceil: 11,

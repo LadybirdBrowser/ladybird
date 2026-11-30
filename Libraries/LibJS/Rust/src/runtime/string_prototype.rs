@@ -306,7 +306,12 @@ impl StringPrototype {
             1,
             Some(Builtin::StringPrototypeCharCodeAt),
         );
-        define(&names.codePointAt, raw_native!(StringPrototype::code_point_at), 1, None);
+        define(
+            &names.codePointAt,
+            raw_native!(StringPrototype::code_point_at),
+            1,
+            Some(Builtin::StringPrototypeCodePointAt),
+        );
         define(&names.concat, raw_native!(StringPrototype::concat), 1, None);
         define(&names.endsWith, ENDS_WITH_FUNCTION, 1, None);
         define(&names.includes, INCLUDES_FUNCTION, 1, None);

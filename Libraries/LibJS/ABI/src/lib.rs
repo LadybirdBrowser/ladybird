@@ -102,6 +102,7 @@ define_builtins! {
     StringFromCharCode,
     StringPrototypeCharCodeAt,
     StringPrototypeCharAt,
+    StringPrototypeCodePointAt,
 }
 
 /// How a property is being set.

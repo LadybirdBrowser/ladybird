@@ -2224,6 +2224,7 @@ pub struct RuntimeLayout {
     /// `Builtin` values.
     pub builtin_string_prototype_char_code_at: u8,
     pub builtin_string_prototype_char_at: u8,
+    pub builtin_string_prototype_code_point_at: u8,
     /// `JS::Builtin::MathAbs`, `MathFloor`, `MathCeil`, `MathRound`,
     /// `MathSqrt`, `MathExp`, `MathLog`, `MathSin`, `MathCos`, `MathTan` and
     /// `MathPow`.
