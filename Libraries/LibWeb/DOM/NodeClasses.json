@@ -45,7 +45,7 @@
                     "HTML::HTMLInputElement": {},
                     "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": {},
-                    "HTML::HTMLLegendElement": {},
+                    "HTML::HTMLLegendElement": ["shell", "insertion steps", "moving steps"],
                     "HTML::HTMLLinkElement": {},
                     "HTML::HTMLMapElement": {},
                     "HTML::HTMLMarqueeElement": "shell",

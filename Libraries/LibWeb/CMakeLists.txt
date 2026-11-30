@@ -390,7 +390,6 @@ set(SOURCES
     HTML/HTMLInputElementDateTimeFields.cpp
     HTML/HTMLInsertion.cpp
     HTML/HTMLLabelElement.cpp
-    HTML/HTMLLegendElement.cpp
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMapElement.cpp
     HTML/HTMLMediaElement.cpp
@@ -974,6 +973,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLHeadElement.h
         HTML/HTMLHeadingElement.h
         HTML/HTMLLIElement.h
+        HTML/HTMLLegendElement.h
         HTML/HTMLMarqueeElement.h
         HTML/HTMLMenuElement.h
         HTML/HTMLMetaElement.h

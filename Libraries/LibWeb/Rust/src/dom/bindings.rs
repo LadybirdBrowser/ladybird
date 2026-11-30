@@ -128,6 +128,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use crate::html::legend;
 use crate::html::title;
 use crate::stage::MainThread;
 
@@ -599,6 +600,21 @@ pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(this, &main_thread) };
     text_whole_text(&main_thread, node)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form
+///
+/// # Safety
+///
+/// The node must be a live legend element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let legend = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let form = legend::form(&mut main_thread, legend)?;
+    Some(cell_of(this, form))
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text

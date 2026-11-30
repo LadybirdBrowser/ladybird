@@ -419,14 +419,16 @@ pub struct DomHooks {
     pub element_steps: ElementStepHooks,
 }
 
-/// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, reach the
-/// systems that C++ keeps.
+/// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
+/// of their interfaces that Rust has, reach the systems that C++ keeps.
 #[repr(C)]
 pub struct ElementStepHooks {
     /// See [`document_title_changed`].
     pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`refresh_disabled_state_of_descendant_form_controls`].
     pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
+    /// See [`form_owner_of_field_set`].
+    pub form_owner_of_field_set: unsafe extern "C" fn(field_set: RawNodeRef) -> RawNullableNodeRef,
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -633,6 +635,16 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
             .element_steps
             .refresh_disabled_state_of_descendant_form_controls)(field_set);
     }
+}
+
+/// The form owner of `field_set`, a fieldset element, which C++ keeps.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn form_owner_of_field_set(main_thread: &mut MainThread<'_>, field_set: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live fieldset element.
+    unsafe { (hooks(main_thread).element_steps.form_owner_of_field_set)(field_set) }.into()
 }
 
 /// Tells the page of the theme color of `document`, which the meta elements named theme-color give.
