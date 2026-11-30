@@ -10844,10 +10844,15 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
     if (element)
         CSS::record_element_state_changed(*element, CSS::PseudoClass::PictureInPicture, true);
 
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr()))
+    // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
+    if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr())) {
         media_element->update_controls();
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element.ptr()))
+        media_element->update_screen_wake_lock();
+    }
+    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element.ptr())) {
         media_element->update_controls();
+        media_element->update_screen_wake_lock();
+    }
 
     // Being the Picture-in-Picture element is part of a video's paint facts, apart from anything its controls change.
     if (auto* video_element = as_if<HTML::HTMLVideoElement>(old_element.ptr()))
