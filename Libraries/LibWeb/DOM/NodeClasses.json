@@ -33,7 +33,7 @@
                     "HTML::HTMLDialogElement": {},
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",
-                    "HTML::HTMLFieldSetElement": {},
+                    "HTML::HTMLFieldSetElement": ["shell", "insertion steps", "children changed steps"],
                     "HTML::HTMLFontElement": "shell",
                     "HTML::HTMLFormElement": {},
                     "HTML::HTMLFrameSetElement": ["shell", "children changed steps"],

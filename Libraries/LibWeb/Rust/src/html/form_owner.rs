@@ -379,7 +379,7 @@ fn submit_button_state_changed(main_thread: &mut MainThread<'_>, element: NodeRe
 /// Whether `element`, a form-associated element, is listed.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-listed
 #[inline(always)]
-fn is_listed(element: NodeRef) -> bool {
+pub(crate) fn is_listed(element: NodeRef) -> bool {
     ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_LISTED != 0
         || is_form_associated_custom_element(element)
 }

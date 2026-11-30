@@ -445,6 +445,8 @@ pub struct ElementStepHooks {
     pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
     /// See [`enqueue_form_associated_callback_reaction`].
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
+    /// See [`set_has_form_or_fieldset_element`].
+    pub set_has_form_or_fieldset_element: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`create_dom_token_list`].
     pub create_dom_token_list:
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
@@ -739,6 +741,15 @@ pub(crate) fn enqueue_form_associated_callback_reaction(
             .element_steps
             .enqueue_form_associated_callback_reaction)(element, form.into());
     }
+}
+
+/// Tells `document` that a form or fieldset element was connected to it.
+///
+/// Allocates nothing. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_has_form_or_fieldset_element(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.set_has_form_or_fieldset_element)(document) };
 }
 
 /// The attribute that a DOMTokenList an element keeps in Rust reflects.

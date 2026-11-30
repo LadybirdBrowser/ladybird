@@ -295,18 +295,3 @@ pub unsafe extern "C" fn rust_html_update_face_disabled_state(element: &NodeCell
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     update_face_disabled_state(&mut main_thread, element);
 }
-
-/// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
-/// state, for C++.
-///
-/// # Safety
-///
-/// The element must be a live fieldset element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_refresh_disabled_state_of_descendant_form_controls(field_set: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let field_set = unsafe { NodeRef::from_cell(field_set, &main_thread) };
-    refresh_disabled_state_of_descendant_form_controls(&mut main_thread, field_set);
-}

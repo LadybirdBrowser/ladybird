@@ -50,6 +50,7 @@ use crate::html::attribute_change_steps;
 use crate::html::base;
 use crate::html::body;
 use crate::html::box_kinds;
+use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
@@ -95,9 +96,9 @@ pub(crate) type RemovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, N
 pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, NodeRef);
 
 /// The children changed steps of a class, which run after those of every node and every element, with the node whose
-/// children changed.
+/// children changed, and the child that was removed where the change removed one child.
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
-pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef);
+pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef, Option<NodeRef>);
 
 /// The activation behavior of a class, with the element and the event. Every element of a class that has activation
 /// behavior in Rust has it.
@@ -338,7 +339,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLDivElement, html::DIV),
     (
         NodeClassId::HTMLFieldSetElement,
-        ElementSteps::box_kind(ElementBoxKind::FieldSet),
+        ElementSteps::box_kind(ElementBoxKind::FieldSet)
+            .with_attribute_change_steps(field_set::attribute_change_steps)
+            .with_insertion_steps(field_set::insertion_steps)
+            .with_children_changed_steps(field_set::children_changed_steps),
     ),
     (NodeClassId::HTMLFontElement, html::FONT),
     (
@@ -731,21 +735,24 @@ pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
 }
 
 /// Runs the children changed steps that Rust has for the class of `node`, for the override of
-/// DOM::Node::children_changed() in its C++ class, after those of its base class.
+/// DOM::Node::children_changed() in its C++ class, after those of its base class, with `removed_child`, the child that
+/// was removed where the change removed one child.
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The nodes must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(node: &NodeCell) {
+pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(node: &NodeCell, removed_child: Option<&NodeCell>) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    // SAFETY: The child is live.
+    let removed_child = removed_child.map(|child| unsafe { NodeRef::from_cell(child, &main_thread) });
     let children_changed_steps = element_steps(node.class_id())
         .children_changed_steps
         .expect("only the C++ class of a class with children changed steps in Rust forwards to them");
-    children_changed_steps(&mut main_thread, node);
+    children_changed_steps(&mut main_thread, node, removed_child);
 }
 
 /// Runs the adopting steps that Rust has for the class of `node`, with `old_document`, for the override of
