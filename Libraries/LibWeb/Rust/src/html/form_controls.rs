@@ -8,6 +8,8 @@
 //! are disabled.
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html
 
+use ak::Utf16StringUnits;
+
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
@@ -19,6 +21,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::form_owner::associated_elements;
 use crate::html::form_owner::face_disabled_state;
+use crate::html::form_owner::form_attribute_changed;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::set_face_disabled_state;
@@ -109,6 +112,24 @@ pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     reset_algorithm(&mut main_thread, element);
+}
+
+/// The attribute change steps of `element`, a form-associated element, for a change to its attribute without a namespace
+/// whose local name is `local_name`, which had a value before where `had_value` is set.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    local_name: Utf16StringUnits<'_>,
+    had_value: bool,
+) {
+    match local_name {
+        Utf16StringUnits::Ascii(b"form") => form_attribute_changed(main_thread, element, had_value),
+        Utf16StringUnits::Ascii(b"disabled") => {
+            update_face_disabled_state(main_thread, element);
+            hooks::disabled_state_may_have_changed(main_thread, element);
+        }
+        _ => {}
+    }
 }
 
 /// Whether `element` has a disabled attribute.

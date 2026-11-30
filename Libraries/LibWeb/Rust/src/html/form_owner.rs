@@ -720,22 +720,12 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_moved(element: &N
 }
 
 /// Runs the steps for the form content attribute of `element`, a form-associated element, which was set, changed or
-/// removed, and which had a value before where `had_value` is set, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_attribute_changed(element: &NodeCell, had_value: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-
+/// removed, and which had a value before where `had_value` is set.
+pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, had_value: bool) {
     // NB: The node document keeps the elements with a form attribute, whose form owners the IDs of its elements decide.
     let document = element.document();
-    if has_form_attribute(&main_thread, element) {
-        let list = &ensure_rare_extras(&mut main_thread, document)
+    if has_form_attribute(main_thread, element) {
+        let list = &ensure_rare_extras(main_thread, document)
             .form_lists
             .ensure()
             .elements_with_form_attribute;
@@ -753,7 +743,7 @@ pub unsafe extern "C" fn rust_html_form_attribute_changed(element: &NodeCell, ha
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-3
     // When a listed form-associated element's form attribute is set, changed, or removed, then the user agent must
     // reset the form owner of that element.
-    reset_form_owner(&mut main_thread, element);
+    reset_form_owner(main_thread, element);
 }
 
 /// Resets the form owner of `element`, a form-associated element, for C++.
