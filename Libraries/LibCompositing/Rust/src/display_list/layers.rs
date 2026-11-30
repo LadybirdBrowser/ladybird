@@ -521,6 +521,21 @@ pub struct WhatWindowServerShowsOfFrame<'a> {
     pub can_composite_effect_of_node: &'a dyn Fn(PlacementNodeIndex) -> bool,
 }
 
+/// How a layer of a frame reaches the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerPresentation {
+    /// The compositor composites the layer into the store of the frame.
+    HeldByFrame,
+    /// The window server shows the layer by itself: tile by tile, or as a canvas or video.
+    ShownByWindowServer,
+}
+
+impl LayerPresentation {
+    pub fn is_held_by_frame(self) -> bool {
+        self == LayerPresentation::HeldByFrame
+    }
+}
+
 /// How the window server can composite each composited effect of a stack under the values of one frame, or why it
 /// cannot, by the index of the effect's node.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -580,30 +595,34 @@ impl WindowServerPlacementsOfMedia {
     }
 }
 
-/// Where the window server can show the canvases and videos of a stack under the values of one frame, and which layers
-/// it shows by itself where it can show every canvas and video it has a placement for, as the dump tells them.
+/// Where the window server can show the canvases and videos of a stack under the values of one frame, and how each
+/// layer reaches the screen where it can show every canvas and video it has a placement for, as the dump tells them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowServerPresentationOfMedia {
     pub placements: WindowServerPlacementsOfMedia,
     pub placements_of_effects: WindowServerPlacementsOfEffects,
     /// By layer index.
-    pub shown_by_window_server_by_layer_index: Vec<bool>,
+    pub presentation_by_layer_index: Vec<LayerPresentation>,
     pub window_server_compositing: WindowServerCompositing,
 }
 
 impl WindowServerPresentationOfMedia {
-    fn layer_is_shown_by_window_server(&self, layer_index: LayerIndex) -> bool {
-        self.shown_by_window_server_by_layer_index
+    fn presentation_of_layer(&self, layer_index: LayerIndex) -> LayerPresentation {
+        self.presentation_by_layer_index
             .get(layer_index.0)
             .copied()
-            .unwrap_or(false)
+            .unwrap_or(LayerPresentation::HeldByFrame)
+    }
+
+    fn layer_is_shown_by_window_server(&self, layer_index: LayerIndex) -> bool {
+        self.presentation_of_layer(layer_index) == LayerPresentation::ShownByWindowServer
     }
 
     /// Why the frame holds a painted layer of `stack`, which the presentation is of, where the window server shows
     /// tiles and still does not show the layer by itself.
     fn why_frame_holds_painted_layer(&self, stack: &LayerStack, layer_index: LayerIndex) -> Option<WhyFrameHoldsLayer> {
         if !self.window_server_compositing.shows_tiles_of_painted_layers
-            || self.layer_is_shown_by_window_server(layer_index)
+            || !self.presentation_of_layer(layer_index).is_held_by_frame()
         {
             return None;
         }
@@ -1430,6 +1449,24 @@ impl LayerStack {
             .unwrap_or(WhyFrameHoldsLayer::UnderALayerTheFrameHolds)
     }
 
+    /// How each layer reaches the screen: held by the frame, or shown by the window server by itself.
+    pub fn presentation_of_layers(
+        &self,
+        composite_offsets: &[IntPoint],
+        window_server: &WhatWindowServerShowsOfFrame<'_>,
+    ) -> Vec<LayerPresentation> {
+        self.layers_the_window_server_shows(composite_offsets, window_server)
+            .into_iter()
+            .map(|shown_by_window_server| {
+                if shown_by_window_server {
+                    LayerPresentation::ShownByWindowServer
+                } else {
+                    LayerPresentation::HeldByFrame
+                }
+            })
+            .collect()
+    }
+
     /// Which layers the window server shows by itself, rather than the frame holding them, of the base layer and those
     /// above it that can hold content. A window server that shows no tiles shows none. The frame holds every layer up
     /// to the topmost one it must hold of those that can show in the viewport: one inside an effect the compositor
@@ -1441,7 +1478,7 @@ impl LayerStack {
     ///
     /// The window server shows every layer above the topmost one the frame must hold, and the base layer too where the
     /// frame must hold none, so that the frame holds nothing.
-    pub fn layers_the_window_server_shows(
+    fn layers_the_window_server_shows(
         &self,
         composite_offsets: &[IntPoint],
         window_server: &WhatWindowServerShowsOfFrame<'_>,
@@ -1507,9 +1544,9 @@ impl LayerStack {
     }
 
     /// Works out where the most capable window server, one that shows tiles and filters what is below layers, can
-    /// show the content of each canvas and video layer under `scroll_offsets`, and which layers it shows where it can
-    /// show every canvas and video it has a placement for. A dump tells this whichever window server shows the page, if
-    /// any does, so that it reads the same on every platform.
+    /// show the content of each canvas and video layer under `scroll_offsets`, and how each layer reaches the screen
+    /// where it can show every canvas and video it has a placement for. A dump tells this whichever window server
+    /// shows the page, if any does, so that it reads the same on every platform.
     pub fn window_server_presentation_of_media(
         &self,
         list: &DisplayListStorage,
@@ -1533,12 +1570,12 @@ impl LayerStack {
         let mut presentation = WindowServerPresentationOfMedia {
             placements,
             placements_of_effects,
-            shown_by_window_server_by_layer_index: Vec::new(),
+            presentation_by_layer_index: Vec::new(),
             window_server_compositing,
         };
-        presentation.shown_by_window_server_by_layer_index =
+        presentation.presentation_by_layer_index =
             presentation.with_what_window_server_shows_of_frame(|window_server| {
-                self.layers_the_window_server_shows(&composite_offsets, window_server)
+                self.presentation_of_layers(&composite_offsets, window_server)
             });
         presentation
     }

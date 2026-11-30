@@ -31,8 +31,8 @@ use libcompositing_rust::display_list::effect_geometry::{
     backdrop_filter_read_reach, composited_filter_read_reach_in_device_pixels, spreading_filter_of,
 };
 use libcompositing_rust::display_list::layers::{
-    BandIndex, LayerContent, LayerIdentity, LayerIndex, LayerStack, LayeringObstacles, NodeNamesFromIndices,
-    PlacementNodeIdentity, RasterSpaceIndex, SpaceToFrame, StackLayer, VisualContextNodeNamer,
+    BandIndex, LayerContent, LayerIdentity, LayerIndex, LayerPresentation, LayerStack, LayeringObstacles,
+    NodeNamesFromIndices, PlacementNodeIdentity, RasterSpaceIndex, SpaceToFrame, StackLayer, VisualContextNodeNamer,
     WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer, WindowServerCompositing,
     WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
 };
@@ -111,8 +111,7 @@ impl LiveContentVersions for LiveContentVersionsOfFrame<'_> {
 }
 
 /// Where a frame composites a layer: offset by the scroll offsets of its space's anchors, within its composite clip
-/// and the rounded composite clips inside it, and whether the frame holds it or the window server shows it by
-/// itself.
+/// and the rounded composite clips inside it, and how the layer reaches the screen.
 #[derive(Clone, Debug)]
 pub struct LayerCompositingInFrame {
     /// Where the layer is in the stack the frame draws with.
@@ -121,7 +120,7 @@ pub struct LayerCompositingInFrame {
     pub(super) space_to_frame: SpaceToFrame,
     pub(super) composite_clip: Option<IntRect>,
     pub(super) rounded_composite_clips: Vec<(IntRect, CornerRadii)>,
-    pub(super) shown_by_window_server: bool,
+    pub(super) presentation: LayerPresentation,
 }
 
 // Two frames composite a layer alike wherever their stacks hold it.
@@ -133,17 +132,21 @@ impl PartialEq for LayerCompositingInFrame {
             space_to_frame,
             composite_clip,
             rounded_composite_clips,
-            shown_by_window_server,
+            presentation,
         } = self;
         *identity == other.identity
             && *space_to_frame == other.space_to_frame
             && *composite_clip == other.composite_clip
             && *rounded_composite_clips == other.rounded_composite_clips
-            && *shown_by_window_server == other.shown_by_window_server
+            && *presentation == other.presentation
     }
 }
 
 impl LayerCompositingInFrame {
+    pub(super) fn is_held_by_frame(&self) -> bool {
+        self.presentation.is_held_by_frame()
+    }
+
     pub(super) fn rect_in_frame(&self, rect_in_layer_space: IntRect, within: IntRect) -> IntRect {
         rect_in_frame_of_space(rect_in_layer_space, self.space_to_frame, self.composite_clip, within)
     }
@@ -209,7 +212,7 @@ impl LayerUpdate {
     /// Has the frame hold every layer, as where the window server could not be given what it was to show.
     pub(super) fn hold_every_layer_in_frame(&mut self) {
         for compositing in &mut self.layers.compositing_of_layers {
-            compositing.shown_by_window_server = false;
+            compositing.presentation = LayerPresentation::HeldByFrame;
         }
     }
 
@@ -443,7 +446,7 @@ impl PaintedLayers {
     pub fn shown_by_window_server(&self) -> bool {
         self.compositing_of_layers
             .iter()
-            .any(|compositing| compositing.shown_by_window_server)
+            .any(|compositing| !compositing.is_held_by_frame())
     }
 
     /// Whether the window server shows every layer of the frame by itself, so that the frame holds none and needs no
@@ -451,7 +454,7 @@ impl PaintedLayers {
     pub fn window_server_shows_every_layer(&self) -> bool {
         self.compositing_of_layers
             .first()
-            .is_some_and(|base_layer_compositing| base_layer_compositing.shown_by_window_server)
+            .is_some_and(|base_layer_compositing| !base_layer_compositing.is_held_by_frame())
     }
 }
 
@@ -876,7 +879,7 @@ fn damage_of_layers_moved_by_animated_transforms(
         // The window server moves and clips a layer it shows tile by tile, which changes nothing of what the frame
         // holds.
         let window_server_shows_layer_in_both_frames =
-            latest.identity == current.identity && latest.shown_by_window_server && current.shown_by_window_server;
+            latest.identity == current.identity && !latest.is_held_by_frame() && !current.is_held_by_frame();
         if window_server_shows_layer_in_both_frames {
             continue;
         }
@@ -978,6 +981,15 @@ enum LayersToComposite {
     ShownByWindowServer,
 }
 
+impl LayersToComposite {
+    fn includes(self, compositing: &LayerCompositingInFrame) -> bool {
+        match self {
+            LayersToComposite::HeldByFrame => compositing.is_held_by_frame(),
+            LayersToComposite::ShownByWindowServer => !compositing.is_held_by_frame(),
+        }
+    }
+}
+
 pub(super) enum CompositionStep<Composited> {
     EnterBandOfCompositedEffect(BandIndex),
     LeaveInnermostBandEntered,
@@ -1032,7 +1044,7 @@ fn compositing_of_layer(
             stack.layers[layer_index.0].placement_node_index,
             composite_offsets,
         ),
-        shown_by_window_server: false,
+        presentation: LayerPresentation::HeldByFrame,
     }
 }
 
@@ -1168,7 +1180,7 @@ impl ContextPresenting {
         } else {
             WindowServerPlacementsOfEffects::default()
         };
-        let shown_by_window_server_by_layer = stack.layers_the_window_server_shows(
+        let presentation_by_layer = stack.presentation_of_layers(
             &composite_offsets,
             &WhatWindowServerShowsOfFrame {
                 compositing: window_server_compositing,
@@ -1191,7 +1203,7 @@ impl ContextPresenting {
             .map(LayerIndex)
             .filter(|&layer_index| layer_index == stack.base_layer || stack.layers[layer_index.0].may_hold_content)
             .map(|layer_index| LayerCompositingInFrame {
-                shown_by_window_server: shown_by_window_server_by_layer[layer_index.0],
+                presentation: presentation_by_layer[layer_index.0],
                 ..compositing_of_layer(stack, layer_index, &composite_offsets, &spaces_to_frame)
             })
             .collect();
@@ -1375,12 +1387,12 @@ impl ContextPresenting {
                 };
                 let media_replayed_in_latest_frame =
                     painted.and_then(|painted| painted.media_replayed_by_identity.get(&layer.identity).copied());
-                if !compositing.shown_by_window_server && media_replayed_in_latest_frame != Some(media_replayed) {
+                if compositing.is_held_by_frame() && media_replayed_in_latest_frame != Some(media_replayed) {
                     stale_rect = stale_rect.united(media_replayed.reach_in_frame).united(
                         media_replayed_in_latest_frame.map_or(IntRect::default(), |latest| latest.reach_in_frame),
                     );
                 }
-                if compositing.shown_by_window_server
+                if compositing.presentation == LayerPresentation::ShownByWindowServer
                     && matches!(layer.content, LayerContent::Media { .. })
                     && media_replayed_in_latest_frame
                         .is_none_or(|latest| latest.content_hash != media_replayed.content_hash)
@@ -1396,7 +1408,7 @@ impl ContextPresenting {
                 .count() as u64;
             // The window server shows the tiles of the layer as they are, so the frame holds nothing that goes stale
             // with them.
-            if compositing.shown_by_window_server {
+            if !compositing.is_held_by_frame() {
                 continue;
             }
             stale_rect = stale_rect.united(self.layers.tiles.stale_rect_of_layer(
@@ -1469,9 +1481,7 @@ impl ContextPresenting {
                 let content = match &layer.content {
                     LayerContent::Painted => ModelLayerContent::Painted {
                         tiles: self.layers.tiles.model_tiles_of(&compositing.identity),
-                        presentation: if window_server_shows_layers && compositing.shown_by_window_server {
-                            PaintedLayerPresentation::ShownByWindowServer
-                        } else {
+                        presentation: if !window_server_shows_layers || compositing.is_held_by_frame() {
                             let why = match why_context_shows_no_media {
                                 Some(why_context_shows_no_media) => why_context_shows_no_media.to_string(),
                                 None if some_tiles_were_painted_straight => {
@@ -1482,11 +1492,15 @@ impl ContextPresenting {
                                     .to_string(),
                             };
                             PaintedLayerPresentation::HeldByFrame { why }
+                        } else {
+                            PaintedLayerPresentation::ShownByWindowServer
                         },
                     },
                     LayerContent::Media { .. } | LayerContent::OwnSurface { .. } => ModelLayerContent::Media {
                         reach: layer.reach,
-                        presentation: if window_server_shows_layers && compositing.shown_by_window_server {
+                        presentation: if window_server_shows_layers
+                            && compositing.presentation == LayerPresentation::ShownByWindowServer
+                        {
                             MediaPresentation::ShownByWindowServer
                         } else {
                             let why = match why_context_shows_no_media {
@@ -1771,7 +1785,7 @@ impl ContextPresenting {
                 replay_with_scroll_offsets(env, target, frame, selection, &geometry.raster_scroll_offsets);
             };
             if let LayerContent::OwnSurface { record_span } = layer.content {
-                if compositing.shown_by_window_server {
+                if compositing.presentation == LayerPresentation::ShownByWindowServer {
                     let painting = OwnSurfacePainting {
                         content_hash: layer_update.layers.media_replayed_by_identity[&compositing.identity]
                             .content_hash,
@@ -1816,7 +1830,7 @@ impl ContextPresenting {
                     ),
                     clear_color: clear_color_of_layer(stack, layer_index, surface_clear_color),
                     rastered_within: stack.rect_rasters_of_space_stay_within(raster_space_index),
-                    shown_by_window_server: compositing.shown_by_window_server,
+                    shown_by_window_server: compositing.presentation == LayerPresentation::ShownByWindowServer,
                     window_server_shows_tiles: layer_update
                         .layers
                         .window_server_compositing
@@ -1876,7 +1890,7 @@ impl ContextPresenting {
             .layers
             .compositing_of_layers
             .first()
-            .filter(|base_layer_compositing| !base_layer_compositing.shown_by_window_server)
+            .filter(|base_layer_compositing| base_layer_compositing.is_held_by_frame())
         {
             if self.layer_overlay.hides_layer(&base_layer_compositing.identity) {
                 raster.clear(surface, frame.surface_clear_color());
@@ -1948,7 +1962,7 @@ impl ContextPresenting {
         if let Some(base_layer_compositing) = painted
             .compositing_of_layers
             .first()
-            .filter(|base_layer_compositing| base_layer_compositing.shown_by_window_server)
+            .filter(|base_layer_compositing| !base_layer_compositing.is_held_by_frame())
         {
             raster.clear(surface, frame.surface_clear_color());
             if !self.layer_overlay.hides_layer(&base_layer_compositing.identity) {
@@ -1980,12 +1994,11 @@ impl ContextPresenting {
         composited_filter_read_reach_by_layer: &[i32],
         layers_to_composite: LayersToComposite,
     ) {
-        let composites_layers_the_window_server_shows = layers_to_composite == LayersToComposite::ShownByWindowServer;
         let (stack, compositing_of_layers) = (&painted_layers.stack, &painted_layers.compositing_of_layers);
-        if compositing_of_layers
+        if !compositing_of_layers
             .iter()
             .skip(1)
-            .all(|compositing| compositing.shown_by_window_server != composites_layers_the_window_server_shows)
+            .any(|compositing| layers_to_composite.includes(compositing))
         {
             return;
         }
@@ -1993,7 +2006,7 @@ impl ContextPresenting {
         let layers = compositing_of_layers
             .iter()
             .skip(1)
-            .filter(|compositing| compositing.shown_by_window_server == composites_layers_the_window_server_shows)
+            .filter(|compositing| layers_to_composite.includes(compositing))
             .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity));
         let layers_with_bands_entered = layers.map(|compositing| {
             let bands_entered = stack.composited_bands_around_layer_innermost_first(compositing.layer_index);
@@ -2342,7 +2355,7 @@ mod tests {
             space_to_frame: SpaceToFrame::Transform(AffineTransform::new(1.0, 0.0, 0.0, 1.0, 100.0, y)),
             composite_clip: None,
             rounded_composite_clips: Vec::new(),
-            shown_by_window_server: false,
+            presentation: LayerPresentation::HeldByFrame,
         };
         let (latest, current) = (composited_at(100.0), composited_at(200.0));
         let layer_update = layer_update_of(Rc::new(stack), vec![current.clone()], Vec::new());

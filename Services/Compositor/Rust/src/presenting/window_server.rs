@@ -17,8 +17,8 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::window_server::{Backdrop, Group, MediaToShow, PlannedContent, PlannedSublayer, SublayerContent};
 use libcompositing_rust::display_list::layers::{
-    BandIndex, LayerContent, LayerIdentity, LayerIndex, SpaceToFrame, StackLayer, WindowServerCompositing,
-    WindowServerPlacementsOfMedia,
+    BandIndex, LayerContent, LayerIdentity, LayerIndex, LayerPresentation, SpaceToFrame, StackLayer,
+    WindowServerCompositing, WindowServerPlacementsOfMedia,
 };
 use libcompositing_rust::display_list::summary::LiveContent as LiveMedia;
 use libcompositing_rust::display_list::tiles::TileCoord;
@@ -548,7 +548,7 @@ impl ContextPresenting {
         let layers_shown_with_bands_around = painted
             .compositing_of_layers
             .iter()
-            .filter(|compositing| compositing.shown_by_window_server)
+            .filter(|compositing| compositing.presentation == LayerPresentation::ShownByWindowServer)
             .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity))
             .map(|compositing| {
                 let bands_around = painted
