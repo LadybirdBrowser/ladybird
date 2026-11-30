@@ -20,8 +20,6 @@ public:
     virtual ~HTMLBodyElement() override;
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 
 private:
     explicit HTMLBodyElement(DOM::RustMadePrefix);
@@ -33,8 +31,6 @@ private:
 
     // ^HTML::WindowEventHandlers
     virtual GC::Ptr<DOM::EventTarget> window_event_handlers_to_event_target() override;
-
-    RefPtr<CSS::ImageStyleValue const> m_background_style_value;
 };
 
 }

@@ -221,6 +221,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_removing_steps(base::removing_steps)
             .with_moving_steps(base::moving_steps),
     ),
+    (NodeClassId::HTMLBodyElement, html::BODY),
     (
         NodeClassId::HTMLCanvasElement,
         ElementSteps::box_kind(ElementBoxKind::Canvas),
@@ -580,6 +581,9 @@ enum HintValue {
     /// An image whose URL is the result of encoding-parsing-and-serializing the URL, which C++ does once the steps of
     /// the class have read the element, or no value where that returns failure.
     EncodingParsedUrlImage(ak::Utf16String),
+    /// A pixel length that the attribute of the container of the node navigable of the element's node document, named
+    /// as given, maps to, which is read once C++ has named the container, or no value where there is none.
+    NavigableContainerPixelLength(&'static str),
 }
 
 /// The presentational hints that the steps of a class append, in order.
@@ -603,6 +607,15 @@ impl PresentationalHints {
         self.0
             .push((property_id, HintValue::EncodingParsedUrlImage(url.to_utf16_string())));
     }
+
+    /// Appends a hint that sets the property `property_id` to the pixel length that the attribute named `attribute` of
+    /// the container of the node navigable of the element's node document maps to, if there is such a container, it
+    /// has that attribute, and the attribute's value parses as a non-negative integer.
+    #[inline(never)]
+    pub(crate) fn set_navigable_container_pixel_length(&mut self, property_id: u16, attribute: &'static str) {
+        self.0
+            .push((property_id, HintValue::NavigableContainerPixelLength(attribute)));
+    }
 }
 
 /// The hints that the steps of a class appended for `element`, as C++ takes them, with the values that need C++ worked
@@ -612,6 +625,7 @@ fn presentational_hints_for_cxx(
     element: NodeRef,
     hints: PresentationalHints,
 ) -> SmallVec<[FfiPresentationalHint; 4]> {
+    let mut navigable_container = None;
     hints
         .0
         .into_iter()
@@ -621,6 +635,11 @@ fn presentational_hints_for_cxx(
                 HintValue::EncodingParsedUrlImage(url) => {
                     let serialized = hooks::encoding_parse_and_serialize_url(main_thread, element, &url)?;
                     html::image_list_value(&serialized)
+                }
+                HintValue::NavigableContainerPixelLength(attribute) => {
+                    let container =
+                        *navigable_container.get_or_insert_with(|| hooks::navigable_container(main_thread, element));
+                    html::pixel_length_value(container?.read(main_thread).as_element()?, attribute)?
                 }
             };
             Some(FfiPresentationalHint {
