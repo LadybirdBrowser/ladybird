@@ -1,0 +1,22 @@
+// https://fs.spec.whatwg.org/#enumdef-filesystemhandlekind
+enum FileSystemHandleKind {
+    "file",
+    "directory",
+};
+
+// https://fs.spec.whatwg.org/#filesystemhandle
+[Exposed=(Window,Worker), SecureContext, Serializable, ImplementedIn=Rust]
+interface FileSystemHandle {
+    readonly attribute FileSystemHandleKind kind;
+    readonly attribute USVString name;
+
+    Promise<boolean> isSameEntry(FileSystemHandle other);
+
+    // https://github.com/whatwg/fs/pull/10
+    [ImplementedAs=move_to_name] Promise<undefined> move(USVString name);
+    [ImplementedAs=move_to_directory] Promise<undefined> move(FileSystemDirectoryHandle parent);
+    [ImplementedAs=move_to_directory] Promise<undefined> move(FileSystemDirectoryHandle parent, USVString name);
+
+    // https://github.com/whatwg/fs/pull/9
+    Promise<undefined> remove(optional FileSystemRemoveOptions options = {});
+};

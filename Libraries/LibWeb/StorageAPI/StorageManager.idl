@@ -6,6 +6,9 @@ interface StorageManager {
 
     // FIXME: This should also be exposed to Workers
     [Exposed=Window] Promise<StorageEstimate> estimate();
+
+    // https://fs.spec.whatwg.org/#dom-storagemanager-getdirectory
+    Promise<FileSystemDirectoryHandle> getDirectory();
 };
 
 // https://storage.spec.whatwg.org/#dictdef-storageestimate

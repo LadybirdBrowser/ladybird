@@ -1,0 +1,945 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/LexicalPath.h>
+#include <AK/ScopeGuard.h>
+#include <LibCore/DirIterator.h>
+#include <LibCore/Directory.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
+#include <LibCore/Notifier.h>
+#include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
+#include <LibDatabase/Database.h>
+#include <LibFileSystem/FileSystem.h>
+#include <LibWebView/FileSystemStore.h>
+
+#if !defined(AK_OS_WINDOWS)
+#    include <fcntl.h>
+#    include <stdlib.h>
+#    include <sys/file.h>
+#    include <unistd.h>
+#endif
+
+namespace WebView {
+
+using Web::FileSystem::EntryKind;
+using Web::FileSystem::Error;
+using Web::FileSystem::LockMode;
+using Web::FileSystem::Operation;
+using Web::FileSystem::Request;
+using Web::FileSystem::Response;
+
+#if defined(AK_OS_WINDOWS)
+
+// FIXME: Keep the bucket file systems on Windows, where a process is not passed the descriptor of a file.
+ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString)
+{
+    return AK::Error::from_string_literal("The origin private file system is not kept on this platform");
+}
+
+ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create_temporary()
+{
+    return AK::Error::from_string_literal("The origin private file system is not kept on this platform");
+}
+
+FileSystemStore::~FileSystemStore() = default;
+
+Response FileSystemStore::handle_request(String const&, Owner, Web::HTML::EnvironmentId const&, Request const&)
+{
+    return Response::failure(Error::Failed);
+}
+
+void FileSystemStore::release_handles_owned_by(Owner) { }
+
+u64 FileSystemStore::usage(String const&)
+{
+    return 0;
+}
+
+void FileSystemStore::clear_storage_key(String const&) { }
+
+void FileSystemStore::remove_storage_keys_modified_since(UnixDateTime) { }
+
+Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixDateTime)
+{
+    return {};
+}
+
+#else
+
+// The bytes that the file entries of a storage key may hold.
+static constexpr u64 QUOTA = 1 * GiB;
+
+// What an entry is charged to the quota, next to the bytes of its name, as an entry takes room whatever it holds.
+static constexpr u64 COST_OF_ENTRY = 128;
+
+static constexpr u32 FILE_SYSTEM_SCHEMA_BASELINE_VERSION = 1;
+
+static Response failure(Error error)
+{
+    return Response::failure(error);
+}
+
+ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString directory)
+{
+    TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700));
+
+    // NB: The locks of the entries are kept by the one process that has the store, so no other process has it too.
+    auto lock_file = TRY(Core::File::open(ByteString::formatted("{}/Lock", directory), Core::File::OpenMode::ReadWrite, 0600));
+    if (flock(lock_file->fd(), LOCK_EX | LOCK_NB) < 0)
+        return AK::Error::from_syscall("flock"sv, errno);
+
+    auto database = TRY(Database::Database::create(directory, "Index"sv));
+    auto store = TRY(create(move(directory), move(database), false));
+    store->m_lock_file = move(lock_file);
+    return store;
+}
+
+// Whether the path is a directory, and not a link to one, that is this user's own and that grants none of the access.
+static bool is_own_directory(ByteString const& path, mode_t access_not_granted = 0)
+{
+    auto status = Core::System::lstat(path);
+    return !status.is_error() && S_ISDIR(status.value().st_mode) && status.value().st_uid == geteuid() && (status.value().st_mode & access_not_granted) == 0;
+}
+
+// Removes what is in the directory whose name is `prefix` and then the ID of a process that is gone, which is what such
+// a process did not get to remove itself.
+static void remove_leftovers_of_dead_processes(ByteString const& directory, StringView prefix)
+{
+    Core::DirIterator iterator { directory, Core::DirIterator::SkipParentAndBaseDir };
+    while (iterator.has_next()) {
+        auto name = iterator.next_path();
+        if (!name.starts_with(prefix))
+            continue;
+        auto process_id = name.substring_view(prefix.length()).to_number<pid_t>();
+        if (!process_id.has_value() || *process_id == Core::System::getpid())
+            continue;
+        if (auto result = Core::System::kill(*process_id, 0); !result.is_error() || result.error().code() != ESRCH)
+            continue;
+        // NB: Anyone may create what is in the directory for temporary files, and what is not a directory of this
+        //     user's own may lead elsewhere.
+        auto path = LexicalPath::join(directory, name).string();
+        if (is_own_directory(path))
+            (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+    }
+}
+
+// Creates the directory for this user alone. Anyone may create what is in the directory for temporary files, so a
+// directory that is there already is only made do with if it is this user's own and no one else's to change.
+static ErrorOr<void> create_private_directory(ByteString const& path)
+{
+    if (auto result = Core::System::mkdir(path, 0700); !result.is_error() || result.error().code() != EEXIST)
+        return result;
+    if (!is_own_directory(path, 0077))
+        return AK::Error::from_errno(EACCES);
+    return {};
+}
+
+ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create_temporary()
+{
+    static constexpr auto PREFIX = "ladybird-file-system-"sv;
+    auto const& parent_directory = Core::StandardPaths::tempfile_directory();
+    remove_leftovers_of_dead_processes(parent_directory, PREFIX);
+
+    // NB: A process may have more than one temporary store.
+    static size_t s_count = 0;
+    auto process_directory = ByteString::formatted("{}/{}{}", parent_directory, PREFIX, Core::System::getpid());
+    TRY(create_private_directory(process_directory));
+    auto directory = ByteString::formatted("{}/{}", process_directory, s_count++);
+    if (FileSystem::exists(directory))
+        TRY(FileSystem::remove(directory, FileSystem::RecursionMode::Allowed));
+    TRY(Core::System::mkdir(directory, 0700));
+    auto database = TRY(Database::Database::create_memory_backed());
+    return create(move(directory), move(database), true);
+}
+
+ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString directory, NonnullRefPtr<Database::Database> database, bool is_temporary)
+{
+    auto migrations = to_array<Database::Migration>({
+        {
+            .version = FILE_SYSTEM_SCHEMA_BASELINE_VERSION,
+            .sql = R"#(
+                CREATE TABLE IF NOT EXISTS FileSystemEntries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    storage_key TEXT NOT NULL,
+                    parent INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    kind INTEGER NOT NULL,
+                    UNIQUE(storage_key, parent, name)
+                );
+            )#"sv,
+        },
+    });
+    if (TRY(database->migrate("FileSystem"sv, migrations)) != Database::MigrationOutcome::Success)
+        return AK::Error::from_string_literal("The file system index was created by a newer version");
+
+    Statements statements {};
+    statements.find_child = TRY(database->prepare_statement("SELECT id, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ? AND name = ?;"sv));
+    statements.insert_child = TRY(database->prepare_statement("INSERT INTO FileSystemEntries (storage_key, parent, name, kind) VALUES (?, ?, ?, ?) RETURNING id;"sv));
+    statements.first_child = TRY(database->prepare_statement("SELECT name, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ? ORDER BY name LIMIT 1;"sv));
+    statements.next_child = TRY(database->prepare_statement("SELECT name, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ? AND name > ? ORDER BY name LIMIT 1;"sv));
+    statements.children_of_root = TRY(database->prepare_statement("SELECT id, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = 0;"sv));
+    statements.children = TRY(database->prepare_statement("SELECT id, kind FROM FileSystemEntries WHERE storage_key = ? AND parent = ?;"sv));
+    statements.remove_entry = TRY(database->prepare_statement("DELETE FROM FileSystemEntries WHERE id = ?;"sv));
+    statements.move_entry = TRY(database->prepare_statement("UPDATE FileSystemEntries SET parent = ?, name = ? WHERE id = ?;"sv));
+    statements.files_of_storage_key = TRY(database->prepare_statement("SELECT id FROM FileSystemEntries WHERE storage_key = ? AND kind = 0;"sv));
+    statements.entries_of_all_storage_keys = TRY(database->prepare_statement("SELECT storage_key, id, kind FROM FileSystemEntries;"sv));
+    statements.all_files = TRY(database->prepare_statement("SELECT id FROM FileSystemEntries WHERE kind = 0;"sv));
+    statements.cost_of_entries = TRY(database->prepare_statement("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(name AS BLOB))), 0) FROM FileSystemEntries WHERE storage_key = ?;"sv));
+    statements.remove_storage_key = TRY(database->prepare_statement("DELETE FROM FileSystemEntries WHERE storage_key = ?;"sv));
+
+    // NB: Each process that keeps the store has swap files of its own, as it may not be the only one. A swap file of a
+    //     process that is gone belongs to a stream that was never closed, whose writes are discarded.
+    auto swap_directory = LexicalPath::join(directory, "swap"sv).string();
+    TRY(Core::Directory::create(swap_directory, Core::Directory::CreateDirectories::Yes, 0700));
+    remove_leftovers_of_dead_processes(swap_directory, ""sv);
+    auto own_swap_directory = ByteString::formatted("{}/{}", swap_directory, Core::System::getpid());
+    if (FileSystem::exists(own_swap_directory))
+        TRY(FileSystem::remove(own_swap_directory, FileSystem::RecursionMode::Allowed));
+    TRY(Core::Directory::create(own_swap_directory, Core::Directory::CreateDirectories::Yes, 0700));
+    TRY(Core::Directory::create(LexicalPath::join(directory, "files"sv).string(), Core::Directory::CreateDirectories::Yes, 0700));
+
+    auto store = adopt_own(*new FileSystemStore { move(directory), move(database), statements, is_temporary });
+    store->remove_orphans();
+    return store;
+}
+
+void FileSystemStore::remove_orphans()
+{
+    HashTable<EntryID> files_of_entries;
+    m_database->execute_statement(
+        m_statements.all_files,
+        [&](auto statement_id) -> ErrorOr<void> {
+            files_of_entries.set(m_database->result_column<i64>(statement_id, 0));
+            return {};
+        });
+
+    // NB: A file that was written of late may be one whose entry another process is about to create.
+    auto now = UnixDateTime::now();
+    Core::DirIterator iterator { ByteString::formatted("{}/files", m_directory), Core::DirIterator::SkipParentAndBaseDir };
+    while (iterator.has_next()) {
+        auto name = iterator.next_path();
+        auto id = name.to_number<EntryID>();
+        if (id.has_value() && files_of_entries.remove(*id))
+            continue;
+        auto path = ByteString::formatted("{}/files/{}", m_directory, name);
+        auto stat = Core::System::stat(path);
+        if (stat.is_error() || now.seconds_since_epoch() - stat.value().st_mtime < 60)
+            continue;
+        (void)Core::System::unlink(path);
+    }
+
+    // NB: What is left are the file entries that have no file, unless not all of the files were seen.
+    if (iterator.has_error())
+        return;
+    for (auto id : files_of_entries)
+        m_database->execute_statement(m_statements.remove_entry, {}, id);
+}
+
+FileSystemStore::FileSystemStore(ByteString directory, NonnullRefPtr<Database::Database> database, Statements statements, bool is_temporary)
+    : m_directory(move(directory))
+    , m_database(move(database))
+    , m_statements(statements)
+    , m_is_temporary(is_temporary)
+{
+}
+
+FileSystemStore::~FileSystemStore()
+{
+    for (auto handle_id : m_handles.keys())
+        release(handle_id, false);
+    (void)FileSystem::remove(ByteString::formatted("{}/swap/{}", m_directory, Core::System::getpid()), FileSystem::RecursionMode::Allowed);
+    if (m_is_temporary) {
+        (void)FileSystem::remove(m_directory, FileSystem::RecursionMode::Allowed);
+        // NB: This fails while the process has another temporary store.
+        (void)Core::System::rmdir(LexicalPath::dirname(m_directory));
+    }
+}
+
+ByteString FileSystemStore::file_path(EntryID id) const
+{
+    return ByteString::formatted("{}/files/{}", m_directory, id);
+}
+
+Optional<FileSystemStore::Entry> FileSystemStore::find_child(String const& storage_key, EntryID parent, String const& name)
+{
+    Optional<Entry> entry;
+    m_database->execute_statement(
+        m_statements.find_child,
+        [&](auto statement_id) -> ErrorOr<void> {
+            entry = Entry {
+                .id = m_database->result_column<i64>(statement_id, 0),
+                .kind = m_database->result_column<i64>(statement_id, 1) == 0 ? EntryKind::File : EntryKind::Directory,
+            };
+            return {};
+        },
+        storage_key, parent, name);
+    return entry;
+}
+
+// https://fs.spec.whatwg.org/#locating-an-entry
+Optional<FileSystemStore::EntryID> FileSystemStore::locate_directory(String const& storage_key, ReadonlySpan<String> path)
+{
+    // NB: The first item of the path of a locator in a bucket file system is the empty string, the name of the root.
+    if (path.is_empty() || !path[0].is_empty())
+        return {};
+
+    auto directory = ROOT;
+    for (auto const& name : path.slice(1)) {
+        auto child = find_child(storage_key, directory, name);
+        if (!child.has_value() || child->kind != EntryKind::Directory)
+            return {};
+        directory = child->id;
+    }
+    return directory;
+}
+
+Optional<FileSystemStore::EntryID> FileSystemStore::locate_file(String const& storage_key, ReadonlySpan<String> path)
+{
+    if (path.size() < 2)
+        return {};
+    auto parent = locate_directory(storage_key, path.slice(0, path.size() - 1));
+    if (!parent.has_value())
+        return {};
+    auto file = find_child(storage_key, *parent, path.last());
+    if (!file.has_value() || file->kind != EntryKind::File)
+        return {};
+    return file->id;
+}
+
+void FileSystemStore::collect_subtree(String const& storage_key, Entry const& entry, Vector<Entry>& entries)
+{
+    // NB: Entries nest as deep as a page makes them, so this does not recurse.
+    auto first = entries.size();
+    entries.append(entry);
+    for (auto index = first; index < entries.size(); ++index) {
+        if (entries[index].kind != EntryKind::Directory)
+            continue;
+        m_database->execute_statement(
+            m_statements.children,
+            [&](auto statement_id) -> ErrorOr<void> {
+                entries.append({
+                    .id = m_database->result_column<i64>(statement_id, 0),
+                    .kind = m_database->result_column<i64>(statement_id, 1) == 0 ? EntryKind::File : EntryKind::Directory,
+                });
+                return {};
+            },
+            storage_key,
+            entries[index].id);
+    }
+}
+
+Response FileSystemStore::handle_request(String const& storage_key, Owner owner, Web::HTML::EnvironmentId const& environment, Request const& request)
+{
+    switch (request.operation) {
+    case Operation::GetChild:
+        return get_child(storage_key, request);
+    case Operation::RemoveChild:
+        return remove_child(storage_key, request);
+    case Operation::NextChild:
+        return next_child(storage_key, request);
+    case Operation::OpenForReading:
+    case Operation::OpenForSyncAccess:
+    case Operation::OpenForWriting:
+        return open_file(storage_key, owner, environment, request);
+    case Operation::Close:
+        return close(owner, request);
+    case Operation::RequestCapacity:
+        return request_capacity(owner, request);
+    case Operation::RemoveEntry:
+        return remove_entry(storage_key, request);
+    case Operation::MoveEntry:
+        return move_entry(storage_key, request);
+    case Operation::ReleaseEnvironment:
+        release_handles_of_environment(owner, environment);
+        return {};
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// https://fs.spec.whatwg.org/#dom-filesystemdirectoryhandle-getfilehandle
+// https://fs.spec.whatwg.org/#dom-filesystemdirectoryhandle-getdirectoryhandle
+Response FileSystemStore::get_child(String const& storage_key, Request const& request)
+{
+    // If entry is null, reject result with a "NotFoundError" DOMException and abort these steps.
+    auto directory = locate_directory(storage_key, request.path);
+    if (!directory.has_value() || request.name.is_empty())
+        return failure(Error::NotFound);
+    if (request.name.bytes().size() > Web::FileSystem::MAXIMUM_NAME_LENGTH)
+        return failure(Error::Failed);
+
+    // For each child of entry's children:
+    //     If child's name equals name:
+    if (auto child = find_child(storage_key, *directory, request.name); child.has_value()) {
+        // NB: A child that is a directory entry where a file entry is asked for, or the other way around, is what
+        //     the methods reject with a "TypeMismatchError" DOMException for.
+        if (child->kind != request.kind)
+            return failure(Error::TypeMismatch);
+        return {};
+    }
+
+    // If options["create"] is false:
+    //     Reject result with a "NotFoundError" DOMException and abort these steps.
+    if (!request.flag)
+        return failure(Error::NotFound);
+
+    // NB: Entries are charged to the quota, so that a storage key does not have any number of them.
+    if (charged(storage_key) + COST_OF_ENTRY + request.name.bytes().size() > QUOTA)
+        return failure(Error::QuotaExceeded);
+
+    // Set child's name to name.
+    // Append child to entry's children.
+    // If creating child in the underlying file system throws an exception, reject result with that exception and abort
+    // these steps.
+    // NB: The entry only comes to be once its file has, so that no file entry is without a file. A file that is left
+    //     without an entry is removed the next time the store is created.
+    auto creation = m_database->transaction([&]() -> ErrorOr<void> {
+        Optional<EntryID> id;
+        m_database->execute_statement(
+            m_statements.insert_child,
+            [&](auto statement_id) -> ErrorOr<void> {
+                id = m_database->result_column<i64>(statement_id, 0);
+                return {};
+            },
+            storage_key, *directory, request.name, static_cast<i64>(request.kind == EntryKind::File ? 0 : 1));
+        if (!id.has_value())
+            return AK::Error::from_string_literal("The entry was not created");
+        if (request.kind == EntryKind::File) {
+            auto fd = TRY(Core::System::open(file_path(*id), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+            (void)Core::System::close(fd);
+        }
+        return {};
+    });
+    if (creation.is_error())
+        return failure(Error::Failed);
+    return {};
+}
+
+// https://fs.spec.whatwg.org/#dom-filesystemdirectoryhandle-removeentry
+Response FileSystemStore::remove_child(String const& storage_key, Request const& request)
+{
+    // If entry is null, reject result with a "NotFoundError" DOMException and abort these steps.
+    auto directory = locate_directory(storage_key, request.path);
+    if (!directory.has_value())
+        return failure(Error::NotFound);
+
+    // Reject result with a "NotFoundError" DOMException.
+    auto child = find_child(storage_key, *directory, request.name);
+    if (!child.has_value())
+        return failure(Error::NotFound);
+
+    return failure(remove_subtrees(storage_key, { &*child, 1 }, request.flag));
+}
+
+Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<Entry> subtrees, bool recursive)
+{
+    Vector<Entry> entries;
+    auto has_children = false;
+    for (auto const& subtree : subtrees) {
+        auto size = entries.size();
+        collect_subtree(storage_key, subtree, entries);
+        has_children |= entries.size() > size + 1;
+    }
+
+    // AD-HOC: An entry is not removed while something holds the lock of a file entry in it, which would go on to
+    //         write a file that is gone.
+    for (auto const& entry : entries) {
+        if (m_locks.contains(entry.id))
+            return Error::NoModificationAllowed;
+    }
+
+    // If child is a directory entry:
+    //     If child's children is not empty and options["recursive"] is false:
+    //         Reject result with an "InvalidModificationError" DOMException and abort these steps.
+    if (has_children && !recursive)
+        return Error::InvalidModification;
+
+    // Remove child from entry's children.
+    // NB: All of the entries are removed or none, so that none is left without the directory that it is in.
+    auto removal = m_database->transaction([&]() -> ErrorOr<void> {
+        for (auto const& entry : entries)
+            m_database->execute_statement(m_statements.remove_entry, {}, entry.id);
+        return {};
+    });
+    if (removal.is_error())
+        return Error::Failed;
+    for (auto const& entry : entries) {
+        if (entry.kind == EntryKind::File)
+            (void)Core::System::unlink(file_path(entry.id));
+    }
+    return Error::None;
+}
+
+Optional<FileSystemStore::Entry> FileSystemStore::locate_entry(String const& storage_key, ReadonlySpan<String> path)
+{
+    if (path.size() < 2)
+        return {};
+    auto parent = locate_directory(storage_key, path.slice(0, path.size() - 1));
+    if (!parent.has_value())
+        return {};
+    return find_child(storage_key, *parent, path.last());
+}
+
+// The remove() method of FileSystemHandle, which the standard does not have yet.
+Response FileSystemStore::remove_entry(String const& storage_key, Request const& request)
+{
+    // NB: The root of a bucket file system always exists, so removing it leaves it empty.
+    if (request.path.size() == 1 && request.path[0].is_empty() && request.kind == EntryKind::Directory) {
+        Vector<Entry> children;
+        m_database->execute_statement(
+            m_statements.children_of_root,
+            [&](auto statement_id) -> ErrorOr<void> {
+                children.append({
+                    .id = m_database->result_column<i64>(statement_id, 0),
+                    .kind = m_database->result_column<i64>(statement_id, 1) == 0 ? EntryKind::File : EntryKind::Directory,
+                });
+                return {};
+            },
+            storage_key);
+        return failure(remove_subtrees(storage_key, children, true));
+    }
+
+    auto entry = locate_entry(storage_key, request.path);
+    if (!entry.has_value() || entry->kind != request.kind)
+        return failure(Error::NotFound);
+    return failure(remove_subtrees(storage_key, { &*entry, 1 }, request.flag));
+}
+
+// The move() method of FileSystemHandle, which the standard does not have yet.
+Response FileSystemStore::move_entry(String const& storage_key, Request const& request)
+{
+    auto entry = locate_entry(storage_key, request.path);
+    if (!entry.has_value() || entry->kind != request.kind)
+        return failure(Error::NotFound);
+    auto destination = locate_directory(storage_key, request.destination_path);
+    if (!destination.has_value())
+        return failure(Error::NotFound);
+    if (request.name.is_empty() || request.name.bytes().size() > Web::FileSystem::MAXIMUM_NAME_LENGTH)
+        return failure(Error::Failed);
+
+    // NB: An entry does not move while something holds the lock of a file entry in it, whose locator would no longer
+    //     locate what it writes.
+    Vector<Entry> entries;
+    collect_subtree(storage_key, *entry, entries);
+    for (auto const& moved : entries) {
+        if (m_locks.contains(moved.id))
+            return failure(Error::NoModificationAllowed);
+        // NB: A directory does not become its own descendant.
+        if (moved.kind == EntryKind::Directory && moved.id == *destination)
+            return failure(Error::InvalidModification);
+    }
+
+    Optional<EntryID> replaced;
+    if (auto existing = find_child(storage_key, *destination, request.name); existing.has_value()) {
+        // NB: An entry that moves to where it is stays where it is.
+        if (existing->id == entry->id)
+            return {};
+        // NB: A file takes the place of a file. Nothing takes the place of a directory, and a directory that of
+        //     nothing.
+        if (existing->kind != EntryKind::File || entry->kind != EntryKind::File)
+            return failure(Error::InvalidModification);
+        if (m_locks.contains(existing->id))
+            return failure(Error::NoModificationAllowed);
+        replaced = existing->id;
+    }
+
+    // NB: A name is charged to the quota, so an entry does not get a longer one that there is no room for.
+    auto old_name_size = request.path.last().bytes().size();
+    auto name_size = request.name.bytes().size();
+    if (!replaced.has_value() && name_size > old_name_size && charged(storage_key) + (name_size - old_name_size) > QUOTA)
+        return failure(Error::QuotaExceeded);
+
+    // NB: The file that is replaced is gone and the entry has moved, or neither.
+    auto move = m_database->transaction([&]() -> ErrorOr<void> {
+        if (replaced.has_value())
+            m_database->execute_statement(m_statements.remove_entry, {}, *replaced);
+        m_database->execute_statement(m_statements.move_entry, {}, *destination, request.name, entry->id);
+        return {};
+    });
+    if (move.is_error())
+        return failure(Error::Failed);
+    if (replaced.has_value())
+        (void)Core::System::unlink(file_path(*replaced));
+    return {};
+}
+
+// https://fs.spec.whatwg.org/#filesystemdirectoryhandle-get-the-next-iteration-result
+Response FileSystemStore::next_child(String const& storage_key, Request const& request)
+{
+    // If directory is null, reject result with a "NotFoundError" DOMException and abort these steps.
+    auto directory = locate_directory(storage_key, request.path);
+    if (!directory.has_value())
+        return failure(Error::NotFound);
+
+    // Let child be a file system entry in directory's children, such that child's name is not contained in iterator's
+    // past results, or null if no such entry exists.
+    // NB: The children are in the order of their names, so the past results are the names up to the last one.
+    Response response;
+    auto on_result = [&](auto statement_id) -> ErrorOr<void> {
+        response.child_name = m_database->result_column<String>(statement_id, 0);
+        response.child_kind = m_database->result_column<i64>(statement_id, 1) == 0 ? EntryKind::File : EntryKind::Directory;
+        return {};
+    };
+    if (request.after.has_value())
+        m_database->execute_statement(m_statements.next_child, move(on_result), storage_key, *directory, *request.after);
+    else
+        m_database->execute_statement(m_statements.first_child, move(on_result), storage_key, *directory);
+    return response;
+}
+
+static u64 size_of(ByteString const& path)
+{
+    auto size = FileSystem::size_from_stat(path);
+    return size.is_error() ? 0 : static_cast<u64>(size.value());
+}
+
+ByteString FileSystemStore::held_file_path(OpenHandle const& handle) const
+{
+    return handle.swap_path.has_value() ? *handle.swap_path : file_path(handle.entry);
+}
+
+u64 FileSystemStore::charged(String const& storage_key)
+{
+    // NB: A file is looked at once, as whoever holds it may make it as large as was granted in the meantime.
+    u64 charged = 0;
+    HashMap<EntryID, u64> granted_capacities;
+    for (auto const& [handle_id, handle] : m_handles) {
+        if (handle.storage_key != storage_key)
+            continue;
+        // NB: The bytes of a file entry are part of the usage. Those of a swap file are not.
+        if (handle.swap_path.has_value())
+            charged += max(handle.granted_capacity, size_of(*handle.swap_path));
+        else
+            granted_capacities.set(handle.entry, max(handle.granted_capacity, granted_capacities.get(handle.entry).value_or(0)));
+    }
+    return charged + usage(storage_key, granted_capacities);
+}
+
+// The capacity that is granted to a file that is to grow to `required_capacity`, which is more than that, so that a
+// file that grows by many small writes asks rarely.
+static u64 next_capacity(u64 required_capacity)
+{
+    static constexpr u64 MINIMUM_CAPACITY = 1 * MiB;
+    static constexpr u64 MAXIMUM_DOUBLING_CAPACITY = 128 * MiB;
+    if (required_capacity <= MINIMUM_CAPACITY)
+        return MINIMUM_CAPACITY;
+    if (required_capacity <= MAXIMUM_DOUBLING_CAPACITY) {
+        u64 capacity = MINIMUM_CAPACITY;
+        while (capacity < required_capacity)
+            capacity *= 2;
+        return capacity;
+    }
+    if (required_capacity > NumericLimits<u64>::max() - MAXIMUM_DOUBLING_CAPACITY)
+        return required_capacity;
+    return (required_capacity + MAXIMUM_DOUBLING_CAPACITY - 1) / MAXIMUM_DOUBLING_CAPACITY * MAXIMUM_DOUBLING_CAPACITY;
+}
+
+Response FileSystemStore::request_capacity(Owner owner, Request const& request)
+{
+    auto handle = m_handles.find(request.handle);
+    if (handle == m_handles.end() || handle->value.owner != owner)
+        return failure(Error::Failed);
+    auto& granted_capacity = handle->value.granted_capacity;
+    auto const& storage_key = handle->value.storage_key;
+
+    Response response;
+    response.capacity = granted_capacity;
+    if (request.capacity <= granted_capacity)
+        return response;
+
+    // NB: The file entries of a storage key only come to hold more than the quota if something wrote past the
+    //     capacity that it was granted. Nothing of the storage key grows until it holds less again.
+    if (usage(storage_key) > QUOTA) {
+        response.error = Error::QuotaExceeded;
+        return response;
+    }
+
+    auto charged = this->charged(storage_key);
+    auto available = QUOTA - min(QUOTA, charged);
+    auto reserved = max(granted_capacity, size_of(held_file_path(handle->value)));
+    // NB: Those that hold the same file share what is charged for it, which is the most that any of them was granted.
+    if (!handle->value.swap_path.has_value()) {
+        for (auto const& [other_id, other] : m_handles) {
+            if (other.entry == handle->value.entry && !other.swap_path.has_value())
+                reserved = max(reserved, other.granted_capacity);
+        }
+    }
+    auto fits = [&](u64 capacity) {
+        return capacity <= reserved || capacity - reserved <= available;
+    };
+
+    if (auto capacity = next_capacity(request.capacity); fits(capacity)) {
+        granted_capacity = capacity;
+    } else if (fits(request.capacity)) {
+        granted_capacity = request.capacity;
+    } else {
+        response.error = Error::QuotaExceeded;
+        return response;
+    }
+    response.capacity = granted_capacity;
+    return response;
+}
+
+Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web::HTML::EnvironmentId const& environment, Request const& request)
+{
+    // If entry is null, reject result with a "NotFoundError" DOMException and abort these steps.
+    auto entry = locate_file(storage_key, request.path);
+    if (!entry.has_value())
+        return failure(Error::NotFound);
+    auto path = file_path(*entry);
+
+    Response response;
+
+    if (request.operation == Operation::OpenForReading) {
+        auto fd = Core::System::open(path, O_RDONLY | O_CLOEXEC);
+        if (fd.is_error())
+            return failure(Error::Failed);
+        response.file = IPC::File::adopt_fd(fd.value());
+        return response;
+    }
+
+    auto is_writable_stream = request.operation == Operation::OpenForWriting;
+    auto mode = request.lock_mode;
+    auto mode_is_of_operation = is_writable_stream ? (mode == LockMode::Exclusive || mode == LockMode::Siloed) : mode != LockMode::Siloed;
+    if (!mode_is_of_operation)
+        return failure(Error::Failed);
+
+    // NB: The file entries of a storage key only come to hold more than the quota if something wrote past the
+    //     capacity that it was granted. Nothing of the storage key is written until it holds less again, which
+    //     removing entries makes it.
+    if (mode != LockMode::ReadOnly && usage(storage_key) > QUOTA)
+        return failure(Error::QuotaExceeded);
+
+    // https://fs.spec.whatwg.org/#file-entry-lock-take
+    // If type is "exclusive" and lock is not "open", or lock is "taken-exclusive", return failure.
+    // NB: The modes that share a lock only share it with their own.
+    if (auto lock = m_locks.get(*entry); lock.has_value() && (mode == LockMode::Exclusive || lock->mode != mode))
+        return failure(Error::NoModificationAllowed);
+
+    auto handle_id = m_next_handle_id++;
+    OpenHandle handle;
+    handle.owner = owner;
+    handle.environment = environment;
+    handle.storage_key = storage_key;
+    handle.entry = *entry;
+
+    ErrorOr<int> fd = AK::Error::from_errno(EINVAL);
+    if (!is_writable_stream) {
+        fd = Core::System::open(path, (mode == LockMode::ReadOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
+    } else {
+        // NB: The [[buffer]] of a FileSystemWritableFileStream is a swap file, which takes the place of the file
+        //     when the stream is closed. It starts empty, and the owner copies the file into it if it is to start as
+        //     that, as it does everything else that the storage quota is charged for.
+        handle.swap_path = ByteString::formatted("{}/swap/{}/{}", m_directory, Core::System::getpid(), handle_id);
+        fd = Core::System::open(*handle.swap_path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    }
+    if (fd.is_error())
+        return failure(Error::Failed);
+    auto lock_pipe = Core::System::pipe2(O_CLOEXEC);
+    if (lock_pipe.is_error()) {
+        (void)Core::System::close(fd.value());
+        if (handle.swap_path.has_value())
+            (void)Core::System::unlink(*handle.swap_path);
+        return failure(Error::Failed);
+    }
+
+    // NB: The owner holds the write end of the pipe, and nothing is ever written to it, so the read end becomes
+    //     readable once the owner has closed every copy of the write end, or is gone.
+    handle.lock_pipe = lock_pipe.value()[0];
+    handle.lock_notifier = Core::Notifier::construct(handle.lock_pipe, Core::Notifier::Type::Read);
+    handle.lock_notifier->on_activation = [this, handle_id] {
+        // NB: What a stream wrote is only kept if the stream was closed.
+        release(handle_id, false);
+    };
+    response.lock = IPC::File::adopt_fd(lock_pipe.value()[1]);
+
+    // NB: The file may be written up to the size that it has without asking, as the quota is charged for that.
+    handle.granted_capacity = size_of(held_file_path(handle));
+    response.capacity = handle.granted_capacity;
+
+    auto& taken_lock = m_locks.ensure(*entry);
+    taken_lock.mode = mode;
+    ++taken_lock.count;
+    m_handles.set(handle_id, move(handle));
+
+    response.file = IPC::File::adopt_fd(fd.value());
+    response.handle = handle_id;
+    return response;
+}
+
+Response FileSystemStore::close(Owner owner, Request const& request)
+{
+    auto handle = m_handles.get(request.handle);
+    if (!handle.has_value() || handle->owner != owner)
+        return failure(Error::Failed);
+
+    auto error = Error::None;
+    if (request.flag && handle->swap_path.has_value()) {
+        // Set stream's [[file]]'s binary data to stream's [[buffer]].
+        // NB: This holds for a stream that kept to the capacity that it was granted, so it only fails one that did not.
+        auto usage_of_other_entries = usage(handle->storage_key);
+        usage_of_other_entries -= min(usage_of_other_entries, size_of(file_path(handle->entry)));
+        if (size_of(*handle->swap_path) > QUOTA - min(QUOTA, usage_of_other_entries))
+            error = Error::QuotaExceeded;
+    }
+    auto commit = request.flag && error == Error::None;
+    if (!release(request.handle, commit) && commit)
+        error = Error::Failed;
+    return failure(error);
+}
+
+// https://fs.spec.whatwg.org/#file-entry-lock-release
+bool FileSystemStore::release(u64 handle_id, bool commit)
+{
+    auto handle = m_handles.take(handle_id);
+    if (!handle.has_value())
+        return false;
+
+    auto did_commit = false;
+    if (handle->swap_path.has_value()) {
+        // NB: The file was modified when the swap file took its place, whenever the swap file was written last.
+        did_commit = commit
+            && !Core::System::utimensat(AT_FDCWD, *handle->swap_path, nullptr, 0).is_error()
+            && !Core::System::rename(*handle->swap_path, file_path(handle->entry)).is_error();
+        if (!did_commit)
+            (void)Core::System::unlink(*handle->swap_path);
+    }
+
+    if (handle->lock_notifier) {
+        // NB: This may run in the notifier's own callback, so the notifier is destroyed later.
+        handle->lock_notifier->set_enabled(false);
+        Core::deferred_invoke([notifier = move(handle->lock_notifier)] { });
+    }
+    if (handle->lock_pipe >= 0)
+        (void)Core::System::close(handle->lock_pipe);
+
+    auto lock = m_locks.find(handle->entry);
+    VERIFY(lock != m_locks.end());
+    if (--lock->value.count == 0)
+        m_locks.remove(lock);
+    return did_commit;
+}
+
+void FileSystemStore::release_handles_of_environment(Owner owner, Web::HTML::EnvironmentId const& environment)
+{
+    Vector<u64> handle_ids;
+    for (auto const& [handle_id, handle] : m_handles) {
+        if (handle.owner == owner && handle.environment == environment)
+            handle_ids.append(handle_id);
+    }
+    // NB: What a stream wrote is only kept if the stream was closed.
+    for (auto handle_id : handle_ids)
+        release(handle_id, false);
+}
+
+void FileSystemStore::release_handles_owned_by(Owner owner)
+{
+    Vector<u64> handle_ids;
+    for (auto const& [handle_id, handle] : m_handles) {
+        if (handle.owner == owner)
+            handle_ids.append(handle_id);
+    }
+    // NB: What a stream wrote is only kept if the stream was closed.
+    for (auto handle_id : handle_ids)
+        release(handle_id, false);
+}
+
+u64 FileSystemStore::usage(String const& storage_key)
+{
+    return usage(storage_key, {});
+}
+
+u64 FileSystemStore::usage(String const& storage_key, HashMap<EntryID, u64> const& granted_capacities)
+{
+    u64 usage = 0;
+    m_database->execute_statement(
+        m_statements.files_of_storage_key,
+        [&](auto statement_id) -> ErrorOr<void> {
+            auto id = m_database->result_column<i64>(statement_id, 0);
+            u64 size = 0;
+            if (auto size_or_error = FileSystem::size_from_stat(file_path(id)); !size_or_error.is_error())
+                size = static_cast<u64>(size_or_error.value());
+            usage += max(size, granted_capacities.get(id).value_or(0));
+            return {};
+        },
+        storage_key);
+
+    m_database->execute_statement(
+        m_statements.cost_of_entries,
+        [&](auto statement_id) -> ErrorOr<void> {
+            usage += static_cast<u64>(m_database->result_column<i64>(statement_id, 0)) * COST_OF_ENTRY;
+            usage += static_cast<u64>(m_database->result_column<i64>(statement_id, 1));
+            return {};
+        },
+        storage_key);
+    return usage;
+}
+
+void FileSystemStore::clear_storage_key(String const& storage_key)
+{
+    Vector<u64> handle_ids;
+    for (auto const& [handle_id, handle] : m_handles) {
+        if (handle.storage_key == storage_key)
+            handle_ids.append(handle_id);
+    }
+    for (auto handle_id : handle_ids)
+        release(handle_id, false);
+
+    m_database->execute_statement(
+        m_statements.files_of_storage_key,
+        [&](auto statement_id) -> ErrorOr<void> {
+            (void)Core::System::unlink(file_path(m_database->result_column<i64>(statement_id, 0)));
+            return {};
+        },
+        storage_key);
+    m_database->execute_statement(m_statements.remove_storage_key, {}, storage_key);
+}
+
+HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_storage_keys()
+{
+    HashMap<String, StorageKeySizes> sizes;
+    m_database->execute_statement(
+        m_statements.entries_of_all_storage_keys,
+        [&](auto statement_id) -> ErrorOr<void> {
+            auto& sizes_of_storage_key = sizes.ensure(m_database->result_column<String>(statement_id, 0));
+            if (m_database->result_column<i64>(statement_id, 2) != 0)
+                return {};
+            auto stat = Core::System::stat(file_path(m_database->result_column<i64>(statement_id, 1)));
+            if (stat.is_error())
+                return {};
+            sizes_of_storage_key.size += static_cast<u64>(stat.value().st_size);
+            auto modified = UnixDateTime::from_seconds_since_epoch(stat.value().st_mtime);
+            if (!sizes_of_storage_key.last_modified.has_value() || *sizes_of_storage_key.last_modified < modified)
+                sizes_of_storage_key.last_modified = modified;
+            return {};
+        });
+    return sizes;
+}
+
+void FileSystemStore::remove_storage_keys_modified_since(UnixDateTime since)
+{
+    // NB: A storage key whose file system has no files in it holds nothing that tells when it was last written.
+    for (auto const& [storage_key, sizes] : sizes_of_storage_keys()) {
+        if (!sizes.last_modified.has_value() || *sizes.last_modified >= since)
+            clear_storage_key(storage_key);
+    }
+}
+
+Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixDateTime since)
+{
+    Requests::CacheSizes result;
+    for (auto const& [storage_key, sizes] : sizes_of_storage_keys()) {
+        result.total += sizes.size;
+        if (!sizes.last_modified.has_value() || *sizes.last_modified >= since)
+            result.since_requested_time += sizes.size;
+    }
+    return result;
+}
+
+#endif
+
+}

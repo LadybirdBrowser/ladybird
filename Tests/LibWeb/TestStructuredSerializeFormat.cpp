@@ -909,6 +909,12 @@ TEST_CASE(crypto_key_variants_encode_to_frozen_bytes)
     }
 }
 
+TEST_CASE(file_system_handles_encode_to_frozen_bytes)
+{
+    for (auto const& golden : file_system_handle_goldens())
+        expect_storage_encoding(GC::Ref { MUST(principal_storage_deserialize(golden.record)).as_object() }, golden.record);
+}
+
 TEST_CASE(serializable_encode_completeness)
 {
     // Every registry entry must have an encode golden.
@@ -925,6 +931,9 @@ TEST_CASE(serializable_encode_completeness)
         "DOMRectReadOnly"sv,
         "File"sv,
         "FileList"sv,
+        "FileSystemDirectoryHandle"sv,
+        "FileSystemFileHandle"sv,
+        "FileSystemHandle"sv,
         "ImageBitmap"sv,
         "ImageData"sv,
         "Module"sv,

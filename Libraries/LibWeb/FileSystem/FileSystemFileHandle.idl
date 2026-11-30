@@ -1,0 +1,30 @@
+// https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
+enum FileSystemWritableFileStreamMode {
+    "exclusive",
+    "siloed",
+};
+
+// https://fs.spec.whatwg.org/#dictdef-filesystemcreatewritableoptions
+dictionary FileSystemCreateWritableOptions {
+    boolean keepExistingData = false;
+    FileSystemWritableFileStreamMode mode = "siloed";
+};
+
+// https://github.com/whatwg/fs/blob/main/proposals/MultipleReadersWriters.md
+enum FileSystemSyncAccessHandleMode {
+    "readwrite",
+    "read-only",
+    "readwrite-unsafe",
+};
+
+dictionary FileSystemCreateSyncAccessHandleOptions {
+    FileSystemSyncAccessHandleMode mode = "readwrite";
+};
+
+// https://fs.spec.whatwg.org/#filesystemfilehandle
+[Exposed=(Window,Worker), SecureContext, Serializable, ImplementedIn=Rust]
+interface FileSystemFileHandle : FileSystemHandle {
+    Promise<File> getFile();
+    Promise<FileSystemWritableFileStream> createWritable(optional FileSystemCreateWritableOptions options = {});
+    [Exposed=DedicatedWorker] Promise<FileSystemSyncAccessHandle> createSyncAccessHandle(optional FileSystemCreateSyncAccessHandleOptions options = {});
+};
