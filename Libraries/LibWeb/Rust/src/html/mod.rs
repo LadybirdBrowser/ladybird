@@ -12,6 +12,7 @@ pub(crate) mod base;
 pub(crate) mod body;
 pub(crate) mod box_kinds;
 pub(crate) mod button;
+pub(crate) mod details;
 pub(crate) mod field_set;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;

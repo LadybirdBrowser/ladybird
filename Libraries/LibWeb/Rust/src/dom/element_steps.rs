@@ -51,6 +51,7 @@ use crate::html::base;
 use crate::html::body;
 use crate::html::box_kinds;
 use crate::html::button;
+use crate::html::details;
 use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
@@ -402,6 +403,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLCanvasElement,
         html::CANVAS.with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas)),
+    ),
+    (
+        NodeClassId::HTMLDetailsElement,
+        ElementSteps::NONE
+            .with_payload(&details::PAYLOAD)
+            .with_insertion_steps(details::insertion_steps)
+            .with_attribute_change_steps(details::attribute_change_steps)
+            .with_children_changed_steps(details::children_changed_steps),
     ),
     (NodeClassId::HTMLDivElement, html::DIV),
     (

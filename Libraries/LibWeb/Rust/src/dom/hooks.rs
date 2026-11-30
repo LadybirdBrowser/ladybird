@@ -548,6 +548,13 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize, step: CommandStep) -> bool,
     /// See [`popover_step`].
     pub popover_step: unsafe extern "C" fn(popover: RawNodeRef, step: PopoverStep, invoker: RawNodeRef) -> bool,
+    /// See [`details_step`].
+    pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
+    /// See [`queue_details_toggle_event_task`].
+    pub queue_details_toggle_event_task:
+        unsafe extern "C" fn(details: RawNodeRef, old_state_is_open: bool, new_state_is_open: bool) -> u64,
+    /// See [`remove_task`].
+    pub remove_task: unsafe extern "C" fn(task_id: u64),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -936,6 +943,69 @@ pub(crate) fn popover_step(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live popover and invoker.
     unsafe { (hooks(main_thread).element_steps.popover_step)(popover, step, invoker) }
+}
+
+/// A step that C++ takes for a details element, whose internal shadow tree C++ builds and styles, see [`details_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetailsStep {
+    /// Gives the element its internal shadow tree, which it does not have yet, and answers the first child of that
+    /// tree, the slot that takes the summary, whose next sibling is the slot that takes the other children.
+    /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
+    CreateShadowTree,
+    /// Has the slot of the internal shadow tree that takes the other children show them where the flag is true, the
+    /// element being open, and hide them otherwise.
+    UpdateShadowTreeStyle,
+    /// Has the style engine restyle the element, whose open state changed to the flag, and the elements whose style
+    /// depends on it.
+    OpenStateChanged,
+}
+
+/// Runs `step` for `details`, a details element, with `flag`, and answers what the step answers, or none.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn details_step(
+    main_thread: &mut MainThread<'_>,
+    details: NodeRef,
+    step: DetailsStep,
+    flag: bool,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+}
+
+/// Queues an element task given the DOM manipulation task source and `details`, a details element, to fire an event
+/// named toggle at it, using ToggleEvent, with the oldState attribute initialized to "open" or "closed" as
+/// `old_state_is_open` says, and the newState attribute initialized as `new_state_is_open` says, and then to call
+/// rust_html_details_toggle_task_ran() with it, and answers the id of the task.
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn queue_details_toggle_event_task(
+    main_thread: &mut MainThread<'_>,
+    details: NodeRef,
+    old_state_is_open: bool,
+    new_state_is_open: bool,
+) -> u64 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe {
+        (hooks(main_thread).element_steps.queue_details_toggle_event_task)(
+            details,
+            old_state_is_open,
+            new_state_is_open,
+        )
+    }
+}
+
+/// Removes the task whose id is `task_id` from its task queue, if it is still in it.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
+    // SAFETY: The callback is called on the main thread.
+    unsafe { (hooks(main_thread).element_steps.remove_task)(task_id) };
 }
 
 /// The attribute that a DOMTokenList an element keeps in Rust reflects.
