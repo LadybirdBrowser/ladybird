@@ -960,8 +960,7 @@ impl CompositorCore {
         if presents_on_display {
             self.publish_pending_async_scroll_updates(context);
             let needs_frame = context.borrow_mut().visual_animations_need_frame(now);
-            if needs_frame {
-                context.borrow_mut().advance_visual_animations(frame_time);
+            if needs_frame && context.borrow_mut().advance_visual_animations(frame_time) {
                 present_with_this_tick(None);
             }
             if context.borrow_mut().advance_overlay_fades(frame_time) {

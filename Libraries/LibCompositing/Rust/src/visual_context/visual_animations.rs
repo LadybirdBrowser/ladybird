@@ -158,20 +158,34 @@ impl VisualContextTree {
         }
     }
 
+    /// The value each animation of the tree takes at `sample_time_ns`, in the order of the animations, or none for an
+    /// animation that has no value at that time, because it is dormant or its timing cannot be resolved.
+    pub fn visual_animation_samples_at(&self, sample_time_ns: i64) -> Vec<Option<VisualAnimationSample>> {
+        self.visual_animations
+            .iter()
+            .map(|animation| animation.sample(animation.elapsed_since_anchor_ns(sample_time_ns)))
+            .collect()
+    }
+
     /// A copy of the tree whose nodes carry the values the animations take at `sample_time_ns`. An
-    /// animation that has no value at that time, because it is dormant or its timing cannot be
-    /// resolved, leaves its nodes as the main thread published them.
+    /// animation that has no value at that time leaves its nodes as the main thread published them.
     pub fn with_visual_animation_samples(&self, sample_time_ns: i64) -> Self {
+        self.with_samples_of_visual_animations(&self.visual_animation_samples_at(sample_time_ns))
+    }
+
+    /// A copy of the tree whose nodes carry `samples`, which hold the value of each animation of the tree in the order
+    /// of the animations. An animation without a value leaves its nodes as the main thread published them.
+    pub fn with_samples_of_visual_animations(&self, samples: &[Option<VisualAnimationSample>]) -> Self {
         let mut sampled = self.clone();
         sampled.animation_samples_taken_from_copy =
             super::AnimationSamplesTakenFromCopy(Some(self.copy_without_animation_samples()));
         sampled.sampled_background_color_by_effect_index.clear();
-        for animation in self.visual_animations.iter() {
-            let Some(sample) = animation.sample(animation.elapsed_since_anchor_ns(sample_time_ns)) else {
+        for (animation, sample) in self.visual_animations.iter().zip(samples) {
+            let Some(sample) = sample else {
                 continue;
             };
             for &node_index in &animation.node_indices {
-                match &sample {
+                match sample {
                     VisualAnimationSample::Opacity(opacity) => {
                         if let Some(effects) = sampled.effects_mut(node_index) {
                             effects.opacity = *opacity;

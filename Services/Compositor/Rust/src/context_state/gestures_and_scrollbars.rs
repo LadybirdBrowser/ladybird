@@ -465,8 +465,11 @@ impl ContextState {
             .visual_animations_need_frame(&self.scroll_state_snapshot, self.viewport_size, now)
     }
 
+    /// Samples the visual animations at `now`, for a frame that shows them as of then, and answers whether any of them
+    /// took another value than at the sample before.
     pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> bool {
-        let animations_are_active = self.scene.advance_visual_animations(now);
+        let advance = self.scene.advance_visual_animations(now);
+        let animations_are_active = advance.some_animation_is_active;
         // The main thread hovers what is under the pointer at rest again as a transform animation moves content under it,
         // with the animation sampled at the frame's time, and once more as the content moves away. So does the clock lane
         // of the frame, at its next tick, while the main thread runs a task.
@@ -496,6 +499,6 @@ impl ContextState {
             );
         }
         self.animated_content_was_under_pointer = animated_content_is_under_pointer;
-        animations_are_active
+        advance.some_animation_took_another_value
     }
 }
