@@ -560,7 +560,7 @@ public:
         m_inspect_menu = create_application_menu(*m_application_widget, application.inspect_menu());
         m_debug_menu = create_application_menu(*m_application_widget, application.debug_menu());
 
-        m_help_menu = new QMenu("Help", m_application_widget);
+        m_help_menu = new QMenu("&Help", m_application_widget);
         // The ways to send feedback are those of the toolbar's feedback panel.
         auto* send_feedback_menu = m_help_menu->addMenu("Send Feedback");
         send_feedback_menu->addAction(create_application_action(*m_application_widget, application.report_website_issue_action(), IncludeActionIcon::No));
