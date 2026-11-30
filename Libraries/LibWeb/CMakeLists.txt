@@ -370,7 +370,6 @@ set(SOURCES
     HTML/HTMLAudioElement.cpp
     HTML/HTMLBaseElement.cpp
     HTML/HTMLBodyElement.cpp
-    HTML/HTMLBRElement.cpp
     HTML/HTMLButtonElement.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLDataListElement.cpp
@@ -380,12 +379,10 @@ set(SOURCES
     HTML/HTMLElement.cpp
     HTML/HTMLEmbedElement.cpp
     HTML/HTMLFieldSetElement.cpp
-    HTML/HTMLFontElement.cpp
     HTML/HTMLFormControlsCollection.cpp
     HTML/HTMLFormElement.cpp
     HTML/HTMLFrameElement.cpp
     HTML/HTMLFrameSetElement.cpp
-    HTML/HTMLHeadingElement.cpp
     HTML/HTMLHtmlElement.cpp
     HTML/HTMLHyperlinkElementUtils.cpp
     HTML/HTMLIFrameElement.cpp
@@ -398,13 +395,11 @@ set(SOURCES
     HTML/HTMLLIElement.cpp
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMapElement.cpp
-    HTML/HTMLMarqueeElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
     HTML/HTMLMetaElement.cpp
     HTML/HTMLMeterElement.cpp
     HTML/HTMLObjectElement.cpp
-    HTML/HTMLOListElement.cpp
     HTML/HTMLOptGroupElement.cpp
     HTML/HTMLOptionElement.cpp
     HTML/HTMLOptionsCollection.cpp
@@ -420,7 +415,6 @@ set(SOURCES
     HTML/HTMLStyleElement.cpp
     HTML/HTMLSummaryElement.cpp
     HTML/HTMLTableCellElement.cpp
-    HTML/HTMLTableColElement.cpp
     HTML/HTMLTableElement.cpp
     HTML/HTMLTableRowElement.cpp
     HTML/HTMLTableSectionElement.cpp
@@ -982,14 +976,19 @@ sync_rust_crate_ffi_headers(
         DOM/RustFFI.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        HTML/HTMLBRElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
         HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h
+        HTML/HTMLFontElement.h
         HTML/HTMLHRElement.h
         HTML/HTMLHeadElement.h
+        HTML/HTMLHeadingElement.h
+        HTML/HTMLMarqueeElement.h
         HTML/HTMLMenuElement.h
         HTML/HTMLModElement.h
+        HTML/HTMLOListElement.h
         HTML/HTMLParagraphElement.h
         HTML/HTMLParamElement.h
         HTML/HTMLPictureElement.h
@@ -997,6 +996,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLQuoteElement.h
         HTML/HTMLSpanElement.h
         HTML/HTMLTableCaptionElement.h
+        HTML/HTMLTableColElement.h
         HTML/HTMLTimeElement.h
         HTML/HTMLUListElement.h
         HTML/HTMLUnknownElement.h
