@@ -213,7 +213,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
 ];
 
-static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
+static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = ELEMENT_STEPS_BY_CLASS;
+
+const ELEMENT_STEPS_BY_CLASS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
     let mut table = [ElementSteps::NONE; NODE_CLASS_ID_COUNT];
     let mut listed = 0;
     while listed < LISTED_CLASSES.len() {
@@ -234,6 +236,27 @@ static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
     table
 };
 
+/// The NODE_CLASS_HAS_* bits of the steps that Rust runs for each class, by class id, which NodeClassId::steps() tells
+/// along with those of its C++ class.
+pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
+    let mut bits = [0; NODE_CLASS_ID_COUNT];
+    let mut index = 0;
+    while index < NODE_CLASS_ID_COUNT {
+        let steps = &ELEMENT_STEPS_BY_CLASS[index];
+        if steps.is_presentational_hint.is_some() || steps.presentational_hints.is_some() {
+            bits[index] |= NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
+        }
+        if steps.box_kind.is_some() {
+            bits[index] |= NODE_CLASS_HAS_BOX_KIND;
+        }
+        if steps.attribute_change_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
+        }
+        index += 1;
+    }
+    bits
+};
+
 #[inline(always)]
 fn element_steps(class: NodeClassId) -> &'static ElementSteps {
     &ELEMENT_STEPS[class.index()]
@@ -242,31 +265,23 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 /// Checks that no class has a step both in Rust and in C++, whose C++ code nothing would run, as C++ registers its
 /// hooks.
 pub(super) fn verify_steps_are_not_in_cxx_too() {
-    for (index, steps) in ELEMENT_STEPS.iter().enumerate() {
-        let class = NodeClassId::from_index(index);
-        if steps.is_presentational_hint.is_some() || steps.presentational_hints.is_some() {
-            assert!(
-                class.steps() & NODE_CLASS_HAS_PRESENTATIONAL_HINTS == 0,
-                "a class whose presentational hints are in Rust has them in C++ too"
-            );
-        }
-        if steps.attribute_change_steps.is_some() {
-            assert!(
-                class.steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0,
-                "a class whose attribute change steps are in Rust has them in C++ too"
-            );
-        }
-        if steps.box_kind.is_some() {
-            assert!(
-                class.steps() & NODE_CLASS_HAS_BOX_KIND == 0,
-                "a class whose box kind is in Rust has it in C++ too"
-            );
-        }
+    for (index, rust_steps) in RUST_CLASS_STEPS.iter().enumerate() {
+        assert!(
+            NodeClassId::from_index(index).cxx_steps() & rust_steps == 0,
+            "a class has a step both in Rust and in C++"
+        );
     }
 }
 
+/// Whether the attribute change steps of the class `class`, which has some, are in Rust.
+#[inline(always)]
+pub(super) fn has_rust_attribute_change_steps(class: NodeClassId) -> bool {
+    element_steps(class).attribute_change_steps.is_some()
+}
+
 /// Runs the attribute change steps of the class of `element` that Rust has, for a change to its attribute whose
-/// qualified name is `name`, which changes its value where `value_changed` says so.
+/// qualified name is `name`, which changes its value where `value_changed` says so. The caller has checked that the
+/// class has attribute change steps.
 #[inline(always)]
 pub(super) fn run_attribute_change_steps(
     main_thread: &mut MainThread<'_>,
