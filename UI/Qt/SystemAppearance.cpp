@@ -4,15 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/HashTable.h>
 #include <AK/Platform.h>
 #include <AK/kmalloc.h>
+#include <LibCore/Environment.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 
 #include <QAccessibilityHints>
 #include <QApplication>
+#include <QFont>
 #include <QStyleHints>
 #include <QWidget>
 
@@ -149,6 +152,121 @@ static constexpr auto GNOME_INTERFACE_NAMESPACE = "org.gnome.desktop.interface"s
 static constexpr auto ENABLE_ANIMATIONS_KEY = "enable-animations"sv;
 static constexpr auto KDE_GLOBALS_NAMESPACE = "org.kde.kdeglobals.KDE"sv;
 static constexpr auto ANIMATION_DURATION_FACTOR_KEY = "AnimationDurationFactor"sv;
+static constexpr auto FONT_NAME_KEY = "font-name"sv;
+
+// NB: Only Qt's GTK platform theme reads GNOME's interface font, and where Qt cannot load it, such as with the Qt
+//     we bundle, Qt falls back to a font of its own. The font then comes from the portal, which serves GNOME's settings
+//     on GNOME and on the desktops that use its portal, such as Hyprland and niri.
+static constexpr char QT_FALLBACK_FONT_FAMILY[] = "Sans Serif";
+static constexpr auto QT_FALLBACK_FONT_POINT_SIZE = 9;
+static bool s_qt_has_desktop_font { true };
+
+struct PangoFontWord {
+    char const* name;
+    int value;
+};
+
+// https://docs.gtk.org/Pango/type_func.FontDescription.from_string.html
+// The words are lowercase and without dashes, as Pango ignores case and dashes in them.
+static constexpr Array<PangoFontWord, 20> PANGO_WEIGHTS { {
+    { "thin", 100 },
+    { "ultralight", 200 },
+    { "extralight", 200 },
+    { "light", 300 },
+    { "semilight", 350 },
+    { "demilight", 350 },
+    { "book", 380 },
+    { "regular", 400 },
+    { "normal", 400 },
+    { "medium", 500 },
+    { "semibold", 600 },
+    { "demibold", 600 },
+    { "bold", 700 },
+    { "ultrabold", 800 },
+    { "extrabold", 800 },
+    { "heavy", 900 },
+    { "black", 900 },
+    { "ultraheavy", 1000 },
+    { "ultrablack", 1000 },
+    { "extrablack", 1000 },
+} };
+
+static constexpr Array<PangoFontWord, 8> PANGO_STRETCHES { {
+    { "ultracondensed", QFont::UltraCondensed },
+    { "extracondensed", QFont::ExtraCondensed },
+    { "condensed", QFont::Condensed },
+    { "semicondensed", QFont::SemiCondensed },
+    { "semiexpanded", QFont::SemiExpanded },
+    { "expanded", QFont::Expanded },
+    { "extraexpanded", QFont::ExtraExpanded },
+    { "ultraexpanded", QFont::UltraExpanded },
+} };
+
+static bool apply_pango_font_word(QFont& font, QString word)
+{
+    word = word.remove('-').toLower();
+    for (auto const& weight : PANGO_WEIGHTS) {
+        if (word == QLatin1StringView(weight.name)) {
+            font.setWeight(static_cast<QFont::Weight>(weight.value));
+            return true;
+        }
+    }
+    for (auto const& stretch : PANGO_STRETCHES) {
+        if (word == QLatin1StringView(stretch.name)) {
+            font.setStretch(stretch.value);
+            return true;
+        }
+    }
+    if (word == QLatin1StringView("italic")) {
+        font.setStyle(QFont::StyleItalic);
+        return true;
+    }
+    if (word == QLatin1StringView("oblique")) {
+        font.setStyle(QFont::StyleOblique);
+        return true;
+    }
+    return word == QLatin1StringView("roman");
+}
+
+// The font name is a Pango font description: a comma-separated list of families, then words for the style, such as
+// "Bold Italic", then the size in points, and maybe variations and features, which start with "@" and "#".
+static bool apply_desktop_font(GVariant* value)
+{
+    if (s_qt_has_desktop_font || !g_variant_is_of_type(value, G_VARIANT_TYPE_STRING))
+        return false;
+    auto words = QString::fromUtf8(g_variant_get_string(value, nullptr)).split(' ', Qt::SkipEmptyParts);
+    while (!words.isEmpty() && (words.last().startsWith('@') || words.last().startsWith('#')))
+        words.removeLast();
+    if (words.size() < 2)
+        return false;
+    auto point_size = words.takeLast().toDouble();
+    if (point_size <= 0)
+        return false;
+
+    // NB: A QFont starts out as the application font, which can have the styles of an earlier desktop font, so the
+    //     styles start out as Pango's defaults.
+    QFont font;
+    font.setWeight(QFont::Normal);
+    font.setStyle(QFont::StyleNormal);
+    font.setStretch(QFont::Unstretched);
+
+    // The style words are those at the end that Pango knows, up to a comma, which ends the list of families.
+    while (words.size() > 1 && !words.last().endsWith(',') && apply_pango_font_word(font, words.last()))
+        words.removeLast();
+
+    QStringList families;
+    for (auto const& family : words.join(' ').split(',')) {
+        if (auto trimmed = family.trimmed(); !trimmed.isEmpty())
+            families.append(trimmed);
+    }
+    if (families.isEmpty())
+        return false;
+    font.setFamilies(families);
+    font.setPointSizeF(point_size);
+    QApplication::setFont(font);
+    return true;
+}
+
 // The motion settings the portal reports: its own reduced-motion setting, and where a portal has none, GNOME's switch
 // for animations and KDE's animation speed, where 0 is "Instant". Either of those turned all the way down asks for less
 // motion.
@@ -214,6 +332,9 @@ void SystemAppearance::apply_portal_setting(StringView namespace_, StringView ke
             return;
         Theme::set_desktop_accent(move(accent));
         notify_widgets_of_palette_change();
+    } else if (namespace_ == GNOME_INTERFACE_NAMESPACE && key == FONT_NAME_KEY) {
+        if (apply_desktop_font(value))
+            emit interface_font_changed();
     } else if ((namespace_ == APPEARANCE_NAMESPACE && key == REDUCED_MOTION_KEY) || (namespace_ == GNOME_INTERFACE_NAMESPACE && key == ENABLE_ANIMATIONS_KEY) || (namespace_ == KDE_GLOBALS_NAMESPACE && key == ANIMATION_DURATION_FACTOR_KEY)) {
         auto prefers_reduced_motion = SystemAppearance::prefers_reduced_motion();
         if (key == REDUCED_MOTION_KEY) {
@@ -330,6 +451,8 @@ static void did_get_session_bus(GObject*, GAsyncResult* result, gpointer)
     read_portal_setting(connection, APPEARANCE_NAMESPACE, ACCENT_COLOR_KEY);
     read_portal_setting(connection, APPEARANCE_NAMESPACE, REDUCED_MOTION_KEY);
     read_portal_setting(connection, GNOME_INTERFACE_NAMESPACE, ENABLE_ANIMATIONS_KEY);
+    if (!s_qt_has_desktop_font)
+        read_portal_setting(connection, GNOME_INTERFACE_NAMESPACE, FONT_NAME_KEY);
     read_portal_setting(connection, KDE_GLOBALS_NAMESPACE, ANIMATION_DURATION_FACTOR_KEY);
 }
 
@@ -338,6 +461,13 @@ static void did_get_session_bus(GObject*, GAsyncResult* result, gpointer)
 //     asynchronous, so a missing portal or session bus never holds up startup.
 void SystemAppearance::observe_platform_changes()
 {
+    // NB: On KDE, Qt's KDE platform theme reads KDE's own font, and falls back to the same font where KDE's settings
+    //     name none. GNOME's font is not KDE's, so it is never taken there.
+    auto desktop = Core::Environment::get("XDG_CURRENT_DESKTOP"sv);
+    auto is_kde = desktop.has_value() && desktop->split_view(Core::Environment::PATH_SEPARATOR).contains_slow("KDE"sv);
+    auto font = QApplication::font();
+    s_qt_has_desktop_font = is_kde || font.family() != QLatin1StringView(QT_FALLBACK_FONT_FAMILY) || font.pointSizeF() != QT_FALLBACK_FONT_POINT_SIZE;
+
     g_bus_get(G_BUS_TYPE_SESSION, nullptr, did_get_session_bus, nullptr);
 
     // KDE's portals report no change to the animation speed, which is set in another application. So where the portal

@@ -51,6 +51,8 @@ signals:
     // Our windows switched between the light and dark appearance, whether the system or the interface theme switched
     // them.
     void interface_appearance_changed();
+    // The application font changed to the desktop's interface font.
+    void interface_font_changed();
 
 private:
     SystemAppearance();

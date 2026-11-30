@@ -14,6 +14,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Decoder.h>
 #include <LibWebView/UpdateCheck.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace Hub {
@@ -74,6 +75,7 @@ void Application::set_ui_info(Hub::UIInfo info)
     auto scrollbars_always_shown_changed = !m_ui_info.has_value() || m_ui_info->scrollbars_always_shown != info.scrollbars_always_shown;
     auto prefers_reduced_motion_changed = !m_ui_info.has_value() || m_ui_info->prefers_reduced_motion != info.prefers_reduced_motion;
     auto prefers_more_contrast_changed = !m_ui_info.has_value() || m_ui_info->prefers_more_contrast != info.prefers_more_contrast;
+    auto system_font_family_changed = !m_ui_info.has_value() || m_ui_info->system_font_family != info.system_font_family;
     m_ui_info = move(info);
     if (scrollbar_track_press_jumps_changed)
         platform_scrollbar_track_press_behavior_changed();
@@ -83,6 +85,14 @@ void Application::set_ui_info(Hub::UIInfo info)
         platform_motion_preference_changed();
     if (prefers_more_contrast_changed)
         platform_contrast_preference_changed();
+    // NB: A WebContent process is told the family when it starts, so only the running ones are told of a change here.
+    //     The UI can learn the family after startup, from the desktop's settings portal.
+    if (auto family = system_font_family(); system_font_family_changed && family.has_value()) {
+        WebView::WebContentClient::for_each_client([&](WebView::WebContentClient& client) {
+            client.async_set_system_font_family(*family);
+            return IterationDecision::Continue;
+        });
+    }
 }
 
 View& Application::create_view(View::InitialState initial_state, Optional<WebView::CanonicalTraversable&> traversable)
