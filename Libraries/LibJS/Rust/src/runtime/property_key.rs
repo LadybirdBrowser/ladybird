@@ -48,6 +48,10 @@ impl PropertyKey {
     pub const NUMBER_FLAG: usize = 3;
     const FLAG_MASK: usize = 3;
 
+    pub fn raw_bits(&self) -> usize {
+        self.0.get()
+    }
+
     pub fn from_value(vm: &Vm, value: Value) -> ThrowCompletionOr<PropertyKey> {
         assert!(!value.is_empty());
         if value.is_symbol() {

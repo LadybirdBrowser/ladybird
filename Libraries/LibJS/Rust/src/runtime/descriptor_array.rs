@@ -5,7 +5,6 @@
  */
 
 use core::cell::RefCell;
-use core::hash::BuildHasher;
 use core::ops::ControlFlow;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -42,7 +41,8 @@ impl Entry {
 }
 
 /// The properties of the shapes along a chain of transitions, which share one array. A shape sees the entries whose
-/// enum index is below its property count. Entries are sorted by key hash, and the enum indices keep insertion order.
+/// enum index is below its property count. Entries are sorted by key representation, and the enum indices keep
+/// insertion order.
 #[repr(C)]
 pub struct DescriptorArray {
     header: CellHeader,
@@ -64,30 +64,23 @@ unsafe impl Trace for DescriptorArray {
 
 pub const MAX_DESCRIPTOR_COUNT: u32 = u16::MAX as u32 + 1;
 
-fn property_key_hash(property_key: &PropertyKey) -> u32 {
-    foldhash::fast::FixedState::default().hash_one(property_key) as u32
-}
-
 fn find(entries: &[Entry], property_key: &PropertyKey, descriptor_count: u32) -> Option<usize> {
-    let is_match =
-        |entry: &Entry| u32::from(entry.enum_index) < descriptor_count && entry.property_key == *property_key;
-
+    let target = property_key.raw_bits();
     if entries.len() <= 16 {
-        return entries.iter().position(is_match);
+        return entries.iter().position(|entry| {
+            entry.property_key.raw_bits() == target && u32::from(entry.enum_index) < descriptor_count
+        });
     }
 
-    let hash = property_key_hash(property_key);
-    let low = entries.partition_point(|entry| property_key_hash(&entry.property_key) < hash);
-    entries[low..]
-        .iter()
-        .take_while(|entry| property_key_hash(&entry.property_key) == hash)
-        .position(is_match)
-        .map(|index| low + index)
+    let index = entries
+        .binary_search_by_key(&target, |entry| entry.property_key.raw_bits())
+        .ok()?;
+    (u32::from(entries[index].enum_index) < descriptor_count).then_some(index)
 }
 
 fn find_insertion_index(entries: &[Entry], property_key: &PropertyKey) -> usize {
-    let hash = property_key_hash(property_key);
-    entries.partition_point(|entry| property_key_hash(&entry.property_key) <= hash)
+    let target = property_key.raw_bits();
+    entries.partition_point(|entry| entry.property_key.raw_bits() < target)
 }
 
 fn set_entry(
