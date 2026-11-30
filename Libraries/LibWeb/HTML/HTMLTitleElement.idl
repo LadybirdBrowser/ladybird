@@ -4,6 +4,6 @@ interface HTMLTitleElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute DOMString text;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString text;
 
 };

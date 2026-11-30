@@ -2096,7 +2096,9 @@ WebIDL::ExceptionOr<void> Document::set_title(Utf16View title)
         }
 
         // 4. String replace all with the given value within element.
-        element->set_text(title);
+        // NB: libweb_rust sets the text of the title element, see Rust/src/html/title.rs.
+        auto value = Utf16String::from_utf16(title);
+        RustFFI::rust_html_title_element_set_text(element.ptr(), value.raw_identity());
     }
 
     // -> Otherwise

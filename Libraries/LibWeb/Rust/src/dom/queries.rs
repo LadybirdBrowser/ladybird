@@ -525,6 +525,11 @@ pub unsafe extern "C" fn rust_dom_child_text_content(node: &NodeCell) -> usize {
     let main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    child_text_content(&main_thread, node).into_raw()
+}
+
+/// https://dom.spec.whatwg.org/#concept-child-text-content
+pub(crate) fn child_text_content(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
     // The child text content of a node node is the concatenation of the data of all the Text node children of node, in
     // tree order.
     let mut current = node.first_child();
@@ -533,7 +538,7 @@ pub unsafe extern "C" fn rust_dom_child_text_content(node: &NodeCell) -> usize {
         current = child.next_sibling();
         Some(child)
     });
-    concatenated_data(&main_thread, children.filter(|child| is_text(*child))).into_raw()
+    concatenated_data(main_thread, children.filter(|child| is_text(*child)))
 }
 
 /// What locating a namespace answers, as C++ reads it.

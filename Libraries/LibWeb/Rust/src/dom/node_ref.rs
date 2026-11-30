@@ -163,7 +163,7 @@ impl NodeRef {
 
     /// The node as a read handle, for as long as `main_thread` is borrowed, which keeps anything from changing the DOM.
     #[inline(always)]
-    pub(super) fn read<'a>(self, main_thread: &'a MainThread<'_>) -> Node<'a> {
+    pub(crate) fn read<'a>(self, main_thread: &'a MainThread<'_>) -> Node<'a> {
         // SAFETY: The node is alive for as long as the reference is held, and the shared borrow of the main thread
         //         token keeps anything from changing the DOM for 'a.
         unsafe { Node::from_cell(&*self.cell.as_ptr(), main_thread) }
