@@ -402,9 +402,9 @@ class CountingVideoDecoder final : public Media::VideoDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
     {
-        auto inner = TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency));
+        auto inner = TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data));
         s_counted_decoders_created++;
         return NonnullOwnPtr<Media::VideoDecoder> { adopt_own(*new CountingVideoDecoder(move(inner))) };
     }
@@ -442,7 +442,7 @@ class RefusingVideoDecoder final : public Media::VideoDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes)
     {
         return NonnullOwnPtr<Media::VideoDecoder> { adopt_own(*new RefusingVideoDecoder) };
     }
@@ -745,7 +745,7 @@ TEST_CASE(a_decoder_that_cannot_be_created_is_passed_over_for_the_next_one)
         .capabilities = [](Media::ParsedCodec const&) -> Optional<Media::DecoderCapabilities> {
             return Media::DecoderCapabilities { .smooth = true, .power_efficient = true };
         },
-        .create = [](Media::CodecID, ReadonlyBytes, Media::DecoderLatency) -> Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> {
+        .create = [](Media::CodecID, ReadonlyBytes) -> Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> {
             return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "This decoder can never be created"sv);
         },
     };

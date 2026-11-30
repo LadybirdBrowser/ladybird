@@ -51,7 +51,7 @@ public:
 
     static Optional<DecoderCapabilities> capabilities(ParsedCodec const&);
     // Returns the decoder along with the index of the server's decoder it decodes with.
-    static DecoderErrorOr<VideoDecoderInSet> try_create(ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency = DecoderLatency::Default, u32 first_hosted_decoder_index = 0);
+    static DecoderErrorOr<VideoDecoderInSet> try_create(ParsedCodec const&, ReadonlyBytes codec_initialization_data, u32 first_hosted_decoder_index = 0);
 
     virtual ~RemoteVideoDecoder() override;
 
@@ -69,7 +69,7 @@ public:
     struct State;
 
 private:
-    RemoteVideoDecoder(ParsedCodec, ByteBuffer codec_configuration, DecoderLatency, u32 first_hosted_decoder_index, NonnullRefPtr<State>);
+    RemoteVideoDecoder(ParsedCodec, ByteBuffer codec_configuration, u32 first_hosted_decoder_index, NonnullRefPtr<State>);
 
     DecoderErrorOr<void> start_server_decoder();
     DecoderErrorOr<void> request_server_decoder();
@@ -80,7 +80,6 @@ private:
 
     ParsedCodec const m_codec;
     ByteBuffer m_codec_configuration;
-    DecoderLatency m_latency { DecoderLatency::Default };
     // The decoder to start from on the server, which, once the server has created one, is the one it created, so that
     // a replacement server creates the same one again.
     u32 m_hosted_decoder_index { 0 };

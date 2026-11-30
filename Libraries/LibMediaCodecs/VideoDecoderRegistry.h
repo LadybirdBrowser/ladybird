@@ -20,7 +20,7 @@
 
 namespace Media {
 
-using VideoDecoderFactory = DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> (*)(CodecID, ReadonlyBytes, DecoderLatency);
+using VideoDecoderFactory = DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> (*)(CodecID, ReadonlyBytes);
 
 struct VideoDecoderRegistration {
     DecoderCapabilitiesFunction capabilities;
@@ -41,7 +41,7 @@ struct VideoDecoderInSet {
 // starting at the given index, that can decode the codec.
 struct DelegatedVideoDecoderSet {
     DecoderCapabilitiesFunction capabilities;
-    DecoderErrorOr<VideoDecoderInSet> (*create)(ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency, u32 first_decoder_index);
+    DecoderErrorOr<VideoDecoderInSet> (*create)(ParsedCodec const&, ReadonlyBytes codec_initialization_data, u32 first_decoder_index);
 };
 
 using VideoDecoderSet = Variant<ReadonlySpan<VideoDecoderRegistration>, DelegatedVideoDecoderSet>;
@@ -51,11 +51,11 @@ MEDIACODECS_API void install_video_decoders(Vector<VideoDecoderSet>);
 
 // For the decoders of a set that this process hosts, including on behalf of a process that delegates to it.
 MEDIACODECS_API Optional<DecoderCapabilities> video_decoder_set_capabilities(ReadonlySpan<VideoDecoderRegistration>, ParsedCodec const&);
-MEDIACODECS_API DecoderErrorOr<VideoDecoderInSet> create_first_video_decoder_in_set(ReadonlySpan<VideoDecoderRegistration>, ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency, u32 first_decoder_index);
+MEDIACODECS_API DecoderErrorOr<VideoDecoderInSet> create_first_video_decoder_in_set(ReadonlySpan<VideoDecoderRegistration>, ParsedCodec const&, ReadonlyBytes codec_initialization_data, u32 first_decoder_index);
 
 MEDIACODECS_API Optional<DecoderCapabilities> video_decoder_capabilities(ParsedCodec const&);
 
 // Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.
-MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency = DecoderLatency::Default, VideoDecoderSelection after = {});
+MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const&, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after = {});
 
 }

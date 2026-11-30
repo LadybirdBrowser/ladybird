@@ -261,7 +261,7 @@ DecoderErrorOr<CreatedVideoDecoder> DecodedVideoProducer::ThreadData::create_dec
     auto codec_initialization_data = frame.new_codec_configuration();
     if (!codec_initialization_data.has_value())
         return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
-    return create_video_decoder(m_codec, *codec_initialization_data, m_demuxer->decoder_latency(), after);
+    return create_video_decoder(m_codec, *codec_initialization_data, after);
 }
 
 void DecodedVideoProducer::ThreadData::install_decoder(CreatedVideoDecoder created_decoder, CodedFrame const& frame)

@@ -26,9 +26,9 @@ DelegatedVideoDecoderSet remote_video_decoders()
     return { RemoteVideoDecoder::capabilities, RemoteVideoDecoder::try_create };
 }
 
-static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_ffmpeg_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, DecoderLatency latency)
+static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_ffmpeg_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data)
 {
-    return NonnullOwnPtr<VideoDecoder> { TRY(FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
+    return NonnullOwnPtr<VideoDecoder> { TRY(FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)) };
 }
 
 ReadonlySpan<VideoDecoderRegistration> ffmpeg_video_decoders()

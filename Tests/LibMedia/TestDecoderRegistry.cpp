@@ -79,7 +79,7 @@ TEST_CASE(creating_past_the_last_decoder_finds_nothing)
 
     // Every decoder below the last one that was created for the stream has been exhausted.
     while (!created.is_error())
-        created = Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, created.value().selection);
+        created = Media::create_video_decoder(codec, {}, created.value().selection);
     EXPECT_EQ(created.error().category(), Media::DecoderErrorCategory::NotImplemented);
 }
 
@@ -120,14 +120,14 @@ Optional<Media::DecoderCapabilities> incapable(Media::ParsedCodec const&)
     return {};
 }
 
-Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> refuse_to_create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> refuse_to_create(Media::CodecID, ReadonlyBytes)
 {
     return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "This decoder is never created"sv);
 }
 
-Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_ffmpeg_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_ffmpeg_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
 {
-    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
+    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)) };
 }
 
 }
@@ -149,10 +149,10 @@ TEST_CASE(creation_passes_over_decoders_that_cannot_decode_the_codec_and_continu
     auto first = TRY_OR_FAIL(Media::create_video_decoder(codec, {}));
     EXPECT_EQ(first.selection, Media::VideoDecoderSelection(0, 2));
 
-    auto second = TRY_OR_FAIL(Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, first.selection));
+    auto second = TRY_OR_FAIL(Media::create_video_decoder(codec, {}, first.selection));
     EXPECT_EQ(second.selection, Media::VideoDecoderSelection(1, 0));
 
-    auto past_the_last = Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, second.selection);
+    auto past_the_last = Media::create_video_decoder(codec, {}, second.selection);
     EXPECT(past_the_last.is_error());
 }
 

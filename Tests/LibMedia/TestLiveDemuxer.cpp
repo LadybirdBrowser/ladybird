@@ -190,7 +190,6 @@ TEST_CASE(video_plays_on_arrival_while_the_playback_stands_still)
 
     auto first = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
     EXPECT_EQ(first.presentation_timestamp(), AK::Duration::from_seconds(1));
-    EXPECT_EQ(demuxer->decoder_latency(), Media::DecoderLatency::Low);
     EXPECT_EQ(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).presentation_timestamp(), AK::Duration::from_seconds(1) + AK::Duration::from_microseconds(1));
 }
 
