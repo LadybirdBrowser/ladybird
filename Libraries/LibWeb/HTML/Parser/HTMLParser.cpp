@@ -19,7 +19,6 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/DOM/Attr.h>
@@ -2392,28 +2391,6 @@ RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View input, double& unc
     return parse_current_dimension_value(value, input, position);
 }
 
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-zero-dimension-values
-RefPtr<CSS::StyleValue const> parse_nonzero_dimension_value(Utf16View string)
-{
-    // 1. Let input be the string being parsed.
-    // 2. Let value be the result of parsing input using the rules for parsing dimension values.
-    auto value = parse_dimension_value(string);
-
-    // 3. If value is an error, return an error.
-    if (!value)
-        return nullptr;
-
-    // 4. If value is zero, return an error.
-    if (value->is_length() && value->as_length().raw_value() == 0)
-        return nullptr;
-    if (value->is_percentage() && value->as_percentage().percentage().value() == 0)
-        return nullptr;
-
-    // 5. If value is a percentage, return value as a percentage.
-    // 6. Return value as a length.
-    return value;
-}
-
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-legacy-colour-value
 Optional<Color> parse_legacy_color_value(Utf16View string)
 {
@@ -2560,37 +2537,6 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 
     // 19. Return result.
     return result;
-}
-
-// https://html.spec.whatwg.org/multipage/rendering.html#tables-2
-RefPtr<CSS::StyleValue const> parse_table_child_element_align_value(Utf16View string_view)
-{
-    // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
-    // case-insensitive match for either the string "center" or the string "middle", are expected to center text within
-    // themselves, as if they had their 'text-align' property set to 'center' in a presentational hint, and to align
-    // descendants to the center.
-    if (string_view.equals_ignoring_ascii_case(u"center"sv) || string_view.equals_ignoring_ascii_case(u"middle"sv))
-        return CSS::KeywordStyleValue::create(CSS::Keyword::WebkitCenter);
-
-    // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
-    // case-insensitive match for the string "left", are expected to left-align text within themselves, as if they had
-    // their 'text-align' property set to 'left' in a presentational hint, and to align descendants to the left.
-    if (string_view.equals_ignoring_ascii_case(u"left"sv))
-        return CSS::KeywordStyleValue::create(CSS::Keyword::WebkitLeft);
-
-    // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
-    // case-insensitive match for the string "right", are expected to right-align text within themselves, as if they
-    // had their 'text-align' property set to 'right' in a presentational hint, and to align descendants to the right.
-    if (string_view.equals_ignoring_ascii_case(u"right"sv))
-        return CSS::KeywordStyleValue::create(CSS::Keyword::WebkitRight);
-
-    // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
-    // case-insensitive match for the string "justify", are expected to full-justify text within themselves, as if they
-    // had their 'text-align' property set to 'justify' in a presentational hint, and to align descendants to the left.
-    if (string_view.equals_ignoring_ascii_case(u"justify"sv))
-        return CSS::KeywordStyleValue::create(CSS::Keyword::Justify);
-
-    return nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#start-the-speculative-html-parser

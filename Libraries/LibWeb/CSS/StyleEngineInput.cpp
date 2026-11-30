@@ -3080,8 +3080,8 @@ void record_element_attribute_changed(DOM::Element& element, Utf16FlyString cons
         || (is<HTML::HTMLInputElement>(element) && first_is_one_of(name, HTML::AttributeNames::size, HTML::AttributeNames::type, HTML::AttributeNames::min, HTML::AttributeNames::max, HTML::AttributeNames::step))
         || (is<HTML::HTMLCanvasElement>(element) && (name == HTML::AttributeNames::width || name == HTML::AttributeNames::height)))
         record_element_replaced_content_input(element);
-    // A table's border attribute moves its cells' border hints.
-    if (name == HTML::AttributeNames::border && is<HTML::HTMLTableElement>(element)) {
+    // A table's border and cellpadding attributes move its cells' border and padding hints.
+    if ((name == HTML::AttributeNames::border || name == HTML::AttributeNames::cellpadding) && is<HTML::HTMLTableElement>(element)) {
         element.for_each_in_subtree_of_type<HTML::HTMLTableCellElement>([](auto& cell) {
             republish_presentational_hints(cell);
             return TraversalDecision::Continue;

@@ -29,9 +29,6 @@ private:
     WebIDL::UnsignedLong m_last_col_span { 1 };
     WebIDL::UnsignedLong m_last_row_span { 1 };
     explicit HTMLTableCellElement(DOM::RustMadePrefix);
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }

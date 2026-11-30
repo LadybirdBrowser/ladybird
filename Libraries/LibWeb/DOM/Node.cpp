@@ -3612,6 +3612,16 @@ public:
         return MUST(DOM::create_element(as<Document>(*document), local_name, Namespace::HTML)).ptr();
     }
 
+    static bool encoding_parse_and_serialize_url(Node* node, size_t raw_url, size_t* serialized)
+    {
+        auto url_string = Utf16String::from_raw(raw_url);
+        auto url = node->document().encoding_parse_and_serialize_url(url_string);
+        if (!url.has_value())
+            return false;
+        *serialized = static_cast<size_t>(move(*url).into_raw());
+        return true;
+    }
+
     static Node* form_owner_of_field_set(Node* field_set)
     {
         return as<HTML::HTMLFieldSetElement>(*field_set).form();
@@ -3701,6 +3711,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_pragma_set_default_language = RustDOMHooks::set_pragma_set_default_language,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
+        .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,
     },
 };
 

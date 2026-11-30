@@ -17,9 +17,6 @@ class HTMLTableRowElement final : public HTMLElement {
 private:
     explicit HTMLTableRowElement(DOM::VtableProbe);
     virtual ~HTMLTableRowElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }

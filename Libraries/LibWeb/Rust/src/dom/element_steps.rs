@@ -36,6 +36,7 @@ use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::strings::BorrowedString;
+use super::strings::StringField;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
@@ -276,7 +277,11 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
     ),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
+    (NodeClassId::HTMLTableCellElement, html::TABLE_CELL),
     (NodeClassId::HTMLTableColElement, html::TABLE_COL),
+    (NodeClassId::HTMLTableElement, html::TABLE),
+    (NodeClassId::HTMLTableRowElement, html::TABLE_SECTION_OR_ROW),
+    (NodeClassId::HTMLTableSectionElement, html::TABLE_SECTION_OR_ROW),
     (
         NodeClassId::HTMLTextAreaElement,
         ElementSteps::box_kind(ElementBoxKind::TextArea),
@@ -568,17 +573,62 @@ pub struct FfiPresentationalHint {
     pub value: *const c_void,
 }
 
+/// What a presentational hint sets its property to.
+enum HintValue {
+    /// The value.
+    Value(StyleValueArc),
+    /// An image whose URL is the result of encoding-parsing-and-serializing the URL, which C++ does once the steps of
+    /// the class have read the element, or no value where that returns failure.
+    EncodingParsedUrlImage(ak::Utf16String),
+}
+
 /// The presentational hints that the steps of a class append, in order.
 /// https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
 #[derive(Default)]
-pub(crate) struct PresentationalHints(SmallVec<[(u16, StyleValueArc); 4]>);
+pub(crate) struct PresentationalHints(SmallVec<[(u16, HintValue); 4]>);
 
 impl PresentationalHints {
     /// Appends a hint that sets the property `property_id` to `value`.
     #[inline(never)]
     pub(crate) fn set(&mut self, property_id: u16, value: StyleValueArc) {
-        self.0.push((property_id, value));
+        self.0.push((property_id, HintValue::Value(value)));
     }
+
+    /// Appends a hint that sets the property `property_id` to a list of one image whose URL is the result of
+    /// encoding-parsing-and-serializing `url` relative to the element's node document, if that does not return
+    /// failure.
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
+    #[inline(never)]
+    pub(crate) fn set_encoding_parsed_url_image(&mut self, property_id: u16, url: &StringField) {
+        self.0
+            .push((property_id, HintValue::EncodingParsedUrlImage(url.to_utf16_string())));
+    }
+}
+
+/// The hints that the steps of a class appended for `element`, as C++ takes them, with the values that need C++ worked
+/// out by it now that the steps no longer read the element.
+fn presentational_hints_for_cxx(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    hints: PresentationalHints,
+) -> SmallVec<[FfiPresentationalHint; 4]> {
+    hints
+        .0
+        .into_iter()
+        .filter_map(|(property_id, value)| {
+            let value = match value {
+                HintValue::Value(value) => value,
+                HintValue::EncodingParsedUrlImage(url) => {
+                    let serialized = hooks::encoding_parse_and_serialize_url(main_thread, element, &url)?;
+                    html::image_list_value(&serialized)
+                }
+            };
+            Some(FfiPresentationalHint {
+                property_id,
+                value: StyleValueArc::into_raw(value).cast(),
+            })
+        })
+        .collect()
 }
 
 /// Whether an attribute of `element` whose qualified name is `name` is a presentational hint for it.
@@ -671,14 +721,7 @@ pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &
         if collected.0.is_empty() {
             return;
         }
-        let collected: SmallVec<[FfiPresentationalHint; 4]> = collected
-            .0
-            .into_iter()
-            .map(|(property_id, value)| FfiPresentationalHint {
-                property_id,
-                value: StyleValueArc::into_raw(value).cast(),
-            })
-            .collect();
+        let collected = presentational_hints_for_cxx(&mut main_thread, element, collected);
         hooks::append_presentational_hints(&mut main_thread, hints, &collected);
         return;
     }
