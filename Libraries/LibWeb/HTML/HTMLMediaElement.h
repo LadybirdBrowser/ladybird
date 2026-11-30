@@ -205,6 +205,7 @@ public:
 
     bool should_expose_user_interface() const;
     void update_controls();
+    void update_screen_wake_lock();
     void media_element_for_controls_changed();
     void set_picture_in_picture_window_controls_in_use(bool);
 
@@ -287,7 +288,6 @@ private:
 
     Optional<Utf16String> verify_response_or_get_failure_reason(GC::Ref<Fetch::Infrastructure::ResponseView>, ByteRange const&);
     bool should_hold_screen_wake_lock() const;
-    void update_screen_wake_lock();
 
     void handle_data_request(Optional<u64> offset);
 

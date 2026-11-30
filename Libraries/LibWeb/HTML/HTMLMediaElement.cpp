@@ -290,6 +290,7 @@ void HTMLMediaElement::initialize_element()
         auto sink_predicate_may_query_layout_node = visibility_state == VisibilityState::Hidden || self.document().layout_is_up_to_date();
         if (sink_predicate_may_query_layout_node)
             self.sync_video_sink_ticking();
+        self.update_screen_wake_lock();
     }));
 
     static constexpr int capture_keepalive_timeout_ms = 5000;
@@ -535,10 +536,9 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     //     synthesized above stop and resume it.
     requeue_pending_media_element_tasks();
 
-    if (m_screen_wake_lock.has_value()) {
-        m_screen_wake_lock.clear();
-        update_screen_wake_lock();
-    }
+    // NB: The lock belongs to the old document's page, and the new document may differ in visibility.
+    m_screen_wake_lock.clear();
+    update_screen_wake_lock();
 
     update_pending_activity();
 }
@@ -2237,6 +2237,8 @@ bool HTMLMediaElement::should_hold_screen_wake_lock() const
     if (m_video_tracks->selected_index() < 0)
         return false;
     if (!m_audio_tracks->has_enabled_track())
+        return false;
+    if (document().hidden() && !is_picture_in_picture_element())
         return false;
 
     return potentially_playing();
