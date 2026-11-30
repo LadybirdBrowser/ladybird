@@ -685,6 +685,7 @@ void HTMLSelectElement::form_associated_element_attribute_changed(Utf16FlyString
         for (auto& option : list_of_options()) {
             if (option->shadow_root())
                 option->set_shadow_root(nullptr);
+            option->m_label_sizer_text = nullptr;
         }
         m_list_box_options.clear();
         m_list_box_anchor_index = {};
