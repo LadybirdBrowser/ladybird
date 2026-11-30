@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    iframe {
+        display: block;
+        width: 200px;
+        height: 100px;
+        border: 0;
+    }
+</style>
+<script>
+    // A popup that keeps its opener may only scroll to a text fragment its initiator is same origin with. That stays
+    // true when the popup reaches the target through a same-origin redirect.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const opener = uniqueLocalhostHostname("text-fragment-opener");
+        const crossSite = uniqueLocalhostHostname("text-fragment-cross-site");
+
+        const onHost = (url, hostname) => {
+            url = new URL(url);
+            url.hostname = hostname;
+            return url;
+        };
+
+        const target = await httpServer.createEcho("GET", "/text-fragment-redirect-target", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                <p style="margin-block: 2000px">Juniper beside the railway</p>
+                <script>
+                    addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+                        opener.postMessage(scrollY > 0, "*");
+                        close();
+                    })));
+                <\/script>`,
+        });
+        const fragment = "#:~:text=Juniper%20beside%20the%20railway";
+
+        const redirect = await httpServer.createEcho("GET", "/text-fragment-redirect", {
+            status: 302,
+            headers: { Location: onHost(target, opener) + fragment },
+        });
+
+        const openerPage = await httpServer.createEcho("GET", "/text-fragment-redirect-opener", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                const url = new URLSearchParams(location.search).get("open");
+                addEventListener("mousedown", () => window.open(url));
+                addEventListener("message", event => parent.postMessage(event.data, "*"));
+                parent.postMessage("ready", "*");
+            <\/script>`,
+        });
+
+        const nextMessage = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+        async function openFromIframe(url) {
+            const iframeUrl = onHost(openerPage, opener);
+            iframeUrl.searchParams.set("open", url);
+
+            const ready = nextMessage();
+            const iframe = document.createElement("iframe");
+            iframe.src = iframeUrl;
+            document.body.appendChild(iframe);
+            await ready;
+
+            const scrolled = nextMessage();
+            const rect = iframe.getBoundingClientRect();
+            internals.clickThroughUIProcess(rect.left + 30, rect.top + 20);
+            const result = await scrolled;
+            iframe.remove();
+            return result;
+        }
+
+        println(`same-origin redirect scrolls: ${await openFromIframe(onHost(redirect, opener))}`);
+        println(`cross-origin target scrolls: ${await openFromIframe(onHost(target, crossSite) + fragment)}`);
+    });
+</script>

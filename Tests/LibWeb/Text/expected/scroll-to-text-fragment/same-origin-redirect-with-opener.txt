@@ -1,0 +1,2 @@
+same-origin redirect scrolls: true
+cross-origin target scrolls: false
