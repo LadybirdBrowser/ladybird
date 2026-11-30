@@ -439,6 +439,13 @@ pub struct ElementStepHooks {
     pub set_pragma_set_default_language: unsafe extern "C" fn(document: RawNodeRef, candidate: usize),
     /// See [`enforce_meta_content_security_policy`].
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
+    /// See [`first_base_elements_changed`].
+    pub first_base_elements_changed: unsafe extern "C" fn(
+        document: RawNodeRef,
+        first_base_element_with_href: RawNullableNodeRef,
+        first_base_element_with_target: RawNullableNodeRef,
+        href_of_first_base_element_with_href_changed: bool,
+    ),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -709,6 +716,32 @@ pub(crate) fn enforce_meta_content_security_policy(
 ) {
     // SAFETY: The callback is called on the main thread with a live document and a live string.
     unsafe { (hooks(main_thread).element_steps.enforce_meta_content_security_policy)(document, input.raw_identity()) }
+}
+
+/// Tells `document` which of its base elements are the first base element with an href attribute and the first base
+/// element with a target attribute, in tree order, either of which may have changed, as may the href attribute of the
+/// first with one where `href_of_first_base_element_with_href_changed` says so. Sets the frozen base URL of the first
+/// with an href attribute where the spec says to.
+/// https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn first_base_elements_changed(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    first_base_element_with_href: Option<NodeRef>,
+    first_base_element_with_target: Option<NodeRef>,
+    href_of_first_base_element_with_href_changed: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live document and live base elements of it.
+    unsafe {
+        (hooks(main_thread).element_steps.first_base_elements_changed)(
+            document,
+            first_base_element_with_href.into(),
+            first_base_element_with_target.into(),
+            href_of_first_base_element_with_href_changed,
+        );
+    }
 }
 
 /// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,

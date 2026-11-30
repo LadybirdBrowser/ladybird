@@ -70,6 +70,7 @@
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -3564,6 +3565,12 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
+    static void first_base_elements_changed(Node* document, Node* first_base_element_with_href, Node* first_base_element_with_target, bool href_of_first_base_element_with_href_changed)
+    {
+        auto base_element = [](Node* node) -> HTML::HTMLBaseElement* { return node ? &as<HTML::HTMLBaseElement>(*node) : nullptr; };
+        as<Document>(*document).first_base_elements_changed(base_element(first_base_element_with_href), base_element(first_base_element_with_target), href_of_first_base_element_with_href_changed);
+    }
+
     static void refresh_disabled_state_of_descendant_form_controls(Node* field_set)
     {
         as<HTML::HTMLFieldSetElement>(*field_set).refresh_disabled_state_of_descendant_form_controls();
@@ -3649,6 +3656,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
         .set_pragma_set_default_language = RustDOMHooks::set_pragma_set_default_language,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
+        .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
     },
 };
 

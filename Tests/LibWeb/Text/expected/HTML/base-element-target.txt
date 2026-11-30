@@ -1,1 +1,1 @@
-The link ignored the target of the base element
+The link followed the target of the base element
