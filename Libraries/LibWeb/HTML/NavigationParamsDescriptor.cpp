@@ -92,24 +92,6 @@ static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch:
     };
 }
 
-static NavigationFetchTimingInfoDescriptor create_navigation_fetch_timing_info_descriptor(Fetch::Infrastructure::FetchTimingInfo const& timing_info)
-{
-    return {
-        .start_time = timing_info.start_time(),
-        .redirect_start_time = timing_info.redirect_start_time(),
-        .redirect_end_time = timing_info.redirect_end_time(),
-        .post_redirect_start_time = timing_info.post_redirect_start_time(),
-        .final_service_worker_start_time = timing_info.final_service_worker_start_time(),
-        .final_network_request_start_time = timing_info.final_network_request_start_time(),
-        .first_interim_network_response_start_time = timing_info.first_interim_network_response_start_time(),
-        .final_network_response_start_time = timing_info.final_network_response_start_time(),
-        .end_time = timing_info.end_time(),
-        .final_connection_timing_info = timing_info.final_connection_timing_info(),
-        .server_timing_headers = timing_info.server_timing_headers(),
-        .render_blocking = timing_info.render_blocking(),
-    };
-}
-
 static NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> create_navigation_fetch_timing_info_from_descriptor(NavigationFetchTimingInfoDescriptor const& descriptor)
 {
     auto timing_info = Fetch::Infrastructure::FetchTimingInfo::create();

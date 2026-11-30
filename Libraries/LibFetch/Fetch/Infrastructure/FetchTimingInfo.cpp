@@ -7,6 +7,7 @@
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibRequests/RequestTimingInfo.h>
+#include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::Fetch::Infrastructure {
@@ -57,6 +58,24 @@ NonnullRefPtr<FetchTimingInfo> create_opaque_timing_info(FetchTimingInfo const& 
     new_timing_info->set_render_blocking(timing_info.render_blocking());
 
     return new_timing_info;
+}
+
+HTML::NavigationFetchTimingInfoDescriptor create_navigation_fetch_timing_info_descriptor(FetchTimingInfo const& timing_info)
+{
+    return {
+        .start_time = timing_info.start_time(),
+        .redirect_start_time = timing_info.redirect_start_time(),
+        .redirect_end_time = timing_info.redirect_end_time(),
+        .post_redirect_start_time = timing_info.post_redirect_start_time(),
+        .final_service_worker_start_time = timing_info.final_service_worker_start_time(),
+        .final_network_request_start_time = timing_info.final_network_request_start_time(),
+        .first_interim_network_response_start_time = timing_info.first_interim_network_response_start_time(),
+        .final_network_response_start_time = timing_info.final_network_response_start_time(),
+        .end_time = timing_info.end_time(),
+        .final_connection_timing_info = timing_info.final_connection_timing_info(),
+        .server_timing_headers = timing_info.server_timing_headers(),
+        .render_blocking = timing_info.render_blocking(),
+    };
 }
 
 Engine::FetchNetworkPhases FetchTimingInfo::final_network_phases(Requests::RequestTimingInfo const& final_timings, HTML::CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability) const
