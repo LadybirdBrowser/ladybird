@@ -56,12 +56,10 @@ impl ListBeingPlaced<'_> {
             return;
         }
 
-        // Where an effect is composited around its content, the content can go into spaces deeper than the effect's.
-        self.tables
-            .note_effects_composited_around_content_of_several_spaces(may_hold_content_of_several_spaces.clone());
+        // The spaces that the runs go into if no effect that may hold content of several spaces keeps a run out.
         let no_space_is_refused_yet = vec![false; self.tables.spaces().len()];
         let spaces_of_runs_by_effect_index = spaces_of_runs_by_effect_index(tree, list, |run_index| {
-            self.deepest_space_of_run(run_index, &no_space_is_refused_yet)
+            self.deepest_space_of_run(run_index, &no_space_is_refused_yet, &may_hold_content_of_several_spaces)
         });
         let mut holds_content_of_several_spaces = vec![false; tree.effect_nodes.len()];
         tree.visit_effect_nodes_parents_first(|index| {
@@ -73,12 +71,8 @@ impl ListBeingPlaced<'_> {
                 && spaces_of_runs_by_effect_index[index] == SpacesOfRuns::Several;
         });
         if !holds_content_of_several_spaces.contains(&true) {
-            self.tables
-                .note_effects_composited_around_content_of_several_spaces(Vec::new());
             return;
         }
-        self.tables
-            .note_effects_composited_around_content_of_several_spaces(holds_content_of_several_spaces.clone());
         self.run_groups = Arc::new(RunGroups::new_leaving_runs_of_effects_ungrouped(
             tree,
             list.runs(),
@@ -134,7 +128,7 @@ impl ListBeingPlaced<'_> {
                         reach_of_run
                     } else {
                         let geometry = &self.geometries[space_of_node.0];
-                        let drawn_within = (!tables.context_moves_within_space(tree, run.context, space_of_node))
+                        let drawn_within = (!self.context_moves_within_space(run.context, space_of_node))
                             .then(|| run.ink_bounds.to_float());
                         geometry.part_of_extent_reached_by(geometry.reach_of_content(
                             &self.filters_and_clips,

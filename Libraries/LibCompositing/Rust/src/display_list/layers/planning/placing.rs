@@ -16,7 +16,9 @@ use crate::display_list::animated_transform_spaces::{effect_reads_below_it, spat
 use crate::display_list::builder::{
     bounding_rect_computed_from_payload, for_each_command, has_inline_clip_in_its_own_space, record_can_paint_within,
 };
-use crate::display_list::commands::{ClipNodeIndex, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
+use crate::display_list::commands::{
+    ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
+};
 use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
     filter_read_reach_in_device_pixels,
@@ -331,6 +333,15 @@ impl<'a> ListBeingPlaced<'a> {
         placing
     }
 
+    fn context_moves_within_space(&self, context: ContextRef, space: RasterSpaceIndex) -> bool {
+        self.tables.context_moves_within_space(
+            self.tree,
+            context,
+            space,
+            &self.effect_holds_content_of_several_spaces_by_effect_index,
+        )
+    }
+
     // The composite clips left when rastering the run in `space`, or `None` if `space` cannot raster the run
     // (including when `space` is a refused animated space).
     fn composite_clips_of_run_in(
@@ -338,6 +349,7 @@ impl<'a> ListBeingPlaced<'a> {
         run_index: usize,
         space: RasterSpaceIndex,
         animated_space_is_refused: &[bool],
+        effect_holds_content_of_several_spaces: &[bool],
     ) -> Option<Rc<[CompositeClip]>> {
         if animated_space_is_refused[space.0]
             || self
@@ -346,15 +358,26 @@ impl<'a> ListBeingPlaced<'a> {
         {
             return None;
         }
+        let context = self.list.run(run_index).context;
         self.tables
-            .composite_clips_in(self.tree, self.list.run(run_index).context, space)
+            .composite_clips_in(self.tree, context, space, effect_holds_content_of_several_spaces)
     }
 
-    fn deepest_space_of_run(&self, run_index: usize, animated_space_is_refused: &[bool]) -> RasterSpaceIndex {
+    fn deepest_space_of_run(
+        &self,
+        run_index: usize,
+        animated_space_is_refused: &[bool],
+        effect_holds_content_of_several_spaces: &[bool],
+    ) -> RasterSpaceIndex {
         let mut space = self.tables.deepest_space_of(self.list.run(run_index).context.spatial);
         while space != RasterSpaceIndex::VIEWPORT
             && self
-                .composite_clips_of_run_in(run_index, space, animated_space_is_refused)
+                .composite_clips_of_run_in(
+                    run_index,
+                    space,
+                    animated_space_is_refused,
+                    effect_holds_content_of_several_spaces,
+                )
                 .is_none()
         {
             space = self.tables.spaces()[space.0].parent_index;
