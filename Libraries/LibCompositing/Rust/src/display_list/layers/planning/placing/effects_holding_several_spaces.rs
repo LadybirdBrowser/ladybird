@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A group effect placed whole is rastered in the lowest space holding all of its content, where content of the spaces
-//! inside that one moves as they scroll, stick or are animated by the compositor, and is rastered anew for every frame
-//! they move in. So an effect whose content is in several spaces is composited around nodes of those spaces instead,
-//! where the compositor can composite it, which a group effect around it must be too. That leaves out an effect that
-//! reads what is below it or that content inside it reads, as what each reads is told in the space of its run group.
+//! If a group effect is placed as a single run group, it must be rastered in the lowest common ancestor space of its
+//! runs, so content in deeper scrolling, sticky or animated spaces has to be re-rastered whenever those spaces move.
+//! Instead, when the compositor can apply a group effect (and every enclosing group effect) itself, it composites the
+//! effect around separate placement nodes for those spaces. Effects that read their backdrop, or whose group a
+//! descendant reads as its backdrop, are excluded because backdrop reads are computed in a single run group's space.
 
 use super::*;
 
@@ -27,7 +27,30 @@ impl ListBeingPlaced<'_> {
             .unwrap_or(false)
     }
 
-    pub(super) fn note_effects_holding_content_of_several_spaces(&mut self) {
+    // Finds group effects that hold content in multiple spaces and rebuilds `run_groups` so those effects no longer
+    // force their runs into a single group.
+    pub(super) fn with_effects_holding_content_of_several_spaces(self) -> Self {
+        let Some(effect_holds_content_of_several_spaces_by_effect_index) =
+            self.effects_holding_content_of_several_spaces()
+        else {
+            return self;
+        };
+        Self {
+            run_groups: Arc::new(RunGroups::new_leaving_runs_of_effects_ungrouped(
+                self.tree,
+                self.list.runs(),
+                &effect_holds_content_of_several_spaces_by_effect_index,
+            )),
+            effect_holds_content_of_several_spaces_by_effect_index,
+            ..self
+        }
+    }
+
+    // Per effect node, whether it holds content in more than one space, or `None` if no effect does. First finds
+    // candidate group effects that the compositor could apply around multiple spaces, then places each run assuming no
+    // candidate keeps it out of a deeper space; a candidate qualifies when its runs land in more than one space (and
+    // every enclosing group effect also qualifies). Animated spaces are only refused later during `place_run_groups`.
+    fn effects_holding_content_of_several_spaces(&self) -> Option<Vec<bool>> {
         let (tree, list) = (self.tree, self.list);
         let groups_runs = |effect: EffectNodeIndex| {
             tree.effect_nodes[effect.0 as usize].data.pushes_layer() && tree.root_isolation_effect != Some(effect)
@@ -53,10 +76,9 @@ impl ListBeingPlaced<'_> {
                 && !facts.holds_run_sorted_by_depth;
         });
         if !may_hold_content_of_several_spaces.contains(&true) {
-            return;
+            return None;
         }
 
-        // The spaces that the runs go into if no effect that may hold content of several spaces keeps a run out.
         let no_space_is_refused_yet = vec![false; self.tables.spaces().len()];
         let spaces_of_runs_by_effect_index = spaces_of_runs_by_effect_index(tree, list, |run_index| {
             self.deepest_space_of_run(run_index, &no_space_is_refused_yet, &may_hold_content_of_several_spaces)
@@ -70,15 +92,9 @@ impl ListBeingPlaced<'_> {
                 && may_hold_content_of_several_spaces[index]
                 && spaces_of_runs_by_effect_index[index] == SpacesOfRuns::Several;
         });
-        if !holds_content_of_several_spaces.contains(&true) {
-            return;
-        }
-        self.run_groups = Arc::new(RunGroups::new_leaving_runs_of_effects_ungrouped(
-            tree,
-            list.runs(),
-            &holds_content_of_several_spaces,
-        ));
-        self.effect_holds_content_of_several_spaces_by_effect_index = holds_content_of_several_spaces;
+        holds_content_of_several_spaces
+            .contains(&true)
+            .then_some(holds_content_of_several_spaces)
     }
 
     pub(super) fn node_of_effect_holding_content_of_several_spaces(
