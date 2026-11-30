@@ -124,10 +124,10 @@ void CompositorContextHandle::hurry_rendering_opportunity()
     m_host.hurry_rendering_opportunity(m_context_id);
 }
 
-void CompositorContextHandle::request_screenshot(NonnullRefPtr<Gfx::Bitmap> target_bitmap, Function<void(ScreenshotResult)>&& callback)
+void CompositorContextHandle::request_screenshot(NonnullRefPtr<Gfx::Bitmap> target_bitmap, Gfx::IntPoint origin, Function<void(ScreenshotResult)>&& callback)
 {
     m_host.flush_canvas_2d_stream();
-    m_host.request_screenshot(m_context_id, move(target_bitmap), move(callback));
+    m_host.request_screenshot(m_context_id, move(target_bitmap), origin, move(callback));
 }
 
 void CompositorContextHandle::prepare_remote_descendants_for_screenshot(Function<void()>&& callback)
@@ -436,10 +436,10 @@ void CompositorHost::prepare_remote_descendants_for_screenshot(Web::CompositorCo
     callback();
 }
 
-void CompositorHost::request_screenshot(Web::CompositorContextId context_id, NonnullRefPtr<Gfx::Bitmap> target_bitmap, Function<void(ScreenshotResult)>&& callback)
+void CompositorHost::request_screenshot(Web::CompositorContextId context_id, NonnullRefPtr<Gfx::Bitmap> target_bitmap, Gfx::IntPoint origin, Function<void(ScreenshotResult)>&& callback)
 {
     if (auto* connection = compositor_connection()) {
-        connection->request_screenshot(context_id, move(target_bitmap), move(callback));
+        connection->request_screenshot(context_id, move(target_bitmap), origin, move(callback));
         return;
     }
     if (callback)

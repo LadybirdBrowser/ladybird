@@ -19,7 +19,7 @@ use libcompositing_rust::ipc_types::{
     compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::time::MonotonicTime;
-use libgfx_rust::IntSize;
+use libgfx_rust::{IntPoint, IntSize};
 use libipc_rust::cpp_connection::RawMessage;
 use std::rc::Rc;
 
@@ -219,11 +219,17 @@ pub unsafe extern "C" fn compositor_core_paint_screenshot(
     core: &CompositorCore,
     context_id: u64,
     surface: *const PaintingSurface,
+    origin_x: i32,
+    origin_y: i32,
     now_nanoseconds: i64,
 ) -> bool {
     // SAFETY: The caller lends a live surface, which the painting holds while it lasts.
     let surface = unsafe { PaintingSurface::retained_from_ffi(surface) };
-    core.paint_screenshot(CompositorContextId(context_id), &surface, time(now_nanoseconds))
+    let origin = IntPoint {
+        x: origin_x,
+        y: origin_y,
+    };
+    core.paint_screenshot(CompositorContextId(context_id), &surface, origin, time(now_nanoseconds))
 }
 
 /// The surface that holds the frame on screen as a whole, with one reference that the caller takes over, and the size

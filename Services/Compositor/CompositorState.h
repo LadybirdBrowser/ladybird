@@ -89,7 +89,7 @@ public:
     IPC::RawMessage::OutcomeInRust handle_message_from_render_clock(WebContentClientId, IPC::RawMessage&);
     void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility);
     // Paints once the video sinks that the screenshot draws have frames following their clocks, and tells the client.
-    void request_screenshot(ConnectionFromWebContent&, Web::CompositorContextId, Compositing::ScreenshotRequestId, Gfx::ShareableBitmap);
+    void request_screenshot(ConnectionFromWebContent&, Web::CompositorContextId, Compositing::ScreenshotRequestId, Gfx::ShareableBitmap, Gfx::IntPoint origin);
     // Has each process that owns a descendant of the context in another process paint it, along with whatever lies below
     // it, and tells the requester once every one of them has handed over its frames, or gone away.
     void prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& requester, Web::CompositorContextId, u64 request_id);
@@ -258,6 +258,7 @@ private:
         Web::CompositorContextId context_id;
         Compositing::ScreenshotRequestId request_id;
         Gfx::ShareableBitmap target_bitmap;
+        Gfx::IntPoint origin;
         Vector<ScreenshotSink> sinks;
         RefPtr<Core::Timer> deadline;
     };

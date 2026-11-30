@@ -266,6 +266,7 @@ struct ScreenshotRequestForPaintThread {
     Web::CompositorContextId context_id;
     Compositing::ScreenshotRequestId request_id;
     Gfx::ShareableBitmap target;
+    Gfx::IntPoint origin;
 };
 
 void CompositorConnection::hand_poster_to_paint_thread()
@@ -727,7 +728,7 @@ void CompositorConnection::hurry_rendering_opportunity(Web::CompositorContextId 
     async_hurry_rendering_opportunity(context_id);
 }
 
-void CompositorConnection::request_screenshot(Web::CompositorContextId context_id, NonnullRefPtr<Gfx::Bitmap> target_bitmap, Function<void(ScreenshotResult)>&& callback)
+void CompositorConnection::request_screenshot(Web::CompositorContextId context_id, NonnullRefPtr<Gfx::Bitmap> target_bitmap, Gfx::IntPoint origin, Function<void(ScreenshotResult)>&& callback)
 {
     if (!can_send_message_to_compositor()) {
         // A transport that has closed may not have told the page yet.
@@ -743,7 +744,7 @@ void CompositorConnection::request_screenshot(Web::CompositorContextId context_i
     auto request_id = Compositing::ScreenshotRequestId { m_next_screenshot_request_id++ };
     m_screenshots.set(request_id, PendingScreenshot { move(target_bitmap), move(callback) });
     // The screenshot is of what the compositor composes, so it goes after the frames handed to the Paint thread before.
-    paint_stage_request_screenshot(new ScreenshotRequestForPaintThread { context_id, request_id, move(shareable_bitmap) });
+    paint_stage_request_screenshot(new ScreenshotRequestForPaintThread { context_id, request_id, move(shareable_bitmap), origin });
 }
 
 void CompositorConnection::key_event(u64 page_id, Web::KeyEvent event)
@@ -999,7 +1000,7 @@ extern "C" WEB_API bool web_compositor_connection_register_image_frames(Web::Com
 extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request_pointer)
 {
     auto request = adopt_own(*static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request_pointer));
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::RequestScreenshot::static_encode(request->context_id, request->request_id, request->target));
+    auto encoded_message = MUST(Messages::CompositorWebContentServer::RequestScreenshot::static_encode(request->context_id, request->request_id, request->target, request->origin));
     return static_cast<IPC::ThreadSafeMessagePoster*>(poster)->try_post(encoded_message);
 }
 

@@ -2765,6 +2765,56 @@ def check_screenshot_lifecycle(bidi, context, cases=("hidden", "hide", "navigate
         bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
 
 
+def check_screenshot_below_viewport(bidi, context):
+    # A white document with a lime square near its top and one far below the viewport.
+    squares = """document.documentElement.style.cssText = 'background: white; scrollbar-width: none';
+        document.body.style.cssText = 'margin: 0; height: 40064px';
+        for (const top of ['8px', '40008px']) {
+            const square = document.createElement('div');
+            square.style.cssText = `position: absolute; left: 0; top: ${top}; width: 32px; height: 32px; background: lime`;
+            document.body.append(square);
+        }
+        0"""
+    bidi.command("browsingContext.activate", {"context": context})
+    bidi.evaluate(context, squares)
+    # A child that does not present to the client paints its own screenshots, of the same document.
+    bidi.evaluate(
+        context,
+        """new Promise(resolve => {
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position: absolute; left: 64px; top: 0; width: 64px; height: 64px; border: 0';
+            frame.onload = resolve;
+            document.body.append(frame);
+        })""",
+        awaitPromise=True,
+    )
+    child = bidi.command("browsingContext.getTree", {"root": context})["contexts"][0]["children"][0]["context"]
+    bidi.evaluate(child, squares)
+
+    def capture(target, x, y):
+        return bidi.command(
+            "browsingContext.captureScreenshot",
+            {
+                "context": target,
+                "origin": "document",
+                "clip": {"type": "box", "x": x, "y": y, "width": 16, "height": 16},
+                "imageSize": {"maxWidth": 1, "maxHeight": 1},
+            },
+        )["data"]
+
+    try:
+        lime = capture(context, 8, 16)
+        for name, target in (("top-level", context), ("child", child)):
+            assert capture(target, 8, 16) == lime, f"The {name} screenshot inside the square was not lime"
+            # A screenshot that ignored where its rectangle is would paint the square's corner here too.
+            assert capture(target, 8, 48) != lime, f"The {name} screenshot below the square was not white"
+            assert capture(target, 40, 16) != lime, f"The {name} screenshot right of the square was not white"
+            # The document origin reaches the square far below the viewport, which paints as the one inside it does.
+            assert capture(target, 8, 40016) == lime, f"The {name} document below the viewport was not painted"
+    finally:
+        bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
+
+
 def check_screenshot_frame_order(bidi, context):
     bidi.command("browsingContext.activate", {"context": context})
     bidi.evaluate(
@@ -2997,6 +3047,7 @@ def run_test(
             check_input_click_navigation(bidi, connection, session_id, context, server)
             check_screenshot_lifecycle(bidi, context)
             check_screenshot_frame_order(bidi, context)
+            check_screenshot_below_viewport(bidi, context)
 
             bidi.command("browsingContext.getTree", {"maxDepth": 1.0})
             for depth in [-1, 0.5, float(2**53)]:
