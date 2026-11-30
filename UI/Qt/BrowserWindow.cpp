@@ -46,9 +46,11 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCursor>
+#include <QFocusEvent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -1425,17 +1427,6 @@ void BrowserWindow::update_chrome_style()
         m_ladybird_menu_zoom_row->update_style();
 }
 
-TabBarButton* BrowserWindow::create_tab_close_button(Tab& tab)
-{
-    auto* close_button = new TabBarButton(create_chrome_icon(ChromeIcon::TabClose, Theme::chrome_palette(*this)), TabBarButton::Role::Close);
-    close_button->setToolTip("Close Tab");
-    connect(close_button, &QPushButton::clicked, this, [this, tab = &tab]() {
-        m_tabs_container->tab_bar()->lock_tab_widths();
-        request_to_close_tab(m_tabs_container->index_of(tab));
-    });
-    return close_button;
-}
-
 void BrowserWindow::initialize_tab_buttons(Tab* tab)
 {
     auto index = m_tabs_container->index_of(tab);
@@ -1445,6 +1436,17 @@ void BrowserWindow::initialize_tab_buttons(Tab* tab)
     m_tabs_container->tab_bar()->set_tab_close_button(index, tab->is_pinned() ? nullptr : create_tab_close_button(*tab));
     m_tabs_container->update_tab_button_visibility();
     update_tab_audio_button(*tab);
+}
+
+TabBarButton* BrowserWindow::create_tab_close_button(Tab& tab)
+{
+    auto* close_button = new TabBarButton(create_chrome_icon(ChromeIcon::TabClose, Theme::chrome_palette(*this)), TabBarButton::Role::Close);
+    close_button->setToolTip("Close Tab");
+    connect(close_button, &QPushButton::clicked, this, [this, tab = &tab]() {
+        m_tabs_container->tab_bar()->lock_tab_widths();
+        request_to_close_tab(m_tabs_container->index_of(tab));
+    });
+    return close_button;
 }
 
 void BrowserWindow::update_tab_close_button(Tab& tab)
@@ -1506,9 +1508,93 @@ void BrowserWindow::create_menu_bar_window_controls()
     }
 }
 
+void BrowserWindow::handle_menu_bar_event(QWidget& widget, QEvent& event)
+{
+    switch (event.type()) {
+    case QEvent::ShortcutOverride:
+    case QEvent::KeyPress: {
+        // WebContentView sends unhandled keys to its parent after the page has seen them.
+        if (!event.spontaneous())
+            break;
+
+        auto const& key_event = static_cast<QKeyEvent const&>(event);
+        if (key_event.key() != Qt::Key_Alt) {
+            // A shortcut can consume the key press, so cancel the Alt tap on ShortcutOverride as well.
+            m_alt_key_pressed_alone = false;
+        } else if (event.type() == QEvent::KeyPress && !key_event.isAutoRepeat()) {
+            m_alt_key_pressed_alone = key_event.modifiers() == Qt::AltModifier && !QApplication::activePopupWidget();
+        }
+
+        break;
+    }
+
+    case QEvent::KeyRelease: {
+        if (!event.spontaneous())
+            break;
+
+        auto const& key_event = static_cast<QKeyEvent const&>(event);
+        if (key_event.key() != Qt::Key_Alt || key_event.isAutoRepeat() || !exchange(m_alt_key_pressed_alone, false))
+            break;
+        if (key_event.modifiers() != Qt::NoModifier)
+            break;
+
+        if (m_menu_bar_temporarily_visible) {
+            QTimer::singleShot(0, this, &BrowserWindow::hide_temporary_menu_bar);
+        } else if (menuBar()->isHidden()) {
+            // Qt has already chosen the recipient of this release. Focus the bar before it routes the next key.
+            reveal_menu_bar_temporarily();
+        }
+
+        break;
+    }
+
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        m_alt_key_pressed_alone = false;
+        if (m_menu_bar_temporarily_visible && &widget != menuBar() && !menuBar()->isAncestorOf(&widget))
+            QTimer::singleShot(0, this, &BrowserWindow::hide_temporary_menu_bar);
+        break;
+
+    case QEvent::FocusOut:
+        if (m_menu_bar_temporarily_visible && &widget == menuBar() && static_cast<QFocusEvent const&>(event).reason() != Qt::PopupFocusReason)
+            QTimer::singleShot(0, this, &BrowserWindow::hide_temporary_menu_bar);
+        break;
+
+    default:
+        break;
+    }
+}
+
+void BrowserWindow::reveal_menu_bar_temporarily()
+{
+    if (!isActiveWindow() || isFullScreen() || QApplication::activePopupWidget() || !menuBar()->isHidden() || menuBar()->isNativeMenuBar())
+        return;
+
+    m_focus_before_menu_bar = focusWidget();
+    m_menu_bar_temporarily_visible = true;
+    update_menu_bar_visibility();
+
+    // Qt only tracks Alt while the menu bar is visible. Replay the events it uses to enter keyboard navigation.
+    QKeyEvent shortcut_override(QEvent::ShortcutOverride, Qt::Key_Alt, Qt::NoModifier);
+    QApplication::sendEvent(this, &shortcut_override);
+    QKeyEvent key_release(QEvent::KeyRelease, Qt::Key_Alt, Qt::AltModifier);
+    QApplication::sendEvent(this, &key_release);
+}
+
+void BrowserWindow::hide_temporary_menu_bar()
+{
+    if (!exchange(m_menu_bar_temporarily_visible, false))
+        return;
+
+    if (auto previous_focus = exchange(m_focus_before_menu_bar, {}); previous_focus && previous_focus->window() == this && focusWidget() == menuBar())
+        previous_focus->setFocus(Qt::MenuBarFocusReason);
+
+    update_menu_bar_visibility();
+}
+
 void BrowserWindow::update_menu_bar_visibility()
 {
-    auto show_menu_bar = show_menu_bar_option_available() && Application::settings().appearance().show_menu_bar;
+    auto show_menu_bar = show_menu_bar_option_available() && (Application::settings().appearance().show_menu_bar || m_menu_bar_temporarily_visible);
 
     // Update the controls first so the menu bar measures its corner widgets with the controls visible when shown.
     if (m_menu_bar_window_controls)
@@ -1831,6 +1917,8 @@ bool BrowserWindow::event(QEvent* event)
         });
     } else if (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide) {
         clear_resize_cursor();
+        m_alt_key_pressed_alone = false;
+        hide_temporary_menu_bar();
     }
 
     return QMainWindow::event(event);
@@ -1841,6 +1929,8 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
     auto* widget = as_if<QWidget>(object);
     if (!widget || widget->window() != this)
         return QMainWindow::eventFilter(object, event);
+    if constexpr (show_menu_bar_option_available())
+        handle_menu_bar_event(*widget, *event);
     if (!has_chrome_in_titlebar())
         return QMainWindow::eventFilter(object, event);
 
@@ -2072,6 +2162,10 @@ void BrowserWindow::changeEvent(QEvent* event)
         update_menu_bar_window_control_icons();
         update_tab_button_icons();
     } else if (event->type() == QEvent::WindowStateChange) {
+        if (isFullScreen()) {
+            m_alt_key_pressed_alone = false;
+            hide_temporary_menu_bar();
+        }
         update_menu_bar_visibility();
         update_menu_bar_window_control_icons();
         m_tabs_container->update_window_button_icons();
