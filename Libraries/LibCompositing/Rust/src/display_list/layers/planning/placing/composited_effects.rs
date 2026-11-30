@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Finds the effects that the compositor composites around layers, whatever those layers hold.
+//! Finds the effects that the compositor composites regardless of layer content.
 
 use super::*;
 
@@ -40,14 +40,23 @@ impl BackdropReads {
     }
 }
 
-// Why each effect is composited whatever its layers hold, and the effects that are, in the order they became so.
+// Per-effect reason for compositing regardless of layer content, and those effects in the order they were added.
 pub(super) struct WhyEffectsAreCompositedRegardlessOfLayerContent {
     why_by_effect_index: Vec<Option<WhyEffectIsComposited>>,
     composited_effects: Vec<EffectNodeIndex>,
 }
 
 impl WhyEffectsAreCompositedRegardlessOfLayerContent {
-    fn set(&mut self, effect: EffectNodeIndex, why: WhyEffectIsComposited) {
+    // Keeps the first reason if the effect is already marked as composited.
+    fn composite(&mut self, effect: EffectNodeIndex, why: WhyEffectIsComposited) {
+        if self.why_by_effect_index[effect.0 as usize].is_none() {
+            self.composite_for_latest_reason(effect, why);
+        }
+    }
+
+    // Replaces any earlier containment reason (such as holding media) when the effect itself must be composited for
+    // its own backdrop read.
+    fn composite_for_latest_reason(&mut self, effect: EffectNodeIndex, why: WhyEffectIsComposited) {
         let why_composited = &mut self.why_by_effect_index[effect.0 as usize];
         if why_composited.is_none() {
             self.composited_effects.push(effect);
@@ -55,26 +64,24 @@ impl WhyEffectsAreCompositedRegardlessOfLayerContent {
         *why_composited = Some(why);
     }
 
-    fn set_unless_composited(&mut self, effect: EffectNodeIndex, why: WhyEffectIsComposited) {
-        if self.why_by_effect_index[effect.0 as usize].is_none() {
-            self.set(effect, why);
-        }
-    }
-
-    fn mark_effects_around_as_composited(
-        &mut self,
-        tree: &VisualContextTree,
-        effect_around: EffectNodeIndex,
-        why: WhyEffectIsComposited,
-    ) {
+    // Composites each effect that pushes a layer at replay, from `innermost` out to the root group.
+    fn composite_from(&mut self, tree: &VisualContextTree, innermost: EffectNodeIndex, why: WhyEffectIsComposited) {
         for effect in tree
-            .effect_chain_from(effect_around)
+            .effect_chain_from(innermost)
             .take_while(|&effect| tree.root_isolation_effect != Some(effect))
         {
             if tree.effect_pushes_layer_at_replay(effect) {
-                self.set_unless_composited(effect, why);
+                self.composite(effect, why);
             }
         }
+    }
+
+    fn composite_around(&mut self, tree: &VisualContextTree, composited: EffectNodeIndex) {
+        self.composite_from(
+            tree,
+            tree.effect_nodes[composited.0 as usize].parent,
+            WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
+        );
     }
 }
 
@@ -88,136 +95,152 @@ fn backdrop_filter_reads_nothing_past_mirrored_edge(filter: &[u8]) -> bool {
 }
 
 impl ListBeingPlaced<'_> {
+    /// Decides which effects must be composited regardless of what shares their layer, and why. Steps run in
+    /// dependency order because later steps inspect which effects earlier steps marked as composited.
     pub(super) fn effects_composited_regardless_of_layer_content(
         &self,
         placed: &PlacedBeforeEffects,
         animations_without_layers: &mut Vec<(AnimatedNode, WhyAnimationHasNoLayer)>,
     ) -> WhyEffectsAreCompositedRegardlessOfLayerContent {
         let (tree, list) = (self.tree, self.list);
-        let (runs, placed_media) = (&placed.runs, &placed.media);
-        let spaces = self.tables.spaces();
-        let mut why_composited_regardless_of_layer_content = WhyEffectsAreCompositedRegardlessOfLayerContent {
+        let mut why_composited = WhyEffectsAreCompositedRegardlessOfLayerContent {
             why_by_effect_index: vec![None; tree.effect_nodes.len()],
             composited_effects: Vec::new(),
         };
         // Every group effect around one of these holds content of several spaces too, and comes before it.
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
             if self.effect_holds_content_of_several_spaces(effect) {
-                why_composited_regardless_of_layer_content
-                    .set(effect, WhyEffectIsComposited::ItHoldsContentOfSeveralSpaces);
+                why_composited.composite(effect, WhyEffectIsComposited::ItHoldsContentOfSeveralSpaces);
             }
         }
-        for media in placed_media {
-            why_composited_regardless_of_layer_content.mark_effects_around_as_composited(
+        for media in &placed.media {
+            let effect_of_media = list.run(media.run_index.0 as usize).context.effect;
+            why_composited.composite_from(
                 tree,
-                list.run(media.run_index.0 as usize).context.effect,
+                effect_of_media,
                 WhyEffectIsComposited::ItHoldsMedia(media.content),
             );
         }
+        self.composite_effects_over_animated_transforms(&placed.runs, &mut why_composited);
+        self.composite_animated_effects(placed, &mut why_composited, animations_without_layers);
+        self.composite_readers_of_what_their_own_layers_do_not_hold(placed, &mut why_composited);
+        why_composited
+    }
 
-        let canvas_or_video_painted_before_can_show_under =
-            |first_run_index: usize, raster_space_index: RasterSpaceIndex, reach: IntRect| {
-                placed_media.iter().any(|media| {
-                    matches!(media.content, LiveContent::Canvas(_) | LiveContent::VideoFrame(_))
-                        && (media.run_index.0 as usize) < first_run_index
-                        && (self.space_of_run(runs, media.run_index.0 as usize) != raster_space_index
-                            || !media.reach.intersected(reach).is_empty())
-                })
+    // A layer-pushing effect whose runs all belong to a single animated space is composited around that space's
+    // rasters, unless the effect itself moves with the space.
+    fn composite_effects_over_animated_transforms(
+        &self,
+        runs: &RunGroupsPlaced,
+        why_composited: &mut WhyEffectsAreCompositedRegardlessOfLayerContent,
+    ) {
+        if !self.some_space_is_animated {
+            return;
+        }
+        let tree = self.tree;
+        let mut space_holds_placed_content_by_space_index = vec![false; self.tables.spaces().len()];
+        for run_group in &runs.groups {
+            space_holds_placed_content_by_space_index[run_group.raster_space_index.0] = true;
+        }
+        for (index, effect_node) in tree.effect_nodes.iter().enumerate() {
+            let effect = EffectNodeIndex(index as u32);
+            let Some(space) = self.tables.animated_space_holding_every_run_of_effect(effect) else {
+                continue;
             };
-        let mut animated_nodes_with_layers_count = 0;
-
-        if self.some_space_is_animated {
-            let mut space_holds_placed_content_by_space_index = vec![false; spaces.len()];
-            for run_group in &runs.groups {
-                space_holds_placed_content_by_space_index[run_group.raster_space_index.0] = true;
-            }
-            for (index, effect_node) in tree.effect_nodes.iter().enumerate() {
-                let effect = EffectNodeIndex(index as u32);
-                let Some(space) = self.tables.animated_space_holding_every_run_of_effect(effect) else {
-                    continue;
-                };
-                let applies_over_animated_transform = runs.swept_reach_in_parent_space_by_space_index[space.0]
-                    .is_some()
-                    && !self.tables.moves_with(effect_node.spatial, space)
-                    && space_holds_placed_content_by_space_index[space.0];
-                if !applies_over_animated_transform || !tree.effect_pushes_layer_at_replay(effect) {
-                    continue;
-                }
-                why_composited_regardless_of_layer_content.set_unless_composited(
+            let applies_over_animated_transform = runs.swept_reach_in_parent_space_by_space_index[space.0].is_some()
+                && !self.tables.moves_with(effect_node.spatial, space)
+                && space_holds_placed_content_by_space_index[space.0];
+            if applies_over_animated_transform && tree.effect_pushes_layer_at_replay(effect) {
+                why_composited.composite(
                     effect,
                     WhyEffectIsComposited::ItAppliesOverATransformTheCompositorAnimates,
                 );
-                why_composited_regardless_of_layer_content.mark_effects_around_as_composited(
-                    tree,
-                    effect_node.parent,
-                    WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
-                );
+                why_composited.composite_around(tree, effect);
             }
         }
+    }
 
+    // An effect whose opacity or filter the compositor animates gets layers of its own, unless a reason keeps it in
+    // the tiles of the layers around it.
+    fn composite_animated_effects(
+        &self,
+        placed: &PlacedBeforeEffects,
+        why_composited: &mut WhyEffectsAreCompositedRegardlessOfLayerContent,
+        animations_without_layers: &mut Vec<(AnimatedNode, WhyAnimationHasNoLayer)>,
+    ) {
+        let tree = self.tree;
         let reads_that_only_a_composited_effect_cuts = self.reads_that_only_a_composited_effect_cuts(placed);
+        let mut animated_effects_with_layers_count = 0;
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-            if !tree.effect_opacity_or_filter_is_animated(effect) {
-                continue;
-            }
-            let filter_is_animated = tree.effect_filter_is_animated(effect);
-            let first_run_index = self.facts_of(effect).first_run_index;
-            if tree.root_isolation_effect == Some(effect)
+            if !tree.effect_opacity_or_filter_is_animated(effect)
+                || tree.root_isolation_effect == Some(effect)
                 || !matches!(tree.effect_nodes[effect.0 as usize].data, EffectNodeData::Effects(_))
             {
                 continue;
             }
-            let why_no_layer = (|| {
-                if filter_is_animated && filter_may_spread_at_some_sample(tree, effect) {
-                    return Some(WhyAnimationHasNoLayer::ItsFilterSpreadsWhatItFilters);
-                }
-                if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(effect) {
-                    return Some(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
-                }
-                if self.facts_of(effect).holds_run_sorted_by_depth {
-                    return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
-                }
-                if self.facts_of(effect).holds_records_blending_with_what_is_below_them {
-                    return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
-                }
-                if self.facts_of(effect).holds_effect_reading_what_is_below_it {
-                    return Some(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
-                }
-                if canvas_or_video_painted_before_can_show_under(
-                    first_run_index,
-                    self.space_of_effect(runs, effect),
-                    self.reach_of_effect(runs, effect),
-                ) {
-                    return Some(WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo);
-                }
-                if animated_nodes_with_layers_count == MAXIMUM_ANIMATED_NODES_WITH_LAYERS {
-                    return Some(WhyAnimationHasNoLayer::MoreAnimationsThanLayersFor);
-                }
-                // NB: This scans the backdrop readers, so it comes once the animation could still get a layer.
-                if self.later_effect_reads_as_backdrop(
-                    placed,
-                    effect,
-                    &reads_that_only_a_composited_effect_cuts,
-                    &why_composited_regardless_of_layer_content.composited_effects,
-                ) {
-                    return Some(WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop);
-                }
-                None
-            })();
+            // NB: The last check scans the backdrop readers, so it comes once the animation could still get a layer.
+            let why_no_layer = self
+                .why_animated_effect_cannot_have_layer(placed, effect)
+                .or_else(|| {
+                    (animated_effects_with_layers_count == MAXIMUM_ANIMATED_NODES_WITH_LAYERS)
+                        .then_some(WhyAnimationHasNoLayer::MoreAnimationsThanLayersFor)
+                })
+                .or_else(|| {
+                    self.later_effect_reads_as_backdrop(
+                        placed,
+                        effect,
+                        &reads_that_only_a_composited_effect_cuts,
+                        &why_composited.composited_effects,
+                    )
+                    .then_some(WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop)
+                });
             if let Some(why_no_layer) = why_no_layer {
                 animations_without_layers.push((AnimatedNode::Effect(effect), why_no_layer));
                 continue;
             }
-            animated_nodes_with_layers_count += 1;
-            why_composited_regardless_of_layer_content
-                .set_unless_composited(effect, WhyEffectIsComposited::TheCompositorAnimatesIt);
-            why_composited_regardless_of_layer_content.mark_effects_around_as_composited(
-                tree,
-                tree.effect_nodes[effect.0 as usize].parent,
-                WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
-            );
+            animated_effects_with_layers_count += 1;
+            why_composited.composite(effect, WhyEffectIsComposited::TheCompositorAnimatesIt);
+            why_composited.composite_around(tree, effect);
         }
-        why_composited_regardless_of_layer_content
+    }
+
+    // Checks whether the effect's filter, ancestors, descendants or earlier media prevent giving its opacity or filter
+    // animation a layer.
+    fn why_animated_effect_cannot_have_layer(
+        &self,
+        placed: &PlacedBeforeEffects,
+        effect: EffectNodeIndex,
+    ) -> Option<WhyAnimationHasNoLayer> {
+        let (tree, facts) = (self.tree, self.facts_of(effect));
+        if tree.effect_filter_is_animated(effect) && filter_may_spread_at_some_sample(tree, effect) {
+            return Some(WhyAnimationHasNoLayer::ItsFilterSpreadsWhatItFilters);
+        }
+        if let Some(why) = facts.why_compositor_cannot_composite_it_or_effect_around {
+            return Some(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
+        }
+        if facts.holds_run_sorted_by_depth {
+            return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
+        }
+        if facts.holds_records_blending_with_what_is_below_them {
+            return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
+        }
+        if facts.holds_effect_reading_what_is_below_it {
+            return Some(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
+        }
+        let (space, reach) = (
+            self.space_of_effect(&placed.runs, effect),
+            self.reach_of_effect(&placed.runs, effect),
+        );
+        placed
+            .media
+            .iter()
+            .any(|media| {
+                matches!(media.content, LiveContent::Canvas(_) | LiveContent::VideoFrame(_))
+                    && (media.run_index.0 as usize) < facts.first_run_index
+                    && (self.space_of_run(&placed.runs, media.run_index.0 as usize) != space
+                        || !media.reach.intersected(reach).is_empty())
+            })
+            .then_some(WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo)
     }
 
     /// Where the effect reads the backdrop it filters or blends with, and whether its backdrop filter reads nothing
@@ -409,18 +432,18 @@ impl ListBeingPlaced<'_> {
 
     // An effect that reads what its own layer does not hold is composited, and so is each effect around it that pushes
     // a layer at replay. Whether a reader of the root group is composited is left to the bands of the stack.
-    pub(super) fn composite_readers_of_what_their_own_layers_do_not_hold(
+    fn composite_readers_of_what_their_own_layers_do_not_hold(
         &self,
         placed: &PlacedBeforeEffects,
-        why_composited_regardless_of_layer_content: &mut WhyEffectsAreCompositedRegardlessOfLayerContent,
+        why_composited: &mut WhyEffectsAreCompositedRegardlessOfLayerContent,
     ) {
         let tree = self.tree;
         for read in &placed.backdrop_reads.in_paint_order {
-            let why_composited = if !read.reads_nothing_past_mirrored_edge {
+            let why = if !read.reads_nothing_past_mirrored_edge {
                 WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame
             } else if self.backdrop_is_in_group_holding_content_of_several_spaces(read)
                 || self.media_painted_before_cuts_tiles_read(placed, read)
-                || why_composited_regardless_of_layer_content
+                || why_composited
                     .composited_effects
                     .iter()
                     .any(|&composited| self.composited_effect_cuts_tiles_read(placed, composited, read))
@@ -429,12 +452,8 @@ impl ListBeingPlaced<'_> {
             } else {
                 continue;
             };
-            why_composited_regardless_of_layer_content.set(read.effect, why_composited);
-            why_composited_regardless_of_layer_content.mark_effects_around_as_composited(
-                tree,
-                tree.effect_nodes[read.effect.0 as usize].parent,
-                WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
-            );
+            why_composited.composite_for_latest_reason(read.effect, why);
+            why_composited.composite_around(tree, read.effect);
         }
     }
 

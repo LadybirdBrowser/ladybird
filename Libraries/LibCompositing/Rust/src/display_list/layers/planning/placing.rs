@@ -99,12 +99,8 @@ pub(super) fn place_list(
         media,
         backdrop_reads,
     };
-    let mut why_composited_regardless_of_layer_content =
+    let why_composited_regardless_of_layer_content =
         placing.effects_composited_regardless_of_layer_content(&placed, &mut animations_without_layers);
-    placing.composite_readers_of_what_their_own_layers_do_not_hold(
-        &placed,
-        &mut why_composited_regardless_of_layer_content,
-    );
     let reach_of_animated_content = placing.reach_of_animated_content(&placed);
     let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) =
         placing.place_effects(&placed, &why_composited_regardless_of_layer_content);
