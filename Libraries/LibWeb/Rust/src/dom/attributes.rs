@@ -478,7 +478,7 @@ pub(super) fn handle_attribute_changes(
     //     the attribute change steps tell it of where they run.
     let style_engine_hears = element.is_connected() || element.core().style_node_id().is_some();
     let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
-    let has_own_steps = has_own_cxx_attribute_change_steps(element, class_has_steps, element_flags);
+    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element);
     if !style_engine_hears
         && !has_own_steps
         && parts.namespace().is_none()
@@ -508,8 +508,9 @@ pub(super) fn handle_attribute_changes(
             steps,
         );
     }
-    // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust.
-    if class_has_steps {
+    // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust, as every form-associated
+    //               class does, and a form-associated custom element.
+    if class_has_steps || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0 {
         // SAFETY: The caller holds a reference to the old value.
         let old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
         element_steps::run_attribute_change_steps(main_thread, element, parts, old_value, value_changed);
@@ -701,13 +702,11 @@ fn bump_dom_tree_version_for_attribute_change(main_thread: &mut MainThread<'_>, 
     }
 }
 
-/// Whether `element`, whose element flags are `element_flags`, has attribute change steps in C++ beyond those of every
-/// element and every HTML element: those of its class, which has some where `class_has_steps` says so, but for those
-/// in Rust, or those of a form-associated custom element.
+/// Whether `element`, whose class has attribute change steps, has some in C++ beyond those of every element and every
+/// HTML element: those of its C++ class, which overrides attribute_changed().
 #[inline(always)]
-fn has_own_cxx_attribute_change_steps(element: NodeRef, class_has_steps: bool, element_flags: u8) -> bool {
-    (class_has_steps && !element_steps::has_rust_attribute_change_steps(element.class_id()))
-        || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
+fn has_own_cxx_attribute_change_steps(element: NodeRef) -> bool {
+    element.class_id().cxx_steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0
 }
 
 /// Whether the attribute change steps for a change to the attribute named `name` of an element, which changes its

@@ -1216,15 +1216,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
             MUST(hide_popover(FocusPreviousElement::Yes, FireEvents::Yes, ThrowExceptions::No, IgnoreDomState::Yes, nullptr));
     }();
 
-    if (!namespace_.has_value() && is_form_associated_element()) {
-        // NB: libweb_rust resets the form owner, see Rust/src/html/form_owner.rs.
-        if (name == HTML::AttributeNames::form)
-            DOM::RustFFI::rust_html_form_attribute_changed(this, old_value.has_value());
-        if (name == HTML::AttributeNames::disabled) {
-            DOM::RustFFI::rust_html_update_face_disabled_state(this);
-            disabled_state_may_have_changed();
-        }
-    }
+    // NB: libweb_rust runs the attribute change steps of form-associated elements, see Rust/src/html/form_controls.rs.
 }
 
 void HTMLElement::disabled_state_may_have_changed()

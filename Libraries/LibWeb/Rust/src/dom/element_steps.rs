@@ -50,6 +50,8 @@ use crate::html::attribute_change_steps;
 use crate::html::base;
 use crate::html::body;
 use crate::html::box_kinds;
+use crate::html::form_controls;
+use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
 use crate::html::legend;
 use crate::html::map;
@@ -592,21 +594,16 @@ pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
     element_steps(class).reset_algorithm
 }
 
-/// Whether the attribute change steps of the class `class`, which has some, are in Rust.
-#[inline(always)]
-pub(super) fn has_rust_attribute_change_steps(class: NodeClassId) -> bool {
-    element_steps(class).attribute_change_steps.is_some()
-}
-
 /// The activation behavior that Rust has for the class `class`, if any.
 #[inline(always)]
 pub(super) fn activation_behavior(class: NodeClassId) -> Option<ActivationBehaviorStep> {
     element_steps(class).activation_behavior
 }
 
-/// Runs the attribute change steps of the class of `element` that Rust has, for a change to its attribute whose
-/// qualified name is `name`, from `old_value`, which changes its value where `value_changed` says so. The caller has
-/// checked that the class has attribute change steps.
+/// Runs the attribute change steps of the class of `element` that Rust has, then those of a form-associated element
+/// where it is one, for a change to its attribute whose qualified name is `name`, from `old_value`, which changes its
+/// value where `value_changed` says so. The caller has checked that the class has attribute change steps, or that the
+/// element is a form-associated custom element.
 #[inline(always)]
 pub(super) fn run_attribute_change_steps(
     main_thread: &mut MainThread<'_>,
@@ -617,6 +614,9 @@ pub(super) fn run_attribute_change_steps(
 ) {
     if let Some(attribute_change_steps) = element_steps(element.class_id()).attribute_change_steps {
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
+    }
+    if name.namespace().is_none() && is_form_associated_element(element) {
+        form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());
     }
 }
 
