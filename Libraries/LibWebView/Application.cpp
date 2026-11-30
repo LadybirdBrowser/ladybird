@@ -1174,6 +1174,14 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
         open_url_in_new_tab(url, Web::HTML::ActivateTab::No);
 }
 
+template<typename Client>
+static bool can_send_compositor_process_ipc(RefPtr<Client> const& compositor_client)
+{
+    if (!compositor_client)
+        return false;
+    return compositor_client->is_open();
+}
+
 ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(BrowsingSession& session, Web::PageId initial_page_id, Optional<Web::HTML::CrossProcessId> navigable_to_adopt, Optional<Web::HTML::CrossProcessId> initial_document_state_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Optional<Web::HTML::SessionHistoryEntryDescriptor> canonical_initial_history_entry, Web::HTML::VisibilityState system_visibility_state)
 {
     auto cross_process_id_allocator = allocate_cross_process_id_allocator();
@@ -1183,9 +1191,12 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
     auto initial_document_id = cross_process_id_allocator.allocate();
 
     auto client = TRY(WebView::launch_web_content_process(session, initial_page_id, root_navigable_id));
-    // A process launched while there is no Compositor is connected to it along with every other process once it is up.
-    if (m_compositor_client)
-        TRY(connect_web_content_to_compositor(*client));
+    // A process launched while there is no Compositor, or while it dies, is connected to the next one along with every
+    // other process once it is up.
+    if (m_compositor_client) {
+        if (auto result = connect_web_content_to_compositor(*client); result.is_error() && can_send_compositor_process_ipc(m_compositor_client))
+            return result.release_error();
+    }
 
     // A tab's first process creates its traversable from this entry. A process hosting a navigable of an existing tab
     // stands in for the canonical current entry.
@@ -1418,14 +1429,6 @@ Web::CompositorContextId Application::allocate_compositor_context_id()
 {
     VERIFY(m_next_page_or_compositor_context_id > 0);
     return Web::CompositorContextId { m_next_page_or_compositor_context_id++ };
-}
-
-template<typename Client>
-static bool can_send_compositor_process_ipc(RefPtr<Client> const& compositor_client)
-{
-    if (!compositor_client)
-        return false;
-    return compositor_client->is_open();
 }
 
 ErrorOr<void> Application::connect_web_content_to_compositor(WebContentClient& web_content_client)

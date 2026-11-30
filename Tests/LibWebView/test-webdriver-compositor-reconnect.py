@@ -12,12 +12,15 @@
 
 import argparse
 import base64
+import concurrent.futures
+import http.server
 import importlib
 import os
 import shlex
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 
@@ -68,6 +71,39 @@ function createWebGLContexts() {
 }
 </script>"""
 )
+
+
+class OtherSitePage(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"<!doctype html><p>other site</p>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def navigate_while_the_compositor_dies(port, session, compositor):
+    server = webdriver_helpers.LocalHTTPServer(("127.0.0.1", 0), OtherSitePage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        # Stopping the Compositor first holds the new process's connection to it open until the Compositor dies.
+        os.kill(compositor, signal.SIGSTOP)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            navigation = executor.submit(
+                webdriver_helpers.request, port, "POST", f"/session/{session}/url", {"url": url}
+            )
+            time.sleep(1)
+            os.kill(compositor, signal.SIGKILL)
+            status, _, body = navigation.result(timeout=webdriver_helpers.EVENT_TIMEOUT_SECONDS)
+        assert status == 200, body
+        assert execute(port, session, "return document.body.textContent;") == "other site"
+    finally:
+        server.shutdown()
 
 
 def descendants_named(root_pid, process_name):
@@ -169,6 +205,8 @@ def run_test(webdriver_binary):
             wait_for_script_result(
                 port, session, "return webglContextEvents.toSorted();", expected_webgl_context_events
             )
+
+            navigate_while_the_compositor_dies(port, session, replacements[0])
             webdriver_helpers.request(port, "DELETE", f"/session/{session}")
         finally:
             webdriver.terminate()
