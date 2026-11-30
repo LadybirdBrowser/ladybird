@@ -3347,7 +3347,7 @@ bool Element::is_actually_disabled() const
 
     // - a fieldset element that is a disabled fieldset
     if (is<HTML::HTMLFieldSetElement>(this))
-        return static_cast<HTML::HTMLFieldSetElement const&>(*this).is_disabled();
+        return RustFFI::rust_html_is_disabled_field_set(this);
 
     // - a form-associated custom element that is disabled
     if (auto const* html_element = as_if<HTML::HTMLElement>(this); html_element && html_element->is_form_associated_custom_element())

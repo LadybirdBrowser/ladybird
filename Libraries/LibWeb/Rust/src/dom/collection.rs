@@ -50,6 +50,7 @@ use super::strings::units_equal_ascii;
 use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
+use crate::html::form_owner::is_listed;
 use crate::html::table;
 use crate::stage::MainThread;
 
@@ -115,6 +116,9 @@ pub enum CollectionFilter {
     /// The rows of a table, in the order of its rows collection rather than in tree order, see html/table.rs.
     /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-rows
     TableRows,
+    /// The listed elements, which the elements attribute of a fieldset element matches.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-elements
+    ListedElements,
 }
 
 impl CollectionFilter {
@@ -139,6 +143,7 @@ impl CollectionFilter {
                 | Self::CellElements
                 | Self::TBodyElements
                 | Self::TableRows
+                | Self::ListedElements
         )
     }
 }
@@ -445,7 +450,8 @@ fn element_matches(collection: &CollectionCell, element: Element<'_>) -> bool {
         | CollectionFilter::RowElements
         | CollectionFilter::CellElements
         | CollectionFilter::TBodyElements
-        | CollectionFilter::TableRows => unreachable!("the filter is a named one"),
+        | CollectionFilter::TableRows
+        | CollectionFilter::ListedElements => unreachable!("the filter is a named one"),
         CollectionFilter::QualifiedName => qualified_name() == name().raw_identity(),
         CollectionFilter::QualifiedNameInHtmlDocument => {
             // NB: An element is in the HTML namespace exactly when it is an HTMLElement.
@@ -507,6 +513,7 @@ fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionC
         CollectionFilter::CellElements => node.class_id() == NodeClassId::HTMLTableCellElement,
         CollectionFilter::TBodyElements => units_equal_ascii(element().local_name().units(), "tbody"),
         CollectionFilter::TableRows => unreachable!("a table's rows are found in an order of their own"),
+        CollectionFilter::ListedElements => is_listed(node),
         _ => element_matches(collection, element()),
     }
 }

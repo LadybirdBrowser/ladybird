@@ -3328,7 +3328,8 @@ public:
 
     static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
     {
-        auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter });
+        auto attribute_invalidation_type = filter == RustFFI::CollectionFilter::ListedElements ? HTMLCollection::AttributeInvalidationType::FormControls : HTMLCollection::AttributeInvalidationType::None;
+        auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter }, attribute_invalidation_type);
         return collection.ptr();
     }
 
@@ -3745,6 +3746,11 @@ public:
         as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
     }
 
+    static void set_has_form_or_fieldset_element(Node* document)
+    {
+        as<Document>(*document).set_has_form_or_fieldset_element();
+    }
+
     static void* create_dom_token_list(Node* element, RustFFI::TokenListAttribute attribute)
     {
         VERIFY(attribute == RustFFI::TokenListAttribute::For);
@@ -3854,6 +3860,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
+        .set_has_form_or_fieldset_element = RustDOMHooks::set_has_form_or_fieldset_element,
         .create_dom_token_list = RustDOMHooks::create_dom_token_list,
         .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
         .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,

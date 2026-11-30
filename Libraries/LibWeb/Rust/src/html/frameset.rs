@@ -394,7 +394,7 @@ pub(crate) fn attribute_change_steps(
 }
 
 /// The children changed steps of a frameset element.
-pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef, _: Option<NodeRef>) {
     own_layout_data_changed(main_thread, element);
 
     // NB: A frameset that just arrived can have inherited something else. The steps do not say which child arrived, so
