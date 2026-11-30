@@ -69,6 +69,7 @@ WEBVIEW_API Optional<String> flatpak_runtime_from(StringView flatpak_info);
 WEBVIEW_API Optional<String> package_target_from(StringView package_target);
 WEBVIEW_API Optional<String> c_library_from_loaded_object(StringView path);
 WEBVIEW_API Optional<String> hypervisor_from_dmi(StringView sys_vendor, StringView product_name);
+WEBVIEW_API bool is_wsl_kernel_release(StringView);
 WEBVIEW_API StringView session_type_from(StringView xdg_session_type, StringView wayland_display, StringView x11_display);
 WEBVIEW_API String desktop_from(StringView xdg_current_desktop);
 WEBVIEW_API StringView container_kind_from(StringView container_variable);
