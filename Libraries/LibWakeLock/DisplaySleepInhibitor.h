@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/Error.h>
 #include <AK/OwnPtr.h>
 #include <AK/StringView.h>
 
@@ -20,7 +19,8 @@ struct DisplaySleepInhibitorImpl;
 
 class DisplaySleepInhibitor {
 public:
-    static ErrorOr<DisplaySleepInhibitor> create(StringView reason);
+    // Failing to inhibit sleep is logged rather than reported, since nothing could be done about it.
+    static DisplaySleepInhibitor create(StringView reason);
 
     DisplaySleepInhibitor(DisplaySleepInhibitor const&) = delete;
     DisplaySleepInhibitor& operator=(DisplaySleepInhibitor const&) = delete;
