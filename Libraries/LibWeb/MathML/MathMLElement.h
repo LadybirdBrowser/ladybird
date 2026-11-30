@@ -22,6 +22,9 @@ class MathMLElement : public DOM::Element
 public:
     virtual Optional<ARIA::Role> default_role() const override;
 
+    // ^EventTarget
+    virtual bool is_focusable() const override;
+
 protected:
     explicit MathMLElement(DOM::RustMadePrefix);
     explicit MathMLElement(DOM::VtableProbe);

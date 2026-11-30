@@ -605,26 +605,40 @@ bool Element::cannot_navigate() const
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
-HTML::HTMLHyperlinkElementUtils const* Element::created_hyperlink() const
+bool Element::creates_a_hyperlink() const
 {
-    HTML::HTMLHyperlinkElementUtils const* hyperlink_element = as_if<HTML::HTMLAnchorElement>(*this);
-    if (!hyperlink_element)
-        hyperlink_element = as_if<HTML::HTMLAreaElement>(*this);
-    if (!hyperlink_element)
-        hyperlink_element = as_if<MathML::MathMLAnchorElement>(*this);
-    if (!hyperlink_element)
-        return nullptr;
+    if (!is_html_anchor_element() && !is_html_area_element() && !is_mathml_anchor_element())
+        return false;
 
     // NB: The href attribute on a and area elements is not required; when those elements do not have href attributes they
     // do not create hyperlinks.
-    if (!has_attribute(HTML::AttributeNames::href))
-        return nullptr;
-    return hyperlink_element;
+    return has_attribute(HTML::AttributeNames::href);
 }
 
-bool Element::creates_a_hyperlink() const
+// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
+Utf16String Element::hyperlink_href() const
 {
-    return created_hyperlink() != nullptr;
+    VERIFY(is_html_anchor_element() || is_html_area_element() || is_mathml_anchor_element());
+    // NB: libweb_rust keeps the url of the element, see Rust/src/html/hyperlink.rs.
+    return Utf16String::adopt_raw(RustFFI::rust_html_hyperlink_href(this));
+}
+
+Optional<URL::Origin> Element::extract_an_origin() const
+{
+    if (!is_html_anchor_element() && !is_html_area_element() && !is_svg_a_element() && !is_mathml_anchor_element())
+        return Base::extract_an_origin();
+
+    // NB: libweb_rust keeps the url of the element, see Rust/src/html/hyperlink.rs, and lends it here once it has
+    //     reinitialized it.
+    Optional<URL::Origin> origin;
+    RustFFI::rust_html_hyperlink_lend_url(this, &origin, [](void* context, void const* rust_url) {
+        URL::URL url;
+        url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
+        // 1. If this's url is null, then return null.
+        // 2. Return this's url's origin.
+        *static_cast<Optional<URL::Origin>*>(context) = url.origin();
+    });
+    return origin;
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
@@ -801,71 +815,6 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
     });
     auto& relevant_realm = document().relevant_settings_object().realm();
     controller_holder->set_controller(Fetch::Fetching::fetch(relevant_realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))));
-}
-
-// https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
-void Element::activate_the_hyperlink(Event const& event)
-{
-    // The activation behavior of an a or area element element given an event event is:
-
-    // 1. If element has no href attribute, then return.
-    // NB: SVG a elements may create a hyperlink using the deprecated xlink:href attribute.
-    if (!has_attribute(HTML::AttributeNames::href) && !(is_svg_a_element() && has_attribute_ns(Namespace::XLink, HTML::AttributeNames::href)))
-        return;
-
-    auto const* mouse_event = as_if<UIEvents::MouseEvent>(event);
-
-    // AD-HOC: Do not activate the element for clicks with the ctrl/cmd modifier present. This lets
-    //         the browser process open the link in a new tab.
-    if (mouse_event && mouse_event->platform_ctrl_key())
-        return;
-
-    // 2. Let hyperlinkSuffix be null.
-    Optional<Utf16String> hyperlink_suffix {};
-
-    // 3. If element is an a element, and event's target is an img with an ismap attribute specified:
-    auto const* image_target = event.target() ? as_if<HTML::HTMLImageElement>(*event.target()) : nullptr;
-    if (is_html_anchor_element() && image_target && image_target->has_attribute(HTML::AttributeNames::ismap)) {
-        // 1. Let x and y be 0.
-        CSSPixels x { 0 };
-        CSSPixels y { 0 };
-
-        // 2. If event's isTrusted attribute is initialized to true, then set x to the distance in CSS pixels from the left edge of the image
-        //    to the location of the click, and set y to the distance in CSS pixels from the top edge of the image to the location of the click.
-        if (event.is_trusted() && mouse_event) {
-            x = CSSPixels { mouse_event->offset_x() };
-            y = CSSPixels { mouse_event->offset_y() };
-        }
-
-        // 3. If x is negative, set x to 0.
-        x = max(x, 0);
-
-        // 4. If y is negative, set y to 0.
-        y = max(y, 0);
-
-        // 5. Set hyperlinkSuffix to the concatenation of U+003F (?), the value of x expressed as a base-ten integer using ASCII digits,
-        //    U+002C (,), and the value of y expressed as a base-ten integer using ASCII digits.
-        hyperlink_suffix = Utf16String::formatted("?{},{}", x.to_int(), y.to_int());
-    }
-
-    // 4. Let userInvolvement be event's user navigation involvement.
-    auto user_involvement = HTML::user_navigation_involvement(event);
-
-    // 5. If the user has expressed a preference to download the hyperlink, then set userInvolvement to "browser UI".
-    // NOTE: That is, if the user has expressed a specific preference for downloading, this no longer counts as merely "activation".
-    // NB: There is currently no way for the user to express a preference to download a hyperlink at activation
-    //     time.
-
-    // 6. If element has a download attribute, or if the user has expressed a preference to download the
-    //    hyperlink, then download the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
-    //    userInvolvement set to userInvolvement.
-    if (has_attribute(HTML::AttributeNames::download)) {
-        download_the_hyperlink(hyperlink_suffix, user_involvement);
-        return;
-    }
-
-    // 7. Otherwise, follow the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and userInvolvement set to userInvolvement.
-    follow_the_hyperlink(hyperlink_suffix, user_involvement);
 }
 
 // https://dom.spec.whatwg.org/#validate-and-extract
@@ -2578,7 +2527,7 @@ void Element::update_hover_link()
     if (m_core.style_node_id == 0)
         return;
     Optional<Utf16String> href;
-    if (created_hyperlink())
+    if (creates_a_hyperlink())
         href = attribute(HTML::AttributeNames::href);
     document().hover_link_reporter().set_link(m_core.style_node_id.value(), move(href));
 }
@@ -2598,7 +2547,7 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
         for (auto& dependent : rare_data->implicit_anchor_dependents)
             dependent.publish_implicit_anchor_element();
     }
-    if (created_hyperlink()) {
+    if (creates_a_hyperlink()) {
         if (old_style_node_id != 0)
             document().hover_link_reporter().set_link(old_style_node_id.value(), {});
         update_hover_link();
@@ -2951,6 +2900,8 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
 i32 Element::default_tab_index_value() const
 {
     // NB: See tab_index() for spec.
+    if (is_html_anchor_element() || is_html_area_element() || is_mathml_anchor_element())
+        return 0;
     return -1;
 }
 

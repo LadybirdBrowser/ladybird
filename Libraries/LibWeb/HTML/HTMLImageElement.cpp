@@ -804,6 +804,31 @@ static GC::Ptr<HTMLMapElement> parse_hash_name_reference_to_map_element(Utf16Vie
 }
 
 // https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
+GC::Ptr<HTMLImageElement> HTMLImageElement::first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate)
+{
+    VERIFY(area.is_html_area_element());
+    auto const* map_element = area.first_ancestor_of_type<HTMLMapElement>();
+    if (!map_element)
+        return {};
+
+    GC::Ptr<HTMLImageElement> first_image;
+    const_cast<DOM::Node&>(map_element->root()).for_each_in_inclusive_subtree_of_type<HTMLImageElement>([&](HTMLImageElement& image_element) {
+        if (image_element.associated_map_element().ptr() != map_element || !predicate(image_element))
+            return TraversalDecision::Continue;
+        first_image = image_element;
+        return TraversalDecision::Break;
+    });
+    return first_image;
+}
+
+void HTMLImageElement::repaint_images_associated_with_area(HTMLElement const& area)
+{
+    first_associated_with_area(area, [](HTMLImageElement& image_element) {
+        image_element.set_needs_repaint();
+        return false;
+    });
+}
+
 GC::Ptr<HTMLMapElement> HTMLImageElement::associated_map_element()
 {
     // If an img element has a usemap attribute specified, user agents must process it as follows:

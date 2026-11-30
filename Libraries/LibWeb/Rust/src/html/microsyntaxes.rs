@@ -379,6 +379,273 @@ pub(crate) fn parse_legacy_color_value(input: &[u16]) -> Option<[u8; 4]> {
     ])
 }
 
+/// The value of `digits`, a non-empty sequence of ASCII digits, as a base-ten number, as AK's to_number<double>()
+/// converts it.
+fn digits_value(digits: &[u16]) -> f64 {
+    let digits: SmallVec<[u8; 32]> = digits.iter().map(|&unit| unit as u8).collect();
+    // SAFETY: Every byte is an ASCII digit.
+    unsafe { core::str::from_utf8_unchecked(&digits) }
+        .parse()
+        .expect("a sequence of ASCII digits is a number")
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
+pub(crate) fn parse_floating_point_number(input: &[u16]) -> Option<f64> {
+    let is_e = |unit: u16| unit == u16::from(b'e') || unit == u16::from(b'E');
+    let at = |position: usize| input.get(position).copied();
+
+    // 1. Let input be the string being parsed.
+    // 2. Let position be a pointer into input, initially pointing at the start of the string.
+    let mut position = 0;
+
+    // 3. Let value have the value 1.
+    let mut value: f64 = 1.0;
+
+    // 4. Let divisor have the value 1.
+    let mut divisor: f64 = 1.0;
+
+    // 5. Let exponent have the value 1.
+    let mut exponent: i16 = 1;
+
+    // 6. Skip ASCII whitespace within input given position.
+    while at(position).is_some_and(is_ascii_whitespace) {
+        position += 1;
+    }
+
+    // 7. If position is past the end of input, return an error.
+    let mut unit = at(position)?;
+
+    // 8. If the character indicated by position (the first character) is a U+002D HYPHEN-MINUS character (-):
+    if unit == u16::from(b'-') {
+        // 1. Change value and divisor to −1.
+        value = -1.0;
+        divisor = -1.0;
+
+        // 2. Advance position to the next character.
+        position += 1;
+
+        // 3. If position is past the end of input, return an error.
+        unit = at(position)?;
+    }
+    // Otherwise, if the character indicated by position (the first character) is a U+002B PLUS SIGN character (+):
+    else if unit == u16::from(b'+') {
+        // 1. Advance position to the next character. (The "+" is ignored, but it is not conforming.)
+        position += 1;
+
+        // 2. If position is past the end of input, return an error.
+        unit = at(position)?;
+    }
+
+    // 9. If the character indicated by position is a U+002E FULL STOP (.), and that is not the last character in
+    //    input, and the character after the character indicated by position is an ASCII digit, then set value to zero
+    //    and jump to the step labeled fraction.
+    let jumps_to_fraction = unit == u16::from(b'.') && at(position + 1).is_some_and(is_ascii_digit);
+    if jumps_to_fraction {
+        value = 0.0;
+    } else {
+        // 10. If the character indicated by position is not an ASCII digit, then return an error.
+        if !is_ascii_digit(unit) {
+            return None;
+        }
+
+        // 11. Collect a sequence of code points that are ASCII digits from input given position, and interpret the
+        //     resulting sequence as a base-ten integer. Multiply value by that integer.
+        let start = position;
+        while at(position).is_some_and(is_ascii_digit) {
+            position += 1;
+        }
+        value *= digits_value(&input[start..position]);
+
+        // 12. If position is past the end of input, jump to the step labeled conversion.
+    }
+
+    'conversion: {
+        if position >= input.len() {
+            break 'conversion;
+        }
+
+        // 13. Fraction: If the character indicated by position is a U+002E FULL STOP (.), run these substeps:
+        if input[position] == u16::from(b'.') {
+            // 1. Advance position to the next character.
+            position += 1;
+
+            // 2. If position is past the end of input, or if the character indicated by position is not an ASCII
+            //    digit, U+0065 LATIN SMALL LETTER E (e), or U+0045 LATIN CAPITAL LETTER E (E), then jump to the step
+            //    labeled conversion.
+            let Some(unit) = at(position).filter(|&unit| is_ascii_digit(unit) || is_e(unit)) else {
+                break 'conversion;
+            };
+
+            // 3. If the character indicated by position is a U+0065 LATIN SMALL LETTER E character (e) or a U+0045
+            //    LATIN CAPITAL LETTER E character (E), skip the remainder of these substeps.
+            if !is_e(unit) {
+                loop {
+                    // 4. Fraction loop: Multiply divisor by ten.
+                    divisor *= 10.0;
+
+                    // 5. Add the value of the character indicated by position, interpreted as a base-ten digit (0..9)
+                    //    and divided by divisor, to value.
+                    value += f64::from(input[position] - u16::from(b'0')) / divisor;
+
+                    // 6. Advance position to the next character.
+                    position += 1;
+
+                    // 7. If position is past the end of input, then jump to the step labeled conversion.
+                    // 8. If the character indicated by position is an ASCII digit, jump back to the step labeled
+                    //    fraction loop in these substeps.
+                    match at(position) {
+                        None => break 'conversion,
+                        Some(unit) if is_ascii_digit(unit) => continue,
+                        Some(_) => break,
+                    }
+                }
+            }
+        }
+
+        // 14. If the character indicated by position is U+0065 (e) or a U+0045 (E), then:
+        if is_e(input[position]) {
+            // 1. Advance position to the next character.
+            position += 1;
+
+            // 2. If position is past the end of input, then jump to the step labeled conversion.
+            let Some(mut unit) = at(position) else {
+                break 'conversion;
+            };
+
+            // 3. If the character indicated by position is a U+002D HYPHEN-MINUS character (-):
+            if unit == u16::from(b'-') {
+                // 1. Change exponent to −1.
+                exponent = -1;
+
+                // 2. Advance position to the next character.
+                position += 1;
+
+                // 3. If position is past the end of input, then jump to the step labeled conversion.
+                let Some(next) = at(position) else {
+                    break 'conversion;
+                };
+                unit = next;
+            }
+            // Otherwise, if the character indicated by position is a U+002B PLUS SIGN character (+):
+            else if unit == u16::from(b'+') {
+                // 1. Advance position to the next character.
+                position += 1;
+
+                // 2. If position is past the end of input, then jump to the step labeled conversion.
+                let Some(next) = at(position) else {
+                    break 'conversion;
+                };
+                unit = next;
+            }
+
+            // 4. If the character indicated by position is not an ASCII digit, then jump to the step labeled
+            //    conversion.
+            if !is_ascii_digit(unit) {
+                break 'conversion;
+            }
+
+            // 5. Collect a sequence of code points that are ASCII digits from input given position, and interpret the
+            //    resulting sequence as a base-ten integer. Multiply exponent by that integer.
+            let start = position;
+            while at(position).is_some_and(is_ascii_digit) {
+                position += 1;
+            }
+            // NB: Any exponent beyond 1000 makes value overflow to infinity or underflow to zero, so it is clamped
+            //     there, as HTML/Numbers.cpp does. This also covers digits that do not fit an i32.
+            let magnitude = integer_digits_value(&input[start..position])
+                .and_then(|magnitude| i32::try_from(magnitude).ok())
+                .unwrap_or(i32::MAX)
+                .min(1000);
+            exponent *= magnitude as i16;
+
+            // 6. Multiply value by ten raised to the exponentth power.
+            // NB: A zero value stays zero for any exponent. The multiplication is skipped, as zero times an infinite
+            //     power of ten would be NaN.
+            if value != 0.0 {
+                value *= ak::math::pow(10.0, f64::from(exponent));
+            }
+        }
+    }
+
+    // 15. Conversion: Let S be the set of finite IEEE 754 double-precision floating-point values except −0, but with
+    //     two special values added: 2^1024 and −2^1024.
+    if !value.is_finite() {
+        return None;
+    }
+    if value == 0.0 && value.is_sign_negative() {
+        return Some(0.0);
+    }
+
+    // 16. Let rounded-value be the number in S that is closest to value, selecting the number with an even significand
+    //     if there are two equally close values. (The two special values 2^1024 and −2^1024 are considered to have even
+    //     significands for this purpose.)
+    let rounded_value = value;
+
+    // 17. If rounded-value is 2^1024 or −2^1024, return an error.
+    if rounded_value.abs() >= ak::math::pow(2.0, 1024.0) {
+        return None;
+    }
+
+    // 18. Return rounded-value.
+    Some(rounded_value)
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-list-of-floating-point-numbers
+pub(crate) fn parse_list_of_floating_point_numbers(input: &[u16]) -> SmallVec<[f64; 8]> {
+    let is_delimiter = |unit: u16| is_ascii_whitespace(unit) || unit == u16::from(b',') || unit == u16::from(b';');
+
+    // 1. Let input be the string being parsed.
+    // 2. Let position be a pointer into input, initially pointing at the start of the string.
+    let mut position = 0;
+
+    // 3. Let numbers be an initially empty list of floating-point numbers. This list will be the result of this
+    //    algorithm.
+    let mut numbers = SmallVec::new();
+
+    // 4. Collect a sequence of code points that are ASCII whitespace, U+002C COMMA, or U+003B SEMICOLON characters
+    //    from input given position. This skips past any leading delimiters.
+    while position < input.len() && is_delimiter(input[position]) {
+        position += 1;
+    }
+
+    // 5. While position is not past the end of input:
+    while position < input.len() {
+        // 1. Collect a sequence of code points that are not ASCII whitespace, U+002C COMMA, U+003B SEMICOLON, ASCII
+        //    digits, U+002E FULL STOP, or U+002D HYPHEN-MINUS characters from input given position. This skips past
+        //    leading garbage.
+        while position < input.len() {
+            let unit = input[position];
+            if is_delimiter(unit) || is_ascii_digit(unit) || unit == u16::from(b'.') || unit == u16::from(b'-') {
+                break;
+            }
+            position += 1;
+        }
+
+        // 2. Collect a sequence of code points that are not ASCII whitespace, U+002C COMMA, or U+003B SEMICOLON
+        //    characters from input given position, and let unparsed number be the result.
+        let start = position;
+        while position < input.len() && !is_delimiter(input[position]) {
+            position += 1;
+        }
+        let unparsed_number = &input[start..position];
+
+        // 3. Let number be the result of parsing unparsed number using the rules for parsing floating-point number
+        //    values.
+        // 4. If number is an error, set number to zero.
+        // 5. Append number to numbers.
+        numbers.push(parse_floating_point_number(unparsed_number).unwrap_or(0.0));
+
+        // 6. Collect a sequence of code points that are ASCII whitespace, U+002C COMMA, or U+003B SEMICOLON characters
+        //    from input given position. This skips past the delimiter.
+        while position < input.len() && is_delimiter(input[position]) {
+            position += 1;
+        }
+    }
+
+    // 6. Return numbers.
+    numbers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

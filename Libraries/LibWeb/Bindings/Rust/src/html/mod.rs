@@ -90,6 +90,10 @@ pub(crate) mod global_event_handlers;
 #[cfg(not(test))]
 pub(crate) mod hash_change_event;
 #[cfg(not(test))]
+pub(crate) mod html_anchor_element;
+#[cfg(not(test))]
+pub(crate) mod html_area_element;
+#[cfg(not(test))]
 pub(crate) mod html_base_element;
 #[cfg(not(test))]
 pub(crate) mod html_button_element;
@@ -129,6 +133,8 @@ pub(crate) mod html_template_element;
 pub(crate) mod html_text_area_element;
 #[cfg(not(test))]
 pub(crate) mod html_title_element;
+#[cfg(not(test))]
+pub(crate) mod hyperlink_element_utils;
 #[cfg(not(test))]
 pub(crate) mod image_bitmap;
 #[cfg(not(test))]

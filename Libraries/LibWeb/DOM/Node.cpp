@@ -26,6 +26,7 @@
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
+#include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/SelectorMatching.h>
@@ -102,6 +103,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -332,7 +334,7 @@ Utf16String Node::base_uri() const
     return utf16_string_from_url_ascii(base_url->serialize());
 }
 
-HTML::HTMLHyperlinkElementUtils const* Node::enclosing_link_element() const
+Element const* Node::enclosing_link_element() const
 {
     // The walk follows the flat tree, so a link covers the content of a shadow tree inside it, and a slot's enclosing
     // link covers the content assigned to that slot — as Blink's and WebKit's Node::EnclosingLinkEventParentOrSelf()
@@ -341,8 +343,8 @@ HTML::HTMLHyperlinkElementUtils const* Node::enclosing_link_element() const
         auto const* element = as_if<Element>(*node);
         if (!element)
             continue;
-        if (auto const* hyperlink = element->created_hyperlink())
-            return hyperlink;
+        if (element->creates_a_hyperlink())
+            return element;
     }
     return nullptr;
 }
@@ -3680,6 +3682,67 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static void encoding_parse_url(Node* node, size_t raw_url, void* context, void (*on_url)(void*, void const*))
+    {
+        auto url = node->document().encoding_parse_url(Utf16String::from_raw(raw_url));
+        if (!url.has_value())
+            return;
+        auto rust_url = url->to_rust();
+        on_url(context, &rust_url);
+    }
+
+    static size_t serialize_origin_of_url(void const* rust_url)
+    {
+        URL::URL url;
+        URL::URL::set_from_rust_callback(&url, static_cast<URL::FFI::RustUrl const*>(rust_url));
+        return static_cast<size_t>(utf16_string_from_url_ascii(url.origin().serialize()).into_raw());
+    }
+
+    static void hyperlink_state_changed(Node* element, bool href_attribute_changed)
+    {
+        auto& link = as<Element>(*element);
+        if (href_attribute_changed)
+            link.update_hover_link();
+        CSS::Invalidation::invalidate_style_after_hyperlink_state_change(link);
+    }
+
+    static RustFFI::HyperlinkActivationFacts hyperlink_activation_facts(Node* element, Event* event)
+    {
+        RustFFI::HyperlinkActivationFacts facts {};
+        if (auto const* mouse_event = as_if<UIEvents::MouseEvent>(*event)) {
+            facts.is_mouse_event = true;
+            facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
+            facts.offset_x = CSSPixels { mouse_event->offset_x() }.raw_value();
+            facts.offset_y = CSSPixels { mouse_event->offset_y() }.raw_value();
+        }
+        facts.is_editable_or_editing_host = as<Element>(*element).is_editable_or_editing_host();
+        facts.user_involvement = static_cast<u8>(HTML::user_navigation_involvement(*event));
+        return facts;
+    }
+
+    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)
+    {
+        Optional<Utf16String> suffix;
+        if (hyperlink_suffix)
+            suffix = Utf16String::from_raw(hyperlink_suffix);
+        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
+    }
+
+    static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)
+    {
+        Optional<Utf16String> suffix;
+        if (hyperlink_suffix)
+            suffix = Utf16String::from_raw(hyperlink_suffix);
+        as<Element>(*element).download_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
+    }
+
+    static void area_shape_changed(Node* area)
+    {
+        auto& area_element = as<HTML::HTMLElement>(*area);
+        if (area_element.is_focused())
+            HTML::HTMLImageElement::repaint_images_associated_with_area(area_element);
+    }
+
     static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
     {
         QualifiedName name { *name_parts };
@@ -3795,8 +3858,13 @@ public:
 
     static void* create_dom_token_list(Node* element, RustFFI::TokenListAttribute attribute)
     {
-        VERIFY(attribute == RustFFI::TokenListAttribute::For);
-        return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::for_).ptr();
+        switch (attribute) {
+        case RustFFI::TokenListAttribute::For:
+            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::for_).ptr();
+        case RustFFI::TokenListAttribute::Rel:
+            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::rel).ptr();
+        }
+        VERIFY_NOT_REACHED();
     }
 
     static void dom_token_list_attribute_changed(void* list, size_t value, bool has_value)
@@ -3927,6 +3995,13 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invalidate_cached_accessibility_data = RustDOMHooks::invalidate_cached_accessibility_data,
         .set_link_color = RustDOMHooks::set_link_color,
         .event_handler_content_attribute_changed = RustDOMHooks::event_handler_content_attribute_changed,
+        .encoding_parse_url = RustDOMHooks::encoding_parse_url,
+        .serialize_origin_of_url = RustDOMHooks::serialize_origin_of_url,
+        .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
+        .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
+        .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
+        .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
+        .area_shape_changed = RustDOMHooks::area_shape_changed,
     },
 };
 

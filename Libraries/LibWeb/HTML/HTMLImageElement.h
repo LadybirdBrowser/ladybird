@@ -74,6 +74,11 @@ public:
 
     GC::Ptr<HTMLMapElement> associated_map_element();
 
+    // The first img element in tree order that uses the image map the area element `area` belongs to, and matches the
+    // predicate.
+    static GC::Ptr<HTMLImageElement> first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate);
+    static void repaint_images_associated_with_area(HTMLElement const& area);
+
     virtual Optional<ARIA::Role> default_role() const override;
 
     // https://html.spec.whatwg.org/multipage/images.html#img-environment-changes

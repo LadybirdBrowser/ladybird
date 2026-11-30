@@ -897,10 +897,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                 node_data.details.ensure().keybinding = accesskey.release_value().to_utf8();
 
             String url;
-            if (auto const* anchor = as_if<HTML::HTMLAnchorElement>(element))
-                url = anchor->href().to_utf8();
-            else if (auto const* area = as_if<HTML::HTMLAreaElement>(element))
-                url = area->href().to_utf8();
+            if (element.is_html_anchor_element() || element.is_html_area_element())
+                url = element.hyperlink_href().to_utf8();
             if (!url.is_empty())
                 node_data.details.ensure().url = move(url);
 

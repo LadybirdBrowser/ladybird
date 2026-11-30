@@ -2660,7 +2660,7 @@ impl ForwardedStep {
             Self::ActivationBehavior => {
                 "    virtual bool has_activation_behavior() const override\n    \
                  {\n        \
-                 return true;\n    \
+                 return DOM::RustFFI::rust_dom_has_activation_behavior(this);\n    \
                  }\n"
             }
         }
@@ -3284,6 +3284,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/html/form_owner.rs"),
             manifest_dir.join("src/html/frameset.rs"),
+            manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/template.rs"),

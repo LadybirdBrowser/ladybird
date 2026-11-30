@@ -506,6 +506,27 @@ pub struct ElementStepHooks {
     /// See [`event_handler_content_attribute_changed`].
     pub event_handler_content_attribute_changed:
         unsafe extern "C" fn(element: RawNodeRef, name: NonNull<QualifiedNameImpl>, value: usize, has_value: bool),
+    /// See [`encoding_parse_url`].
+    pub encoding_parse_url: unsafe extern "C" fn(
+        node: RawNodeRef,
+        url: usize,
+        context: *mut c_void,
+        on_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
+    ),
+    /// See [`serialize_origin_of_url`].
+    pub serialize_origin_of_url: unsafe extern "C" fn(url: *const c_void) -> usize,
+    /// See [`hyperlink_state_changed`].
+    pub hyperlink_state_changed: unsafe extern "C" fn(element: RawNodeRef, href_attribute_changed: bool),
+    /// See [`hyperlink_activation_facts`].
+    pub hyperlink_activation_facts:
+        unsafe extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
+    /// See [`follow_the_hyperlink`].
+    pub follow_the_hyperlink: unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: u8),
+    /// See [`download_the_hyperlink`].
+    pub download_the_hyperlink:
+        unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: u8),
+    /// See [`area_shape_changed`].
+    pub area_shape_changed: unsafe extern "C" fn(area: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -778,6 +799,7 @@ pub(crate) fn run_focusing_steps(main_thread: &mut MainThread<'_>, element: Node
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenListAttribute {
     For,
+    Rel,
 }
 
 /// A new DOMTokenList that C++ allocates, whose element is `element` and whose attribute name is `attribute`, as the
@@ -866,6 +888,145 @@ pub(crate) fn encoding_parse_and_serialize_url(
         (hooks(main_thread).element_steps.encoding_parse_and_serialize_url)(node, url.raw_identity(), &mut serialized)
             .then(|| ak::Utf16String::from_raw_owned(serialized))
     }
+}
+
+/// The result of encoding-parsing a URL given `url`, relative to the node document of `node`, or None where it is
+/// failure.
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn encoding_parse_url(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    url: &ak::Utf16String,
+) -> Option<liburl_rust::Url> {
+    unsafe extern "C" fn on_url(context: *mut c_void, url: *const c_void) {
+        // SAFETY: The context is the result below, and C++ lends a live URL for the call.
+        unsafe {
+            *context.cast::<Option<liburl_rust::Url>>() = Some((*url.cast::<liburl_rust::RustUrl>()).to_url());
+        }
+    }
+    let mut result: Option<liburl_rust::Url> = None;
+    // SAFETY: The callback is called on the main thread with a live node and a live string, and calls on_url at most
+    //         once, with a live URL, before it returns.
+    unsafe {
+        (hooks(main_thread).element_steps.encoding_parse_url)(
+            node,
+            url.raw_identity(),
+            (&raw mut result).cast(),
+            on_url,
+        );
+    }
+    result
+}
+
+/// The serialization of the origin of `url`.
+/// https://html.spec.whatwg.org/multipage/browsers.html#ascii-serialisation-of-an-origin
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn serialize_origin_of_url(main_thread: &mut MainThread<'_>, url: &liburl_rust::Url) -> ak::Utf16String {
+    let url = liburl_rust::RustUrl::from_url(url);
+    // SAFETY: The callback is called on the main thread with a URL that lives for the call, and passes one reference
+    //         to the string it returns to the caller.
+    unsafe {
+        ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.serialize_origin_of_url)(
+            (&raw const url).cast(),
+        ))
+    }
+}
+
+/// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed, and where
+/// `href_attribute_changed` is set, the link that the page reports while it is hovered.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn hyperlink_state_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    href_attribute_changed: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.hyperlink_state_changed)(element, href_attribute_changed) }
+}
+
+/// What the activation behavior of an element that creates hyperlinks reads of the element and of the event that
+/// activates it, which C++ keeps.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HyperlinkActivationFacts {
+    /// Whether the event is a MouseEvent.
+    pub is_mouse_event: bool,
+    /// Whether the event is a MouseEvent with the modifier key of the platform for opening a link in a new tab.
+    pub platform_ctrl_key: bool,
+    /// Whether the element is editable or an editing host.
+    pub is_editable_or_editing_host: bool,
+    /// The user navigation involvement of the event, as HTML::UserNavigationInvolvement numbers it.
+    pub user_involvement: u8,
+    /// The offset of a MouseEvent from the padding edge of its target, in CSS pixels in fixed point with 6 fractional
+    /// bits, as CSSPixels has them.
+    pub offset_x: i32,
+    pub offset_y: i32,
+}
+
+/// What the activation behavior of `element`, an element that creates hyperlinks, reads of it and of `event`.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn hyperlink_activation_facts(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event: EventRef,
+) -> HyperlinkActivationFacts {
+    // SAFETY: The callback is called on the main thread with a live element and event.
+    unsafe { (hooks(main_thread).element_steps.hyperlink_activation_facts)(element, event) }
+}
+
+/// Follows the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`.
+/// https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn follow_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    hyperlink_suffix: Option<&ak::Utf16String>,
+    user_involvement: u8,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
+    unsafe {
+        (hooks(main_thread).element_steps.follow_the_hyperlink)(
+            element,
+            hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
+            user_involvement,
+        );
+    }
+}
+
+/// Downloads the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`.
+/// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn download_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    hyperlink_suffix: Option<&ak::Utf16String>,
+    user_involvement: u8,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
+    unsafe {
+        (hooks(main_thread).element_steps.download_the_hyperlink)(
+            element,
+            hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
+            user_involvement,
+        );
+    }
+}
+
+/// Has the images that use the image map of `area`, an area element whose shape changed, repaint the focus outline of
+/// the area, where it is focused.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live area element.
+    unsafe { (hooks(main_thread).element_steps.area_shape_changed)(area) }
 }
 
 /// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character

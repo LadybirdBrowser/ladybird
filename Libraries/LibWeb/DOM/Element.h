@@ -231,12 +231,11 @@ public:
 
     bool cannot_navigate() const;
 
-    HTML::HTMLHyperlinkElementUtils const* created_hyperlink() const;
     bool creates_a_hyperlink() const;
+    Utf16String hyperlink_href() const;
     void follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None);
     ReferrerPolicy::ReferrerPolicy hyperlink_referrer_policy() const;
     void download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement = HTML::UserNavigationInvolvement::None);
-    void activate_the_hyperlink(Event const&);
 
     Utf16String advisory_information() const;
 
@@ -695,6 +694,9 @@ public:
     virtual void did_lose_focus() { }
     bool should_indicate_focus() const;
     virtual bool is_focusable() const override;
+
+    // https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
+    virtual Optional<URL::Origin> extract_an_origin() const override;
 
     Layout::NodeWithStyle* pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
     Layout::NodeWithStyle* pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;

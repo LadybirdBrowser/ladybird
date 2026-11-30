@@ -133,6 +133,7 @@ use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::html::form_owner;
+use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::output;
@@ -1105,6 +1106,120 @@ pub unsafe fn set_output_element_value(this: &NodeCell, value: &ak::Utf16String)
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     output::set_value(&mut main_thread, element, value);
+}
+
+/// A member of HyperlinkElementUtils or HTMLHyperlinkElementUtils that reads or writes the url of an element that
+/// creates hyperlinks.
+/// https://html.spec.whatwg.org/multipage/links.html#api-for-a-and-area-elements
+#[derive(Clone, Copy)]
+pub enum HyperlinkMember {
+    Href,
+    Origin,
+    Protocol,
+    Username,
+    Password,
+    Host,
+    Hostname,
+    Port,
+    Pathname,
+    Search,
+    Hash,
+}
+
+/// The value of the member `member` of `this`, an element that creates hyperlinks.
+///
+/// # Safety
+///
+/// The node must be a live a, area, SVG a or MathML a element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn hyperlink_member(this: &NodeCell, member: HyperlinkMember) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let getter = match member {
+        HyperlinkMember::Href => hyperlink::href,
+        HyperlinkMember::Origin => hyperlink::origin,
+        HyperlinkMember::Protocol => hyperlink::protocol,
+        HyperlinkMember::Username => hyperlink::username,
+        HyperlinkMember::Password => hyperlink::password,
+        HyperlinkMember::Host => hyperlink::host,
+        HyperlinkMember::Hostname => hyperlink::hostname,
+        HyperlinkMember::Port => hyperlink::port,
+        HyperlinkMember::Pathname => hyperlink::pathname,
+        HyperlinkMember::Search => hyperlink::search,
+        HyperlinkMember::Hash => hyperlink::hash,
+    };
+    getter(&mut main_thread, element)
+}
+
+/// Sets the member `member` of `this`, an element that creates hyperlinks, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live a, area, SVG a or MathML a element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_hyperlink_member(this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let setter = match member {
+        HyperlinkMember::Href => return hyperlink::set_href(&mut main_thread, element, value),
+        HyperlinkMember::Origin => unreachable!("origin is read only"),
+        HyperlinkMember::Protocol => hyperlink::set_protocol,
+        HyperlinkMember::Username => hyperlink::set_username,
+        HyperlinkMember::Password => hyperlink::set_password,
+        HyperlinkMember::Host => hyperlink::set_host,
+        HyperlinkMember::Hostname => hyperlink::set_hostname,
+        HyperlinkMember::Port => hyperlink::set_port,
+        HyperlinkMember::Pathname => hyperlink::set_pathname,
+        HyperlinkMember::Search => hyperlink::set_search,
+        HyperlinkMember::Hash => hyperlink::set_hash,
+    };
+    setter(&mut main_thread, element, &value);
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
+///
+/// # Safety
+///
+/// The node must be a live a or area element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn hyperlink_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    hyperlink::rel_list(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
+///
+/// # Safety
+///
+/// The node must be a live a element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn anchor_element_text(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    hyperlink::text(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
+///
+/// # Safety
+///
+/// The node must be a live a element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_anchor_element_text(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    hyperlink::set_text(&mut main_thread, element, value);
 }
 
 /// https://dom.spec.whatwg.org/#dom-processinginstruction-target

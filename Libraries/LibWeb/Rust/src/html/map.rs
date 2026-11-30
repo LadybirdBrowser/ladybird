@@ -15,14 +15,15 @@ use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
 // NB: Which images a map is associated with hangs on its name or id and on where it is in the tree, so inserting or
-//     removing a map, or changing its name or id, can change the areas of the images the document publishes.
+//     removing a map, or changing its name or id, can change the areas of the images the document publishes, as can
+//     inserting or removing an area.
 
-/// The insertion steps of a map element.
+/// The insertion steps of a map or area element.
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
     hooks::image_map_areas_need_publication(main_thread, inserted_node.document());
 }
 
-/// The removing steps of a map element.
+/// The removing steps of a map or area element.
 pub(crate) fn removing_steps(
     main_thread: &mut MainThread<'_>,
     removed_node: NodeRef,

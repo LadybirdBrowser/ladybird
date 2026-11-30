@@ -7,9 +7,9 @@ interface HTMLAnchorElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString download;
     [CEReactions, Reflect] attribute USVString ping;
     [CEReactions, Reflect] attribute DOMString rel;
-    [SameObject, PutForwards=value] readonly attribute DOMTokenList relList;
+    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList relList;
 
-    [CEReactions] attribute DOMString text;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString text;
 
     [CEReactions, Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;
 

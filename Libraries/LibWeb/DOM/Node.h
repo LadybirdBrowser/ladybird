@@ -352,7 +352,7 @@ public:
 
     GC::Ptr<Document> owner_document() const;
 
-    HTML::HTMLHyperlinkElementUtils const* enclosing_link_element() const;
+    Element const* enclosing_link_element() const;
     HTML::HTMLElement const* enclosing_html_element() const;
 
     Utf16String child_text_content() const;

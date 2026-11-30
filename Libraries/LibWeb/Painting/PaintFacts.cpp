@@ -341,31 +341,24 @@ void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
 // shape; the image whose map lists it does.
 static void push_image_map_area_facts_onto(GC::Ptr<HTML::HTMLMapElement> map_element, Layout::Node const& layout_node)
 {
-    // The values AreaShape::from_raw() reads.
-    static_assert(to_underlying(HTML::HTMLAreaElement::ShapeState::Circle) == 0);
-    static_assert(to_underlying(HTML::HTMLAreaElement::ShapeState::Default) == 1);
-    static_assert(to_underlying(HTML::HTMLAreaElement::ShapeState::Polygon) == 2);
-    static_assert(to_underlying(HTML::HTMLAreaElement::ShapeState::Rectangle) == 3);
-
-    Vector<Layout::RustFFI::FfiImageMapArea> areas;
-    Vector<double> coords;
+    struct Areas {
+        Vector<Layout::RustFFI::FfiImageMapArea> areas;
+        Vector<double> coords;
+    } areas;
     if (map_element) {
-        // https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
-        // 3. Otherwise, the user agent must collect all the area elements that are descendants of the map. Let areas
-        //    be that list.
-        map_element->for_each_in_subtree_of_type<HTML::HTMLAreaElement>([&](HTML::HTMLAreaElement& area_element) {
-            auto area_coords = area_element.shape_coords();
-            areas.append({
-                .style_node = DOM::NodeIdentity::of(area_element).style_node().value(),
-                .shape = to_underlying(area_element.shape_state()),
-                .coords_offset = static_cast<u32>(coords.size()),
-                .coords_count = static_cast<u32>(area_coords.size()),
+        // NB: libweb_rust collects the areas with their shapes, see Rust/src/html/hyperlink.rs.
+        DOM::RustFFI::rust_html_for_each_image_map_area(map_element.ptr(), &areas, [](void* context, u32 style_node, u8 shape, double const* coords, size_t coords_count) {
+            auto& areas = *static_cast<Areas*>(context);
+            areas.areas.append({
+                .style_node = style_node,
+                .shape = shape,
+                .coords_offset = static_cast<u32>(areas.coords.size()),
+                .coords_count = static_cast<u32>(coords_count),
             });
-            coords.extend(move(area_coords));
-            return TraversalDecision::Continue;
+            areas.coords.append(coords, coords_count);
         });
     }
-    Layout::RustFFI::render_state_publish_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), areas.span(), coords.span());
+    Layout::RustFFI::render_state_publish_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), areas.areas.span(), areas.coords.span());
 }
 
 // Which map an image is associated with is a hash-name reference resolved against the image's root, so any map or area
