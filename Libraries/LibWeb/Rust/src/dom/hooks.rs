@@ -435,8 +435,8 @@ pub struct ElementStepHooks {
     pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`image_map_areas_need_publication`].
     pub image_map_areas_need_publication: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`refresh_disabled_state_of_descendant_form_controls`].
-    pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
+    /// See [`disabled_state_may_have_changed`].
+    pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`is_submit_button`].
     pub is_submit_button: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`form_owner_changed`].
@@ -445,6 +445,8 @@ pub struct ElementStepHooks {
     pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
     /// See [`enqueue_form_associated_callback_reaction`].
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
+    /// See [`enqueue_form_disabled_callback_reaction`].
+    pub enqueue_form_disabled_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, is_disabled: bool),
     /// See [`enqueue_form_reset_callback_reaction`].
     pub enqueue_form_reset_callback_reaction: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`run_reset_algorithm`].
@@ -677,18 +679,13 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
     unsafe { (hooks(main_thread).element_steps.document_title_changed)(document) }
 }
 
-/// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
-/// state, which its disabled attribute and its first legend element child decide.
+/// Has the painted output of `element`, a form-associated element, follow its disabled state, which may have changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &mut MainThread<'_>, field_set: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live fieldset element.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .refresh_disabled_state_of_descendant_form_controls)(field_set);
-    }
+pub(crate) fn disabled_state_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live form-associated element.
+    unsafe { (hooks(main_thread).element_steps.disabled_state_may_have_changed)(element) };
 }
 
 /// Whether `element`, a form-associated element, is a submit button, which C++ works out from its type.
@@ -737,6 +734,20 @@ pub(crate) fn enqueue_form_associated_callback_reaction(
             .element_steps
             .enqueue_form_associated_callback_reaction)(element, form.into());
     }
+}
+
+/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
+/// "formDisabledCallback", and « `is_disabled` ».
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn enqueue_form_disabled_callback_reaction(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    is_disabled: bool,
+) {
+    // SAFETY: The callback is called on the main thread with a live form-associated custom element.
+    unsafe { (hooks(main_thread).element_steps.enqueue_form_disabled_callback_reaction)(element, is_disabled) };
 }
 
 /// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name

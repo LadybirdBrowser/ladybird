@@ -135,8 +135,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
 
-    void update_face_disabled_state();
-
     ValidityStateFlags const& face_validity_flags() const;
     void set_face_validity_flags(Badge<ElementInternals>, ValidityStateFlags const& value);
 
@@ -188,9 +186,6 @@ protected:
         // Each form-associated custom element has state. The initial value is null, and it can be null, a string, a File,
         // or a list of entries.
         FACESubmissionValue state;
-
-        // AD-HOC: Cache the disabled state to detect changes and enqueue formDisabledCallback.
-        bool disabled_state { false };
     };
 
     // NB: libweb_rust keeps the form owner and the parser inserted flag, see Rust/src/html/form_owner.rs.

@@ -175,6 +175,9 @@ public:
 
     GC::Ptr<DOM::NodeList> labels();
 
+    // Has the painted output of this form-associated element follow its disabled state, which may have changed.
+    void disabled_state_may_have_changed();
+
     virtual Optional<ARIA::Role> default_role() const override;
     virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const override;
     Optional<GC::RootVector<GC::Ref<DOM::Element>>> default_aria_state_or_property_elements(Utf16FlyString const&) const;
