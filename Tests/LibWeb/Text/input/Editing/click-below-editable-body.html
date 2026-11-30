@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+    iframe {
+        border: 0;
+        width: 400px;
+        height: 300px;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    const clickBelowBody = srcdoc => new Promise(resolve => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = srcdoc;
+        iframe.onload = async () => {
+            const frameDocument = iframe.contentDocument;
+            const iframeRect = iframe.getBoundingClientRect();
+            const bodyRect = frameDocument.body.getBoundingClientRect();
+            internals.click(iframeRect.left + 100, iframeRect.top + bodyRect.bottom + 100);
+            await animationFrame();
+
+            const anchor = iframe.contentWindow.getSelection().anchorNode;
+            const anchorElement = anchor && anchor.nodeType !== Node.ELEMENT_NODE ? anchor.parentElement : anchor;
+            const focused = frameDocument.querySelector(":focus");
+            println(`Focus: ${focused ? focused.localName : "none"}`);
+            println(`Caret in: ${anchorElement ? anchorElement.localName + (anchorElement.id ? "#" + anchorElement.id : "") : "null"}`);
+            iframe.remove();
+            resolve();
+        };
+        document.body.appendChild(iframe);
+    });
+
+    asyncTest(async done => {
+        println("Editable body:");
+        await clickBelowBody('<!DOCTYPE html><body contenteditable><p>First</p><p id="last">Last</p></body>');
+        println("Editable div in the body:");
+        await clickBelowBody('<!DOCTYPE html><body><div contenteditable><p>First</p><p id="last">Last</p></div></body>');
+        done();
+    });
+</script>
