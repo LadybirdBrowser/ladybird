@@ -42,6 +42,7 @@ use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
+use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::update_face_disabled_state;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
@@ -230,7 +231,7 @@ fn recompute_default_button(main_thread: &mut MainThread<'_>, lists: &FormLists,
     lists.default_button.set(None);
     for index in start_index..lists.associated_elements.len() {
         let element = lists.associated_elements.get(index);
-        if hooks::is_submit_button(main_thread, element) {
+        if is_submit_button(main_thread, element) {
             lists.default_button.set(Some(element.pointer()));
             break;
         }
@@ -248,7 +249,7 @@ fn add_associated_element(main_thread: &mut MainThread<'_>, form: NodeRef, eleme
 
     // OPTIMIZATION: An element that follows every other one cannot precede the default button, so the common case of
     //               building a form front to back never compares tree positions here.
-    if hooks::is_submit_button(main_thread, element) {
+    if is_submit_button(main_thread, element) {
         // SAFETY: The form keeps its default button alive.
         let current = unsafe { NodeRef::from_member(&lists.default_button) };
         if current.is_none_or(|current| !was_appended && is_before(element, current)) {
@@ -367,7 +368,7 @@ fn submit_button_state_changed(main_thread: &mut MainThread<'_>, element: NodeRe
     };
     // SAFETY: The form keeps its default button alive.
     let current = unsafe { NodeRef::from_member(&lists.default_button) };
-    if hooks::is_submit_button(main_thread, element) {
+    if is_submit_button(main_thread, element) {
         if current.is_none_or(|current| is_before(element, current)) {
             lists.default_button.set(Some(element.pointer()));
         }
@@ -488,7 +489,7 @@ pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRe
     if old_form == new_form {
         // NB: The element may have become or stopped being the first submit button of its form.
         if let Some(form) = old_form
-            && hooks::is_submit_button(main_thread, element)
+            && is_submit_button(main_thread, element)
         {
             hooks::default_button_state_maybe_changed(main_thread, form);
         }
@@ -509,7 +510,7 @@ pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRe
     }
 
     // NB: The element may have been the default button of its old form, and may be that of its new one.
-    if hooks::is_submit_button(main_thread, element) {
+    if is_submit_button(main_thread, element) {
         for form in [old_form, new_form].into_iter().flatten() {
             hooks::default_button_state_maybe_changed(main_thread, form);
         }
@@ -535,7 +536,7 @@ fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
                 add_associated_element(main_thread, form, element);
                 association.set_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST, true);
             }
-            if hooks::is_submit_button(main_thread, element) {
+            if is_submit_button(main_thread, element) {
                 hooks::default_button_state_maybe_changed(main_thread, form);
             }
         }
@@ -561,7 +562,7 @@ fn moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if form_owner_is_in_another_tree(element) {
         reset_form_owner(main_thread, element);
     } else if let Some(form) = form_owner(element)
-        && hooks::is_submit_button(main_thread, element)
+        && is_submit_button(main_thread, element)
     {
         hooks::default_button_state_maybe_changed(main_thread, form);
     }

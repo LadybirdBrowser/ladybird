@@ -24,6 +24,11 @@ namespace Web::HTML {
 HTMLButtonElement::HTMLButtonElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    // NB: The element keeps its type attribute state in its core, which libweb_rust reads, see
+    //     Rust/src/dom/element_core.rs.
+    static_assert(to_underlying(TypeAttributeState::Submit) == DOM::RustFFI::BUTTON_TYPE_STATE_SUBMIT);
+    static_assert(to_underlying(TypeAttributeState::Auto) == DOM::RustFFI::BUTTON_TYPE_STATE_AUTO);
+    set_class_state(to_underlying(TypeAttributeState::Auto));
 }
 
 HTMLButtonElement::~HTMLButtonElement() = default;
@@ -89,7 +94,7 @@ void HTMLButtonElement::attribute_changed(Utf16FlyString const& name, Optional<U
     PopoverTargetAttributes::associated_attribute_changed(name, value, namespace_);
 
     if (name == AttributeNames::type) {
-        m_type_state = parse_type_attribute(value);
+        set_class_state(to_underlying(parse_type_attribute(value)));
         // The type decides whether the button is a candidate for constraint validation.
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
     }
@@ -113,23 +118,6 @@ i32 HTMLButtonElement::default_tab_index_value() const
 {
     // See the base function for the spec comments.
     return 0;
-}
-
-// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-submit-button
-bool HTMLButtonElement::is_submit_button() const
-{
-    // A button element is said to be a submit button if any of the following are true:
-    switch (type_state()) {
-        // - the type attribute is in the Auto state and both the command and commandfor content attributes are not present; or
-    case TypeAttributeState::Auto:
-        return !has_attribute(AttributeNames::command) && !has_attribute(AttributeNames::commandfor);
-        // - the type attribute is in the Submit Button state.
-    case TypeAttributeState::Submit:
-        return true;
-    default:
-        return false;
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-fe-value

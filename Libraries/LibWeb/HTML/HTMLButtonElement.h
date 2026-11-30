@@ -25,13 +25,13 @@ class HTMLButtonElement final
 
 public:
     virtual ~HTMLButtonElement() override;
-    enum class TypeAttributeState {
+    enum class TypeAttributeState : u8 {
 #define __ENUMERATE_HTML_BUTTON_TYPE_ATTRIBUTE(_, state) state,
         ENUMERATE_HTML_BUTTON_TYPE_ATTRIBUTES
 #undef __ENUMERATE_HTML_BUTTON_TYPE_ATTRIBUTE
     };
 
-    TypeAttributeState type_state() const { return m_type_state; }
+    TypeAttributeState type_state() const { return static_cast<TypeAttributeState>(class_state()); }
     Utf16FlyString type_for_bindings() const;
     void set_type_for_bindings(Utf16View);
 
@@ -46,8 +46,6 @@ public:
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-button
     virtual bool is_button() const override { return true; }
-
-    virtual bool is_submit_button() const override;
 
     Utf16String value() const;
     virtual Utf16String form_value() const override { return value(); }
@@ -75,7 +73,6 @@ private:
 
     static TypeAttributeState parse_type_attribute(Optional<Utf16String> const&);
 
-    TypeAttributeState m_type_state { TypeAttributeState::Auto };
     GC::Ptr<DOM::Element> m_command_for_element;
 };
 

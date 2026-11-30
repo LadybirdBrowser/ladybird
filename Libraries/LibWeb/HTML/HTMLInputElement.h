@@ -75,14 +75,14 @@ public:
     virtual CSS::ElementBoxKind box_kind() const override;
     virtual void set_being_activated(bool) override;
 
-    enum class TypeAttributeState {
+    enum class TypeAttributeState : u8 {
 #define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(_, state) state,
         ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTES
 #undef __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE
     };
 
     Utf16FlyString type() const;
-    TypeAttributeState type_state() const { return m_type; }
+    TypeAttributeState type_state() const { return static_cast<TypeAttributeState>(class_state()); }
     void set_type(Utf16View);
 
     Utf16String default_value() const { return get_attribute_value(HTML::AttributeNames::value); }
@@ -222,7 +222,6 @@ public:
     virtual bool is_button() const override;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-    virtual bool is_submit_button() const override;
     static bool is_submit_button(TypeAttributeState);
 
     bool is_single_line() const;
@@ -492,7 +491,6 @@ private:
     // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
     GC::Ptr<FileAPI::FileList> m_selected_files;
 
-    TypeAttributeState m_type { TypeAttributeState::Text };
     Utf16String m_value;
 
     Utf16String m_last_src_value;

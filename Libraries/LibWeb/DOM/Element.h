@@ -949,6 +949,10 @@ protected:
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
 
+    // The state the element's class keeps in its core for libweb_rust to read, see Rust/src/dom/element_core.rs.
+    u8 class_state() const { return m_element_core.class_state; }
+    void set_class_state(u8 state) { m_element_core.class_state = state; }
+
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     void set_element_core_flag(u8 flag, bool value) { m_element_core.flags = static_cast<u8>(value ? (m_element_core.flags | flag) : (m_element_core.flags & ~flag)); }
 

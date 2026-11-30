@@ -330,6 +330,7 @@ Element::Element(VtableProbe probe)
         .style_attribute_is_dirty = false,
         .flags = 0,
         .reflection_flags = 0,
+        .class_state = 0,
         .shadow_root = {},
         .parent_child_index_generation = 0,
         .child_index = 0,

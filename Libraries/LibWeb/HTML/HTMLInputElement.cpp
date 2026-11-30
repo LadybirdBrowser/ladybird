@@ -107,6 +107,12 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    // NB: The element keeps its type attribute state in its core, which libweb_rust reads, see
+    //     Rust/src/dom/element_core.rs.
+    static_assert(to_underlying(TypeAttributeState::Hidden) == DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN);
+    static_assert(to_underlying(TypeAttributeState::SubmitButton) == DOM::RustFFI::INPUT_TYPE_STATE_SUBMIT_BUTTON);
+    static_assert(to_underlying(TypeAttributeState::ImageButton) == DOM::RustFFI::INPUT_TYPE_STATE_IMAGE_BUTTON);
+    set_class_state(to_underlying(TypeAttributeState::Text));
 }
 
 HTMLInputElement::~HTMLInputElement() = default;
@@ -341,7 +347,7 @@ GC::Ptr<FileAPI::FileList> HTMLInputElement::files()
     // On getting, if the IDL attribute applies, it must return a FileList object that represents the current selected files.
     //  The same object must be returned until the list of selected files changes.
     // If the IDL attribute does not apply, then it must instead return null.
-    if (m_type != TypeAttributeState::FileUpload)
+    if (type_state() != TypeAttributeState::FileUpload)
         return nullptr;
 
     if (!m_selected_files)
@@ -353,7 +359,7 @@ GC::Ptr<FileAPI::FileList> HTMLInputElement::files()
 void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
 {
     // 1. If the IDL attribute does not apply or the given value is null, then return.
-    if (m_type != TypeAttributeState::FileUpload || files == nullptr)
+    if (type_state() != TypeAttributeState::FileUpload || files == nullptr)
         return;
 
     // 2. Replace the element's selected files with the given value.
@@ -492,7 +498,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::show_picker()
     // NOTE: File and Color inputs are exempted from this check for historical reason: their input activation behavior also shows their pickers,
     //       and has never been guarded by an origin check.
     if (!relevant_settings_object(*this).origin().is_same_origin(relevant_settings_object(*this).top_level_origin.value())
-        && m_type != TypeAttributeState::FileUpload && m_type != TypeAttributeState::Color) {
+        && type_state() != TypeAttributeState::FileUpload && type_state() != TypeAttributeState::Color) {
         return WebIDL::SecurityError::create("Cross origin pickers are not allowed"_utf16);
     }
 
@@ -733,7 +739,7 @@ Utf16String HTMLInputElement::value() const
 
 Optional<Utf16String> HTMLInputElement::optional_value() const
 {
-    switch (m_type) {
+    switch (type_state()) {
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-fe-optional-value
     case TypeAttributeState::SubmitButton:
         // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
@@ -1016,7 +1022,7 @@ void HTMLInputElement::update_text_input_shadow_tree()
     update_text_input_decorations();
     update_date_time_fields();
 
-    if (m_type == TypeAttributeState::Number && m_up_button_element && m_down_button_element) {
+    if (type_state() == TypeAttributeState::Number && m_up_button_element && m_down_button_element) {
         // The `textfield` appearance is used to hide the stepper buttons.
         if (auto style = computed_style(); style && style->appearance() == CSS::Appearance::Textfield) {
             set_own_inline_style(*m_up_button_element, stepper_button_style_when_hidden());
@@ -1031,7 +1037,7 @@ void HTMLInputElement::update_text_input_shadow_tree()
 // https://html.spec.whatwg.org/multipage/input.html#the-input-element:attr-input-readonly-3
 bool HTMLInputElement::is_allowed_to_be_readonly() const
 {
-    switch (m_type) {
+    switch (type_state()) {
     case HTML::HTMLInputElement::TypeAttributeState::Text:
     case HTML::HTMLInputElement::TypeAttributeState::Search:
     case HTML::HTMLInputElement::TypeAttributeState::Telephone:
@@ -1891,7 +1897,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         }
     } else if (name == HTML::AttributeNames::type) {
         auto new_type_attribute_state = parse_type_attribute(value.has_value() ? value->utf16_view() : u""sv);
-        type_attribute_changed(m_type, new_type_attribute_state);
+        type_attribute_changed(type_state(), new_type_attribute_state);
 
         // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
         // the input element's type attribute is changed back to the Image Button state, and the src attribute is present,
@@ -2027,7 +2033,7 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     }
 
     // 4. Update the element's rendering and behavior to the new state's.
-    m_type = new_state;
+    set_class_state(to_underlying(new_state));
     m_search_clear_button = nullptr;
     // NB: Which box the element gets depends on its state.
     set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
@@ -2200,7 +2206,7 @@ HTMLInputElement::TypeAttributeState HTMLInputElement::parse_type_attribute(Utf1
 Utf16FlyString HTMLInputElement::type() const
 {
     // FIXME: This should probably be `Reflect` in the IDL.
-    switch (m_type) {
+    switch (type_state()) {
 #define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(keyword, state) \
     case TypeAttributeState::state:                           \
         return keyword##_utf16_fly_string;
@@ -3888,11 +3894,6 @@ bool HTMLInputElement::is_button() const
         || type_state() == TypeAttributeState::Button;
 }
 
-bool HTMLInputElement::is_submit_button() const
-{
-    return is_submit_button(type_state());
-}
-
 bool HTMLInputElement::is_submit_button(TypeAttributeState type_state)
 {
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-submit-button
@@ -3942,7 +3943,7 @@ void HTMLInputElement::activation_behavior(DOM::Event const& event)
     // The activation behavior for input elements are these steps:
 
     // 1. If element is not mutable, and element's type attribute is neither in the Checkbox nor in the Radio state, then return.
-    if (!is_mutable() && !first_is_one_of(m_type, TypeAttributeState::Checkbox, TypeAttributeState::RadioButton))
+    if (!is_mutable() && !first_is_one_of(type_state(), TypeAttributeState::Checkbox, TypeAttributeState::RadioButton))
         return;
 
     // 2. Run element's input activation behavior, if any, and do nothing otherwise.
@@ -4230,7 +4231,7 @@ HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode() co
 
 bool HTMLInputElement::is_focusable() const
 {
-    return m_type != TypeAttributeState::Hidden
+    return type_state() != TypeAttributeState::Hidden
         && enabled()
         && meets_focusable_area_rendering_requirements();
 }

@@ -67,7 +67,8 @@ public:
     virtual bool is_button() const { return false; }
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-    virtual bool is_submit_button() const { return false; }
+    // NB: libweb_rust works out whether an element is a submit button, see Rust/src/html/form_controls.rs.
+    bool is_submit_button() const;
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
     bool check_validity_steps();

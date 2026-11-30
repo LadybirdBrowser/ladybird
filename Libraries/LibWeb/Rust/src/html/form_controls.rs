@@ -10,6 +10,10 @@
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
+use crate::dom::element_core::BUTTON_TYPE_STATE_SUBMIT;
+use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
@@ -152,6 +156,56 @@ pub(crate) fn attribute_change_steps(
         }
         _ => {}
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
+pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    let Some(core) = element.element_core() else {
+        return false;
+    };
+    match element.class_id() {
+        // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-submit-button
+        // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):concept-submit-button
+        NodeClassId::HTMLInputElement => matches!(
+            core.class_state(),
+            INPUT_TYPE_STATE_SUBMIT_BUTTON | INPUT_TYPE_STATE_IMAGE_BUTTON
+        ),
+        // https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-submit-button
+        NodeClassId::HTMLButtonElement => {
+            // A button element is said to be a submit button if any of the following are true:
+            match core.class_state() {
+                // - the type attribute is in the Auto state, both the command and commandfor content attributes are not
+                //   present, and the parent node is not a select element; or
+                // FIXME: Check that the parent node is not a select element.
+                BUTTON_TYPE_STATE_AUTO => {
+                    let button = element
+                        .read(main_thread)
+                        .as_element()
+                        .expect("a button element is an element");
+                    !has_attribute(button, "command") && !has_attribute(button, "commandfor")
+                }
+                // - the type attribute is in the Submit Button state.
+                BUTTON_TYPE_STATE_SUBMIT => true,
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether `element`, a form-associated element, is a submit button, for C++.
+/// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_submit_button(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    is_submit_button(&main_thread, element)
 }
 
 /// Whether `element` has a disabled attribute.
