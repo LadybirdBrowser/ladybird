@@ -1310,7 +1310,7 @@ void Tab::set_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
     case Web::ScreenWakeLockState::Acquired:
         if (m_screen_display_sleep_inhibitor.has_value())
             break;
-        m_screen_display_sleep_inhibitor = WakeLock::DisplaySleepInhibitor::create("Ladybird Content"sv);
+        m_screen_display_sleep_inhibitor = WakeLock::DisplaySleepInhibitor::create(WebView::sleep_inhibition_reason("Playing video"sv, url(), view().is_private()));
         break;
     }
 }
