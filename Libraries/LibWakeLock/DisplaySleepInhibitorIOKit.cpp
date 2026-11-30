@@ -6,6 +6,8 @@
 
 #include <LibWakeLock/DisplaySleepInhibitor.h>
 
+#include <AK/Format.h>
+#include <AK/Optional.h>
 #include <AK/StdLibExtras.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
@@ -17,33 +19,41 @@ namespace Detail {
 struct DisplaySleepInhibitorImpl {
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit DisplaySleepInhibitorImpl(IOPMAssertionID assertion_id)
+    explicit DisplaySleepInhibitorImpl(Optional<IOPMAssertionID> assertion_id)
         : assertion_id(assertion_id)
     {
     }
 
     ~DisplaySleepInhibitorImpl()
     {
-        IOPMAssertionRelease(assertion_id);
+        if (assertion_id.has_value())
+            IOPMAssertionRelease(*assertion_id);
     }
 
-    IOPMAssertionID assertion_id { 0 };
+    Optional<IOPMAssertionID> assertion_id;
 };
 
 }
 
-ErrorOr<DisplaySleepInhibitor> DisplaySleepInhibitor::create(StringView reason)
+static Optional<IOPMAssertionID> create_assertion(StringView reason)
 {
     auto const* reason_string = CFStringCreateWithBytes(nullptr, reinterpret_cast<u8 const*>(reason.characters_without_null_termination()), reason.length(), kCFStringEncodingUTF8, false);
     if (!reason_string)
-        return Error::from_string_literal("Failed to create display sleep inhibition reason");
+        return {};
 
     IOPMAssertionID assertion_id = 0;
     auto result = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, reason_string, &assertion_id);
     CFRelease(reason_string);
     if (result != kIOReturnSuccess)
-        return Error::from_string_literal("Failed to inhibit display sleep");
+        return {};
+    return assertion_id;
+}
 
+DisplaySleepInhibitor DisplaySleepInhibitor::create(StringView reason)
+{
+    auto assertion_id = create_assertion(reason);
+    if (!assertion_id.has_value())
+        dbgln("WakeLock: Unable to inhibit display sleep for \"{}\"", reason);
     return DisplaySleepInhibitor { make<Detail::DisplaySleepInhibitorImpl>(assertion_id) };
 }
 
