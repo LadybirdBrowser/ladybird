@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div contenteditable id="editor">
+    <p id="before">Before</p>
+    <table><tr><td id="first">One</td><td id="second">Two</td></tr></table>
+    <p id="after">After</p>
+</div>
+<script>
+    test(() => {
+        const editor = document.getElementById("editor");
+        const report = label => {
+            const selection = getSelection();
+            println(`${label}: ${selection.focusNode.parentElement.id} ${selection.focusOffset}`);
+        };
+
+        editor.focus();
+        getSelection().collapse(document.getElementById("first").firstChild, 1);
+        internals.sendKey(editor, "End", internals.MOD_CTRL);
+        report("Ctrl+End");
+
+        getSelection().collapse(document.getElementById("second").firstChild, 1);
+        internals.sendKey(editor, "Home", internals.MOD_CTRL);
+        report("Ctrl+Home");
+
+        getSelection().collapse(document.getElementById("first").firstChild, 1);
+        internals.sendKey(editor, "End", internals.MOD_CTRL | internals.MOD_SHIFT);
+        const selection = getSelection();
+        println(`Ctrl+Shift+End: ${selection.anchorNode.parentElement.id} ${selection.anchorOffset} to ${selection.focusNode.parentElement.id} ${selection.focusOffset}`);
+    });
+</script>
