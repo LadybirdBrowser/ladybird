@@ -117,6 +117,7 @@ public:
     bool is_script_closable();
 
     void stop_loading();
+    void cancel_queued_javascript_url_navigations() { m_queued_javascript_url_navigations.clear(); }
 
     void set_delaying_load_events(bool value);
     void stop_delaying_load_events_for_navigation(Utf16String const& navigation_id);
