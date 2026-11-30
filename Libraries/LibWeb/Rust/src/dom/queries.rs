@@ -883,6 +883,12 @@ pub unsafe extern "C" fn rust_dom_is_before(node: &NodeCell, other: &NodeCell) -
     let main_thread = unsafe { main_thread() };
     // SAFETY: The nodes are live.
     let [node, other] = [node, other].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    is_before(node, other)
+}
+
+/// Whether `node` is preceding `other`.
+/// https://dom.spec.whatwg.org/#concept-tree-preceding
+pub(crate) fn is_before(node: NodeRef, other: NodeRef) -> bool {
     // An object A is preceding an object B if A and B are in the same tree and A comes before B in tree order.
     node != other
         && compare_tree_positions(node, other, false, false)

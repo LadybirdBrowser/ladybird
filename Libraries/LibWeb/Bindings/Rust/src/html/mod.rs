@@ -82,6 +82,8 @@ pub(crate) mod event_source;
 #[cfg(not(test))]
 pub(crate) mod exports;
 #[cfg(not(test))]
+pub(crate) mod form_associated_element;
+#[cfg(not(test))]
 pub(crate) mod form_data_event;
 #[cfg(not(test))]
 pub(crate) mod global_event_handlers;
@@ -90,13 +92,25 @@ pub(crate) mod hash_change_event;
 #[cfg(not(test))]
 pub(crate) mod html_base_element;
 #[cfg(not(test))]
+pub(crate) mod html_button_element;
+#[cfg(not(test))]
 pub(crate) mod html_data_list_element;
 #[cfg(not(test))]
+pub(crate) mod html_field_set_element;
+#[cfg(not(test))]
 pub(crate) mod html_form_element;
+#[cfg(not(test))]
+pub(crate) mod html_input_element;
 #[cfg(not(test))]
 pub(crate) mod html_legend_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;
+#[cfg(not(test))]
+pub(crate) mod html_object_element;
+#[cfg(not(test))]
+pub(crate) mod html_output_element;
+#[cfg(not(test))]
+pub(crate) mod html_select_element;
 #[cfg(not(test))]
 pub(crate) mod html_slot_element;
 #[cfg(not(test))]
@@ -109,6 +123,8 @@ pub(crate) mod html_table_row_element;
 pub(crate) mod html_table_section_element;
 #[cfg(not(test))]
 pub(crate) mod html_template_element;
+#[cfg(not(test))]
+pub(crate) mod html_text_area_element;
 #[cfg(not(test))]
 pub(crate) mod html_title_element;
 #[cfg(not(test))]

@@ -5,7 +5,7 @@ interface HTMLSelectElement : HTMLElement {
 
     [CEReactions] attribute DOMString autocomplete;
     [CEReactions, Reflect] attribute boolean disabled;
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect] attribute boolean multiple;
     [CEReactions, Reflect] attribute DOMString name;
     [CEReactions, Reflect] attribute boolean required;

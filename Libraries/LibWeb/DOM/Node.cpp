@@ -233,10 +233,10 @@ CSS::UserSelect used_user_select_for_element(Element const& element, UsedUserSel
 Node::RareData::~RareData()
 {
     RustFFI::rust_dom_registered_observer_list_destroy(&registered_observer_list);
-    RustFFI::rust_dom_cached_collections_destroy(&cached_collections);
+    RustFFI::rust_dom_rare_extras_destroy(&rust_extras);
 }
 
-// NB: libweb_rust traces the registered observer list and the collections the node keeps, see
+// NB: libweb_rust traces the registered observer list and the extras it keeps for the node, see
 //     Rust/src/dom/mutation_observers.rs.
 void Node::RareData::visit_edges(Cell::Visitor& visitor)
 {
@@ -253,7 +253,7 @@ OwnPtr<Node::RareData> Node::create_rare_data() const
 {
     // NB: libweb_rust reads the registered observer list where the rare data keeps it.
     static_assert(offsetof(RareData, registered_observer_list) == RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET);
-    static_assert(offsetof(RareData, cached_collections) == RustFFI::RARE_DATA_CACHED_COLLECTIONS_OFFSET);
+    static_assert(offsetof(RareData, rust_extras) == RustFFI::RARE_DATA_EXTRAS_OFFSET);
     return make<RareData>();
 }
 
@@ -3713,9 +3713,9 @@ public:
             node->document().invalidate_cached_accessibility_data(*node);
     }
 
-    static Node* form_owner_of_field_set(Node* field_set)
+    static bool is_submit_button(Node* element)
     {
-        return as<HTML::HTMLFieldSetElement>(*field_set).form();
+        return as<HTML::HTMLElement>(*element).is_submit_button();
     }
 
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
@@ -3794,7 +3794,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
         .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
-        .form_owner_of_field_set = RustDOMHooks::form_owner_of_field_set,
+        .is_submit_button = RustDOMHooks::is_submit_button,
         .create_table_element = RustDOMHooks::create_table_element,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,

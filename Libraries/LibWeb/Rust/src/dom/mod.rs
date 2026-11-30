@@ -44,6 +44,7 @@ pub mod qualified_name;
 pub mod queries;
 pub mod range;
 pub mod range_contents;
+pub mod rare_extras;
 pub mod remove;
 pub mod replace;
 pub mod rooted_nodes;

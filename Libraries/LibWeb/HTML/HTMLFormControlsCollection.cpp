@@ -45,9 +45,10 @@ void HTMLFormControlsCollection::collect_elements_into(GC::RootVector<GC::Ref<DO
 {
     // OPTIMIZATION: A form keeps its associated elements in tree order, so the collection is filtered from those
     //               rather than from a walk of the whole tree the form is in.
-    for (auto const& element : m_form->associated_elements_in_tree_order({})) {
-        if (element_matches_filter(*element))
-            elements.append(*element);
+    for (auto const& node : m_form->associated_elements_in_tree_order()) {
+        auto& element = as<DOM::Element>(*node);
+        if (element_matches_filter(element))
+            elements.append(element);
     }
 }
 

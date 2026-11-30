@@ -32,8 +32,6 @@ use core::mem::offset_of;
 use libgc_api::Trace;
 use libgc_api::member::write_barrier;
 
-use super::collection::CachedCollections;
-use super::collection::RARE_DATA_CACHED_COLLECTIONS_OFFSET;
 use super::hooks;
 use super::node::NodeCell;
 use super::node::heap_region_base;
@@ -43,6 +41,8 @@ use super::node_core::DOCUMENT_OBSERVES_CHARACTER_DATA;
 use super::node_core::DOCUMENT_OBSERVES_CHILD_LIST;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
+use super::rare_extras::RARE_DATA_EXTRAS_OFFSET;
+use super::rare_extras::RareExtrasField;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
@@ -376,12 +376,12 @@ impl RegisteredObserverList {
 }
 
 /// DOM::Node::m_rare_data, an OwnPtr<Node::RareData> that C++ allocates and frees, and which keeps the node's
-/// registered observer list at RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, and the collections it keeps at
-/// RARE_DATA_CACHED_COLLECTIONS_OFFSET.
+/// registered observer list at RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET, and the field that points at the extras Rust
+/// keeps for the node at RARE_DATA_EXTRAS_OFFSET.
 #[repr(transparent)]
 pub struct RareDataField(Cell<*mut u8>);
 
-// SAFETY: Visits the entries of the registered observer list as owned slots, and the collections the node keeps. Only
+// SAFETY: Visits the entries of the registered observer list as owned slots, and the extras of the node. Only
 //         the DOM algorithms write the list while the node lives, and C++ frees it as it destroys the node, never in a
 //         finalizer.
 unsafe impl Trace for RareDataField {
@@ -391,8 +391,8 @@ unsafe impl Trace for RareDataField {
             // SAFETY: See above.
             unsafe { visitor.visit_owned_slots(list) };
         }
-        if let Some(collections) = self.cached_collections() {
-            collections.trace(visitor);
+        if let Some(extras) = self.extras_field() {
+            extras.trace(visitor);
         }
     }
 }
@@ -421,16 +421,15 @@ impl RareDataField {
         Some(unsafe { &*rare_data.add(RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET).cast() })
     }
 
-    /// The collections the node keeps, or none where the node has no rare data.
+    /// The field that points at the extras of the node, or none where the node has no rare data.
     #[inline(always)]
-    pub(super) fn cached_collections<'a>(&self) -> Option<&'a CachedCollections> {
+    pub(super) fn extras_field<'a>(&self) -> Option<&'a RareExtrasField> {
         let rare_data = self.0.get();
         if rare_data.is_null() {
             return None;
         }
-        // SAFETY: Node::RareData keeps the collections at the offset, which Node.cpp asserts, and lives as long as its
-        //         node.
-        Some(unsafe { &*rare_data.add(RARE_DATA_CACHED_COLLECTIONS_OFFSET).cast() })
+        // SAFETY: Node::RareData keeps the field at the offset, which Node.cpp asserts, and lives as long as its node.
+        Some(unsafe { &*rare_data.add(RARE_DATA_EXTRAS_OFFSET).cast() })
     }
 }
 

@@ -124,7 +124,7 @@ impl NodeRef {
     ///
     /// `cell` must be a live node, which the caller keeps alive for as long as the reference is held.
     #[inline(always)]
-    pub(super) unsafe fn from_cell_unchecked(cell: NonNull<NodeCell>) -> Self {
+    pub(crate) unsafe fn from_cell_unchecked(cell: NonNull<NodeCell>) -> Self {
         Self { cell }
     }
 
@@ -310,7 +310,7 @@ impl NodeRef {
     /// The element's core, read for as long as the reference is borrowed, during which nothing may call into C++, or
     /// none for a node that is no element.
     #[inline(always)]
-    pub(super) fn element_core(&self) -> Option<&ElementCore> {
+    pub(crate) fn element_core(&self) -> Option<&ElementCore> {
         if !self.is_element() {
             return None;
         }
@@ -438,7 +438,7 @@ impl NodeRef {
 
     /// The node after this one in tree order that is a descendant of `root`, an inclusive ancestor of it, or none.
     #[inline(always)]
-    pub(super) fn next_in_subtree(self, root: NodeRef) -> Option<NodeRef> {
+    pub(crate) fn next_in_subtree(self, root: NodeRef) -> Option<NodeRef> {
         if let Some(first_child) = self.first_child() {
             return Some(first_child);
         }

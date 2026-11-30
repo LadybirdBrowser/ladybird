@@ -437,8 +437,8 @@ pub struct ElementStepHooks {
     pub image_map_areas_need_publication: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`refresh_disabled_state_of_descendant_form_controls`].
     pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
-    /// See [`form_owner_of_field_set`].
-    pub form_owner_of_field_set: unsafe extern "C" fn(field_set: RawNodeRef) -> RawNullableNodeRef,
+    /// See [`is_submit_button`].
+    pub is_submit_button: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`create_table_element`].
     pub create_table_element: unsafe extern "C" fn(document: RawNodeRef, name: TableElementName) -> RawNodeRef,
     /// See [`obtain_theme_color`].
@@ -681,14 +681,14 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
     }
 }
 
-/// The form owner of `field_set`, a fieldset element, which C++ keeps.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
+/// Whether `element`, a form-associated element, is a submit button, which C++ works out from its type.
+/// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
 ///
-/// Runs no script, and leaves the tree as it is.
+/// Runs no script, allocates nothing, and leaves the tree as it is.
 #[inline]
-pub(crate) fn form_owner_of_field_set(main_thread: &mut MainThread<'_>, field_set: NodeRef) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live fieldset element.
-    unsafe { (hooks(main_thread).element_steps.form_owner_of_field_set)(field_set) }.into()
+pub(crate) fn is_submit_button(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live form-associated element.
+    unsafe { (hooks(main_thread).element_steps.is_submit_button)(element) }
 }
 
 /// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that

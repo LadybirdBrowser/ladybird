@@ -89,7 +89,7 @@ const _: () = assert!(offset_of!(NodeListField, capacity) == 12);
 impl NodeListField {
     /// A list that holds no nodes, and no buffer.
     #[inline(always)]
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             items: Cell::new(core::ptr::null_mut()),
             size: Cell::new(0),
@@ -120,20 +120,27 @@ impl NodeListField {
         unsafe { ak::slice_from_raw_parts(self.items.get(), self.len()) }
     }
 
+    /// The start of the buffer, which holds the nodes as GC::Member<Node>s, for C++, which reads them while the list
+    /// does not change.
+    #[inline(always)]
+    pub(crate) fn as_ptr(&self) -> *const NodeMember {
+        self.items.get()
+    }
+
     /// The node at `index`.
     #[inline(always)]
-    pub(super) fn get(&self, index: usize) -> NodeRef {
+    pub(crate) fn get(&self, index: usize) -> NodeRef {
         // SAFETY: The cell that embeds the list keeps the nodes it names alive.
         unsafe { NodeRef::from_member(&self.pointers()[index]) }.expect("a list of nodes holds no null")
     }
 
-    pub(super) fn position(&self, node: NodeRef) -> Option<usize> {
+    pub(crate) fn position(&self, node: NodeRef) -> Option<usize> {
         let pointer = Some(node.pointer());
         self.pointers().iter().position(|member| member.get() == pointer)
     }
 
     #[inline(always)]
-    pub(super) fn contains(&self, node: NodeRef) -> bool {
+    pub(crate) fn contains(&self, node: NodeRef) -> bool {
         self.position(node).is_some()
     }
 
@@ -147,11 +154,11 @@ impl NodeListField {
                 .all(|(member, &pointer)| member.get() == Some(pointer))
     }
 
-    pub(super) fn push(&self, node: NodeRef) {
+    pub(crate) fn push(&self, node: NodeRef) {
         self.insert(self.len(), node);
     }
 
-    pub(super) fn insert(&self, index: usize, node: NodeRef) {
+    pub(crate) fn insert(&self, index: usize, node: NodeRef) {
         let size = self.len();
         assert!(index <= size);
         self.reserve(size + 1);
@@ -165,7 +172,7 @@ impl NodeListField {
         self.size.set(self.size.get() + 1);
     }
 
-    pub(super) fn remove(&self, index: usize) {
+    pub(crate) fn remove(&self, index: usize) {
         let size = self.len();
         assert!(index < size);
         // SAFETY: The buffer holds `size` nodes, which move down by one onto `index`.
@@ -219,7 +226,7 @@ impl NodeListField {
     }
 
     /// Frees the buffer, which leaves the list empty.
-    pub(super) fn free(&self) {
+    pub(crate) fn free(&self) {
         let capacity = self.capacity.get() as usize;
         if capacity != 0 {
             // SAFETY: The buffer was allocated with the layout of `capacity` nodes.
@@ -338,7 +345,7 @@ impl ShadowRootCore {
     /// The core of a new shadow root, whose shadow tree has no slots, and whose slot assignment is "named", as the
     /// constructor of DOM::ShadowRoot makes it.
     #[inline(always)]
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             slots: NodeListField::new(),
             slots_needing_assignment: NodeListField::new(),

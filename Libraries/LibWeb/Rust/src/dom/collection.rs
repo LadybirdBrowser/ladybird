@@ -41,6 +41,8 @@ use super::node_class::NodeClassId;
 use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
+use super::rare_extras::ensure_rare_extras;
+use super::rare_extras::rare_extras;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
 use super::strings::equals_ignoring_ascii_case;
@@ -903,10 +905,6 @@ pub unsafe extern "C" fn rust_dom_collection_versions_are_current(collection: &C
     collection.core().versions_are_current(&main_thread)
 }
 
-/// Where Node::RareData keeps the collections its node keeps, in bytes from its start, right after the registered
-/// observer list, which Node.cpp asserts.
-pub const RARE_DATA_CACHED_COLLECTIONS_OFFSET: usize = 24;
-
 /// A field that holds an HTMLCollection, laid out as C++'s GC::Member<DOM::HTMLCollection>.
 #[repr(transparent)]
 struct CollectionMember(Cell<u32>);
@@ -921,19 +919,36 @@ pub struct CachedCollection {
 }
 
 /// The collections a node keeps, which it returns again whenever it is asked for one with the same filter, as attributes
-/// that return the same object each time do, in a buffer Rust allocates, laid out as Node::RareData keeps them: the
-/// entries, followed by one whose collection is null, which ends them. Each filter is the root's own, so the node keeps
-/// one collection with each. Only Rust writes the list, and C++ has Rust free the buffer as it destroys the rare data.
-/// The node keeps its collections alive, and they keep it alive in turn.
+/// that return the same object each time do, in a buffer Rust allocates: the entries, followed by one whose collection
+/// is null, which ends them. Each filter is the root's own, so the node keeps one collection with each. The list lives
+/// in the extras of the node's rare data, see rare_extras.rs, which free the buffer with it. The node keeps its
+/// collections alive, and they keep it alive in turn.
 // NB: Other engines keep a map of the collections of a node by their type in its rare data, as WebKit's NodeListsNodeData
 //     and Blink's NodeListsNodeData do, so that the nodes that have none spend no memory on them.
-#[repr(C)]
-pub struct CachedCollections {
+pub(crate) struct CachedCollections {
     entries: Cell<*mut CachedCollection>,
 }
 
-const _: () = assert!(size_of::<CachedCollections>() == 8 && align_of::<CachedCollections>() == 8);
 const _: () = assert!(size_of::<CachedCollection>() == 8);
+
+impl Default for CachedCollections {
+    fn default() -> Self {
+        Self {
+            entries: Cell::new(core::ptr::null_mut()),
+        }
+    }
+}
+
+impl Drop for CachedCollections {
+    fn drop(&mut self) {
+        let count = self.entries().len();
+        let entries = self.entries.replace(core::ptr::null_mut());
+        if !entries.is_null() {
+            // SAFETY: The buffer is a boxed slice of `count` entries and the one that ends them.
+            drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(entries, count + 1)) });
+        }
+    }
+}
 
 // SAFETY: Visits the collection of every entry in place, in the buffer that the node owns, which only finding a
 //         collection that the node does not keep yet reallocates, never a finalizer or sweep callback.
@@ -1025,21 +1040,6 @@ impl CachedCollections {
     }
 }
 
-/// Frees the buffer of `collections`, for Node::RareData's destructor.
-///
-/// # Safety
-///
-/// Nothing may read the list after this.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_cached_collections_destroy(collections: &CachedCollections) {
-    let count = collections.entries().len();
-    let entries = collections.entries.replace(core::ptr::null_mut());
-    if !entries.is_null() {
-        // SAFETY: The buffer is a boxed slice of `count` entries and the one that ends them.
-        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(entries, count + 1)) });
-    }
-}
-
 /// The collection rooted at `root` with the filter `filter`, one that the root keeps, which it makes the first time it
 /// is asked for it, with the scope that the filter has for such a collection.
 pub(crate) fn cached_collection(
@@ -1047,7 +1047,7 @@ pub(crate) fn cached_collection(
     root: NodeRef,
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
-    if let Some(collection) = root.rare_data().cached_collections().and_then(|list| list.find(filter)) {
+    if let Some(collection) = rare_extras(root).and_then(|extras| extras.collections.find(filter)) {
         return collection;
     }
     make_cached_collection(main_thread, root, filter)
@@ -1078,11 +1078,9 @@ fn make_cached_collection(
     root: NodeRef,
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
-    hooks::ensure_rare_data(main_thread, root);
     let collection = hooks::create_collection(main_thread, root, filter.scope_of_cached_collection(), filter);
-    root.rare_data()
-        .cached_collections()
-        .expect("a node has rare data once it was ensured")
+    ensure_rare_extras(main_thread, root)
+        .collections
         .push(filter, collection);
     collection
 }

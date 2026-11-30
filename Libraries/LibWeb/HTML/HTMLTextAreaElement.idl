@@ -7,7 +7,7 @@ interface HTMLTextAreaElement : HTMLElement {
     [CEReactions] attribute unsigned long cols;
     [CEReactions, Reflect=dirname] attribute DOMString dirName;
     [CEReactions, Reflect] attribute boolean disabled;
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions] attribute long maxLength;
     [CEReactions] attribute long minLength;
     [CEReactions, Reflect] attribute DOMString name;

@@ -67,7 +67,6 @@ void HTMLFormElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_elements);
-    visitor.visit(m_associated_elements_in_tree_order);
     visitor.visit(m_planned_navigation);
     visitor.visit(m_rel_list);
     visitor.visit(m_past_names_map);
@@ -374,12 +373,18 @@ void HTMLFormElement::reset_form()
 
     // 2. If reset is true, then invoke the reset algorithm of each resettable element whose form owner is form.
     if (reset) {
-        GC::RootVector<GC::Ref<HTMLElement>> associated_elements_copy { m_associated_elements_in_tree_order };
-        for (auto element : associated_elements_copy) {
-            auto& form_associated_element = as<FormAssociatedElement>(*element);
-            if (form_associated_element.is_resettable())
-                form_associated_element.reset_algorithm();
+        // NB: Whether an element is resettable depends on its class and on whether it is a form-associated custom
+        //     element, which no reset algorithm changes, so the elements are picked out before any of them runs.
+        auto associated_elements = associated_elements_in_tree_order();
+        GC::RootVector<GC::Ref<HTMLElement>> resettable_elements;
+        resettable_elements.ensure_capacity(associated_elements.size());
+        for (auto const& node : associated_elements) {
+            auto& element = static_cast<HTMLElement&>(*node);
+            if (element.is_resettable())
+                resettable_elements.unchecked_append(element);
         }
+        for (auto element : resettable_elements)
+            as<FormAssociatedElement>(*element).reset_algorithm();
     }
 }
 
@@ -428,74 +433,15 @@ void HTMLFormElement::reset()
     m_locked_for_reset = false;
 }
 
-size_t HTMLFormElement::tree_order_insertion_index(HTMLElement const& element) const
+ReadonlySpan<GC::Member<DOM::Node>> HTMLFormElement::associated_elements_in_tree_order() const
 {
-    return lower_bound_index(m_associated_elements_in_tree_order, element, [](auto const& entry, auto const& new_element) {
-        return new_element.is_before(*entry) ? 1 : -1;
-    });
+    size_t count = 0;
+    auto const* elements = DOM::RustFFI::rust_html_form_associated_elements(this, &count);
+    return { elements, count };
 }
 
-void HTMLFormElement::recompute_default_button(size_t start_index)
+void HTMLFormElement::remove_past_names_of_associated_element(Badge<FormAssociatedElement>, HTMLElement& element)
 {
-    m_default_button = nullptr;
-    for (size_t i = start_index; i < m_associated_elements_in_tree_order.size(); ++i) {
-        if (m_associated_elements_in_tree_order[i]->is_submit_button()) {
-            m_default_button = m_associated_elements_in_tree_order[i];
-            break;
-        }
-    }
-}
-
-void HTMLFormElement::add_associated_element(Badge<FormAssociatedElement>, HTMLElement& element)
-{
-    VERIFY(&element.root() == &root());
-    auto index = tree_order_insertion_index(element);
-    auto was_appended = index == m_associated_elements_in_tree_order.size();
-    m_associated_elements_in_tree_order.insert(index, element);
-
-    // OPTIMIZATION: An element that follows every other one cannot precede the default button, so the common case of
-    //               building a form front to back never compares tree positions here.
-    if (element.is_submit_button() && (!m_default_button || (!was_appended && element.is_before(*m_default_button))))
-        m_default_button = element;
-}
-
-void HTMLFormElement::associated_element_submit_button_state_changed(Badge<FormAssociatedElement>, HTMLElement& element)
-{
-    if (element.is_submit_button()) {
-        if (!m_default_button || element.is_before(*m_default_button))
-            m_default_button = element;
-    } else if (m_default_button.ptr().ptr() == &element) {
-        recompute_default_button();
-    }
-}
-
-void HTMLFormElement::reposition_moved_associated_elements(Badge<FormAssociatedElement>, Vector<GC::Ref<HTMLElement>> const& moved_elements)
-{
-    if (moved_elements.size() == m_associated_elements_in_tree_order.size())
-        return;
-
-    GC::RootHashTable<HTMLElement const*> moved_element_set;
-    for (auto const& element : moved_elements)
-        moved_element_set.set(element.ptr());
-
-    m_associated_elements_in_tree_order.remove_all_matching([&](auto const& entry) { return moved_element_set.contains(entry.ptr()); });
-
-    auto index = tree_order_insertion_index(*moved_elements.first());
-    for (size_t i = 0; i < moved_elements.size(); ++i)
-        m_associated_elements_in_tree_order.insert(index + i, moved_elements[i]);
-
-    recompute_default_button();
-}
-
-void HTMLFormElement::remove_associated_element(Badge<FormAssociatedElement>, HTMLElement& element)
-{
-    if (auto index = m_associated_elements_in_tree_order.find_first_index_if([&](auto const& entry) { return entry.ptr() == &element; }); index.has_value()) {
-        m_associated_elements_in_tree_order.remove(*index);
-
-        if (m_default_button.ptr().ptr() == &element)
-            recompute_default_button(*index);
-    }
-
     // If an element listed in a form element's past names map changes form owner, then its entries must be removed from that map.
     m_past_names_map.remove_all_matching([&](auto&, auto const& entry) { return entry.node.ptr() == &element; });
 }
@@ -726,8 +672,9 @@ GC::RootVector<GC::Ref<DOM::Element>> HTMLFormElement::get_submittable_elements(
 {
     GC::RootVector<GC::Ref<DOM::Element>> submittable_elements;
 
-    for (auto const& element : m_associated_elements_in_tree_order) {
-        if (element->is_submittable())
+    for (auto const& node : associated_elements_in_tree_order()) {
+        auto& element = as<HTMLElement>(*node);
+        if (element.is_submittable())
             submittable_elements.append(element);
     }
 
@@ -1102,7 +1049,8 @@ GC::Ptr<DOM::Element> HTMLFormElement::item(size_t index) const
 bool HTMLFormElement::is_supported_property_name(Utf16FlyString const& name) const
 {
     // NB: This is a simplified version of ::supported_property_names() that does not require sorting or allocations.
-    for (auto const& candidate : m_associated_elements_in_tree_order) {
+    for (auto const& node : associated_elements_in_tree_order()) {
+        auto const* candidate = as<DOM::Element>(node.ptr());
         if (is_form_control(*candidate, *this) || is<HTMLImageElement>(*candidate)) {
             if (first_is_one_of(name, candidate->id(), candidate->name()))
                 return true;
@@ -1134,8 +1082,9 @@ Vector<Utf16FlyString> HTMLFormElement::supported_property_names() const
 
     // 2. For each listed element candidate whose form owner is the form element, with the exception of any
     //    input elements whose type attribute is in the Image Button state:
-    for (size_t element_index = 0; element_index < m_associated_elements_in_tree_order.size(); ++element_index) {
-        auto const& candidate = m_associated_elements_in_tree_order[element_index];
+    auto associated_elements = associated_elements_in_tree_order();
+    for (size_t element_index = 0; element_index < associated_elements.size(); ++element_index) {
+        auto const* candidate = as<DOM::Element>(associated_elements[element_index].ptr());
         if (!is_form_control(*candidate, *this))
             continue;
 
@@ -1151,12 +1100,12 @@ Vector<Utf16FlyString> HTMLFormElement::supported_property_names() const
     }
 
     // 3. For each img element candidate whose form owner is the form element:
-    for (size_t element_index = 0; element_index < m_associated_elements_in_tree_order.size(); ++element_index) {
-        auto const& candidate = m_associated_elements_in_tree_order[element_index];
+    for (size_t element_index = 0; element_index < associated_elements.size(); ++element_index) {
+        auto const* candidate = as<DOM::Element>(associated_elements[element_index].ptr());
         if (!is<HTMLImageElement>(*candidate))
             continue;
 
-        // Every element in m_associated_elements_in_tree_order has this as the form owner.
+        // Every associated element of the form has the form as its form owner.
 
         // 1. If candidate has an id attribute, add an entry to sourced names with that id attribute's value as the
         //    string, candidate as the element, and id as the source.
@@ -1174,7 +1123,13 @@ Vector<Utf16FlyString> HTMLFormElement::supported_property_names() const
     //    been in the past names map as the age.
     auto const now = MonotonicTime::now();
     for (auto const& entry : m_past_names_map) {
-        auto element_index = m_associated_elements_in_tree_order.find_first_index_if([&](auto const& element) { return element.ptr() == entry.value.node.ptr(); });
+        Optional<size_t> element_index;
+        for (size_t index = 0; index < associated_elements.size(); ++index) {
+            if (associated_elements[index].ptr() == entry.value.node.ptr()) {
+                element_index = index;
+                break;
+            }
+        }
         sourced_names.append(SourcedName { entry.key, element_index.value(), SourcedName::Source::Past, now - entry.value.insertion_time });
     }
 
@@ -1252,7 +1207,7 @@ Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> HTMLFormElement::name
     auto count_candidates = [&](auto const& candidate_filter) {
         first_candidate = nullptr;
         candidate_count = 0;
-        for (auto const& element : m_associated_elements_in_tree_order) {
+        for (auto const& element : associated_elements_in_tree_order()) {
             if (!candidate_filter(*this, name, *element))
                 continue;
             if (!first_candidate)
@@ -1293,13 +1248,16 @@ Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> HTMLFormElement::name
 FormAssociatedElement* HTMLFormElement::default_button() const
 {
     // A form element's default button is the first submit button in tree order whose form owner is that form element.
-    return m_default_button.ptr().ptr();
+    // NB: libweb_rust keeps the default button, see Rust/src/html/form_owner.rs.
+    auto* default_button = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_default_button(this));
+    return default_button ? &as<HTMLElement>(*default_button) : nullptr;
 }
 
 bool HTMLFormElement::has_invalid_associated_element() const
 {
-    for (auto const& element : m_associated_elements_in_tree_order) {
-        if (element->is_candidate_for_constraint_validation() && !element->satisfies_its_constraints())
+    for (auto const& node : associated_elements_in_tree_order()) {
+        auto const& element = as<HTMLElement>(*node);
+        if (element.is_candidate_for_constraint_validation() && !element.satisfies_its_constraints())
             return true;
     }
     return false;
@@ -1348,7 +1306,7 @@ size_t HTMLFormElement::number_of_fields_blocking_implicit_submission() const
     // Local Date and Time, Number.
     size_t count = 0;
 
-    for (auto element : m_associated_elements_in_tree_order) {
+    for (auto const& element : associated_elements_in_tree_order()) {
         if (!is<HTMLInputElement>(*element))
             continue;
 
