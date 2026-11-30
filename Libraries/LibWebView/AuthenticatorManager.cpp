@@ -763,23 +763,35 @@ Web::WebAuthentication::MakeCredentialResult AuthenticatorManager::make_credenti
         // NB: A credential that the platform keeps is there again after a restart, beside the one that took its
         //     place. When the platform does not let one go, the new credential does not exist, and the credentials
         //     before it stay.
-        Vector<PublicKeyCredentialSource const&> removed_credentials;
+        Vector<PublicKeyCredentialSource> removed_credentials;
+        ScopeGuard forget_private_keys = [&] {
+            for (auto& removed : removed_credentials)
+                secure_zero(removed.private_key.data(), removed.private_key.size());
+        };
         bool removed_all = true;
         for (auto const& displaced : credentials_of_account) {
             if (authenticator.look_up_credential(displaced.id).has_value())
                 continue;
-            if (!m_platform_backend->remove_credential(displaced.id)) {
+            // NB: A backend can keep the private key of a credential to itself until the credential signs. It gives
+            //     the key here, while the platform still has the credential, so that the credential can be put back.
+            // NB: A credential without a private key cannot be put back, so it stays in the platform when the backend
+            //     does not give its key.
+            auto restorable = displaced;
+            bool is_restorable = m_platform_backend->unprotect_private_key(restorable) || !restorable.private_key.is_empty();
+            if (!is_restorable || !m_platform_backend->remove_credential(displaced.id)) {
+                secure_zero(restorable.private_key.data(), restorable.private_key.size());
                 removed_all = false;
                 break;
             }
-            removed_credentials.append(displaced);
+            removed_credentials.append(move(restorable));
         }
         if (!removed_all) {
             // NB: Putting things back can fail too. The authenticator then has what the platform has, so that a
             //     restart changes nothing: a credential that the platform lost is gone, and a new credential that the
             //     platform kept stays for the user to remove in the settings.
             Vector<ByteBuffer> lost_credential_ids;
-            for (auto const& removed : removed_credentials) {
+            for (auto& removed : removed_credentials) {
+                m_platform_backend->protect_private_key(removed);
                 if (!m_platform_backend->store_credential(removed)) {
                     warnln("Could not put a passkey back in the platform");
                     lost_credential_ids.append(removed.id);
