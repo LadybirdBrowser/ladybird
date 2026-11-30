@@ -1,0 +1,6 @@
+Editable body:
+Focus: body
+Caret in: p#last
+Editable div in the body:
+Focus: none
+Caret in: null
