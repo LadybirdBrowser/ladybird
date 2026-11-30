@@ -58,6 +58,10 @@ pub fn arm(vm: &Vm, realm: Gc<Realm>) {
         .iterator_prototype(vm)
         .convert_to_prototype_if_needed(vm);
     realm.object_prototype().convert_to_prototype_if_needed(vm);
+    // NB: Strings and numbers find their methods here without having these as their prototypes, and compiled code
+    //     watches the slots.
+    realm.string_prototype(vm).convert_to_prototype_if_needed(vm);
+    realm.number_prototype(vm).convert_to_prototype_if_needed(vm);
 
     realm
         .array_iterator_next_watchpoint_set

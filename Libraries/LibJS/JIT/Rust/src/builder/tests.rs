@@ -940,6 +940,7 @@ pub(crate) mod property_access {
             .map(|cache| PropertyCacheSnapshot {
                 kind: cache.kind,
                 entries: snapshot.add(&cache.entries),
+                primitive_method: None,
             })
             .collect::<Vec<_>>();
         snapshot.add(&caches)

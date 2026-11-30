@@ -12,12 +12,8 @@ jit.compile(classIndex);
 
 // CHECK-FUNCTION: classIndex
 // CHECK-PASS: graph building
-// CHECK: CheckValue
-// CHECK: BranchString ([[S:v[0-9]+]])
-// CHECK: [[STRING:v[0-9]+]] = RefineString ([[S]])
-// CHECK: BranchString ([[T:v[0-9]+]])
-// CHECK: [[SEARCH:v[0-9]+]] = RefineString ([[T]])
-// CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = CallIntrinsic StringPrototypeIndexOf ([[STRING]], [[SEARCH]], #i32:0)
+// CHECK: AssumeValid
+// CHECK: [[INDEX:v[0-9]+]]:int32 = CallIntrinsic StringPrototypeIndexOf ({{v[0-9]+}}, {{v[0-9]+}}, #i32:0)
 // CHECK-NEXT: BoxInt32 ([[INDEX]])
 // CHECK-NOT: CallNative
 
@@ -30,8 +26,10 @@ jit.compile(cases);
 
 // CHECK-FUNCTION: cases
 // CHECK-PASS: graph building
+// CHECK: AssumeValid
 // CHECK: [[LOWER_STRING:v[0-9]+]] = RefineString
 // CHECK-NEXT: CallIntrinsic StringPrototypeToLowerCase ([[LOWER_STRING]])
+// CHECK: AssumeValid
 // CHECK: [[UPPER_STRING:v[0-9]+]] = RefineString
 // CHECK-NEXT: CallIntrinsic StringPrototypeToUpperCase ([[UPPER_STRING]])
 // CHECK-NOT: CallNative

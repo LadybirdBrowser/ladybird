@@ -761,6 +761,29 @@ pub struct PropertyCacheSnapshot {
     pub kind: PropertyCacheKind,
     /// The non-empty entries.
     pub entries: List<PropertyCacheEntrySnapshot>,
+    /// The method the cache only ever found for strings or for numbers, if it did (see `PrimitiveMethodSnapshot`).
+    pub primitive_method: Option<PrimitiveMethodSnapshot>,
+}
+
+/// The primitives whose methods compiled code takes as constants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimitiveReceiver {
+    String,
+    Number,
+}
+
+/// The object (such as a method) that the prototype of the primitives of `receiver` (`%String.prototype%` or
+/// `%Number.prototype%`) holds in the property a cache only ever looked up for such primitives, which have no own
+/// properties that `GetById` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrimitiveMethodSnapshot {
+    pub receiver: PrimitiveReceiver,
+    pub method: CellId,
+    /// Which intrinsic `method` is, if it is one the compiler knows.
+    pub intrinsic: Option<Intrinsic>,
+    /// The `WatchpointSet` cell that stays valid while the prototype keeps `method` in the property and its shape
+    /// (see `Shape::watch_slot_for_replacements()` in the runtime).
+    pub watchpoint: CellId,
 }
 
 /// `PropertyLookupCache::Entry::Type`.
