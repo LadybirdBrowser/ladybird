@@ -2995,6 +2995,16 @@ public:
         }
     }
 
+    static void schedule_list_item_renumbering_for_list_owner(Node* element)
+    {
+        as<Element>(*element).schedule_list_item_renumber_for_list_owner();
+    }
+
+    static void list_box_options_changed(Node* select)
+    {
+        as<HTML::HTMLSelectElement>(*select).list_box_options_did_change();
+    }
+
     // NB: The parser's insertions leave the list numbering alone, see RustFFI::InsertionKind::Parser.
     static void schedule_list_item_renumbering(ReadonlySpan<GC::Ref<Node>> nodes)
     {
@@ -3478,6 +3488,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .inserted_into_connected_children = RustDOMHooks::inserted_into_connected_children,
     .run_post_connection_steps = RustDOMHooks::run_post_connection_steps,
     .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
+    .schedule_list_item_renumbering_for_list_owner = RustDOMHooks::schedule_list_item_renumbering_for_list_owner,
+    .list_box_options_changed = RustDOMHooks::list_box_options_changed,
     .begin_removing_all_children = RustDOMHooks::begin_removing_all_children,
     .end_removing_all_children = RustDOMHooks::end_removing_all_children,
     .prepare_removal = RustDOMHooks::prepare_removal,

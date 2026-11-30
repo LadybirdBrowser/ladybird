@@ -400,7 +400,6 @@ set(SOURCES
     HTML/HTMLMetaElement.cpp
     HTML/HTMLMeterElement.cpp
     HTML/HTMLObjectElement.cpp
-    HTML/HTMLOptGroupElement.cpp
     HTML/HTMLOptionElement.cpp
     HTML/HTMLOptionsCollection.cpp
     HTML/HTMLOrSVGOrMathMLElement.cpp
@@ -989,6 +988,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLMenuElement.h
         HTML/HTMLModElement.h
         HTML/HTMLOListElement.h
+        HTML/HTMLOptGroupElement.h
         HTML/HTMLParagraphElement.h
         HTML/HTMLParamElement.h
         HTML/HTMLPictureElement.h
