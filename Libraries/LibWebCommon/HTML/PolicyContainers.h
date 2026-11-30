@@ -79,6 +79,9 @@ private:
 // https://html.spec.whatwg.org/multipage/browsers.html#requires-storing-the-policy-container-in-history
 [[nodiscard]] WEBCOMMON_API bool url_requires_storing_the_policy_container_in_history(URL::URL const& url);
 
+// https://html.spec.whatwg.org/multipage/browsers.html#determining-navigation-params-policy-container
+[[nodiscard]] WEBCOMMON_API NonnullRefPtr<PolicyContainer> determine_navigation_params_policy_container(URL::URL const& response_url, RefPtr<PolicyContainer const> history_policy_container, RefPtr<PolicyContainer const> initiator_policy_container, RefPtr<PolicyContainer const> parent_policy_container, RefPtr<PolicyContainer const> response_policy_container);
+
 [[nodiscard]] WEBCOMMON_API NonnullRefPtr<PolicyContainer> create_a_policy_container_from_serialized_policy_container(SerializedPolicyContainer const&);
 
 }
