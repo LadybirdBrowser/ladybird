@@ -7,7 +7,7 @@
 //! Builds the stack of a plan from where the parts of a list are placed. The stack has the placement nodes, the
 //! bands that the records of each node are cut into, and the cuts of each band.
 
-use super::placing::{WhatPlacingCarriesIntoPlan, effects_of_marked_runs, mark_effects_around_marked_effects};
+use super::placing::WhatPlacingCarriesIntoPlan;
 use super::raster_spaces_for_placing::rect_swept_over_translations;
 use super::{LayerStackInputs, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedRecordStretch};
 use crate::display_list::commands::EffectNodeIndex;
@@ -784,11 +784,20 @@ fn contexts_sorting_planes_by_depth_hold_effects_their_tiles_cannot_replay(
 ) -> bool {
     let tree = inputs.tree;
     let run_groups = inputs.list.run_groups(tree);
-    let mut marks = [effects_of_marked_runs(inputs.list, tree, |run_index| {
-        run_groups.run_is_sorted_by_depth(run_index)
-    })];
-    mark_effects_around_marked_effects(tree, &mut marks);
-    let [effect_holds_run_sorted_by_depth_by_effect_index] = marks;
+    let mut effect_holds_run_sorted_by_depth_by_effect_index = vec![false; tree.effect_nodes.len()];
+    for (run_index, run) in inputs.list.runs().enumerate() {
+        if !run_groups.run_is_sorted_by_depth(run_index) {
+            continue;
+        }
+        for effect in tree.effect_chain_from(run.context.effect) {
+            if std::mem::replace(
+                &mut effect_holds_run_sorted_by_depth_by_effect_index[effect.0 as usize],
+                true,
+            ) {
+                break;
+            }
+        }
+    }
     let blends_within_group_of_its_own = |reader: &EffectNodeIndex| {
         let reader_node = &tree.effect_nodes[reader.0 as usize];
         matches!(&reader_node.data, EffectNodeData::Effects(effects) if effects.backdrop_filter.is_none())

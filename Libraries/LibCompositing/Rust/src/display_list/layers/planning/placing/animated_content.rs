@@ -152,7 +152,7 @@ impl ListBeingPlaced<'_> {
         // readers from each one on read past each pixel, summed, or none where one reads farther than is known.
         let first_run_index_of_backdrop_readers: Vec<usize> = backdrop_readers_in_paint_order
             .iter()
-            .map(|reader| self.first_run_index_by_effect_index[reader.0 as usize])
+            .map(|&reader| self.facts_of(reader).first_run_index)
             .collect();
         let mut summed_read_spread_of_backdrop_readers_from: Vec<Option<i32>> =
             vec![Some(0); backdrop_readers_in_paint_order.len() + 1];
@@ -219,7 +219,7 @@ impl ListBeingPlaced<'_> {
         let space_is_animated = is_animated_space(&spaces[space.0]);
         let mut reach = self.reach_of_run_within_its_inline_clips_in_spaces_of_their_own(runs, run_index);
         for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
-            if self.backdrop_reader_by_effect_index[effect.0 as usize].is_some() {
+            if self.facts_of(effect).backdrop_reader.is_some() {
                 match backdrop_read_reach_by_effect_index[effect.0 as usize] {
                     Reach::Nothing => {}
                     Reach::Within(read_reach) if !space_is_animated && self.space_of_effect(runs, effect) == space => {
@@ -304,7 +304,7 @@ impl ListBeingPlaced<'_> {
     ) -> Option<i32> {
         let Some(BackdropReader {
             effect_with_backdrop_filter: Some(effect_with_backdrop_filter),
-        }) = &self.backdrop_reader_by_effect_index[reader.0 as usize]
+        }) = &self.facts_of(reader).backdrop_reader
         else {
             return Some(0);
         };
