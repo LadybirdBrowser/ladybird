@@ -2033,6 +2033,29 @@ def check_network_download_events(bidi, context, server, downloads):
             bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
 
 
+def check_network_adopted_frame_events(bidi, context, server):
+    # A cross-site frame's document is populated in another process, which adopts the body and can reach its end
+    # before the document is activated.
+    child_url = f"http://localhost:{server.server_port}/input-child"
+    subscription = bidi.command("session.subscribe", {"events": ["network.responseCompleted", "network.fetchError"]})[
+        "subscription"
+    ]
+    try:
+        bidi.command(
+            "browsingContext.navigate",
+            {"context": context, "url": f"http://127.0.0.1:{server.server_port}/input-parent", "wait": "complete"},
+        )
+        while True:
+            event = bidi.event("network.responseCompleted")
+            if event["request"]["url"] == child_url:
+                break
+        assert event["context"] != context, event
+    finally:
+        if sys.exc_info()[0] is None:
+            bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+            bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
+
+
 def check_network_adopted_navigation_events(bidi, context, server):
     # A cross-site navigation commits its document in another process, which adopts the body from RequestServer.
     terminal_methods = {"network.responseCompleted", "network.fetchError"}
@@ -2964,6 +2987,7 @@ def run_test(
             check_network_interception(bidi, context, server, network_interception_case)
             check_network_download_events(bidi, context, server, downloads)
             check_network_adopted_navigation_events(bidi, context, server)
+            check_network_adopted_frame_events(bidi, context, server)
             check_network_abort_before_transport(bidi, context, server)
             check_network_subresource_events(bidi, context, server)
             check_screenshot_handles(bidi, context)

@@ -880,7 +880,9 @@ void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProc
     // NB: A process hosting web content only reports on the navigables it hosts, and only the events that run there.
     //     The realms of a closing traversable's navigables are destroyed after the navigables are removed, and they
     //     are reported for the traversable instead.
-    auto navigable = page.hosted_navigable(navigable_id);
+    // NB: A process that populates a document for a navigable holds the body of the navigation's response, and reports
+    //     when the body ends, which can be before the document is activated.
+    auto navigable = name.starts_with_bytes("network."sv) ? page.hosted_or_populating_navigable(navigable_id) : page.hosted_navigable(navigable_id);
     if (!navigable.has_value() && name == "script.realmDestroyed"sv)
         navigable = page.traversable();
     if (!navigable.has_value())
