@@ -42,6 +42,7 @@
 #include <LibWeb/HTML/HTMLTableRowElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
@@ -641,8 +642,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
 
             if (auto const* cell = as_if<HTML::HTMLTableCellElement>(element)) {
                 auto& details = node_data.details.ensure();
-                details.column_span = static_cast<i32>(cell->col_span());
-                details.row_span = static_cast<i32>(cell->row_span());
+                details.column_span = static_cast<i32>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
+                details.row_span = static_cast<i32>(HTML::table_cell_row_span(cell->get_attribute(HTML::AttributeNames::rowspan)));
 
                 // The cell's column index: the col_span sum of the cells before it in its row. Its row index isn't
                 // serialized — both bridges derive it from the row's position in the tree.
@@ -652,7 +653,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                     i32 col_index = 0;
                     for (auto const* prev = row->first_child(); prev && prev != cell; prev = prev->next_sibling()) {
                         if (auto const* prev_cell = as_if<HTML::HTMLTableCellElement>(prev))
-                            col_index += static_cast<i32>(prev_cell->col_span());
+                            col_index += static_cast<i32>(HTML::table_cell_column_span(prev_cell->get_attribute(HTML::AttributeNames::colspan)));
                     }
                     details.cell_column_index = col_index;
                 }
@@ -671,7 +672,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                     i32 cols = 0;
                     for (auto const* c = row->first_child(); c; c = c->next_sibling()) {
                         if (auto const* cell = as_if<HTML::HTMLTableCellElement>(c))
-                            cols += static_cast<i32>(cell->col_span());
+                            cols += static_cast<i32>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
                     }
                     max_cols = max(max_cols, cols);
                 }
@@ -719,7 +720,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                             if (row_index < details.row_header_ids.size())
                                 details.row_header_ids[row_index] = cell_id;
                         }
-                        col_index += static_cast<i32>(cell->col_span());
+                        col_index += static_cast<i32>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
                     }
                 }
             }

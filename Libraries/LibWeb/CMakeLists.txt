@@ -408,10 +408,6 @@ set(SOURCES
     HTML/HTMLSlotElement.cpp
     HTML/HTMLSourceElement.cpp
     HTML/HTMLStyleElement.cpp
-    HTML/HTMLTableCellElement.cpp
-    HTML/HTMLTableElement.cpp
-    HTML/HTMLTableRowElement.cpp
-    HTML/HTMLTableSectionElement.cpp
     HTML/HTMLTemplateElement.cpp
     HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp
@@ -988,7 +984,11 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLSpanElement.h
         HTML/HTMLSummaryElement.h
         HTML/HTMLTableCaptionElement.h
+        HTML/HTMLTableCellElement.h
         HTML/HTMLTableColElement.h
+        HTML/HTMLTableElement.h
+        HTML/HTMLTableRowElement.h
+        HTML/HTMLTableSectionElement.h
         HTML/HTMLTimeElement.h
         HTML/HTMLTitleElement.h
         HTML/HTMLUListElement.h

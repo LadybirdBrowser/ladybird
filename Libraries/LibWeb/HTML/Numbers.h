@@ -28,4 +28,9 @@ WEB_API bool is_valid_floating_point_number(Utf16View string);
 
 WEB_API WebIDL::ExceptionOr<String> convert_non_negative_integer_to_string(WebIDL::Long);
 
+// https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
+// The colspan and rowspan that a cell's colspan and rowspan attributes, as given, are taken as in steps 8 and 9.
+WebIDL::UnsignedLong table_cell_column_span(Optional<Utf16String> const& col_span_attribute);
+WebIDL::UnsignedLong table_cell_row_span(Optional<Utf16String> const& row_span_attribute);
+
 }

@@ -1160,7 +1160,14 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
             if (auto* layout_node = unsafe_layout_node(read))
                 layout_node->synchronize_table_span_data();
             // NB: The spans decide which cells of the table's grid are missing, which its boxes fill.
-            if (auto* cell = as_if<HTML::HTMLTableCellElement>(*this); cell && cell->take_table_span_change()) {
+            auto effective_span = [&](Optional<Utf16String> const& attribute_value) {
+                if (local_name == HTML::AttributeNames::colspan)
+                    return HTML::table_cell_column_span(attribute_value);
+                if (local_name == HTML::AttributeNames::rowspan)
+                    return HTML::table_cell_row_span(attribute_value);
+                return WebIDL::UnsignedLong { 1 };
+            };
+            if (is<HTML::HTMLTableCellElement>(*this) && effective_span(old_value) != effective_span(value)) {
                 if (auto table = first_ancestor_of_type<HTML::HTMLTableElement>())
                     table->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute);
             }
