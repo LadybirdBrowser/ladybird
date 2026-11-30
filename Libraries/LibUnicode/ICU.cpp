@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Utf16View.h>
@@ -177,17 +178,25 @@ Optional<Utf16String> LocaleData::canonicalize(StringView locale)
     return *locale_data->m_canonical_locale_string;
 }
 
+// NB: Without substitution, ICU leaves the result bogus for codes that have no display name, instead of echoing the
+//     code back. This lets callers tell a real display name from a missing one.
+static NonnullOwnPtr<icu::LocaleDisplayNames> create_display_names(icu::Locale const& locale, UDisplayContext dialect_handling)
+{
+    Array contexts { dialect_handling, UDISPCTX_NO_SUBSTITUTE };
+    return adopt_own(*icu::LocaleDisplayNames::createInstance(locale, contexts.data(), static_cast<i32>(contexts.size())));
+}
+
 icu::LocaleDisplayNames& LocaleData::standard_display_names()
 {
     if (!m_standard_display_names)
-        m_standard_display_names = adopt_own(*icu::LocaleDisplayNames::createInstance(locale()));
+        m_standard_display_names = create_display_names(locale(), UDISPCTX_STANDARD_NAMES);
     return *m_standard_display_names;
 }
 
 icu::LocaleDisplayNames& LocaleData::dialect_display_names()
 {
     if (!m_dialect_display_names)
-        m_dialect_display_names = adopt_own(*icu::LocaleDisplayNames::createInstance(locale(), ULDN_DIALECT_NAMES));
+        m_dialect_display_names = create_display_names(locale(), UDISPCTX_DIALECT_NAMES);
     return *m_dialect_display_names;
 }
 
