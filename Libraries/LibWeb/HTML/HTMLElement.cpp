@@ -50,6 +50,7 @@
 #include <LibWeb/HTML/HTMLParagraphElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSummaryElement.h>
+#include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/PopoverTargetAttributes.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -1660,6 +1661,56 @@ Optional<ARIA::Role> HTMLElement::default_role() const
         // without the required accessible parent of role list), User Agents MUST ignore the role token, and return the
         // computedrole as if the ignored role token had not been included.
         return ARIA::Role::none;
+    }
+
+    if (node_class_id() == DOM::NodeClassId::HTMLTableCellElement) {
+        // A cell that isn't in a table (one a script inserted into some other element, e.g.) has none of the roles below.
+        auto const* table_element = first_ancestor_of_type<HTMLTableElement>();
+        if (!table_element)
+            return {};
+
+        if (local_name() == TagNames::th) {
+            // https://w3c.github.io/html-aam/#el-th-columnheader
+            // th (is a column header or column group header): columnheader role
+            // https://w3c.github.io/html-aam/#el-th-rowheader
+            // th (is a row header or row group header): rowheader role
+            // Which of those a th is, the HTML table model derives from its scope attribute: A header cell "is said to be a
+            // column header if any of the following are true: the cell's scope attribute is in the Column state; or the
+            // cell's scope attribute is in the Auto state, and there are no data cells in any of the cells covering slots
+            // with y-coordinates y .. y+height-1", and likewise "a row header if any of the following are true: the cell's
+            // scope attribute is in the Row state; or the cell's scope attribute is in the Auto state, the cell is not a
+            // column header, and there are no data cells in any of the cells covering slots with x-coordinates x ..
+            // x+width-1". The colgroup and rowgroup keywords make it a column group header or a row group header. Blink
+            // (AXNodeObject::DetermineTableCellRole), WebKit (AccessibilityNodeObject::isColumnHeader) and Gecko
+            // (HTMLTableHeaderCellAccessible::NativeRole) all map the four keywords this way before any heuristic.
+            // https://html.spec.whatwg.org/multipage/tables.html#column-header
+            auto scope = get_attribute_value(HTML::AttributeNames::scope);
+            if (scope.utf16_view().is_one_of_ignoring_ascii_case("col"sv, "colgroup"sv))
+                return ARIA::Role::columnheader;
+            if (scope.utf16_view().is_one_of_ignoring_ascii_case("row"sv, "rowgroup"sv))
+                return ARIA::Role::rowheader;
+            for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
+                // AD-HOC: The ancestor checks here aren’t explicitly defined in the spec, but implicitly follow from what
+                // the spec does state, and from the physical placement/layout of elements. Also, the el-th and el-th-in-row
+                // tests at https://wpt.fyi/results/html-aam/table-roles.html require doing these ancestor checks — and
+                // implementing them causes the behavior to match that of other engines.
+                if (ancestor->local_name() == TagNames::thead)
+                    return ARIA::Role::columnheader;
+                if (ancestor->local_name() == TagNames::tbody)
+                    return ARIA::Role::rowheader;
+            }
+        }
+        // https://w3c.github.io/html-aam/#el-td
+        // https://w3c.github.io/html-aam/#el-th/
+        // (ancestor table element has table role)
+        if (table_element->role_or_default() == ARIA::Role::table)
+            return ARIA::Role::cell;
+        // https://w3c.github.io/html-aam/#el-td-gridcell
+        // https://w3c.github.io/html-aam/#el-th-gridcell
+        // (ancestor table element has grid or treegrid role)
+        if (first_is_one_of(table_element->role_or_default(), ARIA::Role::grid, ARIA::Role::gridcell))
+            return ARIA::Role::gridcell;
+        return {};
     }
 
     // https://html.spec.whatwg.org/multipage/dom.html#wai-aria

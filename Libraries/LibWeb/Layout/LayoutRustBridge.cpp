@@ -490,8 +490,8 @@ void publish_table_spans(DOM::Element const& element)
     u16 column_span = 1;
     u16 row_span = 1;
     if (auto const* cell = as_if<HTML::HTMLTableCellElement>(element)) {
-        column_span = static_cast<u16>(cell->col_span());
-        row_span = static_cast<u16>(cell->row_span());
+        column_span = static_cast<u16>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
+        row_span = static_cast<u16>(HTML::table_cell_row_span(cell->get_attribute(HTML::AttributeNames::rowspan)));
     } else if (auto const* column = as_if<HTML::HTMLTableColElement>(element)) {
         column_span = static_cast<u16>(table_column_span(*column));
     } else {
