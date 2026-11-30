@@ -766,6 +766,17 @@ pub struct ReplaySelection<'a> {
     pub raster_root: Option<RasterRoot>,
     /// Whether nothing applies the effects and clips the replay leaves to the compositor, so that they cull nothing.
     pub composites_nothing_left_out: bool,
+    /// The effect geometry of the list for the replays of one frame that share the scroll offsets and the raster root
+    /// of this one, which the first of them to need it works out for them all.
+    pub effect_geometry_shared_among_replays: Option<&'a EffectGeometrySharedAmongReplays>,
+}
+
+/// The effect geometry of a list as the replay that first needed it worked it out. The geometry of an effect is in
+/// the effect's own space, so the matrix of the canvas a replay starts with, which is all that sets the replays that
+/// share it apart, does not change it but for rounding.
+#[derive(Default)]
+pub struct EffectGeometrySharedAmongReplays {
+    effect_geometry_by_effect_index: OnceCell<Vec<EffectGeometry>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1033,6 +1044,19 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     fn effect_geometry(&mut self, effect: EffectNodeIndex) -> EffectGeometry {
+        if let Some(shared) = self.selection.effect_geometry_shared_among_replays {
+            let effect_geometry_by_effect_index = shared.effect_geometry_by_effect_index.get_or_init(|| {
+                let mut effect_geometry_by_effect_index = Vec::new();
+                compute_effect_geometry(
+                    self.tree,
+                    self.display_list.runs(),
+                    &self.world,
+                    &mut effect_geometry_by_effect_index,
+                );
+                effect_geometry_by_effect_index
+            });
+            return effect_geometry_by_effect_index[effect.0 as usize];
+        }
         if !self.effect_geometry_is_computed {
             compute_effect_geometry(
                 self.tree,

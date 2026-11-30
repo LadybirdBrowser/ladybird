@@ -45,7 +45,9 @@ use libcompositing_rust::display_list::placement::{
     RasterSpaceGeometry, RasterSpaces, WhatEverySpaceOfTreeShares, raster_scroll_offsets,
 };
 use libcompositing_rust::display_list::reach::Reach;
-use libcompositing_rust::display_list::replay::{CompositeClipsOfRaster, CompositedInto, ReplaySelection};
+use libcompositing_rust::display_list::replay::{
+    CompositeClipsOfRaster, CompositedInto, EffectGeometrySharedAmongReplays, ReplaySelection,
+};
 use libcompositing_rust::display_list::storage::ListSpan;
 use libcompositing_rust::display_list::tile_keys::{
     BandTileKeys, ContentHash, FrameStateReadByReplay, LayerRasterSettings, LiveContentVersions, TileCoverage,
@@ -1808,6 +1810,8 @@ impl ContextPresenting {
         let raster_shown_through_frame = frame.rect_of_raster_shown_in(viewport_rect);
         let rect_of_raster_shown = raster_shown_through_frame.intersected(extent_of_viewport_space);
         let tiles_replay_the_whole_list = stack.one_layer_list_cannot_tell_which_records_show_in_tile();
+        let effect_geometry_by_raster_space: Vec<EffectGeometrySharedAmongReplays> =
+            stack.spaces.iter().map(|_| Default::default()).collect();
         let mut rects_painted_straight = Vec::new();
         for compositing in &layer_update.layers.compositing_of_layers {
             let layer_index = compositing.layer_index;
@@ -1842,6 +1846,7 @@ impl ContextPresenting {
                     allows_lcd_text,
                     frame_edge_backdrop_blurs_mirror_at: frame_rect_in_layer_space.map(IntRect::to_float),
                     raster_root: stack.spaces[raster_space_index.0].raster_root(),
+                    effect_geometry_shared_among_replays: Some(&effect_geometry_by_raster_space[raster_space_index.0]),
                     ..ReplaySelection::default()
                 };
                 apply_raster_transform(raster, target, raster_scale, raster_translation);
