@@ -63,6 +63,7 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "PutForwards",
         "RealmFreeConstructor",
         "Reflect",
+        "ReflectDefault",
         "ReflectRange",
         "ReflectSetter",
         "Replaceable",

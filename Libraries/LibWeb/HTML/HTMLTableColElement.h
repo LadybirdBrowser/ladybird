@@ -15,10 +15,6 @@ class HTMLTableColElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLTableColElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    WebIDL::UnsignedLong span() const;
-    void set_span(WebIDL::UnsignedLong);
-
 private:
     explicit HTMLTableColElement(DOM::VtableProbe);
     virtual ~HTMLTableColElement() override = default;

@@ -4,7 +4,7 @@ interface HTMLTableColElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute unsigned long span;
+    [CEReactions, Reflect, ReflectDefault=1, ReflectRange=(1, 1000)] attribute unsigned long span;
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

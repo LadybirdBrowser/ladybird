@@ -15,10 +15,6 @@ class HTMLOListElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLOListElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    WebIDL::Long start();
-    void set_start(WebIDL::Long start);
-
 private:
     explicit HTMLOListElement(DOM::VtableProbe);
     virtual ~HTMLOListElement() override = default;
