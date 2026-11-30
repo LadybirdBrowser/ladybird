@@ -10,7 +10,7 @@
 
 use crate::display_list::animated_transform_spaces::spatial_nodes_under_transform_animations;
 use crate::display_list::chunks::ReachOutsideRunContext;
-use crate::display_list::commands::{ClipMode, ContextRef, DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex};
+use crate::display_list::commands::{ClipMode, ContextRef, EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::backdrop_filter_read_reach;
 use crate::display_list::layers::planning::raster_spaces_for_placing::{
     RasterSpaceGeometryForPlacing, RasterSpacesForPlacing, rect_swept_over_translations,
@@ -507,21 +507,16 @@ impl RunsReachingOutsideTheirContext {
             .map_or(&[], |clip_spaces| clip_spaces.as_slice())
     }
 
-    /// The clips rasters of the run in `space` leave to be composited, or none where the run cannot be rastered there.
-    /// A space whose anchor the compositor animates rasters no run once it is refused.
-    pub fn composite_clips_of_run_in(
+    /// Whether a record in the run prevents rastering it in `space`: either an inline clip in its own spatial node
+    /// does not move with `space`, or a scrollbar thumb follows the scroll offset of `space`'s anchor (or an ancestor
+    /// space's anchor).
+    pub fn records_keep_run_out_of(
         &self,
         tree: &VisualContextTree,
         tables: &PlacementTables,
         run_index: usize,
-        run: &DisplayListCommandRun,
         space: RasterSpaceIndex,
-        space_is_refused_by_space_index: &[bool],
-    ) -> Option<Rc<[CompositeClip]>> {
-        if space_is_refused_by_space_index[space.0] {
-            return None;
-        }
-        let composite_clips = tables.composite_clips_in(tree, run.context, space)?;
+    ) -> bool {
         let has_inline_clip_not_moving_with_space =
             self.inline_clip_spaces_of_runs
                 .get(&run_index)
@@ -530,9 +525,6 @@ impl RunsReachingOutsideTheirContext {
                         (clip_space.0 as usize) < tree.spatial_nodes.len() && !tables.moves_with(clip_space, space)
                     })
                 });
-        if has_inline_clip_not_moving_with_space {
-            return None;
-        }
         let has_scroll_bar_thumb_following_anchor_of_space = self
             .scroll_nodes_moving_scroll_bar_thumbs_of_runs
             .get(&run_index)
@@ -540,10 +532,7 @@ impl RunsReachingOutsideTheirContext {
                 space_and_ancestors_below_viewport(tables.spaces(), space)
                     .any(|space_or_ancestor| scroll_nodes.contains(&tables.spaces()[space_or_ancestor.0].anchor))
             });
-        if has_scroll_bar_thumb_following_anchor_of_space {
-            return None;
-        }
-        Some(composite_clips)
+        has_inline_clip_not_moving_with_space || has_scroll_bar_thumb_following_anchor_of_space
     }
 
     /// Whether an inline clip of the run in a space of its own moves within rasters of `space`, which then read where
@@ -563,25 +552,5 @@ impl RunsReachingOutsideTheirContext {
                         && tables.spatial_moves_within_space(clip_space, space)
                 })
             })
-    }
-
-    /// The deepest space the run can be rastered in.
-    pub fn deepest_space_of_run(
-        &self,
-        tree: &VisualContextTree,
-        tables: &PlacementTables,
-        run_index: usize,
-        run: &DisplayListCommandRun,
-        space_is_refused_by_space_index: &[bool],
-    ) -> RasterSpaceIndex {
-        let mut space = tables.deepest_space_of(run.context.spatial);
-        while space != RasterSpaceIndex::VIEWPORT
-            && self
-                .composite_clips_of_run_in(tree, tables, run_index, run, space, space_is_refused_by_space_index)
-                .is_none()
-        {
-            space = tables.spaces()[space.0].parent_index;
-        }
-        space
     }
 }

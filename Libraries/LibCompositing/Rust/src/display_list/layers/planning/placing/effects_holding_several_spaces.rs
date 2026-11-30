@@ -61,13 +61,7 @@ impl ListBeingPlaced<'_> {
             .note_effects_composited_around_content_of_several_spaces(may_hold_content_of_several_spaces.clone());
         let no_space_is_refused_yet = vec![false; self.tables.spaces().len()];
         let spaces_of_runs_by_effect_index = spaces_of_runs_by_effect_index(tree, list, |run_index| {
-            self.runs_reaching_outside.deepest_space_of_run(
-                tree,
-                &self.tables,
-                run_index,
-                list.run(run_index),
-                &no_space_is_refused_yet,
-            )
+            self.deepest_space_of_run(run_index, &no_space_is_refused_yet)
         });
         let mut holds_content_of_several_spaces = vec![false; tree.effect_nodes.len()];
         tree.visit_effect_nodes_parents_first(|index| {
