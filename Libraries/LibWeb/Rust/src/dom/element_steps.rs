@@ -20,17 +20,21 @@ use smallvec::SmallVec;
 use super::element::Element;
 use super::hooks;
 use super::node::NodeCell;
+use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
+use super::qualified_name::QualifiedNameImpl;
 use super::strings::BorrowedString;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
+use crate::html::attribute_change_steps;
 use crate::html::box_kinds;
 use crate::html::presentational_hints as html;
 use crate::mathml::presentational_hints as mathml;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -39,6 +43,11 @@ pub(crate) type IsPresentationalHintStep = fn(Element<'_>, Utf16StringUnits<'_>)
 
 /// Appends the presentational hints of the attributes of an element.
 pub(crate) type PresentationalHintsStep = fn(Element<'_>, &mut PresentationalHints);
+
+/// The attribute change steps of a class, which run after those of every element and every HTML element, for a change
+/// to the attribute of an element whose qualified name is given, which changes its value where the flag says so.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
+pub(crate) type AttributeChangeStep = fn(&mut MainThread<'_>, NodeRef, &QualifiedNameImpl, bool);
 
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
@@ -57,6 +66,9 @@ pub(crate) struct ElementSteps {
     /// The box an element of a class that Rust has none for asks for is the one its C++ class works out, or else the
     /// one its computed display decides.
     pub(crate) box_kind: Option<BoxKindStep>,
+    /// The attribute change steps of a class that Rust has none for are those of its C++ class, which the C++
+    /// attribute change steps of every element run.
+    pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
 }
 
 impl ElementSteps {
@@ -65,11 +77,20 @@ impl ElementSteps {
         is_presentational_hint: None,
         presentational_hints: None,
         box_kind: None,
+        attribute_change_steps: None,
     };
 
     /// The steps of a class whose elements all ask for the box `box_kind`, and for which Rust runs no other step.
     const fn box_kind(box_kind: ElementBoxKind) -> Self {
         Self::NONE.with_box_kind(BoxKindStep::Is(box_kind))
+    }
+
+    /// These steps, with `attribute_change_steps` as the attribute change steps.
+    const fn with_attribute_change_steps(self, attribute_change_steps: AttributeChangeStep) -> Self {
+        Self {
+            attribute_change_steps: Some(attribute_change_steps),
+            ..self
+        }
     }
 
     /// These steps, with `box_kind` as the box kind step.
@@ -113,7 +134,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLHeadingElement, html::HEADING),
     (NodeClassId::HTMLImageElement, ElementSteps::NONE),
     (NodeClassId::HTMLInputElement, ElementSteps::NONE),
-    (NodeClassId::HTMLLIElement, html::LI),
+    (
+        NodeClassId::HTMLLIElement,
+        html::LI.with_attribute_change_steps(attribute_change_steps::li),
+    ),
     (
         NodeClassId::HTMLLegendElement,
         ElementSteps::box_kind(ElementBoxKind::Legend),
@@ -128,6 +152,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::box_kind(ElementBoxKind::Video),
     ),
     (NodeClassId::HTMLOListElement, html::OLIST),
+    (
+        NodeClassId::HTMLOptGroupElement,
+        ElementSteps::NONE.with_attribute_change_steps(attribute_change_steps::optgroup),
+    ),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
@@ -222,12 +250,32 @@ pub(super) fn verify_steps_are_not_in_cxx_too() {
                 "a class whose presentational hints are in Rust has them in C++ too"
             );
         }
+        if steps.attribute_change_steps.is_some() {
+            assert!(
+                class.steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0,
+                "a class whose attribute change steps are in Rust has them in C++ too"
+            );
+        }
         if steps.box_kind.is_some() {
             assert!(
                 class.steps() & NODE_CLASS_HAS_BOX_KIND == 0,
                 "a class whose box kind is in Rust has it in C++ too"
             );
         }
+    }
+}
+
+/// Runs the attribute change steps of the class of `element` that Rust has, for a change to its attribute whose
+/// qualified name is `name`, which changes its value where `value_changed` says so.
+#[inline(always)]
+pub(super) fn run_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    value_changed: bool,
+) {
+    if let Some(attribute_change_steps) = element_steps(element.class_id()).attribute_change_steps {
+        attribute_change_steps(main_thread, element, name, value_changed);
     }
 }
 

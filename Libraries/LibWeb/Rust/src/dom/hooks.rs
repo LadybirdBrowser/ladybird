@@ -293,6 +293,10 @@ pub struct DomHooks {
     pub run_post_connection_steps: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
     /// See [`schedule_list_item_renumbering`].
     pub schedule_list_item_renumbering: unsafe extern "C" fn(nodes: ak::Span<'_, NodeRef>),
+    /// See [`schedule_list_item_renumbering_for_list_owner`].
+    pub schedule_list_item_renumbering_for_list_owner: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`list_box_options_changed`].
+    pub list_box_options_changed: unsafe extern "C" fn(select: RawNodeRef),
     /// See [`begin_removing_all_children`].
     pub begin_removing_all_children: unsafe extern "C" fn(parent: RawNodeRef) -> ChildrenRemoval,
     /// See [`end_removing_all_children`].
@@ -552,6 +556,25 @@ pub(crate) fn run_post_connection_steps(main_thread: &mut MainThread<'_>, nodes:
 pub(crate) fn schedule_list_item_renumbering(main_thread: &mut MainThread<'_>, nodes: &[NodeRef]) {
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots.
     unsafe { (hooks(main_thread).schedule_list_item_renumbering)(ak::Span::new(nodes)) }
+}
+
+/// Schedules the renumbering of the list of the list owner of `element`, the nearest ol, ul or menu element among its
+/// ancestors, if it has one.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).schedule_list_item_renumbering_for_list_owner)(element) }
+}
+
+/// Tells `select`, a select element, that the rows of its list box may show its options differently.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn list_box_options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live select element.
+    unsafe { (hooks(main_thread).list_box_options_changed)(select) }
 }
 
 /// What the DOM's insertions do for `node` after steps 7.2 to 7.6, which have inserted it into the children of `parent`,

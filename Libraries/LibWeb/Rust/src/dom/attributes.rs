@@ -26,6 +26,7 @@ use super::collection::collection_attributes_changed;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::ELEMENT_REFLECTION_HAS_CLASS_LIST;
+use super::element_steps;
 use super::hooks;
 use super::hooks::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
 use super::hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
@@ -506,6 +507,7 @@ pub(super) fn handle_attribute_changes(
             steps,
         );
     }
+    element_steps::run_attribute_change_steps(main_thread, element, parts, value_changed);
 
     // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which
     //     return early where the value stays the same, the collections whose filters read the attribute, and the DOM
