@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<input type="file" accept="image/svg+xml" />
+<img>
+<script src="./include.js"></script>
+<script type="text/javascript">
+    promiseTest(async () => {
+        const input = document.querySelector("input");
+        const changed = new Promise(resolve => input.addEventListener("change", resolve, { once: true }));
+        internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+        input.showPicker();
+        await changed;
+
+        const file = input.files[0];
+        println(`${file.name}: ${file.type}`);
+
+        const image = document.querySelector("img");
+        image.src = URL.createObjectURL(file);
+        await image.decode();
+        println(`Preview: ${image.naturalWidth}x${image.naturalHeight}`);
+    });
+</script>
