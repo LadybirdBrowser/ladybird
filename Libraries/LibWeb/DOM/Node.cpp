@@ -3491,6 +3491,11 @@ public:
             navigable->page().client().page_did_change_title(document.title());
     }
 
+    static void image_map_areas_need_publication(Node* document_node)
+    {
+        as<Document>(*document_node).set_image_map_areas_need_publication();
+    }
+
     static void obtain_theme_color(Node* document_node)
     {
         auto& document = as<Document>(*document_node);
@@ -3709,6 +3714,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .box_kind = RustDOMHooks::box_kind,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
+        .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
         .refresh_disabled_state_of_descendant_form_controls = RustDOMHooks::refresh_disabled_state_of_descendant_form_controls,
         .form_owner_of_field_set = RustDOMHooks::form_owner_of_field_set,
         .create_table_element = RustDOMHooks::create_table_element,

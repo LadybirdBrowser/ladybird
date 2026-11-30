@@ -433,6 +433,8 @@ pub struct DomHooks {
 pub struct ElementStepHooks {
     /// See [`document_title_changed`].
     pub document_title_changed: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`image_map_areas_need_publication`].
+    pub image_map_areas_need_publication: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`refresh_disabled_state_of_descendant_form_controls`].
     pub refresh_disabled_state_of_descendant_form_controls: unsafe extern "C" fn(field_set: RawNodeRef),
     /// See [`form_owner_of_field_set`].
@@ -626,6 +628,15 @@ pub(crate) fn schedule_list_item_renumbering_for_list_owner(main_thread: &mut Ma
 pub(crate) fn list_box_options_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live select element.
     unsafe { (hooks(main_thread).list_box_options_changed)(select) }
+}
+
+/// Makes `document` publish the areas of the image maps of its images again before its next layout.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn image_map_areas_need_publication(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live document.
+    unsafe { (hooks(main_thread).element_steps.image_map_areas_need_publication)(document) }
 }
 
 /// Tells the page of the title of `document`, which may have changed, where the document is the active document of a

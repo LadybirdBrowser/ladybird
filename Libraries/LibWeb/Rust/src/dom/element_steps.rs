@@ -43,6 +43,7 @@ use crate::html::attribute_change_steps;
 use crate::html::base;
 use crate::html::box_kinds;
 use crate::html::legend;
+use crate::html::map;
 use crate::html::meta;
 use crate::html::presentational_hints as html;
 use crate::html::summary;
@@ -249,6 +250,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::box_kind(ElementBoxKind::Legend)
             .with_insertion_steps(legend::insertion_steps)
             .with_moving_steps(legend::moving_steps),
+    ),
+    (
+        NodeClassId::HTMLMapElement,
+        ElementSteps::NONE
+            .with_attribute_change_steps(map::attribute_change_steps)
+            .with_insertion_steps(map::insertion_steps)
+            .with_removing_steps(map::removing_steps),
     ),
     (NodeClassId::HTMLMarqueeElement, html::MARQUEE),
     (

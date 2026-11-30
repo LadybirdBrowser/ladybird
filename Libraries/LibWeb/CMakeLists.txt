@@ -391,7 +391,6 @@ set(SOURCES
     HTML/HTMLInsertion.cpp
     HTML/HTMLLabelElement.cpp
     HTML/HTMLLinkElement.cpp
-    HTML/HTMLMapElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
     HTML/HTMLMeterElement.cpp
@@ -970,6 +969,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLHeadingElement.h
         HTML/HTMLLIElement.h
         HTML/HTMLLegendElement.h
+        HTML/HTMLMapElement.h
         HTML/HTMLMarqueeElement.h
         HTML/HTMLMenuElement.h
         HTML/HTMLMetaElement.h
