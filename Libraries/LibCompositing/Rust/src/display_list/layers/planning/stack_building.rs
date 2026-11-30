@@ -90,6 +90,14 @@ pub(super) fn for_each_layer_records_go_into(
     }
 }
 
+#[derive(Clone, Copy)]
+enum WhereEffectIsApplied {
+    /// Baked into the tiles of the layer receiving its content.
+    InTiles,
+    /// Applied by the compositor around the layers of its own placement node.
+    InCompositedNode(PlacementNodeIndex),
+}
+
 struct StackBeingBuilt<'a> {
     placement: &'a ListPlacement,
     spaces: &'a [RasterSpace],
@@ -100,8 +108,7 @@ struct StackBeingBuilt<'a> {
     /// Per node, the band that the next records of the node go into, if the node has one open.
     open_band_by_node_index: Vec<Option<BandBeingBuiltIndex>>,
     composited_nodes_whose_bands_may_be_open: Vec<PlacementNodeIndex>,
-    /// Per placed effect, once decided, the node the compositor composites it in, if it composites it.
-    composited_node_once_decided_by_placed_effect: Vec<Option<Option<PlacementNodeIndex>>>,
+    where_placed_effect_is_applied_once_decided: Vec<Option<WhereEffectIsApplied>>,
     composited_effects_around_node_by_node_index: Vec<usize>,
     innermost_composited_node_around_by_node_index: Vec<Option<PlacementNodeIndex>>,
 }
@@ -216,7 +223,9 @@ impl StackBeingBuilt<'_> {
         &mut self,
         placed_effect_index: PlacedEffectIndex,
     ) -> Result<PlacementNodeIndex, WhyListIsOneLayer> {
-        if let Some(Some(node_index)) = self.composited_node_once_decided_by_placed_effect[placed_effect_index.0] {
+        if let Some(WhereEffectIsApplied::InCompositedNode(node_index)) =
+            self.where_placed_effect_is_applied_once_decided[placed_effect_index.0]
+        {
             return Ok(node_index);
         }
         let placed_effect = self.placement.placed_effects[placed_effect_index.0];
@@ -236,7 +245,8 @@ impl StackBeingBuilt<'_> {
         }
         let draw_and_read_reach = self.draw_and_read_reach_of_placed_effect(placed_effect_index);
         let node_index = self.add_composited_node_inside(parent_index, placed_effect.effect, draw_and_read_reach);
-        self.composited_node_once_decided_by_placed_effect[placed_effect_index.0] = Some(Some(node_index));
+        self.where_placed_effect_is_applied_once_decided[placed_effect_index.0] =
+            Some(WhereEffectIsApplied::InCompositedNode(node_index));
         Ok(node_index)
     }
 
@@ -449,12 +459,12 @@ impl StackBeingBuilt<'_> {
             {
                 continue;
             }
-            let composited_node_index = match self.composited_node_once_decided_by_placed_effect[placed_effect_index.0]
+            let where_effect_is_applied = match self.where_placed_effect_is_applied_once_decided[placed_effect_index.0]
             {
-                Some(composited_node_index) => composited_node_index,
+                Some(where_effect_is_applied) => where_effect_is_applied,
                 None => {
                     let placed_effect = self.placement.placed_effects[placed_effect_index.0];
-                    let composited_node_index = if self.placed_effect_is_composited(&placed_effect, node_index) {
+                    let where_effect_is_applied = if self.placed_effect_is_composited(&placed_effect, node_index) {
                         if self.composited_effects_around_node_by_node_index[node_index.0]
                             >= MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS
                         {
@@ -468,19 +478,23 @@ impl StackBeingBuilt<'_> {
                             return Err(WhyListIsOneLayer::EffectTheCompositorCannotCompositeIsComposited(why));
                         }
                         let draw_and_read_reach = self.draw_and_read_reach_of_placed_effect(placed_effect_index);
-                        Some(self.add_composited_node_inside(node_index, placed_effect.effect, draw_and_read_reach))
+                        WhereEffectIsApplied::InCompositedNode(self.add_composited_node_inside(
+                            node_index,
+                            placed_effect.effect,
+                            draw_and_read_reach,
+                        ))
                     } else {
-                        None
+                        WhereEffectIsApplied::InTiles
                     };
-                    self.composited_node_once_decided_by_placed_effect[placed_effect_index.0] =
-                        Some(composited_node_index);
-                    composited_node_index
+                    self.where_placed_effect_is_applied_once_decided[placed_effect_index.0] =
+                        Some(where_effect_is_applied);
+                    where_effect_is_applied
                 }
             };
-            let Some(composited_node_index) = composited_node_index else {
-                break;
-            };
-            node_index = composited_node_index;
+            match where_effect_is_applied {
+                WhereEffectIsApplied::InCompositedNode(composited_node_index) => node_index = composited_node_index,
+                WhereEffectIsApplied::InTiles => break,
+            }
         }
         Ok(node_index)
     }
@@ -716,7 +730,7 @@ pub(super) fn assemble_plan(
         bands_being_built: Vec::new(),
         open_band_by_node_index: Vec::new(),
         composited_nodes_whose_bands_may_be_open: Vec::new(),
-        composited_node_once_decided_by_placed_effect: vec![None; placement.placed_effects.len()],
+        where_placed_effect_is_applied_once_decided: vec![None; placement.placed_effects.len()],
         composited_effects_around_node_by_node_index: Vec::new(),
         innermost_composited_node_around_by_node_index: Vec::new(),
     };
