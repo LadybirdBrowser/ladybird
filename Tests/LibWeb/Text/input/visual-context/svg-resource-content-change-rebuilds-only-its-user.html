@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<style>
+    body { margin: 0; }
+    svg { display: block; }
+</style>
+<svg width="200" height="100">
+    <clipPath id="clip"><rect id="clip-rect" width="50" height="50"/></clipPath>
+    <mask id="mask"><rect id="mask-rect" width="50" height="50" fill="white"/></mask>
+    <rect id="clipped" width="100" height="100" fill="green" clip-path="url(#clip)"/>
+    <pattern id="pattern" width="10" height="10" patternUnits="userSpaceOnUse"><rect id="pattern-rect" width="5" height="5"/></pattern>
+    <rect id="masked" x="100" width="100" height="100" fill="green" mask="url(#mask)"/>
+    <rect id="patterned" y="50" width="50" height="50" fill="url(#pattern)"/>
+</svg>
+<script>
+    visualContextTest({
+        steps: [
+            {
+                name: "the content of the clip path grows",
+                mutate: () => { document.getElementById("clip-rect").setAttribute("width", "100"); },
+                expect: `
+                    update DIRTY-PATH
+                      rect#clipped mask UPDATED
+                      recording NEEDED
+                `,
+            },
+            {
+                name: "the content of the mask moves",
+                mutate: () => { document.getElementById("mask-rect").setAttribute("x", "120"); },
+                expect: `
+                    update DIRTY-PATH
+                `,
+            },
+            {
+                name: "the content of the pattern grows",
+                mutate: () => { document.getElementById("pattern-rect").setAttribute("width", "8"); },
+                expect: `
+                    update DIRTY-PATH
+                `,
+            },
+            {
+                name: "the content of the clip path leaves",
+                mutate: () => { document.getElementById("clip-rect").remove(); },
+                expect: `
+                    update DIRTY-PATH
+                      rect#clipped mask RELEASED (removed box)
+                      rect#clipped mask ALLOCATED
+                      epoch NEW
+                      recording NEEDED
+                `,
+            },
+        ],
+    });
+</script>
