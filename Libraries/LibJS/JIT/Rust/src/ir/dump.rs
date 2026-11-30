@@ -465,6 +465,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::CheckArray
         | Op::CheckPropertyAbsenceCacheable
         | Op::CheckNonNegativeInt32
+        | Op::CheckUint32IsInt32
         | Op::LoadTypedArrayLength
         | Op::LoadTypedArrayDataOffset
         | Op::TypedArrayDataAddress

@@ -380,7 +380,10 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The object's address.
         Op::CheckElements { .. } | Op::CheckTypedArray | Op::CheckArray => plain.with_temps(1),
         Op::CheckPropertyAbsenceCacheable => plain.with_temps(2),
-        Op::CheckNonNegativeInt32 | Op::LoadTypedArrayLength | Op::LoadTypedArrayDataOffset => plain,
+        Op::CheckNonNegativeInt32
+        | Op::CheckUint32IsInt32
+        | Op::LoadTypedArrayLength
+        | Op::LoadTypedArrayDataOffset => plain,
         Op::TypedArrayDataAddress => LoweringInfo {
             reuses_first_input: true,
             ..plain

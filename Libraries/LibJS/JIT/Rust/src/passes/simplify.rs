@@ -361,6 +361,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                     | Op::UnboxInt32
                     | Op::EmptyToUndefined
                     | Op::CheckNonNegativeInt32
+                    | Op::CheckUint32IsInt32
                     | Op::CheckBounds
                     | Op::Int32ToFloat64
                     | Op::Float64ToInt32
@@ -567,6 +568,19 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 let data = &mut graph.nodes[node.index()];
                 data.op = Op::CheckFloat64Int32;
                 data.inputs.assign(&[double]);
+                inputs.clear();
+                inputs.push(double);
+            }
+            // OPTIMIZATION: The double of a uint32 is an int32 exactly when the sign bit of the uint32 is clear, which
+            //               is checked without the double.
+            if graph.node(node).op == Op::CheckFloat64Int32
+                && let conversion = graph.node(inputs[0])
+                && conversion.op == Op::Uint32ToFloat64
+            {
+                let bits = conversion.inputs[0];
+                let data = &mut graph.nodes[node.index()];
+                data.op = Op::CheckUint32IsInt32;
+                data.inputs.assign(&[bits]);
                 continue;
             }
             // NB: Int32 operations take constant right-hand sides as
