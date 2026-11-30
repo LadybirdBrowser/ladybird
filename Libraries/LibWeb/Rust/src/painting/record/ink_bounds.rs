@@ -20,7 +20,7 @@ use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::ink_overflow::{InkOverflow, ScopeInkBound, own_ink_overflow, scope_ink_bound};
 use crate::painting::paint_order_plan::PaintScope;
 use crate::painting::paint_read::GeometryRead;
-use crate::painting::visual_context::{ClipNodeData, VisualContextTree, WorldTransforms};
+use crate::painting::visual_context::{ClipNodeData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::painting::{node_painting, style_queries};
 use libgfx_rust::{FloatRect, IntRect};
 use smallvec::SmallVec;

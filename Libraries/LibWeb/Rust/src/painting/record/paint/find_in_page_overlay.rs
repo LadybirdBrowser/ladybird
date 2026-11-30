@@ -21,6 +21,7 @@ use crate::painting::record::window::InkBound;
 use crate::painting::record::{PaintPhase, PaintRecorder};
 use crate::painting::selection::SearchTextHighlights;
 use crate::painting::text_fragment;
+use crate::painting::visual_context::SpatialNodeTransforms;
 use crate::painting::visual_context::build::FIND_IN_PAGE_DIM_EFFECT;
 use libgfx_rust::path::Path;
 use libgfx_rust::{

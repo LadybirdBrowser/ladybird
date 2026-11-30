@@ -13,8 +13,8 @@ use crate::painting::hit_test::to_css_point;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::style_queries;
 use crate::painting::visual_context::{
-    ClipBehavior, ContextRef, IncludeVisualViewportTransform, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
-    VisualContextTree, WorldTransforms,
+    ClipBehavior, ContextRef, IncludeVisualViewportTransform, SpatialNodeIndex, SpatialNodeTransforms,
+    VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms,
 };
 use crate::painting::visual_context::{basic_shapes, node_values};
 use crate::render_state::DocumentHost;
@@ -228,7 +228,7 @@ impl<'a> ViewportMapping<'a> {
             y: point.y.to_float() * pixel_ratio,
         };
         if space == ViewportSpace::LayoutViewport {
-            let visual_viewport_transform = transforms.world_transforms.local[VISUAL_VIEWPORT_NODE_INDEX.0 as usize];
+            let visual_viewport_transform = transforms.world_transforms.local_matrix(VISUAL_VIEWPORT_NODE_INDEX);
             screen_point = visual_viewport_transform.extract_2d_affine().map_point(screen_point);
         }
         let local = transforms.tree.transform_point_for_hit_test(

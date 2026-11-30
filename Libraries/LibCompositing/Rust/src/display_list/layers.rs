@@ -39,7 +39,9 @@ use crate::display_list::window_server_placement::{
     WindowServerPlacementOfEffect, window_server_placement_of_effect,
 };
 use crate::visual_context::queries::backdrop_reader_by_reading_effect_index;
-use crate::visual_context::{VisualContextTree, WorldTransforms, device_offset_for_index};
+use crate::visual_context::{
+    EntriesWorkedOutAsRead, VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
+};
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
 use libipc_rust::wire::{Decode, Encode};
 use std::hash::{BuildHasher, Hash, Hasher};
@@ -1642,14 +1644,16 @@ impl LayerStack {
             shows_tiles_of_painted_layers: true,
             filters_what_is_below_layers: true,
         };
-        let world_of_frame_once = std::cell::OnceCell::new();
-        let world_of_frame = || {
-            world_of_frame_once
-                .get_or_init(|| WorldTransforms::new(tree, scroll_offsets, Some(FloatMatrix4x4::identity())))
-        };
-        let placements = self.window_server_placements_of_media(list, tree, world_of_frame, viewport_rect);
+        let world_of_frame = WorldTransformsWorkedOutAsRead::new(
+            tree,
+            scroll_offsets,
+            Some(FloatMatrix4x4::identity()),
+            None,
+            EntriesWorkedOutAsRead::default(),
+        );
+        let placements = self.window_server_placements_of_media(list, tree, &world_of_frame, viewport_rect);
         let placements_of_effects =
-            self.window_server_placements_of_composited_effects(list, tree, world_of_frame, window_server_compositing);
+            self.window_server_placements_of_composited_effects(list, tree, &world_of_frame, window_server_compositing);
         let composite_offsets = self.composite_offsets(scroll_offsets);
         let mut presentation = WindowServerPresentationOfMedia {
             placements,
@@ -1665,19 +1669,17 @@ impl LayerStack {
     }
 
     /// Works out how the window server could composite each composited effect of the stack under the frame's values,
-    /// with the world transforms of the tree in the frame that `world_of_frame` gives, which it asks for only where the
-    /// stack has a composited effect.
-    pub fn window_server_placements_of_composited_effects<'world>(
+    /// with the world transforms of the tree in the frame.
+    pub fn window_server_placements_of_composited_effects(
         &self,
         list: &DisplayListStorage,
         tree: &VisualContextTree,
-        world_of_frame: impl FnOnce() -> &'world WorldTransforms,
+        world_of_frame: &WorldTransformsWorkedOutAsRead<'_>,
         window_server_compositing: WindowServerCompositing,
     ) -> WindowServerPlacementsOfEffects {
         if self.composited_effects.is_empty() {
             return WindowServerPlacementsOfEffects::default();
         }
-        let world_of_frame = world_of_frame();
         let effect_clips = list.effect_clip_plan(tree);
         let mut effect_is_composited = vec![false; tree.effect_nodes.len()];
         for composited in &self.composited_effects {
@@ -1727,13 +1729,12 @@ impl LayerStack {
     }
 
     /// Works out where the window server could show each canvas and video of the stack under the frame's values, with
-    /// the world transforms of the tree in the frame that `world_of_frame` gives, which it asks for only where the
-    /// stack holds a canvas or video the window server may show.
-    pub fn window_server_placements_of_media<'world>(
+    /// the world transforms of the tree in the frame.
+    pub fn window_server_placements_of_media(
         &self,
         list: &DisplayListStorage,
         tree: &VisualContextTree,
-        world_of_frame: impl FnOnce() -> &'world WorldTransforms,
+        world_of_frame: &WorldTransformsWorkedOutAsRead<'_>,
         viewport_rect: IntRect,
     ) -> WindowServerPlacementsOfMedia {
         let window_server_may_show_content = |content: &LiveContent| {
@@ -1745,7 +1746,6 @@ impl LayerStack {
         if !has_media_the_window_server_may_show {
             return WindowServerPlacementsOfMedia::default();
         }
-        let world_of_frame = world_of_frame();
         let placement_by_layer_index = self
             .layers
             .iter()

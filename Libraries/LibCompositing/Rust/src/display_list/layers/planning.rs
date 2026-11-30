@@ -47,7 +47,7 @@ use crate::display_list::summary::{IndexedRecord, LiveContent};
 use crate::display_list::tiles::{CellRange, reaches_too_many_cells_to_follow_one_by_one, tile_coords_touching};
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backdrop_reader_by_reading_effect_index};
-use crate::visual_context::{EffectNodeData, VisualContextTree};
+use crate::visual_context::{EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::{FloatPoint, FloatRect, IntRect};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
@@ -534,7 +534,7 @@ struct ListBeingPlaced<'a> {
     list: &'a DisplayListStorage,
     run_groups: Arc<RunGroups>,
     tables: PlacementTables,
-    geometries: &'a [RasterSpaceGeometryForPlacing],
+    geometries: &'a [RasterSpaceGeometryForPlacing<'a>],
     nesting_of_live_effects: &'a NestingOfLiveEffects<'a>,
     filters_and_clips: FiltersAndClipsOfList<'a>,
     some_space_is_animated: bool,
@@ -575,7 +575,7 @@ impl<'a> ListBeingPlaced<'a> {
     fn new(
         inputs: &LayerStackInputs<'a>,
         spaces: RasterSpacesForPlacing,
-        geometries: &'a [RasterSpaceGeometryForPlacing],
+        geometries: &'a [RasterSpaceGeometryForPlacing<'a>],
         nesting_of_live_effects: &'a NestingOfLiveEffects<'a>,
         filters_and_clips: FiltersAndClipsOfList<'a>,
     ) -> Self {

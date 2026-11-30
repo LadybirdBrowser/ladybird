@@ -27,8 +27,8 @@ use crate::host::{
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::{
-    ClipNodeData, ContextRef, EffectNodeData, RasterRoot, VisualContextTree, WorldTransforms, device_offset_for_index,
-    resolve_leaf_to_context_matrices,
+    ClipNodeData, ContextRef, EffectNodeData, EntriesWorkedOutAsRead, RasterRoot, SpatialNodeTransforms,
+    VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index, resolve_leaf_to_context_matrices,
 };
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
@@ -36,7 +36,7 @@ use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
     FloatVector3, IntRect, IntSize, MaskKind, WindingRule, enclosing_int_rect, multiply_affine,
 };
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
 
 /// The raster primitives a replay draws through. Everything a painter is handed is resolved for the frame: it never
@@ -714,7 +714,7 @@ enum CanvasStackEntry {
 // re-entrant nested replays cannot clobber the outer driver's buffers.
 #[derive(Default)]
 struct ReplayScratchStorage {
-    world: WorldTransforms,
+    world: EntriesWorkedOutAsRead,
     culling: TreeCullingScratch,
     canvas_stack: Vec<CanvasStackEntry>,
     target_canvas_stack: Vec<CanvasStackEntry>,
@@ -730,16 +730,15 @@ fn take_replay_scratch_storage() -> ReplayScratchStorage {
 }
 
 fn return_replay_scratch_storage(mut storage: ReplayScratchStorage) {
-    storage.world.clear();
     storage.culling.clear();
     storage.canvas_stack.clear();
     storage.target_canvas_stack.clear();
     storage.effect_geometry_by_effect_index.clear();
     WARM_REPLAY_SCRATCH_STORAGE.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let slot_has_larger_table = slot
-            .as_ref()
-            .is_some_and(|cached| cached.world.to_root.capacity() >= storage.world.to_root.capacity());
+        let slot_has_larger_table = slot.as_ref().is_some_and(|cached| {
+            cached.world.capacity_in_spatial_nodes() >= storage.world.capacity_in_spatial_nodes()
+        });
         if !slot_has_larger_table {
             *slot = Some(storage);
         }
@@ -783,9 +782,8 @@ struct ReplayDriver<'a, Painter: ReplayPainter + ?Sized> {
     root_group_color: Color,
     selection: ReplaySelection<'a>,
     painter: &'a mut Painter,
-    world: WorldTransforms,
+    world: WorldTransformsWorkedOutAsRead<'a>,
     culling: TreeCullingScratch,
-    spatial_dependency_order: Vec<u32>,
     tree_sorts_planes_by_depth: bool,
     replay_base_matrix: FloatMatrix4x4,
     // None once popping a clip or a layer has reset the canvas matrix to its save point. Played records never change
@@ -1026,11 +1024,11 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     fn ensure_canvas_matrix_in_draw_space_of(&mut self, spatial: SpatialNodeIndex) {
-        let draw_space = self.world.draw_space[spatial.0 as usize];
+        let draw_space = self.world.draw_space_of(spatial);
         if self.draw_space_of_canvas_matrix == Some(draw_space) {
             return;
         }
-        self.painter.set_matrix(&self.world.to_root[draw_space.0 as usize]);
+        self.painter.set_matrix(&self.world.to_root_matrix(draw_space));
         self.draw_space_of_canvas_matrix = Some(draw_space);
     }
 
@@ -1444,7 +1442,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         begin_offset: u32,
         end_offset: u32,
     ) {
-        if self.world.backface_culled[run.context.spatial.0 as usize] {
+        if self.world.is_backface_culled(run.context.spatial) {
             return;
         }
         if self.culling.context_culls_everything(run.context) {
@@ -1527,23 +1525,26 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         } else {
             let root_isolation_effect = tree.root_isolation_effect;
             let canvas_stack_length_below_plane_clips = usize::from(root_isolation_effect.is_some());
-            let sorting_contexts = tree.resolve_sorting_contexts_in_order(&self.spatial_dependency_order);
+            let spatial_dependency_order = tree.spatial_dependency_order();
+            let sorting_contexts = tree.resolve_sorting_contexts_in_order(&spatial_dependency_order);
             let parent_by_spatial_node: Vec<SpatialNodeIndex> =
                 tree.spatial_nodes.iter().map(|node| node.parent).collect();
+            let world = &self.world;
+            let spatial_nodes = || (0..tree.spatial_nodes.len() as u32).map(SpatialNodeIndex);
             let leaf_to_context_palette = resolve_leaf_to_context_matrices(
                 &sorting_contexts,
-                &self.spatial_dependency_order,
+                &spatial_dependency_order,
                 &parent_by_spatial_node,
-                &self.world.local,
-                &self.world.flattens_inherited_transform,
+                &Vec::from_iter(spatial_nodes().map(|node| world.local_matrix(node))),
+                &Vec::from_iter(spatial_nodes().map(|node| world.flattens_inherited_transform_at(node))),
             );
             let depth_sorted_plan = build_depth_sorted_replay_plan(
                 self.display_list.runs(),
                 &sorting_contexts,
-                &self.world.to_root,
+                &Vec::from_iter(spatial_nodes().map(|node| world.to_root_matrix(node))),
                 &leaf_to_context_palette,
-                &self.world.draw_space,
-                &self.world.backface_culled,
+                &Vec::from_iter(spatial_nodes().map(|node| world.draw_space_of(node))),
+                &Vec::from_iter(spatial_nodes().map(|node| world.is_backface_culled(node))),
                 &self.culling,
             );
             for &step in &depth_sorted_plan.steps {
@@ -1634,7 +1635,7 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
         } else {
             tree.fill_culling_scratch(&mut scratch.culling);
         }
-        let mut driver = ReplayDriver {
+        ReplayDriver {
             tree,
             display_list,
             frame,
@@ -1642,9 +1643,14 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
             root_group_color,
             selection,
             painter,
-            world: scratch.world,
+            world: WorldTransformsWorkedOutAsRead::new(
+                tree,
+                frame.scroll_offsets,
+                Some(replay_base_matrix),
+                selection.raster_root,
+                scratch.world,
+            ),
             culling: scratch.culling,
-            spatial_dependency_order: tree.spatial_dependency_order(),
             tree_sorts_planes_by_depth: tree.sorts_planes_by_depth(),
             replay_base_matrix,
             draw_space_of_canvas_matrix: None,
@@ -1656,25 +1662,17 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
             effects_left_to_composite_around_composited_effect: effects_left_to_composite,
             clips_left_to_composite_around_composited_effect: clips_left_to_composite,
             content_reads_layer_by_effect_index: None,
-            first_backdrop_drawn_by_masks_by_reading_mask: std::cell::OnceCell::new(),
-        };
-        driver.world.fill(
-            tree,
-            &driver.spatial_dependency_order,
-            frame.scroll_offsets,
-            Some(replay_base_matrix),
-            driver.selection.raster_root,
-        );
-        driver
+            first_backdrop_drawn_by_masks_by_reading_mask: OnceCell::new(),
+        }
     }
 
-    fn return_scratch_storage(&mut self) {
+    fn return_scratch_storage(self) {
         return_replay_scratch_storage(ReplayScratchStorage {
-            world: std::mem::take(&mut self.world),
-            culling: std::mem::take(&mut self.culling),
-            canvas_stack: std::mem::take(&mut self.canvas_stack),
-            target_canvas_stack: std::mem::take(&mut self.target_canvas_stack),
-            effect_geometry_by_effect_index: std::mem::take(&mut self.effect_geometry_by_effect_index),
+            world: self.world.into_storage(),
+            culling: self.culling,
+            canvas_stack: self.canvas_stack,
+            target_canvas_stack: self.target_canvas_stack,
+            effect_geometry_by_effect_index: self.effect_geometry_by_effect_index,
         });
     }
 }
@@ -1886,7 +1884,7 @@ mod tests {
     use crate::visual_context::test_nodes::effects;
     use crate::visual_context::{
         BackdropFilterData, BackfaceVisibilityData, ClipMode, EffectsData, MaskData, MaskLayerOrigin, SpatialData,
-        TransformData,
+        TransformData, WorldTransforms,
     };
     use ak::math;
     use libgfx_rust::{
@@ -1948,28 +1946,28 @@ mod tests {
         let map = |index: SpatialNodeIndex| pairs.iter().find(|(original, _)| *original == index).unwrap().1;
         for (original, mapped) in pairs {
             assert_eq!(
-                permuted_palette.to_root[mapped.0 as usize],
-                in_order_palette.to_root[original.0 as usize]
+                permuted_palette.to_root_matrix(mapped),
+                in_order_palette.to_root_matrix(original)
             );
             assert_eq!(
-                permuted_palette.local[mapped.0 as usize],
-                in_order_palette.local[original.0 as usize]
+                permuted_palette.local_matrix(mapped),
+                in_order_palette.local_matrix(original)
             );
             assert_eq!(
-                permuted_palette.draw_space[mapped.0 as usize],
-                map(in_order_palette.draw_space[original.0 as usize])
+                permuted_palette.draw_space_of(mapped),
+                map(in_order_palette.draw_space_of(original))
             );
             assert_eq!(
-                permuted_palette.backface_culled[mapped.0 as usize],
-                in_order_palette.backface_culled[original.0 as usize]
+                permuted_palette.is_backface_culled(mapped),
+                in_order_palette.is_backface_culled(original)
             );
             assert_eq!(
-                permuted_palette.flattens_inherited_transform[mapped.0 as usize],
-                in_order_palette.flattens_inherited_transform[original.0 as usize]
+                permuted_palette.flattens_inherited_transform_at(mapped),
+                in_order_palette.flattens_inherited_transform_at(original)
             );
         }
-        assert!(in_order_palette.backface_culled[marker.0 as usize]);
-        assert_eq!(in_order_palette.draw_space[marker.0 as usize], plane);
+        assert!(in_order_palette.is_backface_culled(marker));
+        assert_eq!(in_order_palette.draw_space_of(marker), plane);
     }
 
     #[derive(Debug, PartialEq)]

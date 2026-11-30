@@ -22,6 +22,7 @@ use crate::display_list::reach::Reach;
 use crate::display_list::storage::{ChunkIndexInList, ListChunk, RunIndexInChunk};
 use crate::display_list::summary::{command_blend, live_content_of};
 use crate::display_list::window_server_placement::RoundedRect;
+use crate::visual_context::SpatialNodeTransforms;
 use libgfx_rust::{Color, CompositingAndBlendingOperator, CornerRadii, IntRect};
 use std::sync::Arc;
 

@@ -14,7 +14,9 @@ use crate::display_list::effect_geometry::{FiltersOfEffects, nearest_effects_at_
 use crate::display_list::placement::{FiltersAndClipsOfList, RasterSpaceGeometry, WhatEverySpaceOfTreeShares};
 use crate::display_list::reach::Reach;
 use crate::display_list::replay::ReplaySelection;
-use crate::visual_context::{RasterRoot, VisualContextTree, WorldTransforms};
+use crate::visual_context::{
+    EntriesWorkedOutAsRead, RasterRoot, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
+};
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect, translation_matrix};
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
@@ -73,28 +75,28 @@ fn raster_root(context: ContextRef, raster_scale: f32) -> RasterRoot {
 
 /// Where content drawn inside `context` lands in a raster of the context at its own scale under `scroll_offsets`,
 /// before the raster moves it to its origin.
-pub fn geometry_inside_context(
-    tree: &VisualContextTree,
+pub fn geometry_inside_context<'a>(
+    tree: &'a VisualContextTree,
     scroll_offsets: &[FloatPoint],
     context: ContextRef,
-) -> RasterSpaceGeometry {
+) -> RasterSpaceGeometry<'a> {
     let clips_left_out = tree.clips_at_and_above(context.clip);
     let what_every_space_of_tree_shares = WhatEverySpaceOfTreeShares::of_tree_leaving_out(
         tree,
         &clips_left_out,
         &tree.effects_at_and_above(context.effect),
     );
-    let mut world = WorldTransforms::default();
-    world.fill(
+    let scroll_offsets: Rc<[FloatPoint]> = scroll_offsets.into();
+    let world = WorldTransformsWorkedOutAsRead::new(
         tree,
-        what_every_space_of_tree_shares.spatial_dependency_order(),
-        scroll_offsets,
+        scroll_offsets.clone(),
         Some(FloatMatrix4x4::identity()),
         Some(raster_root(context, 1.0)),
+        EntriesWorkedOutAsRead::default(),
     );
     RasterSpaceGeometry::with_world_leaving_clips_to_composite(
         tree,
-        scroll_offsets.to_vec(),
+        scroll_offsets,
         Rc::new(world),
         &what_every_space_of_tree_shares,
         clips_left_out.into(),

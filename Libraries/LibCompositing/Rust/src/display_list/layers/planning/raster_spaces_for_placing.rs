@@ -20,7 +20,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::reach::Reach;
 use crate::host::FfiVisualAnimationTargetKind;
-use crate::visual_context::{VisualContextTree, WorldTransforms};
+use crate::visual_context::{SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead};
 use libgfx_rust::{FloatMatrix4x4, FloatPoint, FloatRect, IntRect};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ fn extent_of_space(
     tree: &VisualContextTree,
     spaces: &[RasterSpace],
     space: RasterSpaceIndex,
-    world_with_anchors_of_space_at_origin: &WorldTransforms,
+    world_with_anchors_of_space_at_origin: &WorldTransformsWorkedOutAsRead<'_>,
     viewport_rect: IntRect,
 ) -> IntRect {
     let world = world_with_anchors_of_space_at_origin;
@@ -218,28 +218,28 @@ impl RasterSpacesForPlacing {
 
 /// The geometry of one raster space, with what placing a list in it reads past what rastering reads: the bounds of
 /// the clip chains fixed in the space, and the extent of the space.
-pub(super) struct RasterSpaceGeometryForPlacing {
-    pub(super) raster: RasterSpaceGeometry,
+pub(super) struct RasterSpaceGeometryForPlacing<'a> {
+    pub(super) raster: RasterSpaceGeometry<'a>,
     clip_chain_bounds_fixed_in_space_by_clip: Vec<Option<FloatRect>>,
     pub(super) extent: IntRect,
 }
 
-impl RasterSpaceGeometryForPlacing {
+impl<'a> RasterSpaceGeometryForPlacing<'a> {
     fn new(
-        tree: &VisualContextTree,
+        tree: &'a VisualContextTree,
         spaces: &RasterSpacesForPlacing,
         space: RasterSpaceIndex,
         scroll_offsets: &[FloatPoint],
         viewport_rect: IntRect,
         what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
-        world_of_viewport_space: Option<&Rc<WorldTransforms>>,
+        world_of_viewport_space: Option<&Rc<WorldTransformsWorkedOutAsRead<'a>>>,
     ) -> Self {
         let raster = match world_of_viewport_space {
             Some(world) if spaces.spaces()[space.0].raster_root().is_none() => RasterSpaceGeometry::with_world(
                 tree,
                 &spaces.raster_spaces,
                 space,
-                raster_scroll_offsets(spaces.spaces(), space, scroll_offsets),
+                raster_scroll_offsets(spaces.spaces(), space, scroll_offsets).into(),
                 world.clone(),
                 what_every_space_of_tree_shares,
             ),
@@ -299,12 +299,12 @@ impl RasterSpaceGeometryForPlacing {
 }
 
 /// The spaces at the anchors of `tree` and the geometry of each, in the device pixels of the viewport.
-pub(super) fn spaces_with_geometries(
-    tree: &VisualContextTree,
+pub(super) fn spaces_with_geometries<'a>(
+    tree: &'a VisualContextTree,
     anchors_of_tree: &RasterSpaceAnchorsOfTree,
     scroll_offsets: &[FloatPoint],
     viewport_rect: IntRect,
-) -> (RasterSpacesForPlacing, Vec<RasterSpaceGeometryForPlacing>) {
+) -> (RasterSpacesForPlacing, Vec<RasterSpaceGeometryForPlacing<'a>>) {
     let spaces = RasterSpacesForPlacing::at_anchors(tree, anchors_of_tree, viewport_rect);
     let what_every_space_of_tree_shares = WhatEverySpaceOfTreeShares::of(tree);
     let geometry_of_viewport_space = RasterSpaceGeometryForPlacing::new(

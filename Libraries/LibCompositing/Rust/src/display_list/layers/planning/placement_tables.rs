@@ -21,7 +21,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage};
-use crate::visual_context::{ClipNodeData, EffectNodeData, VisualContextTree};
+use crate::visual_context::{ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::IntRect;
 use std::cell::RefCell;
 use std::collections::HashMap;

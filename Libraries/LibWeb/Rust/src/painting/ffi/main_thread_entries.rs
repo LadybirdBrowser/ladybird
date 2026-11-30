@@ -12,6 +12,7 @@ use super::*;
 use crate::painting::host::FfiCaretAt;
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_passes::{PassEffect, run as run_paint_pass};
+use crate::painting::visual_context::SpatialNodeTransforms;
 
 crate::stage::main_thread_ffi_entries!();
 
@@ -857,6 +858,7 @@ pub unsafe extern "C" fn render_state_rasterize_element(
         }
         None => None,
     };
+    drop(geometry);
 
     let (width, height) = (rect.width.to_double(), rect.height.to_double());
     let scale = maximum_size.map_or(1.0, |maximum_size| {

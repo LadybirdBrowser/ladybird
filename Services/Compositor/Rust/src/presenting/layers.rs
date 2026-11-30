@@ -53,14 +53,17 @@ use libcompositing_rust::display_list::tile_keys::{
 };
 use libcompositing_rust::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
 use libcompositing_rust::scrolling::DisplayList;
-use libcompositing_rust::visual_context::{VisualContextTree, WorldTransforms};
+use libcompositing_rust::visual_context::{
+    EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
+};
 use libgfx_rust::{
     AffineTransform, Color, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, multiply_affine,
 };
 use std::borrow::Cow;
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 // A frame drawn with a plan may show tiles, of one color or not, of as many pixels as this many layers that each show
 // every cell a rect of the viewport's size can touch, which a viewport smaller than a cell needs whole. The layers of a
@@ -183,7 +186,7 @@ impl LayerCompositingInFrame {
 
 /// The tile keys of a band of the stack of frames, and the geometry they were bound with besides the list of the stack.
 struct BandTileKeysOfFrame {
-    geometry: Rc<RasterSpaceGeometry>,
+    geometry: Rc<RasterSpaceGeometry<'static>>,
     tile_keys: BandTileKeys,
 }
 
@@ -251,7 +254,7 @@ impl LayerUpdate {
 struct CachedRasterSpaceGeometry {
     tree_copy_number: u64,
     tree_copy_without_animation_samples: u64,
-    geometry: Rc<RasterSpaceGeometry>,
+    geometry: Rc<RasterSpaceGeometry<'static>>,
 }
 
 #[derive(Clone)]
@@ -353,9 +356,9 @@ impl StackOfFrames {
     /// Per raster space, its geometry under the tree and the scroll offsets of the frame.
     fn geometries_of_spaces(
         &mut self,
-        tree: &VisualContextTree,
+        tree: &Arc<VisualContextTree>,
         scroll_offsets: &[FloatPoint],
-    ) -> Vec<Rc<RasterSpaceGeometry>> {
+    ) -> Vec<Rc<RasterSpaceGeometry<'static>>> {
         let stack = &self.stack;
         let mut geometries = Vec::with_capacity(stack.spaces.len());
         for (space_index, cached_geometry) in self.geometry_by_space.iter_mut().enumerate() {
@@ -381,11 +384,12 @@ impl StackOfFrames {
                             == offset_of_node(scroll_offsets, node_index)
                     }),
                     None => {
-                        cached.geometry.raster_scroll_offsets
-                            == raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets)
+                        *cached.geometry.raster_scroll_offsets
+                            == *raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets)
                     }
                 }
             {
+                cached.geometry.world.read_tree(tree);
                 geometries.push(cached.geometry.clone());
                 continue;
             }
@@ -405,12 +409,21 @@ impl StackOfFrames {
                         .1
                 }
             };
-            let geometry = Rc::new(RasterSpaceGeometry::new(
+            let raster_scroll_offsets: Rc<[FloatPoint]> =
+                raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets).into();
+            let world = Rc::new(WorldTransformsWorkedOutAsRead::new(
+                tree.clone(),
+                raster_scroll_offsets.clone(),
+                Some(self.viewport_to_raster_transform),
+                stack.spaces[space_index].raster_root(),
+                EntriesWorkedOutAsRead::default(),
+            ));
+            let geometry = Rc::new(RasterSpaceGeometry::with_world(
                 tree,
                 raster_spaces,
                 raster_space_index,
-                scroll_offsets,
-                self.viewport_to_raster_transform,
+                raster_scroll_offsets,
+                world,
                 what_every_space_of_tree_shares,
             ));
             *cached_geometry = Some(CachedRasterSpaceGeometry {
@@ -689,7 +702,7 @@ fn rect_of_kept_tiles(
 fn composited_filter_read_reach_by_layer(
     stack: &LayerStack,
     tree: &VisualContextTree,
-    geometries: &[Rc<RasterSpaceGeometry>],
+    geometries: &[Rc<RasterSpaceGeometry<'static>>],
 ) -> Vec<i32> {
     stack.summed_read_reach_of_composited_filters_by_layer(|node_index, effect| {
         let effect_node = &tree.effect_nodes[effect.0 as usize];
@@ -937,7 +950,7 @@ struct CompositedEffectsOfFrame {
 fn composited_effects_of_frame(
     stack: &LayerStack,
     tree: &VisualContextTree,
-    geometries: &[Rc<RasterSpaceGeometry>],
+    geometries: &[Rc<RasterSpaceGeometry<'static>>],
     tile_keying_by_raster_space: &[TileKeyingOfRasterSpace<'_>],
     composite_offsets: &[IntPoint],
     spaces_to_frame: &[SpaceToFrame],
@@ -1175,26 +1188,26 @@ impl ContextPresenting {
         let stack = stack_the_frame_draws_with.as_ref();
         let extent_of_viewport_space = extent_of_viewport_space(stack);
         let rect_of_raster_shown = raster_shown_through_frame.intersected(extent_of_viewport_space);
-        // Built at the first question, as only media the window server may show and spaces whose anchors the
-        // compositor animates ask for it.
-        let world_transforms_of_frame = OnceCell::new();
-        let world_of_frame = || {
-            world_transforms_of_frame
-                .get_or_init(|| WorldTransforms::new(tree, scroll_offsets, Some(FloatMatrix4x4::identity())))
-        };
+        let world_of_frame = WorldTransformsWorkedOutAsRead::new(
+            tree.as_ref(),
+            scroll_offsets,
+            Some(FloatMatrix4x4::identity()),
+            None,
+            EntriesWorkedOutAsRead::default(),
+        );
         let window_server_compositing = self.window_server_compositing(env);
         let window_server_placements_of_media = if window_server_compositing.shows_tiles_of_painted_layers {
-            stack.window_server_placements_of_media(storage, tree, world_of_frame, extent_of_viewport_space)
+            stack.window_server_placements_of_media(storage, tree, &world_of_frame, extent_of_viewport_space)
         } else {
             WindowServerPlacementsOfMedia::default()
         };
         let composite_offsets = stack.composite_offsets(scroll_offsets);
-        let spaces_to_frame = stack.spaces_to_frame(&composite_offsets, |anchor| world_of_frame().draw_matrix(anchor));
+        let spaces_to_frame = stack.spaces_to_frame(&composite_offsets, |anchor| world_of_frame.draw_matrix(anchor));
         let window_server_placements_of_effects = if window_server_compositing.shows_tiles_of_painted_layers {
             stack.window_server_placements_of_composited_effects(
                 storage,
                 tree,
-                world_of_frame,
+                &world_of_frame,
                 window_server_compositing,
             )
         } else {
