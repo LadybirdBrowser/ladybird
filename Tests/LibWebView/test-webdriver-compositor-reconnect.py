@@ -127,7 +127,10 @@ def run_test(webdriver_binary):
             ("XDG_CACHE_HOME", "cache"),
         ):
             environment[variable] = str(Path(temporary) / directory)
-        webdriver, port = webdriver_helpers.launch_webdriver(webdriver_binary, "--headless", env=environment)
+        # NB: A WebGL context takes a GPU.
+        webdriver, port = webdriver_helpers.launch_webdriver(
+            webdriver_binary, "--headless", gpu_painting=True, env=environment
+        )
         try:
             session = webdriver_helpers.create_session(port)
             status, _, body = webdriver_helpers.request(port, "POST", f"/session/{session}/url", {"url": PAGE})

@@ -68,10 +68,7 @@ def main():
     server = helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as directory:
-        # The pixels are colors the display list carries, which take no GPU to draw.
-        process, port = helpers["launch_webdriver"](
-            sys.argv[1], "--headless", "--force-cpu-painting", "--profile-path", directory
-        )
+        process, port = helpers["launch_webdriver"](sys.argv[1], "--headless", "--profile-path", directory)
         session = None
         try:
             session = helpers["create_session"](port)
