@@ -37,6 +37,8 @@ struct DisplaySleepInhibitorImpl {
 
 static Optional<IOPMAssertionID> create_assertion(StringView reason)
 {
+    // An assertion's name may be no longer than 128 characters.
+    reason = reason.substring_view(0, min(reason.length(), 128uz));
     auto const* reason_string = CFStringCreateWithBytes(nullptr, reinterpret_cast<u8 const*>(reason.characters_without_null_termination()), reason.length(), kCFStringEncodingUTF8, false);
     if (!reason_string)
         return {};
