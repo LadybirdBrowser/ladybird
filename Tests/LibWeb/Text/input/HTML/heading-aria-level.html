@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="root"><h1>one</h1><h3 aria-level="5">three</h3><h6>six</h6><div role="heading" aria-level="2">div</div></div>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        for (const element of root.children)
+            println(`${element.localName}${element.hasAttribute("aria-level") ? `[aria-level=${element.getAttribute("aria-level")}]` : ""}.ariaLevel: ${element.ariaLevel}`);
+        println(`created h2.ariaLevel: ${document.createElement("h2").ariaLevel}`);
+        for (const line of internals.dumpAccessibilityNodeData(root).split("\n")) {
+            const level = line.match(/heading_level=\d+/);
+            if (level)
+                println(`${line.trim().split(" ")[0]} ${level[0]}`);
+        }
+    });
+</script>
