@@ -1,1 +1,2 @@
 Shadow tree of a former list box was collected: true
+Shadow tree of a former drop-down box was collected: true
