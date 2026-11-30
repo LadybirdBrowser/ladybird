@@ -34,6 +34,8 @@
 
 namespace WebView {
 
+class SharedSystemSleepInhibitor;
+
 // A reply a page owes its traversable for a message the traversable sent it.
 struct OwedReply {
     enum class Kind : u8 {
@@ -200,6 +202,8 @@ public:
     void reset_state_for_testing();
 
 private:
+    void update_system_sleep_inhibitor();
+
     void relay_finished_input_event(WebContentPage const& reporting_page, u64 event_id, Web::EventResult);
     Optional<CanonicalNavigable&> population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const;
     bool holds_container_of(CanonicalNavigable const& child_frame, StringView message_name);
@@ -495,6 +499,7 @@ private:
     void run_get_assertion(u64 request_id, Web::HTML::CrossProcessId document_id, Web::WebAuthentication::GetAssertionRequest);
     RefPtr<WebUI> m_web_ui;
     Audio::Audibility m_audibility { Audio::Audibility::Inaudible };
+    RefPtr<SharedSystemSleepInhibitor> m_system_sleep_inhibitor;
     bool m_capturing_audio { false };
     bool m_capturing_video { false };
     Optional<PresentedBackingStores> m_presented_backing_stores;
