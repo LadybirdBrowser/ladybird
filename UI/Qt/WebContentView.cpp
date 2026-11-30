@@ -65,6 +65,7 @@
 #    include "AccessibilityInterface.h"
 #endif
 
+#include <QAction>
 #include <QApplication>
 #include <QCursor>
 #include <QEvent>
@@ -73,6 +74,8 @@
 #include <QInputDevice>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMainWindow>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
@@ -798,14 +801,33 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
     return Web::UIEvents::Key_Invalid;
 }
 
-static bool is_browser_reserved_shortcut(QKeyEvent const& event)
+static bool is_menu_bar_mnemonic(QKeyEvent const& event, QWidget const& window)
+{
+    if (event.modifiers() != Qt::AltModifier)
+        return false;
+
+    auto const* main_window = qobject_cast<QMainWindow const*>(&window);
+    auto const* menu_bar = main_window ? qobject_cast<QMenuBar const*>(main_window->menuWidget()) : nullptr;
+    if (!menu_bar || !menu_bar->isVisible() || menu_bar->isNativeMenuBar())
+        return false;
+
+    auto const shortcut = QKeySequence(event.keyCombination());
+
+    return any_of(menu_bar->actions(), [&](auto const* action) {
+        return action->isVisible() && action->isEnabled() && QKeySequence::mnemonic(action->text()) == shortcut;
+    });
+}
+
+static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& window)
 {
     // Browser chrome shortcuts that manage tabs, windows, focus, or chrome visibility should not wait for
     // WebContent to decide whether the page wants to suppress them.
     if (event.matches(QKeySequence::StandardKey::Close)
         || event.matches(QKeySequence::StandardKey::New)
-        || event.matches(QKeySequence::StandardKey::Quit))
+        || event.matches(QKeySequence::StandardKey::Quit)
+        || is_menu_bar_mnemonic(event, window)) {
         return true;
+    }
 
     auto const modifiers = event.modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
     auto const key = event.key();
@@ -2665,7 +2687,7 @@ bool WebContentView::event(QEvent* event)
 
     if (event->type() == QEvent::ShortcutOverride) {
         auto* key_event = static_cast<QKeyEvent*>(event);
-        if (is_browser_reserved_shortcut(*key_event)) {
+        if (is_browser_reserved_shortcut(*key_event, *window())) {
             event->ignore();
             return false;
         }
