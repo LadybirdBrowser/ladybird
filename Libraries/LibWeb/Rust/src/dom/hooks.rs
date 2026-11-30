@@ -461,6 +461,8 @@ pub struct ElementStepHooks {
     /// See [`encoding_parse_and_serialize_url`].
     pub encoding_parse_and_serialize_url:
         unsafe extern "C" fn(node: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
+    /// See [`navigable_container`].
+    pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -678,6 +680,16 @@ pub(crate) fn encoding_parse_and_serialize_url(
         (hooks(main_thread).element_steps.encoding_parse_and_serialize_url)(node, url.raw_identity(), &mut serialized)
             .then(|| ak::Utf16String::from_raw_owned(serialized))
     }
+}
+
+/// The container of the node navigable of the node document of `node`, if it has one.
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable-container
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn navigable_container(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.navigable_container)(node) }.into()
 }
 
 /// The local names of the elements that the methods of tables, table sections and rows create.

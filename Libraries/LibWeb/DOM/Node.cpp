@@ -3622,6 +3622,14 @@ public:
         return true;
     }
 
+    static Node* navigable_container(Node* node)
+    {
+        auto navigable = node->document().navigable();
+        if (!navigable)
+            return nullptr;
+        return navigable->container().ptr();
+    }
+
     static Node* form_owner_of_field_set(Node* field_set)
     {
         return as<HTML::HTMLFieldSetElement>(*field_set).form();
@@ -3712,6 +3720,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,
+        .navigable_container = RustDOMHooks::navigable_container,
     },
 };
 

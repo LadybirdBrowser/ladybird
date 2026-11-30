@@ -734,6 +734,14 @@ pub(crate) fn image_list_value(url: &ak::Utf16String) -> StyleValueArc {
     })
 }
 
+/// The pixel length that the attribute of `element` named `name` maps to, if it has one whose value parses as a
+/// non-negative integer.
+/// https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-pixel-length-property
+pub(crate) fn pixel_length_value(element: Element<'_>, name: &str) -> Option<StyleValueArc> {
+    let value = parse_non_negative_integer(&code_units(attribute(element, name)?.units()))?;
+    Some(px_value(f64::from(value)))
+}
+
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-zero-dimension-values
 fn parse_nonzero_dimension_value(input: &[u16]) -> Option<Dimension> {
     // 1. Let input be the string being parsed.
@@ -1039,5 +1047,79 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
         hints.set(style_property, keyword_value(keyword::INSET));
         hints.set(width_property, width.clone());
         hints.set(color_property, keyword_value(keyword::INHERIT));
+    }
+}
+
+pub(crate) const BODY: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| {
+        is_one_of(
+            name,
+            &[
+                "bgcolor",
+                "text",
+                "background",
+                "marginheight",
+                "marginwidth",
+                "topmargin",
+                "rightmargin",
+                "bottommargin",
+                "leftmargin",
+            ],
+        )
+    }),
+    presentational_hints: Some(body_presentational_hints),
+    ..ElementSteps::NONE
+};
+
+fn body_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    for (name, field) in attribute_fields(element) {
+        let value = field.units();
+        if units_equal_ascii(name, "bgcolor") {
+            // https://html.spec.whatwg.org/multipage/rendering.html#the-page:rules-for-parsing-a-legacy-colour-value
+            legacy_color_hint(hints, value, property_id::BACKGROUND_COLOR);
+        } else if units_equal_ascii(name, "text") {
+            // https://html.spec.whatwg.org/multipage/rendering.html#the-page:rules-for-parsing-a-legacy-colour-value-2
+            legacy_color_hint(hints, value, property_id::COLOR);
+        } else if units_equal_ascii(name, "background") {
+            // https://html.spec.whatwg.org/multipage/rendering.html#the-page:attr-background
+            // When a body element has a background attribute set to a non-empty value, the new value is expected to be
+            // encoding-parsed-and-serialized relative to the element's node document, and if that does not return
+            // failure, the user agent is expected to treat the attribute as a presentational hint setting the
+            // element's 'background-image' property to the return value.
+            if !field.is_empty() {
+                hints.set_encoding_parsed_url_image(property_id::BACKGROUND_IMAGE, field);
+            }
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-page
+    // For each property in the table below, given a body element, the first attribute that exists maps to the pixel
+    // length property on the body element. If none of the attributes for a property are found, or if the value of the
+    // attribute that was found cannot be parsed successfully, then a default value of 8px is expected to be used for
+    // that property instead.
+    // If the body element's node document's node navigable is a child navigable, and the container of that navigable
+    // is a frame or iframe element, then the container frame element of the body element is that frame or iframe
+    // element. Otherwise, there is no container frame element.
+    // NB: The default of 8px is the margin of the user agent style sheet.
+    // AD-HOC: The container of the navigable is taken as the container frame element, whatever element it is.
+    for (property, body_attribute, other_body_attribute, container_attribute) in [
+        (property_id::MARGIN_TOP, "marginheight", "topmargin", "marginheight"),
+        (
+            property_id::MARGIN_BOTTOM,
+            "marginheight",
+            "bottommargin",
+            "marginheight",
+        ),
+        (property_id::MARGIN_LEFT, "marginwidth", "leftmargin", "marginwidth"),
+        (property_id::MARGIN_RIGHT, "marginwidth", "rightmargin", "marginwidth"),
+    ] {
+        match attribute(element, body_attribute).or_else(|| attribute(element, other_body_attribute)) {
+            Some(value) => {
+                if let Some(margin) = parse_non_negative_integer(&code_units(value.units())) {
+                    hints.set(property, px_value(f64::from(margin)));
+                }
+            }
+            None => hints.set_navigable_container_pixel_length(property, container_attribute),
+        }
     }
 }
