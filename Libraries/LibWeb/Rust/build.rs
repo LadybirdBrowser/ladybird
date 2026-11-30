@@ -3284,6 +3284,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/form_controls.rs"),
             manifest_dir.join("src/html/form_owner.rs"),
             manifest_dir.join("src/html/frameset.rs"),
+            manifest_dir.join("src/html/gauges.rs"),
             manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/summary.rs"),

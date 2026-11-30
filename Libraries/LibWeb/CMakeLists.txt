@@ -386,13 +386,11 @@ set(SOURCES
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
-    HTML/HTMLMeterElement.cpp
     HTML/HTMLObjectElement.cpp
     HTML/HTMLOptionElement.cpp
     HTML/HTMLOptionsCollection.cpp
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLOrSVGScriptElement.cpp
-    HTML/HTMLProgressElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLSelectedContentElement.cpp
     HTML/HTMLSelectElement.cpp
@@ -966,6 +964,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLMarqueeElement.h
         HTML/HTMLMenuElement.h
         HTML/HTMLMetaElement.h
+        HTML/HTMLMeterElement.h
         HTML/HTMLModElement.h
         HTML/HTMLOListElement.h
         HTML/HTMLOptGroupElement.h
@@ -974,6 +973,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLParamElement.h
         HTML/HTMLPictureElement.h
         HTML/HTMLPreElement.h
+        HTML/HTMLProgressElement.h
         HTML/HTMLQuoteElement.h
         HTML/HTMLSlotElement.h
         HTML/HTMLSpanElement.h

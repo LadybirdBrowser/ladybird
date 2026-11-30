@@ -3,8 +3,8 @@
 interface HTMLProgressElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute double value;
-    [CEReactions] attribute double max;
-    readonly attribute double position;
+    [CEReactions, ImplementedIn=Rust] attribute double value;
+    [CEReactions, ImplementedIn=Rust] attribute double max;
+    [ImplementedIn=Rust] readonly attribute double position;
     readonly attribute NodeList labels;
 };

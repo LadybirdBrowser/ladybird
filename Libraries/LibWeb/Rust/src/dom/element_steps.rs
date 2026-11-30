@@ -54,6 +54,7 @@ use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
+use crate::html::gauges;
 use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
@@ -430,6 +431,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(meta::insertion_steps)
             .with_removing_steps(meta::removing_steps),
     ),
+    (
+        NodeClassId::HTMLMeterElement,
+        ElementSteps::NONE
+            .with_payload(&gauges::METER_PAYLOAD)
+            .with_attribute_change_steps(gauges::meter_attribute_change_steps)
+            .with_insertion_steps(gauges::meter_insertion_steps),
+    ),
     (NodeClassId::HTMLOListElement, html::OLIST),
     (
         NodeClassId::HTMLOptGroupElement,
@@ -445,6 +453,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
+    (
+        NodeClassId::HTMLProgressElement,
+        ElementSteps::NONE
+            .with_payload(&gauges::PROGRESS_PAYLOAD)
+            .with_attribute_change_steps(gauges::progress_attribute_change_steps)
+            .with_insertion_steps(gauges::progress_insertion_steps),
+    ),
     (NodeClassId::HTMLSelectElement, html::SELECT),
     (
         NodeClassId::HTMLSlotElement,

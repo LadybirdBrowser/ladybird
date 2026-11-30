@@ -527,6 +527,12 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(element: RawNodeRef, hyperlink_suffix: usize, user_involvement: u8),
     /// See [`area_shape_changed`].
     pub area_shape_changed: unsafe extern "C" fn(area: RawNodeRef),
+    /// See [`create_slider_shadow_tree`].
+    pub create_slider_shadow_tree: unsafe extern "C" fn(host: RawNodeRef) -> RawNodeRef,
+    /// See [`set_slider_fill_width`].
+    pub set_slider_fill_width: unsafe extern "C" fn(fill: RawNodeRef, has_width: bool, percentage: f64),
+    /// See [`meter_value_state_changed`].
+    pub meter_value_state_changed: unsafe extern "C" fn(meter: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1027,6 +1033,35 @@ pub(crate) fn download_the_hyperlink(
 pub(crate) fn area_shape_changed(main_thread: &mut MainThread<'_>, area: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live area element.
     unsafe { (hooks(main_thread).element_steps.area_shape_changed)(area) }
+}
+
+/// Gives `host`, a progress or meter element without a shadow root, a closed shadow root that is internal to the user
+/// agent, holding a bar that draws as a slider track and, in the bar, a fill that draws as its fill, and returns the
+/// bar.
+///
+/// Allocates. Runs no script.
+pub(crate) fn create_slider_shadow_tree(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.create_slider_shadow_tree)(host) }
+}
+
+/// Sets the width of `fill`, the fill of a slider shadow tree, to `percentage` percent, or removes it where that is
+/// None.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn set_slider_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: Option<f64>) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe {
+        (hooks(main_thread).element_steps.set_slider_fill_width)(fill, percentage.is_some(), percentage.unwrap_or(0.0));
+    }
+}
+
+/// Has the style of `meter`, a meter element, follow the region of its gauge its actual value is in.
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn meter_value_state_changed(main_thread: &mut MainThread<'_>, meter: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.meter_value_state_changed)(meter) }
 }
 
 /// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character

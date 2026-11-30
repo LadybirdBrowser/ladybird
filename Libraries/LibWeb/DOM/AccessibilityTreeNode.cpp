@@ -749,14 +749,16 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             }
 
             // AtkValue fields for numeric-value elements.
-            if (auto const* progress = as_if<HTML::HTMLProgressElement>(element)) {
-                node_data.details.ensure().value_numeric = progress->value();
+            if (is<HTML::HTMLProgressElement>(element)) {
+                auto progress = RustFFI::rust_html_progress_values(&element);
+                node_data.details.ensure().value_numeric = progress.value;
                 node_data.details.ensure().value_minimum = 0.0;
-                node_data.details.ensure().value_maximum = progress->max();
-            } else if (auto const* meter = as_if<HTML::HTMLMeterElement>(element)) {
-                node_data.details.ensure().value_numeric = meter->value();
-                node_data.details.ensure().value_minimum = meter->min();
-                node_data.details.ensure().value_maximum = meter->max();
+                node_data.details.ensure().value_maximum = progress.maximum;
+            } else if (is<HTML::HTMLMeterElement>(element)) {
+                auto meter = RustFFI::rust_html_meter_values(&element);
+                node_data.details.ensure().value_numeric = meter.actual;
+                node_data.details.ensure().value_minimum = meter.minimum;
+                node_data.details.ensure().value_maximum = meter.maximum;
             } else if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
                 if (input->value_as_number_applies()) {
                     // NB: An input whose value is not a number, such as an empty one, has a NaN valueAsNumber.

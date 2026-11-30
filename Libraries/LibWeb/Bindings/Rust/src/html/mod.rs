@@ -112,9 +112,13 @@ pub(crate) mod html_legend_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;
 #[cfg(not(test))]
+pub(crate) mod html_meter_element;
+#[cfg(not(test))]
 pub(crate) mod html_object_element;
 #[cfg(not(test))]
 pub(crate) mod html_output_element;
+#[cfg(not(test))]
+pub(crate) mod html_progress_element;
 #[cfg(not(test))]
 pub(crate) mod html_select_element;
 #[cfg(not(test))]

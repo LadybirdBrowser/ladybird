@@ -133,6 +133,7 @@ use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::html::form_owner;
+use crate::html::gauges;
 use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
@@ -1110,6 +1111,75 @@ pub unsafe fn set_output_element_value(this: &NodeCell, value: &ak::Utf16String)
 
 /// A member of HyperlinkElementUtils or HTMLHyperlinkElementUtils that reads or writes the url of an element that
 /// creates hyperlinks.
+pub use crate::html::gauges::MeterMember;
+pub use crate::html::gauges::ProgressMember;
+
+/// The value of the member `member` of `this`, a meter element.
+///
+/// # Safety
+///
+/// The node must be a live meter element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn meter_member(this: &NodeCell, member: MeterMember) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let meter = unsafe { NodeRef::from_cell(this, &main_thread) };
+    gauges::meter_member(&main_thread, meter, member)
+}
+
+/// Sets the member `member` of `this`, a meter element, to `value`, which `serialize` serializes.
+///
+/// # Safety
+///
+/// The node must be a live meter element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_meter_member(
+    this: &NodeCell,
+    member: MeterMember,
+    value: f64,
+    serialize: impl FnOnce(f64) -> ak::Utf16String,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let meter = unsafe { NodeRef::from_cell(this, &main_thread) };
+    gauges::set_meter_member(&mut main_thread, meter, member, value, serialize);
+}
+
+/// The value of the member `member` of `this`, a progress element.
+///
+/// # Safety
+///
+/// The node must be a live progress element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn progress_member(this: &NodeCell, member: ProgressMember) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let progress = unsafe { NodeRef::from_cell(this, &main_thread) };
+    gauges::progress_member(&main_thread, progress, member)
+}
+
+/// Sets the member `member` of `this`, a progress element, to `value`, which `serialize` serializes.
+///
+/// # Safety
+///
+/// The node must be a live progress element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_progress_member(
+    this: &NodeCell,
+    member: ProgressMember,
+    value: f64,
+    serialize: impl FnOnce(f64) -> ak::Utf16String,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let progress = unsafe { NodeRef::from_cell(this, &main_thread) };
+    gauges::set_progress_member(&mut main_thread, progress, member, value, serialize);
+}
+
 /// https://html.spec.whatwg.org/multipage/links.html#api-for-a-and-area-elements
 #[derive(Clone, Copy)]
 pub enum HyperlinkMember {
