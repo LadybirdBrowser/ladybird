@@ -14,6 +14,7 @@ pub(crate) mod field_set;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;
 pub(crate) mod frameset;
+pub(crate) mod label;
 pub(crate) mod legend;
 pub(crate) mod map;
 pub(crate) mod meta;

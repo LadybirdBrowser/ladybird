@@ -22,6 +22,8 @@ use super::collection::CollectionCell;
 use super::collection::CollectionFilter;
 use super::collection::CollectionScope;
 use super::element_steps::FfiPresentationalHint;
+use super::event::EventRef;
+use super::event::RawEventRef;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
@@ -445,6 +447,10 @@ pub struct ElementStepHooks {
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
     /// See [`set_has_form_or_fieldset_element`].
     pub set_has_form_or_fieldset_element: unsafe extern "C" fn(document: RawNodeRef),
+    /// See [`click_labeled_control`].
+    pub click_labeled_control: unsafe extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
+    /// See [`run_focusing_steps`].
+    pub run_focusing_steps: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_dom_token_list`].
     pub create_dom_token_list:
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
@@ -738,6 +744,33 @@ pub(crate) fn enqueue_form_associated_callback_reaction(
 pub(crate) fn set_has_form_or_fieldset_element(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).element_steps.set_has_form_or_fieldset_element)(document) };
+}
+
+/// Fires a click event at `control`, the labeled control of `label`, a label element whose activation behavior runs for
+/// `event`, a MouseEvent, as other browsers do: a copy of `event` that keeps its properties, with its offsets relative
+/// to `control`. Answers false, and fires nothing, for a click that ended a drag selection, which leaves the selected
+/// text of the label as it is.
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn click_labeled_control(
+    main_thread: &mut MainThread<'_>,
+    label: NodeRef,
+    event: EventRef,
+    control: NodeRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live label, event and control.
+    unsafe { (hooks(main_thread).element_steps.click_labeled_control)(label, event, control) }
+}
+
+/// Runs the focusing steps for `element`.
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn run_focusing_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.run_focusing_steps)(element) };
 }
 
 /// The attribute that a DOMTokenList an element keeps in Rust reflects.

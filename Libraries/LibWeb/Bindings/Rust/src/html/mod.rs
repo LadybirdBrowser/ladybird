@@ -102,6 +102,8 @@ pub(crate) mod html_form_element;
 #[cfg(not(test))]
 pub(crate) mod html_input_element;
 #[cfg(not(test))]
+pub(crate) mod html_label_element;
+#[cfg(not(test))]
 pub(crate) mod html_legend_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;

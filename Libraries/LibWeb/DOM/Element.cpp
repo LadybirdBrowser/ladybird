@@ -116,6 +116,7 @@
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLLIElement.h>
+#include <LibWeb/HTML/HTMLLabelElement.h>
 #include <LibWeb/HTML/HTMLMenuElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
@@ -2002,10 +2003,16 @@ bool Element::is_being_activated() const
 
 void Element::set_being_activated(bool active)
 {
-    if (m_is_being_activated == active)
-        return;
-    m_is_being_activated = active;
-    CSS::Invalidation::invalidate_style_after_active_state_change(*this, active);
+    if (m_is_being_activated != active) {
+        m_is_being_activated = active;
+        CSS::Invalidation::invalidate_style_after_active_state_change(*this, active);
+    }
+
+    // NB: A label element is being activated together with its labeled control.
+    if (is<HTML::HTMLLabelElement>(*this)) {
+        if (auto* labeled_control = const_cast<Node*>(RustFFI::rust_html_label_control(this)))
+            as<Element>(*labeled_control).set_being_activated(active);
+    }
 }
 
 bool Element::is_target() const

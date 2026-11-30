@@ -71,6 +71,8 @@
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -102,6 +104,7 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
+#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Box.h>
@@ -117,9 +120,11 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGTitleElement.h>
+#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
+#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/XLink/AttributeNames.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -3746,6 +3751,47 @@ public:
         as<Document>(*document).set_has_form_or_fieldset_element();
     }
 
+    static bool click_labeled_control(Node* label, Event* event, Node* control)
+    {
+        auto& document = label->document();
+        auto const& mouse_event = as<UIEvents::MouseEvent>(*event);
+
+        // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
+        //     event to the input element. This allows the user to e.g. copy the label's text.
+        if (event->type() == HTML::EventNames::click) {
+            auto selection = document.get_selection();
+            if (mouse_event.detail() == 1 && selection && !selection->is_collapsed())
+                return false;
+        }
+
+        auto& control_element = as<HTML::HTMLElement>(*control);
+        auto click_event = UIEvents::MouseEvent::create_from_mouse_event(mouse_event, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*label)));
+
+        // NB: Ensure layout is up to date before accessing the control's committed box.
+        Layout::ForcedReadScope read { document };
+        document.update_layout(UpdateLayoutReason::HTMLLabelElementActivationBehavior);
+
+        // Recompute offsetX/offsetY relative to the control element, since the original values are relative to the label.
+        auto const* layout_node = control_element.layout_node(read);
+        if (layout_node && Painting::has_committed_box(*layout_node)) {
+            auto offset = Painting::mouse_event_offset(*layout_node, { CSSPixels::nearest_value_for(mouse_event.client_x()), CSSPixels::nearest_value_for(mouse_event.client_y()) });
+            click_event->set_offset_x(AK::round(offset.x().to_double()));
+            click_event->set_offset_y(AK::round(offset.y().to_double()));
+        }
+
+        click_event->set_bubbles(true);
+        click_event->set_cancelable(true);
+        click_event->set_composed(true);
+        click_event->set_is_trusted(event->is_trusted());
+        control_element.dispatch_event(click_event);
+        return true;
+    }
+
+    static void run_focusing_steps(Node* element)
+    {
+        HTML::run_focusing_steps(element);
+    }
+
     static void* create_dom_token_list(Node* element, RustFFI::TokenListAttribute attribute)
     {
         VERIFY(attribute == RustFFI::TokenListAttribute::For);
@@ -3855,6 +3901,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
         .set_has_form_or_fieldset_element = RustDOMHooks::set_has_form_or_fieldset_element,
+        .click_labeled_control = RustDOMHooks::click_labeled_control,
+        .run_focusing_steps = RustDOMHooks::run_focusing_steps,
         .create_dom_token_list = RustDOMHooks::create_dom_token_list,
         .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
         .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,

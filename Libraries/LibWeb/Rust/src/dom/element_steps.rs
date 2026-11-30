@@ -54,6 +54,7 @@ use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
+use crate::html::label;
 use crate::html::legend;
 use crate::html::map;
 use crate::html::meta;
@@ -100,10 +101,11 @@ pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, Nod
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef, Option<NodeRef>);
 
-/// The activation behavior of a class, with the element and the event. Every element of a class that has activation
-/// behavior in Rust has it.
+/// The activation behavior of a class, with the element, the event, and whether the target of the event was an
+/// interactive content descendant of the element as a label element, before listeners ran. Every element of a class
+/// that has activation behavior in Rust has it.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef);
+pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, bool);
 
 /// The creation steps of a class, which run for a new element of the class once Rust made it, before anything else can
 /// reach it.
@@ -358,6 +360,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLLIElement,
         html::LI.with_attribute_change_steps(attribute_change_steps::li),
+    ),
+    (
+        NodeClassId::HTMLLabelElement,
+        ElementSteps::NONE.with_activation_behavior(label::activation_behavior),
     ),
     (
         NodeClassId::HTMLLegendElement,
