@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0 }
+    button { display: contents }
+    span { display: contents }
+    span:hover { color: green }
+</style>
+<button id="button">Click this text</button>
+<div><span id="span">Hover this text</span></div>
+<script>
+    test(() => {
+        document.addEventListener("click", event => println(`click: ${event.target.id || event.target.localName}`));
+        document.addEventListener("mouseover", event => println(`mouseover: ${event.target.id || event.target.localName}`));
+
+        const center = element => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const rect = range.getBoundingClientRect();
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+        };
+
+        internals.click(...center(document.getElementById("button")));
+        internals.mouseMove(...center(document.getElementById("span")));
+        println(`span :hover: ${document.getElementById("span").matches(":hover")}`);
+    });
+</script>
