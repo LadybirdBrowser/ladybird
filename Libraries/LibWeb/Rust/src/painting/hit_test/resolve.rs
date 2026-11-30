@@ -73,14 +73,18 @@ pub(crate) fn fragment_layout_node_slot(arena: &impl PaintRead, item: &HitTestIt
     with_item_fragment(arena, item, |fragment| fragment.layout_node)
 }
 
-/// The DOM node a hit on the paintable dispatches events to: the paintable's own node, or that of
-/// the nearest paint ancestor that stands for one.
+/// The DOM node a hit on the paintable dispatches events to: the paintable's own node, the element
+/// generating it for a pseudo-element, or that of the nearest paint ancestor that stands for one.
+/// A `::backdrop` stands for its element, though it paints over the whole viewport.
 pub(crate) fn event_dispatch_target_of_paintable(arena: &impl PaintRead, slot: NodeSlotId) -> FfiNodeIdentity {
     let paintable_rows = arena;
     let mut current = paintable_rows.paintable_row_is_populated(slot).then_some(slot);
     while let Some(paintable) = current {
         if arena.node_flags_if_live(paintable) & NodeFlag::Anonymous as u32 == 0 {
             return row_node_identity(arena, paintable, false);
+        }
+        if arena.node(paintable).is_some_and(|row| row.generated_for() != 0) {
+            return row_node_identity(arena, paintable, true);
         }
         current = crate::painting::paint_order::paint_parent(paintable_rows, paintable);
     }

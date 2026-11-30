@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    button { position: fixed; left: 10px; top: 10px; width: 40px; height: 30px }
+    dialog { position: fixed; inset: 120px auto auto 120px; margin: 0 }
+</style>
+<button>A</button>
+<dialog>Modal</dialog>
+<script>
+    test(() => {
+        const dialog = document.querySelector("dialog");
+        const sample = label => println(`${label}: ${document.elementFromPoint(25, 25).localName} ${document.elementsFromPoint(25, 25)[0].localName}`);
+        sample("Before");
+        dialog.showModal();
+        sample("Open");
+        dialog.close();
+        sample("Closed");
+    });
+</script>
