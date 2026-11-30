@@ -1,0 +1,3 @@
+Ctrl+End: after 5
+Ctrl+Home: before 0
+Ctrl+Shift+End: first 1 to after 5

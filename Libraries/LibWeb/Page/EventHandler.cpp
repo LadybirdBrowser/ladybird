@@ -2339,6 +2339,10 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
                     return EventResult::Handled;
                 }
             }
+            if (modifiers_without_shift_or_keypad == UIEvents::Mod_Ctrl) {
+                target->move_cursor_to_start_of_document(collapse);
+                return EventResult::Handled;
+            }
             target->move_cursor_to_start(collapse);
             return EventResult::Handled;
         }
@@ -2351,6 +2355,10 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
                     textarea_element->move_cursor_to_end_of_current_line(collapse);
                     return EventResult::Handled;
                 }
+            }
+            if (modifiers_without_shift_or_keypad == UIEvents::Mod_Ctrl) {
+                target->move_cursor_to_end_of_document(collapse);
+                return EventResult::Handled;
             }
             target->move_cursor_to_end(collapse);
             return EventResult::Handled;
