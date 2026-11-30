@@ -225,7 +225,7 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
         view.traverse_the_history_by_delta(+1);
     }));
 
-    m_history_menu = Menu::create("History"sv);
+    m_history_menu = Menu::create("Hi&story"sv);
     m_history_menu->add_action(Action::create("View History"sv, ActionID::ViewHistory, [] {
         Application::the().activate_or_open_tab_with_url(URL::about_history());
     }));
@@ -236,7 +236,7 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
         Application::the().activate_or_open_tab_with_url(url);
     }));
 
-    m_inspect_menu = Menu::create("Inspect"sv);
+    m_inspect_menu = Menu::create("&Inspect"sv);
 
     m_view_source_action = Action::create("View Page Source"sv, ActionID::ViewSource, on_active_view([](RemoteView& view) {
         HubConnection::the().async_view_get_source(view.view_id());
@@ -271,7 +271,7 @@ void ApplicationActions::create_debug_menu(PageOptions const& options)
 {
     auto& settings = Application::settings();
 
-    m_debug_menu = Menu::create("Debug"sv);
+    m_debug_menu = Menu::create("Debu&g"sv);
     m_debug_menu->set_visible(settings.config_variable_as_bool(WebView::ConfigVariableID::ShowAdvancedDebugMenu));
     auto dump_menu = Menu::create("Dump"sv);
     dump_menu->add_action(Action::create("Session History Tree"sv, ActionID::DumpSessionHistoryTree, debug_request("dump-session-history"sv)));
