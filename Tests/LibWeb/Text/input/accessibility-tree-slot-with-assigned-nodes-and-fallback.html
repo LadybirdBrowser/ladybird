@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<x-action role="button" tabindex="0"><span>Publish</span></x-action>
+<x-action role="button" tabindex="0"></x-action>
+<x-action role="button" tabindex="0">Text <b>and element</b></x-action>
+<script>
+    test(() => {
+        for (const host of document.querySelectorAll("x-action"))
+            host.attachShadow({ mode: "open" }).innerHTML = "<slot>Placeholder</slot>";
+        const walk = node => {
+            if (node.role === "button")
+                println(`${node.role} "${node.name}"`);
+            for (const child of node.children ?? [])
+                walk(child);
+        };
+        walk(JSON.parse(internals.dumpAccessibilityTree()));
+    });
+</script>
