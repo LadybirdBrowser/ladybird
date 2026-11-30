@@ -49,6 +49,7 @@
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
+#include <LibWeb/HTML/HTMLSummaryElement.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/PopoverTargetAttributes.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -236,7 +237,12 @@ void HTMLElement::set_dir(Utf16View dir)
 
 bool HTMLElement::is_focusable() const
 {
-    return (Base::is_focusable() || is_editing_host())
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
+    // summary elements that are the first summary element child of a details element
+    auto is_summary_for_its_parent_details = [this] {
+        return is<HTMLSummaryElement>(*this) && DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(this);
+    };
+    return (Base::is_focusable() || is_editing_host() || is_summary_for_its_parent_details())
         && meets_focusable_area_rendering_requirements();
 }
 

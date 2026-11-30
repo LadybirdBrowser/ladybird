@@ -857,7 +857,7 @@ pub(super) fn qualified_name_to_set(element: NodeRef, qualified_name: &ak::Utf16
 /// "Set an attribute value". `local_name` is the raw word of a live interned string, `prefix` and `namespace_uri` those
 /// of live interned strings or 0.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
-pub(super) fn set_an_attribute_value(
+pub(crate) fn set_an_attribute_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     local_name: usize,
@@ -915,7 +915,7 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
 
 /// "Remove an attribute by name", answering whether there was an attribute to remove.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
-pub(super) fn remove_an_attribute_by_name(
+pub(crate) fn remove_an_attribute_by_name(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,

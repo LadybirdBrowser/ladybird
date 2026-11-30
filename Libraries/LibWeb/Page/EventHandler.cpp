@@ -3256,8 +3256,8 @@ static GC::Ptr<DOM::Element> keyboard_activation_target(DOM::Node& target, UIEve
         }
     }
 
-    if (auto* summary = as_if<HTML::HTMLSummaryElement>(*element))
-        return summary->is_summary_for_its_parent_details() ? element : nullptr;
+    if (is<HTML::HTMLSummaryElement>(*element))
+        return DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(element) ? element : nullptr;
 
     if (key == UIEvents::Key_Return && element->created_hyperlink())
         return element;
