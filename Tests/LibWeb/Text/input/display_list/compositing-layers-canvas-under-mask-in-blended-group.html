@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    .masked {
+        width: 200px;
+        height: 120px;
+        mask-image: linear-gradient(black, transparent);
+    }
+</style>
+<p>text below the blended group</p>
+<div style="mix-blend-mode: multiply">
+    <div class="masked"><canvas id="canvas" width="200" height="120"></canvas></div>
+</div>
+<script>
+    test(() => {
+        const context = canvas.getContext("2d");
+        context.fillStyle = "blue";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        println(internals.dumpDisplayList());
+    });
+</script>

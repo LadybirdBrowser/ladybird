@@ -1813,18 +1813,43 @@ pub struct CompositeClipsOfRaster<'a> {
     pub rounded_rects: &'a [(IntRect, CornerRadii)],
 }
 
-/// Composites rasters of the frame into the painter's surface through `composite`, which draws them at the painter's
-/// matrix and enters effects as a replay of the list under that matrix would, outside the root isolation layer, which
-/// the surface stands for.
+/// What rasters of a frame are composited into.
+#[derive(Clone, Copy, Default)]
+pub enum CompositedInto {
+    /// The surface that holds the frame.
+    #[default]
+    SurfaceOfFrame,
+    /// The surface of an effect the compositor precomposites, which the window server shows inside
+    /// `effect_composited_around_surface`. Compositing into it leaves that effect out, with the effects around it and
+    /// the clips it is entered within, as a replay inside a composited effect does.
+    SurfaceOfPrecompositedEffect {
+        effect_composited_around_surface: Option<EffectNodeIndex>,
+        /// Where the frame is, in the coordinates of the list before the surface's own transform: a blur of a backdrop
+        /// mirrors at the edge of the frame there, as it does at the edge of the frame's surface.
+        frame_rect: FloatRect,
+    },
+}
+
+/// Composites rasters of the frame into the painter's surface, which is what `composited_into` says, through
+/// `composite`, which draws them at the painter's matrix and enters effects as a replay of the list under that matrix
+/// would, outside the root isolation layer, which the surface stands for.
 pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
     tree: &VisualContextTree,
     display_list: &DisplayListStorage,
     root_group_color: Color,
     frame: &ReplayFrame<'_>,
+    composited_into: CompositedInto,
     painter: &mut Painter,
     composite: impl FnOnce(&mut CompositingInsideEffects<'_, '_, Painter>),
 ) {
     let canvas_matrix_of_raster_pixels = painter.canvas_matrix();
+    let (composited_effect, frame_edge_backdrop_blurs_mirror_at) = match composited_into {
+        CompositedInto::SurfaceOfFrame => (None, None),
+        CompositedInto::SurfaceOfPrecompositedEffect {
+            effect_composited_around_surface,
+            frame_rect,
+        } => (effect_composited_around_surface, Some(frame_rect)),
+    };
     let mut driver = ReplayDriver::new(
         tree,
         display_list,
@@ -1832,6 +1857,8 @@ pub fn composite_inside_effects<Painter: ReplayPainter + ?Sized>(
         frame,
         ReplaySelection {
             skip_root_isolation_layer: true,
+            composited_effect,
+            frame_edge_backdrop_blurs_mirror_at,
             ..ReplaySelection::default()
         },
         painter,
@@ -3127,6 +3154,7 @@ mod tests {
             &list_of_runs(&runs),
             Color::TRANSPARENT,
             &ReplayFrame::unscrolled(0),
+            CompositedInto::SurfaceOfFrame,
             &mut painter,
             |compositing| {
                 compositing.enter_effect(mask_drawing_backdrop);

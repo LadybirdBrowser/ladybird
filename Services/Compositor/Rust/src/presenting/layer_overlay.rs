@@ -148,6 +148,7 @@ impl std::fmt::Display for MediaPresentation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaintedLayerPresentation {
     ShownByWindowServer,
+    InPrecompositedEffect,
     HeldByFrame { why: String },
 }
 
@@ -155,6 +156,9 @@ impl std::fmt::Display for PaintedLayerPresentation {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PaintedLayerPresentation::ShownByWindowServer => formatter.write_str("shown by the window server"),
+            PaintedLayerPresentation::InPrecompositedEffect => {
+                formatter.write_str("inside a precomposited effect, whose surface the window server shows")
+            }
             PaintedLayerPresentation::HeldByFrame { why } => write!(formatter, "held by the frame: {why}"),
         }
     }

@@ -1,0 +1,22 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+      [e1 in s1] effects=[blend_mode=Multiply] (BlockContainer<DIV>)
+        [e2 in s1] mask=[0,48 200x120] kind=alpha origin=css-mask-layers (BlockContainer<DIV>.masked)
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport held by the frame: it is under a layer the frame holds
+  [L2] painted space=viewport inside e2 inside e1 held by the frame: it is inside an effect the compositor composites
+  [L3] canvas #0 space=viewport inside e2 inside e1 region=[0,45 203x126] replayed: inside an effect the compositor composites
+  composited e1 space=viewport reads=[0,45 203x126]: it holds a canvas with a layer of its own, composited by the compositor: it blends with what is below it
+  composited e2 space=viewport inside e1: it holds a canvas with a layer of its own, composited by the compositor: it masks
+
+DisplayList:
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=28 rect=[0,16 236x16] glyph_bounding_rect=[0,16 239x15] translation=[0,29] color=rgb(0, 0, 0) text="text below the blended group" owner=BlockContainer<P> phase=foreground
+L2 DeclareMaskContent@s1/e2 rect=[0,48 200x120] effect=e2 owner=BlockContainer<DIV>.masked phase=preamble
+     PaintLinearGradient@s1/e2 gradient_rect=[0,48 200x120] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,48 200x120]] owner=BlockContainer<DIV>.masked phase=preamble
+L3 DrawCanvas@s1/e2 dst_rect=[0,48 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
+

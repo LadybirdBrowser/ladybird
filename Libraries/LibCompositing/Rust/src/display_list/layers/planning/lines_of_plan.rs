@@ -10,7 +10,7 @@ use super::{AnimatedNode, PlacedEffect, PlannedLayers, WhyEffectIsComposited, fo
 use crate::display_list::commands::EffectNodeIndex;
 use crate::display_list::layers::{
     CompositedEffect, LayerContent, LayerIndex, NodeNamesFromIndices, VisualContextNodeNamer,
-    WindowServerPlacementsOfEffects, WindowServerPresentationOfMedia, media_name, wire,
+    WindowServerPresentationOfMedia, media_name, wire,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::ListPosition;
@@ -40,23 +40,32 @@ impl PlannedLayers {
     }
 
     /// What the dump says of each effect the compositor composites: the space of its node, what it reads of what is
-    /// composited below it, and why it is composited.
+    /// composited below it, why it is composited, and who composites it in a frame of `presentation`.
     pub fn lines_of_composited_effects<'a>(
         &'a self,
         node_namer: &'a dyn VisualContextNodeNamer,
-        placements_of_effects: &'a WindowServerPlacementsOfEffects,
+        presentation: &'a WindowServerPresentationOfMedia,
     ) -> impl Iterator<Item = String> + 'a {
         let stack = &self.stack;
         self.composited_effects_with_why_and_backdrop_read_reach()
             .map(move |(composited, why, backdrop_read_reach)| {
-                let who_composites_it = match placements_of_effects.of_node(composited.placement_node_index) {
+                let node_index = composited.placement_node_index;
+                let who_composites_it = match presentation.placements_of_effects.of_node(node_index) {
                     Some(Ok(_)) => String::from(", can be composited by the window server"),
+                    Some(Err(why_window_server_cannot_composite))
+                        if presentation.effect_of_node_is_precomposited(stack, node_index) =>
+                    {
+                        format!(
+                            ", precomposited into a surface the window server can show: \
+                             {why_window_server_cannot_composite}"
+                        )
+                    }
                     Some(Err(why_window_server_cannot_composite)) => {
                         format!(", composited by the compositor: {why_window_server_cannot_composite}")
                     }
                     None => String::new(),
                 };
-                let parent_node_index = stack.nodes[composited.placement_node_index.0]
+                let parent_node_index = stack.nodes[node_index.0]
                     .parent_index
                     .expect("a composited node is inside another");
                 let backdrop_read_text = match backdrop_read_reach {
@@ -112,9 +121,9 @@ impl PlannedLayers {
         if self.stack.replays_whole_list() {
             return Vec::new();
         }
-        let placements_of_no_frame = WindowServerPlacementsOfEffects::default();
+        let presentation_of_no_frame = WindowServerPresentationOfMedia::default();
         wire::note_lines_a_plan_holds(
-            self.lines_of_composited_effects(&NodeNamesFromIndices, &placements_of_no_frame)
+            self.lines_of_composited_effects(&NodeNamesFromIndices, &presentation_of_no_frame)
                 .chain(self.lines_of_media_without_layers())
                 .chain(self.lines_of_effects_reading_only_own_layer(&NodeNamesFromIndices)),
         )
@@ -208,7 +217,7 @@ impl PlannedLayers {
             lines.push((Some(layer_index), line));
         }
         lines.extend(
-            self.lines_of_composited_effects(node_namer, &presentation.placements_of_effects)
+            self.lines_of_composited_effects(node_namer, presentation)
                 .chain(self.lines_of_media_without_layers())
                 .chain(self.lines_of_animations_without_layers(node_namer))
                 .chain(self.lines_of_effects_reading_only_own_layer(node_namer))
