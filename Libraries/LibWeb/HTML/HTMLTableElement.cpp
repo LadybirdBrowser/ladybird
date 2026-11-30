@@ -76,6 +76,12 @@ void HTMLTableElement::apply_presentational_hints(Vector<CSS::StyleProperty>& pr
         }
         if (name == HTML::AttributeNames::background) {
             // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:encoding-parsing-and-serializing-a-url
+            // When a table, thead, tbody, tfoot, tr, td, or th element has a background attribute set to a non-empty
+            // value, the new value is expected to be encoding-parsed-and-serialized relative to the element's node
+            // document, and if that does not return failure, the user agent is expected to treat the attribute as a
+            // presentational hint setting the element's 'background-image' property to the return value.
+            if (value.is_empty())
+                return;
             if (auto parsed_value = document().encoding_parse_url(value); parsed_value.has_value())
                 properties.append({ .property_id = CSS::PropertyID::BackgroundImage, .value = CSS::StyleValueList::create({ CSS::ImageStyleValue::create(*parsed_value) }, CSS::StyleValueList::Separator::Comma) });
             return;

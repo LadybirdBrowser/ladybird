@@ -1,14 +1,14 @@
-table "": an image
-thead "": an image
-tr "": an image
-th "": an image
-tbody "": an image
-td "": an image
+table "": none
+thead "": none
+tr "": none
+th "": none
+tbody "": none
+td "": none
 table "image.png": an image
 thead "image.png": an image
 tr "image.png": an image
 th "image.png": an image
 tbody "image.png": an image
 td "image.png": an image
-body "": an image
+body "": none
 body "image.png": an image
