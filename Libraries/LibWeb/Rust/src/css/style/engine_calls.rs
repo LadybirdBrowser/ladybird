@@ -701,27 +701,36 @@ pub unsafe extern "C" fn style_engine_release_random_base_values(slot: *const c_
 }
 
 /// Answer a read of one element's style the host makes before the next style update.
+///
+/// NB: The demand arrives as a `u32`. rustc assumes a narrower parameter arrives zero-extended, which x86-64 callers
+///     need not do, and GCC does not.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_answer_record_demand(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     node: u32,
-    demand: FfiRecordDemand,
+    demand: u32,
 ) -> FfiRecordDemandAnswer {
+    let demand = FfiRecordDemand::from_raw(demand).expect("the host demands a record it names");
     ask_record_demand(host, read, node, RecordDemand::Element(demand))
 }
 
 /// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `highlight_name`
 /// is the atom of the custom highlight name of a `::highlight()`, and zero for any other pseudo-element.
+///
+/// NB: The demand and the pseudo-element arrive as `u32`s, as the one of an element does.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_answer_pseudo_element_record_demand(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     node: u32,
-    demand: FfiPseudoElementRecordDemand,
-    pseudo_element: FfiDemandedPseudoElement,
+    demand: u32,
+    pseudo_element: u32,
     highlight_name: u32,
 ) -> FfiRecordDemandAnswer {
+    let demand = FfiPseudoElementRecordDemand::from_raw(demand).expect("the host demands a record it names");
+    let pseudo_element =
+        FfiDemandedPseudoElement::from_raw(pseudo_element).expect("the host demands a pseudo-element it names");
     ask_record_demand(
         host,
         read,

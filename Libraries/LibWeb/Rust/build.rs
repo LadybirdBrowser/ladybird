@@ -3518,6 +3518,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiFontResolutionRequest".to_string(),
         "FfiResolvedFont".to_string(),
         "FontResolutionFeatureInput".to_string(),
+        // Record demands cross as their raw values, as rustc assumes a narrower parameter arrives zero-extended.
+        "FfiRecordDemand".to_string(),
+        "FfiPseudoElementRecordDemand".to_string(),
+        "FfiDemandedPseudoElement".to_string(),
     ];
     // A published effect's composite operation is the one the animation sampler composes with.
     style_engine_config.export.rename.insert(
