@@ -260,7 +260,7 @@ fn font_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
 }
 
 /// https://html.spec.whatwg.org/multipage/rendering.html#rules-for-parsing-a-legacy-font-size
-fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
+pub(crate) fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
     enum Mode {
         RelativePlus,
         RelativeMinus,
@@ -307,7 +307,7 @@ fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
     }
 
     // 8. Interpret digits as a base-ten integer. Let value be the resulting number.
-    // NB: As in HTML/HTMLFontElement.cpp, digits that do not fit into an i32 give no presentational hint.
+    // NB: Digits that do not fit into an i32 give no presentational hint.
     let mut value: i32 = 0;
     for &digit in digits {
         value = value.checked_mul(10)?.checked_add(i32::from(digit - u16::from(b'0')))?;
@@ -315,7 +315,7 @@ fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
 
     // 9. If mode is relative-plus, then increment value by 3. If mode is relative-minus, then let value be the result
     //    of subtracting value from 3.
-    // NB: The increment wraps around, as it does in HTML/HTMLFontElement.cpp.
+    // NB: The increment wraps around.
     match mode {
         Mode::RelativePlus => value = value.wrapping_add(3),
         Mode::RelativeMinus => value = 3 - value,

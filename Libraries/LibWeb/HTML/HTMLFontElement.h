@@ -14,9 +14,6 @@ class HTMLFontElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLFontElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    static Optional<CSS::Keyword> parse_legacy_font_size(Utf16View);
-
 private:
     explicit HTMLFontElement(DOM::VtableProbe);
     virtual ~HTMLFontElement() override = default;
