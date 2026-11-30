@@ -11,10 +11,6 @@ use super::list_placement::{
     AnimatedNode, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedMedia, PlacedMediaIndex, PlacedRecordStretch,
     PlacedRunGroup, WhyAnimationHasNoLayer, WhyEffectIsComposited, WhyMediaHasNoLayer,
 };
-use super::placement_tables::{
-    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, lowest_common_ancestor_space,
-    spaces_of_runs_by_effect_index,
-};
 use super::raster_spaces_for_placing::{RasterSpaceGeometryForPlacing, RasterSpacesForPlacing};
 use crate::display_list::animated_transform_spaces::{effect_reads_below_it, spatial_nodes_under_transform_animations};
 use crate::display_list::builder::{
@@ -51,11 +47,16 @@ mod animated_content;
 mod composited_effects;
 mod effects_holding_several_spaces;
 mod media;
+mod placement_tables;
 mod run_groups;
 
 pub use composited_effects::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 
 use effects_holding_several_spaces::NodeOfEffectHoldingContentOfSeveralSpaces;
+use placement_tables::{
+    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, lowest_common_ancestor_space,
+    spaces_of_runs_by_effect_index,
+};
 
 /// What placing a list works out per raster space and per animation that a plan carries beside where the parts of the
 /// list are placed, as `LayerStack` holds it.
