@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	returning early from an iteration doesn't crash
+Pass	@@asyncIterator: full iteration works
+Pass	entries: full iteration works
+Pass	values: full iteration works
+Pass	keys: full iteration works
+Pass	iteration while iterator gets garbage collected

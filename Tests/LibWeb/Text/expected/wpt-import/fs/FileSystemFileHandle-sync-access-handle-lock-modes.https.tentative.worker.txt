@@ -1,0 +1,38 @@
+Harness status: OK
+
+Found 33 tests
+
+33 Pass
+Pass	A sync access handle opens in readwrite mode by default
+Pass	An access handle in readwrite mode has a mode property equal to readwrite
+Pass	An access handle in readwrite mode takes a lock that is exclusive
+Pass	An access handle in readwrite mode is writable
+Pass	When there's an open access handle in readwrite mode on a file, can open another access handle in readwrite on a different file
+Pass	When there's an open access handle in readwrite mode on a file, cannot open another access handle in readwrite on that same file
+Pass	After an access handle in readwrite mode on a file has been closed, can open another access handle in readwrite on the same file
+Pass	When there's an open access handle in readwrite mode on a file, can open another access handle in read-only on a different file
+Pass	When there's an open access handle in readwrite mode on a file, cannot open another access handle in read-only on that same file
+Pass	After an access handle in readwrite mode on a file has been closed, can open another access handle in read-only on the same file
+Pass	When there's an open access handle in readwrite mode on a file, can open another access handle in readwrite-unsafe on a different file
+Pass	When there's an open access handle in readwrite mode on a file, cannot open another access handle in readwrite-unsafe on that same file
+Pass	After an access handle in readwrite mode on a file has been closed, can open another access handle in readwrite-unsafe on the same file
+Pass	An access handle in read-only mode has a mode property equal to read-only
+Pass	An access handle in read-only mode takes a lock that is shared
+Pass	An access handle in read-only mode is not writable
+Pass	When there's an open access handle in read-only mode on a file, can open another access handle in readwrite on a different file
+Pass	When there's an open access handle in read-only mode on a file, cannot open another access handle in readwrite on that same file
+Pass	After all access handles in read-only mode on a file has been closed, can open another access handle in readwrite on the same file
+Pass	When there's an open access handle in read-only mode on a file, can open another access handle in read-only on a different file
+Pass	When there's an open access handle in read-only mode on a file, can open another access handle in readwrite-unsafe on a different file
+Pass	When there's an open access handle in read-only mode on a file, cannot open another access handle in readwrite-unsafe on that same file
+Pass	After all access handles in read-only mode on a file has been closed, can open another access handle in readwrite-unsafe on the same file
+Pass	An access handle in readwrite-unsafe mode has a mode property equal to readwrite-unsafe
+Pass	An access handle in readwrite-unsafe mode takes a lock that is shared
+Pass	An access handle in readwrite-unsafe mode is writable
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in readwrite on a different file
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, cannot open another access handle in readwrite on that same file
+Pass	After all access handles in readwrite-unsafe mode on a file has been closed, can open another access handle in readwrite on the same file
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in read-only on a different file
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, cannot open another access handle in read-only on that same file
+Pass	After all access handles in readwrite-unsafe mode on a file has been closed, can open another access handle in read-only on the same file
+Pass	When there's an open access handle in readwrite-unsafe mode on a file, can open another access handle in readwrite-unsafe on a different file
