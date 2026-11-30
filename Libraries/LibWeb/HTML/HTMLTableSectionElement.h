@@ -18,9 +18,6 @@ class HTMLTableSectionElement final : public HTMLElement {
 private:
     explicit HTMLTableSectionElement(DOM::VtableProbe);
     virtual ~HTMLTableSectionElement() override = default;
-
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
 };
 
 }

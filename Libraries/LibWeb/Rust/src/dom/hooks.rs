@@ -458,6 +458,9 @@ pub struct ElementStepHooks {
         first_base_element_with_target: RawNullableNodeRef,
         href_of_first_base_element_with_href_changed: bool,
     ),
+    /// See [`encoding_parse_and_serialize_url`].
+    pub encoding_parse_and_serialize_url:
+        unsafe extern "C" fn(node: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -655,6 +658,26 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 pub(crate) fn form_owner_of_field_set(main_thread: &mut MainThread<'_>, field_set: NodeRef) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live fieldset element.
     unsafe { (hooks(main_thread).element_steps.form_owner_of_field_set)(field_set) }.into()
+}
+
+/// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that
+/// returns failure.
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn encoding_parse_and_serialize_url(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    url: &ak::Utf16String,
+) -> Option<ak::Utf16String> {
+    let mut serialized = 0;
+    // SAFETY: The callback is called on the main thread with a live node and a live string, and passes one reference
+    //         to the string it writes to the caller.
+    unsafe {
+        (hooks(main_thread).element_steps.encoding_parse_and_serialize_url)(node, url.raw_identity(), &mut serialized)
+            .then(|| ak::Utf16String::from_raw_owned(serialized))
+    }
 }
 
 /// The local names of the elements that the methods of tables, table sections and rows create.

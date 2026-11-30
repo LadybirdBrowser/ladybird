@@ -5,18 +5,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLTableCellElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/Numbers.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 
 namespace Web::HTML {
 
@@ -26,95 +18,6 @@ HTMLTableCellElement::HTMLTableCellElement(DOM::RustMadePrefix prefix)
 }
 
 HTMLTableCellElement::~HTMLTableCellElement() = default;
-
-bool HTMLTableCellElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-
-    return first_is_one_of(name,
-        HTML::AttributeNames::align,
-        HTML::AttributeNames::background,
-        HTML::AttributeNames::bgcolor,
-        HTML::AttributeNames::height,
-        HTML::AttributeNames::nowrap,
-        HTML::AttributeNames::valign,
-        HTML::AttributeNames::width);
-}
-
-void HTMLTableCellElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    Base::apply_presentational_hints(properties);
-    for_each_attribute([&](Utf16FlyString const& name, Utf16View value) {
-        if (name == HTML::AttributeNames::bgcolor) {
-            // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:rules-for-parsing-a-legacy-colour-value
-            auto color = parse_legacy_color_value(value);
-            if (color.has_value())
-                properties.append({ .property_id = CSS::PropertyID::BackgroundColor, .value = CSS::ColorStyleValue::create_from_color(color.value(), CSS::ColorSyntax::Legacy) });
-            return;
-        }
-        if (name == HTML::AttributeNames::valign) {
-            if (auto parsed_value = parse_css_value(CSS::Parser::ParsingParams { document() }, value, CSS::PropertyID::VerticalAlign))
-                properties.append({ .property_id = CSS::PropertyID::VerticalAlign, .value = parsed_value.release_nonnull() });
-            return;
-        }
-        if (name == HTML::AttributeNames::align) {
-            if (auto parsed_value = parse_table_child_element_align_value(value))
-                properties.append({ .property_id = CSS::PropertyID::TextAlign, .value = parsed_value.release_nonnull() });
-            return;
-        }
-        if (name == HTML::AttributeNames::width) {
-            if (auto parsed_value = parse_nonzero_dimension_value(value))
-                properties.append({ .property_id = CSS::PropertyID::Width, .value = parsed_value.release_nonnull() });
-            return;
-        } else if (name == HTML::AttributeNames::height) {
-            if (auto parsed_value = parse_nonzero_dimension_value(value))
-                properties.append({ .property_id = CSS::PropertyID::Height, .value = parsed_value.release_nonnull() });
-            return;
-        } else if (name == HTML::AttributeNames::background) {
-            // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:encoding-parsing-and-serializing-a-url
-            // When a table, thead, tbody, tfoot, tr, td, or th element has a background attribute set to a non-empty
-            // value, the new value is expected to be encoding-parsed-and-serialized relative to the element's node
-            // document, and if that does not return failure, the user agent is expected to treat the attribute as a
-            // presentational hint setting the element's 'background-image' property to the return value.
-            if (value.is_empty())
-                return;
-            if (auto parsed_value = document().encoding_parse_url(value); parsed_value.has_value())
-                properties.append({ .property_id = CSS::PropertyID::BackgroundImage, .value = CSS::StyleValueList::create({ CSS::ImageStyleValue::create(*parsed_value) }, CSS::StyleValueList::Separator::Comma) });
-            return;
-        } else if (name == HTML::AttributeNames::nowrap) {
-            properties.append({ .property_id = CSS::PropertyID::TextWrapMode, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Nowrap) });
-            return;
-        }
-    });
-
-    auto const table_element = first_ancestor_of_type<HTMLTableElement>();
-    if (!table_element)
-        return;
-
-    if (auto padding = table_element->cellpadding(); padding.has_value()) {
-        properties.append({ .property_id = CSS::PropertyID::PaddingTop, .value = CSS::LengthStyleValue::create(CSS::Length::make_px(*padding)) });
-        properties.append({ .property_id = CSS::PropertyID::PaddingBottom, .value = CSS::LengthStyleValue::create(CSS::Length::make_px(*padding)) });
-        properties.append({ .property_id = CSS::PropertyID::PaddingLeft, .value = CSS::LengthStyleValue::create(CSS::Length::make_px(*padding)) });
-        properties.append({ .property_id = CSS::PropertyID::PaddingRight, .value = CSS::LengthStyleValue::create(CSS::Length::make_px(*padding)) });
-    }
-
-    auto border = table_element->border();
-
-    if (!border)
-        return;
-    // INTEROP: Like Chromium, a bordered table's cells inherit their border colour, which the
-    //          table's sections and rows inherit from the table in turn.
-    auto apply_border_style = [&](CSS::PropertyID style_property, CSS::PropertyID width_property, CSS::PropertyID color_property) {
-        properties.append({ .property_id = style_property, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Inset) });
-        properties.append({ .property_id = width_property, .value = CSS::LengthStyleValue::create(CSS::Length::make_px(1)) });
-        properties.append({ .property_id = color_property, .value = CSS::KeywordStyleValue::create(CSS::Keyword::Inherit) });
-    };
-    apply_border_style(CSS::PropertyID::BorderLeftStyle, CSS::PropertyID::BorderLeftWidth, CSS::PropertyID::BorderLeftColor);
-    apply_border_style(CSS::PropertyID::BorderTopStyle, CSS::PropertyID::BorderTopWidth, CSS::PropertyID::BorderTopColor);
-    apply_border_style(CSS::PropertyID::BorderRightStyle, CSS::PropertyID::BorderRightWidth, CSS::PropertyID::BorderRightColor);
-    apply_border_style(CSS::PropertyID::BorderBottomStyle, CSS::PropertyID::BorderBottomWidth, CSS::PropertyID::BorderBottomColor);
-}
 
 // This implements step 8 in the spec here:
 // https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
