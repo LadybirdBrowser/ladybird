@@ -7,7 +7,10 @@
 #pragma once
 
 #include <AK/ByteString.h>
+#include <AK/Optional.h>
 #include <AK/String.h>
+#include <LibHTTP/Forward.h>
+#include <LibURL/Forward.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web {
@@ -18,5 +21,8 @@ WEBCOMMON_API ByteString truncate_filename_to_byte_length(ByteString, size_t max
 WEBCOMMON_API String sanitize_suggested_download_filename(StringView);
 // The filename with " (index)" before its extension, shortened to fit the maximum filename length.
 WEBCOMMON_API ByteString numbered_download_filename(ByteString const& filename, u64 index);
+
+// https://html.spec.whatwg.org/multipage/links.html#getting-the-suggested-filename
+WEBCOMMON_API ByteString suggested_download_filename(URL::URL const&, HTTP::HeaderList const&, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin);
 
 }
