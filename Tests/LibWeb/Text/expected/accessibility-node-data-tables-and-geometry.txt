@@ -2,12 +2,12 @@
 n0 generic bounds=8,8 784x162
   n1 table bounds=8,8 167x50 table=2x2 column_headers=[n4 n6] row_headers=[n4 none]
     n2 rowgroup bounds=10,10 163x46
-      n3 row name="header other header" bounds=10,10 163x22
+      n3 row name="header other header" bounds=10,10 163x22 row_index=0
         n4 rowheader name="header" bounds=10,10 54x22 column_index=0
           n5 text leaf name="header" bounds=11,13 52x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 27,0 35,0 43,0 lines=0@16
         n6 rowheader name="other header" bounds=66,10 106x22 column_index=1
           n7 text leaf name="other header" bounds=67,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 163x22
+      n8 row name="a b" bounds=10,34 163x22 row_index=1
         n9 cell name="a" bounds=10,34 54x22 column_index=0
           n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
         n11 cell name="b" bounds=66,34 106x22 column_index=1
@@ -28,17 +28,17 @@ n0 generic bounds=8,8 784x162
 n0 generic bounds=8,8 784x186
   n1 table bounds=8,8 167x74 table=3x2 column_headers=[n4 n6] row_headers=[n4 none none]
     n2 rowgroup bounds=10,10 163x70
-      n3 row name="header other header" bounds=10,10 163x22
+      n3 row name="header other header" bounds=10,10 163x22 row_index=0
         n4 rowheader name="header" bounds=10,10 54x22 column_index=0
           n5 text leaf name="header" bounds=11,13 52x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 27,0 35,0 43,0 lines=0@16
         n6 rowheader name="other header" bounds=66,10 106x22 column_index=1
           n7 text leaf name="other header" bounds=67,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 163x22
+      n8 row name="a b" bounds=10,34 163x22 row_index=1
         n9 cell name="a" bounds=10,34 54x22 column_index=0
           n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
         n11 cell name="b" bounds=66,34 106x22 column_index=1
           n12 text leaf name="b" bounds=67,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 163x22
+      n13 row name="c d" bounds=10,58 163x22 row_index=2
         n14 cell name="c" bounds=10,58 54x22 column_index=0
           n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
         n16 cell name="d" bounds=66,58 106x22 column_index=1
@@ -59,17 +59,17 @@ n0 generic bounds=8,8 784x186
 n0 generic bounds=8,8 784x186
   n1 table bounds=8,8 181x74 table=3x3 column_headers=[n4 n6 none] row_headers=[n4 none none]
     n2 rowgroup bounds=10,10 177x70
-      n3 row name="header other header" bounds=10,10 177x22
+      n3 row name="header other header" bounds=10,10 177x22 row_index=0
         n4 rowheader name="header" bounds=10,10 54x22 column_index=0
           n5 text leaf name="header" bounds=11,13 52x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 27,0 35,0 43,0 lines=0@16
         n6 rowheader name="other header" bounds=66,10 106x22 column_index=1
           n7 text leaf name="other header" bounds=67,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 177x22
+      n8 row name="a b" bounds=10,34 177x22 row_index=1
         n9 cell name="a" bounds=10,34 163x22 span=2x1 column_index=0
           n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
         n11 cell name="b" bounds=175,34 11x22 column_index=2
           n12 text leaf name="b" bounds=176,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 177x22
+      n13 row name="c d" bounds=10,58 177x22 row_index=2
         n14 cell name="c" bounds=10,58 54x22 column_index=0
           n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
         n16 cell name="d" bounds=66,58 106x22 column_index=1
@@ -86,25 +86,25 @@ n0 generic bounds=8,8 784x186
     n27 paragraph bounds=8,278 784x20
       n28 text leaf name="fourth" bounds=8,280 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
 
-== header text
+== rowspan 0
 n0 generic bounds=8,8 784x186
-  n1 table bounds=8,8 218x74 table=3x3 column_headers=[n4 n6 none] row_headers=[n4 none none]
-    n2 rowgroup bounds=10,10 214x70
-      n3 row name="new header other header" bounds=10,10 214x22
-        n4 rowheader name="new header" bounds=10,10 92x22 column_index=0
-          n5 text leaf name="new header" bounds=11,13 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
-        n6 rowheader name="other header" bounds=104,10 106x22 column_index=1
-          n7 text leaf name="other header" bounds=105,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 214x22
-        n9 cell name="a" bounds=10,34 201x22 span=2x1 column_index=0
+  n1 table bounds=8,8 181x74 table=3x4 column_headers=[n4 n6 none] row_headers=[n4 none none]
+    n2 rowgroup bounds=10,10 177x70
+      n3 row name="header other header" bounds=10,10 177x22 row_index=0
+        n4 rowheader name="header" bounds=10,10 54x22 column_index=0
+          n5 text leaf name="header" bounds=11,13 52x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 27,0 35,0 43,0 lines=0@16
+        n6 rowheader name="other header" bounds=66,10 106x22 column_index=1
+          n7 text leaf name="other header" bounds=67,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n8 row name="a b" bounds=10,34 177x22 row_index=1
+        n9 cell name="a" bounds=10,34 163x22 span=2x2 column_index=0
           n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n11 cell name="b" bounds=213,34 11x22 column_index=2
-          n12 text leaf name="b" bounds=214,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 214x22
-        n14 cell name="c" bounds=10,58 92x22 column_index=0
+        n11 cell name="b" bounds=175,34 11x22 column_index=2
+          n12 text leaf name="b" bounds=176,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n13 row name="c d" bounds=10,58 177x22 row_index=2
+        n14 cell name="c" bounds=10,58 54x22 column_index=2
           n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n16 cell name="d" bounds=104,58 106x22 column_index=1
-          n17 text leaf name="d" bounds=105,61 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n16 cell name="d" bounds=66,58 106x22 column_index=3
+          n17 text leaf name="d" bounds=67,61 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
   n18 paragraph bounds=8,98 300x40
     n19 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,100 296x36 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 15,0 25,0 32,0 40,0 47,0 56,0 65,0 72,0 80,0 91,0 100,0 109,0 119,0 128,0 136,0 147,0 156,0 165,0 174,0 182,0 189,0 198,0 207,0 215,0 224,0 233,0 242,0 252,0 259,0 268,0 277,0 287,0 296,0 0,20 7,20 16,20 23,20 32,20 40,20 50,20 59,20 68,20 77,20 87,20 98,20 107,20 lines=0@16 35@16
   n20 generic bounds=8,154 784x40
@@ -117,96 +117,173 @@ n0 generic bounds=8,8 784x186
     n27 paragraph bounds=8,278 784x20
       n28 text leaf name="fourth" bounds=8,280 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
 
+== row inserted first
+n0 generic bounds=8,8 784x210
+  n1 table bounds=8,8 181x98 table=4x4 column_headers=[none none none] row_headers=[none n7 none none]
+    n2 rowgroup bounds=10,10 177x94
+      n3 row name="e" bounds=10,10 177x22 row_index=0
+        n4 cell name="e" bounds=10,10 54x22 column_index=0
+          n5 text leaf name="e" bounds=11,13 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n6 row name="header other header" bounds=10,34 177x22 row_index=1
+        n7 rowheader name="header" bounds=10,34 54x22 column_index=0
+          n8 text leaf name="header" bounds=11,37 52x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 27,0 35,0 43,0 lines=0@16
+        n9 rowheader name="other header" bounds=66,34 106x22 column_index=1
+          n10 text leaf name="other header" bounds=67,37 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n11 row name="a b" bounds=10,58 177x22 row_index=2
+        n12 cell name="a" bounds=10,58 163x22 span=2x2 column_index=0
+          n13 text leaf name="a" bounds=11,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n14 cell name="b" bounds=175,58 11x22 column_index=2
+          n15 text leaf name="b" bounds=176,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n16 row name="c d" bounds=10,82 177x22 row_index=3
+        n17 cell name="c" bounds=10,82 54x22 column_index=2
+          n18 text leaf name="c" bounds=11,85 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n19 cell name="d" bounds=66,82 106x22 column_index=3
+          n20 text leaf name="d" bounds=67,85 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+  n21 paragraph bounds=8,122 300x40
+    n22 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,124 296x36 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 15,0 25,0 32,0 40,0 47,0 56,0 65,0 72,0 80,0 91,0 100,0 109,0 119,0 128,0 136,0 147,0 156,0 165,0 174,0 182,0 189,0 198,0 207,0 215,0 224,0 233,0 242,0 252,0 259,0 268,0 277,0 287,0 296,0 0,20 7,20 16,20 23,20 32,20 40,20 50,20 59,20 68,20 77,20 87,20 98,20 107,20 lines=0@16 35@16
+  n23 generic bounds=8,178 784x40
+    n24 paragraph bounds=8,194 784x20
+      n25 text leaf name="first" bounds=8,196 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
+    n26 paragraph bounds=8,230 784x20
+      n27 text leaf name="second" bounds=8,232 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
+    n28 paragraph bounds=8,266 784x20
+      n29 text leaf name="third" bounds=8,268 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
+    n30 paragraph bounds=8,302 784x20
+      n31 text leaf name="fourth" bounds=8,304 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
+
+== header text
+n0 generic bounds=8,8 784x210
+  n1 table bounds=8,8 218x98 table=4x4 column_headers=[none none none] row_headers=[none n7 none none]
+    n2 rowgroup bounds=10,10 214x94
+      n3 row name="e" bounds=10,10 214x22 row_index=0
+        n4 cell name="e" bounds=10,10 92x22 column_index=0
+          n5 text leaf name="e" bounds=11,13 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n6 row name="new header other header" bounds=10,34 214x22 row_index=1
+        n7 rowheader name="new header" bounds=10,34 92x22 column_index=0
+          n8 text leaf name="new header" bounds=11,37 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
+        n9 rowheader name="other header" bounds=104,34 106x22 column_index=1
+          n10 text leaf name="other header" bounds=105,37 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n11 row name="a b" bounds=10,58 214x22 row_index=2
+        n12 cell name="a" bounds=10,58 201x22 span=2x2 column_index=0
+          n13 text leaf name="a" bounds=11,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n14 cell name="b" bounds=213,58 11x22 column_index=2
+          n15 text leaf name="b" bounds=214,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n16 row name="c d" bounds=10,82 214x22 row_index=3
+        n17 cell name="c" bounds=10,82 92x22 column_index=2
+          n18 text leaf name="c" bounds=11,85 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n19 cell name="d" bounds=104,82 106x22 column_index=3
+          n20 text leaf name="d" bounds=105,85 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+  n21 paragraph bounds=8,122 300x40
+    n22 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,124 296x36 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 15,0 25,0 32,0 40,0 47,0 56,0 65,0 72,0 80,0 91,0 100,0 109,0 119,0 128,0 136,0 147,0 156,0 165,0 174,0 182,0 189,0 198,0 207,0 215,0 224,0 233,0 242,0 252,0 259,0 268,0 277,0 287,0 296,0 0,20 7,20 16,20 23,20 32,20 40,20 50,20 59,20 68,20 77,20 87,20 98,20 107,20 lines=0@16 35@16
+  n23 generic bounds=8,178 784x40
+    n24 paragraph bounds=8,194 784x20
+      n25 text leaf name="first" bounds=8,196 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
+    n26 paragraph bounds=8,230 784x20
+      n27 text leaf name="second" bounds=8,232 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
+    n28 paragraph bounds=8,266 784x20
+      n29 text leaf name="third" bounds=8,268 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
+    n30 paragraph bounds=8,302 784x20
+      n31 text leaf name="fourth" bounds=8,304 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
+
 == narrower, so the text wraps
-n0 generic bounds=8,8 784x226
-  n1 table bounds=8,8 218x74 table=3x3 column_headers=[n4 n6 none] row_headers=[n4 none none]
-    n2 rowgroup bounds=10,10 214x70
-      n3 row name="new header other header" bounds=10,10 214x22
-        n4 rowheader name="new header" bounds=10,10 92x22 column_index=0
-          n5 text leaf name="new header" bounds=11,13 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
-        n6 rowheader name="other header" bounds=104,10 106x22 column_index=1
-          n7 text leaf name="other header" bounds=105,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 214x22
-        n9 cell name="a" bounds=10,34 201x22 span=2x1 column_index=0
-          n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n11 cell name="b" bounds=213,34 11x22 column_index=2
-          n12 text leaf name="b" bounds=214,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 214x22
-        n14 cell name="c" bounds=10,58 92x22 column_index=0
-          n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n16 cell name="d" bounds=104,58 106x22 column_index=1
-          n17 text leaf name="d" bounds=105,61 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-  n18 paragraph bounds=8,98 120x80
-    n19 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,100 116x76 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 15,0 25,0 32,0 40,0 47,0 56,0 65,0 72,0 0,20 11,20 20,20 29,20 38,20 48,20 56,20 66,20 76,20 85,20 93,20 0,40 6,40 16,40 24,40 32,40 42,40 51,40 60,40 69,40 77,40 86,40 95,40 104,40 114,40 0,60 7,60 16,60 23,60 32,60 40,60 50,60 59,60 68,60 77,60 87,60 98,60 107,60 lines=0@16 10@16 21@16 35@16
-  n20 generic bounds=8,194 784x40
-    n21 paragraph bounds=8,210 784x20
-      n22 text leaf name="first" bounds=8,212 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
-    n23 paragraph bounds=8,246 784x20
-      n24 text leaf name="second" bounds=8,248 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
-    n25 paragraph bounds=8,282 784x20
-      n26 text leaf name="third" bounds=8,284 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
-    n27 paragraph bounds=8,318 784x20
-      n28 text leaf name="fourth" bounds=8,320 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
+n0 generic bounds=8,8 784x250
+  n1 table bounds=8,8 218x98 table=4x4 column_headers=[none none none] row_headers=[none n7 none none]
+    n2 rowgroup bounds=10,10 214x94
+      n3 row name="e" bounds=10,10 214x22 row_index=0
+        n4 cell name="e" bounds=10,10 92x22 column_index=0
+          n5 text leaf name="e" bounds=11,13 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n6 row name="new header other header" bounds=10,34 214x22 row_index=1
+        n7 rowheader name="new header" bounds=10,34 92x22 column_index=0
+          n8 text leaf name="new header" bounds=11,37 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
+        n9 rowheader name="other header" bounds=104,34 106x22 column_index=1
+          n10 text leaf name="other header" bounds=105,37 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n11 row name="a b" bounds=10,58 214x22 row_index=2
+        n12 cell name="a" bounds=10,58 201x22 span=2x2 column_index=0
+          n13 text leaf name="a" bounds=11,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n14 cell name="b" bounds=213,58 11x22 column_index=2
+          n15 text leaf name="b" bounds=214,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n16 row name="c d" bounds=10,82 214x22 row_index=3
+        n17 cell name="c" bounds=10,82 92x22 column_index=2
+          n18 text leaf name="c" bounds=11,85 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n19 cell name="d" bounds=104,82 106x22 column_index=3
+          n20 text leaf name="d" bounds=105,85 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+  n21 paragraph bounds=8,122 120x80
+    n22 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,124 116x76 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 15,0 25,0 32,0 40,0 47,0 56,0 65,0 72,0 0,20 11,20 20,20 29,20 38,20 48,20 56,20 66,20 76,20 85,20 93,20 0,40 6,40 16,40 24,40 32,40 42,40 51,40 60,40 69,40 77,40 86,40 95,40 104,40 114,40 0,60 7,60 16,60 23,60 32,60 40,60 50,60 59,60 68,60 77,60 87,60 98,60 107,60 lines=0@16 10@16 21@16 35@16
+  n23 generic bounds=8,218 784x40
+    n24 paragraph bounds=8,234 784x20
+      n25 text leaf name="first" bounds=8,236 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
+    n26 paragraph bounds=8,270 784x20
+      n27 text leaf name="second" bounds=8,272 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
+    n28 paragraph bounds=8,306 784x20
+      n29 text leaf name="third" bounds=8,308 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
+    n30 paragraph bounds=8,342 784x20
+      n31 text leaf name="fourth" bounds=8,344 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
 
 == bigger font
-n0 generic bounds=8,8 784x274
-  n1 table bounds=8,8 218x74 table=3x3 column_headers=[n4 n6 none] row_headers=[n4 none none]
-    n2 rowgroup bounds=10,10 214x70
-      n3 row name="new header other header" bounds=10,10 214x22
-        n4 rowheader name="new header" bounds=10,10 92x22 column_index=0
-          n5 text leaf name="new header" bounds=11,13 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
-        n6 rowheader name="other header" bounds=104,10 106x22 column_index=1
-          n7 text leaf name="other header" bounds=105,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 214x22
-        n9 cell name="a" bounds=10,34 201x22 span=2x1 column_index=0
-          n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n11 cell name="b" bounds=213,34 11x22 column_index=2
-          n12 text leaf name="b" bounds=214,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 214x22
-        n14 cell name="c" bounds=10,58 92x22 column_index=0
-          n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n16 cell name="d" bounds=104,58 106x22 column_index=1
-          n17 text leaf name="d" bounds=105,61 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-  n18 paragraph bounds=8,102 120x120
-    n19 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,102 117x120 font="SerenitySans" 20 400 normal color=#000000 characters=0,0 8,0 19,0 31,0 40,0 50,0 58,0 70,0 82,0 90,0 0,20 14,20 25,20 36,20 48,20 60,20 70,20 83,20 95,20 106,20 117,20 0,40 8,40 20,40 31,40 0,60 11,60 23,60 34,60 46,60 55,60 66,60 78,60 90,60 101,60 0,80 9,80 20,80 28,80 40,80 0,100 12,100 23,100 34,100 45,100 58,100 72,100 83,100 lines=0@20 10@20 21@20 25@20 35@20 40@20
-  n20 generic bounds=8,242 784x40
-    n21 paragraph bounds=8,258 784x20
-      n22 text leaf name="first" bounds=8,260 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
-    n23 paragraph bounds=8,294 784x20
-      n24 text leaf name="second" bounds=8,296 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
-    n25 paragraph bounds=8,330 784x20
-      n26 text leaf name="third" bounds=8,332 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
-    n27 paragraph bounds=8,366 784x20
-      n28 text leaf name="fourth" bounds=8,368 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
+n0 generic bounds=8,8 784x298
+  n1 table bounds=8,8 218x98 table=4x4 column_headers=[none none none] row_headers=[none n7 none none]
+    n2 rowgroup bounds=10,10 214x94
+      n3 row name="e" bounds=10,10 214x22 row_index=0
+        n4 cell name="e" bounds=10,10 92x22 column_index=0
+          n5 text leaf name="e" bounds=11,13 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n6 row name="new header other header" bounds=10,34 214x22 row_index=1
+        n7 rowheader name="new header" bounds=10,34 92x22 column_index=0
+          n8 text leaf name="new header" bounds=11,37 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
+        n9 rowheader name="other header" bounds=104,34 106x22 column_index=1
+          n10 text leaf name="other header" bounds=105,37 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n11 row name="a b" bounds=10,58 214x22 row_index=2
+        n12 cell name="a" bounds=10,58 201x22 span=2x2 column_index=0
+          n13 text leaf name="a" bounds=11,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n14 cell name="b" bounds=213,58 11x22 column_index=2
+          n15 text leaf name="b" bounds=214,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n16 row name="c d" bounds=10,82 214x22 row_index=3
+        n17 cell name="c" bounds=10,82 92x22 column_index=2
+          n18 text leaf name="c" bounds=11,85 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n19 cell name="d" bounds=104,82 106x22 column_index=3
+          n20 text leaf name="d" bounds=105,85 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+  n21 paragraph bounds=8,126 120x120
+    n22 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,126 117x120 font="SerenitySans" 20 400 normal color=#000000 characters=0,0 8,0 19,0 31,0 40,0 50,0 58,0 70,0 82,0 90,0 0,20 14,20 25,20 36,20 48,20 60,20 70,20 83,20 95,20 106,20 117,20 0,40 8,40 20,40 31,40 0,60 11,60 23,60 34,60 46,60 55,60 66,60 78,60 90,60 101,60 0,80 9,80 20,80 28,80 40,80 0,100 12,100 23,100 34,100 45,100 58,100 72,100 83,100 lines=0@20 10@20 21@20 25@20 35@20 40@20
+  n23 generic bounds=8,266 784x40
+    n24 paragraph bounds=8,282 784x20
+      n25 text leaf name="first" bounds=8,284 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
+    n26 paragraph bounds=8,318 784x20
+      n27 text leaf name="second" bounds=8,320 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
+    n28 paragraph bounds=8,354 784x20
+      n29 text leaf name="third" bounds=8,356 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
+    n30 paragraph bounds=8,390 784x20
+      n31 text leaf name="fourth" bounds=8,392 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
 
 == scrolled
-n0 generic bounds=8,8 784x274
-  n1 table bounds=8,8 218x74 table=3x3 column_headers=[n4 n6 none] row_headers=[n4 none none]
-    n2 rowgroup bounds=10,10 214x70
-      n3 row name="new header other header" bounds=10,10 214x22
-        n4 rowheader name="new header" bounds=10,10 92x22 column_index=0
-          n5 text leaf name="new header" bounds=11,13 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
-        n6 rowheader name="other header" bounds=104,10 106x22 column_index=1
-          n7 text leaf name="other header" bounds=105,13 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
-      n8 row name="a b" bounds=10,34 214x22
-        n9 cell name="a" bounds=10,34 201x22 span=2x1 column_index=0
-          n10 text leaf name="a" bounds=11,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n11 cell name="b" bounds=213,34 11x22 column_index=2
-          n12 text leaf name="b" bounds=214,37 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-      n13 row name="c d" bounds=10,58 214x22
-        n14 cell name="c" bounds=10,58 92x22 column_index=0
-          n15 text leaf name="c" bounds=11,61 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-        n16 cell name="d" bounds=104,58 106x22 column_index=1
-          n17 text leaf name="d" bounds=105,61 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
-  n18 paragraph bounds=8,102 120x120
-    n19 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,102 117x120 font="SerenitySans" 20 400 normal color=#000000 characters=0,0 8,0 19,0 31,0 40,0 50,0 58,0 70,0 82,0 90,0 0,20 14,20 25,20 36,20 48,20 60,20 70,20 83,20 95,20 106,20 117,20 0,40 8,40 20,40 31,40 0,60 11,60 23,60 34,60 46,60 55,60 66,60 78,60 90,60 101,60 0,80 9,80 20,80 28,80 40,80 0,100 12,100 23,100 34,100 45,100 58,100 72,100 83,100 lines=0@20 10@20 21@20 25@20 35@20 40@20
-  n20 generic bounds=8,242 784x40
-    n21 paragraph bounds=8,228 784x20
-      n22 text leaf name="first" bounds=8,230 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
-    n23 paragraph bounds=8,264 784x20
-      n24 text leaf name="second" bounds=8,266 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
-    n25 paragraph bounds=8,300 784x20
-      n26 text leaf name="third" bounds=8,302 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
-    n27 paragraph bounds=8,336 784x20
-      n28 text leaf name="fourth" bounds=8,338 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
+n0 generic bounds=8,8 784x298
+  n1 table bounds=8,8 218x98 table=4x4 column_headers=[none none none] row_headers=[none n7 none none]
+    n2 rowgroup bounds=10,10 214x94
+      n3 row name="e" bounds=10,10 214x22 row_index=0
+        n4 cell name="e" bounds=10,10 92x22 column_index=0
+          n5 text leaf name="e" bounds=11,13 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n6 row name="new header other header" bounds=10,34 214x22 row_index=1
+        n7 rowheader name="new header" bounds=10,34 92x22 column_index=0
+          n8 text leaf name="new header" bounds=11,37 90x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 64,0 72,0 81,0 lines=0@16
+        n9 rowheader name="other header" bounds=104,34 106x22 column_index=1
+          n10 text leaf name="other header" bounds=105,37 104x16 font="SerenitySans" 16 700 normal color=#000000 characters=0,0 10,0 17,0 26,0 35,0 44,0 52,0 61,0 70,0 79,0 87,0 96,0 lines=0@16
+      n11 row name="a b" bounds=10,58 214x22 row_index=2
+        n12 cell name="a" bounds=10,58 201x22 span=2x2 column_index=0
+          n13 text leaf name="a" bounds=11,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n14 cell name="b" bounds=213,58 11x22 column_index=2
+          n15 text leaf name="b" bounds=214,61 9x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+      n16 row name="c d" bounds=10,82 214x22 row_index=3
+        n17 cell name="c" bounds=10,82 92x22 column_index=2
+          n18 text leaf name="c" bounds=11,85 8x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+        n19 cell name="d" bounds=104,82 106x22 column_index=3
+          n20 text leaf name="d" bounds=105,85 7x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 lines=0@16
+  n21 paragraph bounds=8,126 120x120
+    n22 text leaf name="text that wraps once the paragraph gets narrower" bounds=8,126 117x120 font="SerenitySans" 20 400 normal color=#000000 characters=0,0 8,0 19,0 31,0 40,0 50,0 58,0 70,0 82,0 90,0 0,20 14,20 25,20 36,20 48,20 60,20 70,20 83,20 95,20 106,20 117,20 0,40 8,40 20,40 31,40 0,60 11,60 23,60 34,60 46,60 55,60 66,60 78,60 90,60 101,60 0,80 9,80 20,80 28,80 40,80 0,100 12,100 23,100 34,100 45,100 58,100 72,100 83,100 lines=0@20 10@20 21@20 25@20 35@20 40@20
+  n23 generic bounds=8,266 784x40
+    n24 paragraph bounds=8,252 784x20
+      n25 text leaf name="first" bounds=8,254 36x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 11,0 19,0 29,0 lines=0@16
+    n26 paragraph bounds=8,288 784x20
+      n27 text leaf name="second" bounds=8,290 54x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 26,0 37,0 46,0 lines=0@16
+    n28 paragraph bounds=8,324 784x20
+      n29 text leaf name="third" bounds=8,326 37x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 20,0 29,0 lines=0@16
+    n30 paragraph bounds=8,360 784x20
+      n31 text leaf name="fourth" bounds=8,362 51x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 6,0 16,0 26,0 35,0 42,0 lines=0@16
 
