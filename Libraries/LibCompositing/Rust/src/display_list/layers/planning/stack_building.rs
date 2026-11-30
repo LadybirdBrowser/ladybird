@@ -502,7 +502,6 @@ impl StackBeingBuilt<'_> {
     fn cut_into_bands(&mut self) -> Result<(), WhyListIsOneLayer> {
         let placement = self.placement;
         self.open_band(PlacementNodeIndex(0), RecordStretchIndex(0));
-        let mut node_is_on_path_of_stretch: Vec<bool> = Vec::new();
         for (index, stretch) in placement.record_stretches.iter().enumerate() {
             let stretch_index = RecordStretchIndex(index);
             if stretch.reach.is_empty() {
@@ -532,24 +531,15 @@ impl StackBeingBuilt<'_> {
             // its node end there.
             self.composited_nodes_whose_bands_may_be_open
                 .retain(|node| self.open_band_by_node_index[node.0].is_some());
-            if !self.composited_nodes_whose_bands_may_be_open.is_empty() {
-                node_is_on_path_of_stretch.resize(self.nodes.len(), false);
-                for node_on_path in &path_from_root_to_node_of_stretch {
-                    node_is_on_path_of_stretch[node_on_path.0] = true;
-                }
-                for &composited_node_index in &self.composited_nodes_whose_bands_may_be_open {
-                    if self.open_band_by_node_index[composited_node_index.0].is_some()
-                        && !node_is_on_path_of_stretch[composited_node_index.0]
-                    {
-                        Self::close_bands_of_node_and_nodes_inside(
-                            &self.children_of_node,
-                            &mut self.open_band_by_node_index,
-                            composited_node_index,
-                        );
-                    }
-                }
-                for node_on_path in &path_from_root_to_node_of_stretch {
-                    node_is_on_path_of_stretch[node_on_path.0] = false;
+            for &composited_node_index in &self.composited_nodes_whose_bands_may_be_open {
+                if self.open_band_by_node_index[composited_node_index.0].is_some()
+                    && !path_from_root_to_node_of_stretch.contains(&composited_node_index)
+                {
+                    Self::close_bands_of_node_and_nodes_inside(
+                        &self.children_of_node,
+                        &mut self.open_band_by_node_index,
+                        composited_node_index,
+                    );
                 }
             }
             for depth in 0..path_from_root_to_node_of_stretch.len() {
