@@ -879,7 +879,7 @@ pub(super) fn create_attr(
 }
 
 /// A new DocumentFragment node with the node document `document`, which has no host.
-pub(super) fn create_document_fragment(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
+pub(crate) fn create_document_fragment(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.document_fragment_vtable);
     let document_pointer = document.pointer();

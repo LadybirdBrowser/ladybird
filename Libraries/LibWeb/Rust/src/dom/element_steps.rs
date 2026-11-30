@@ -17,12 +17,16 @@ use core::ffi::c_void;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
+use super::clone::CloneError;
+use super::clone::Cloning;
 use super::element::Element;
+use super::element_objects::PayloadClass;
 use super::event::EventRef;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
@@ -35,6 +39,7 @@ use super::node_class::NodeClassId;
 use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
+use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use crate::css::style::bridge::ElementBoxKind;
@@ -47,6 +52,7 @@ use crate::html::map;
 use crate::html::meta;
 use crate::html::presentational_hints as html;
 use crate::html::summary;
+use crate::html::template;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
@@ -91,6 +97,21 @@ pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef);
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
 pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef);
 
+/// The creation steps of a class, which run for a new element of the class once Rust made it, before anything else can
+/// reach it.
+pub(crate) type CreationStep = fn(&mut MainThread<'_>, NodeRef);
+
+/// The cloning steps of a class, which run after those of C++ for every element, with the node, the copy, subtree, the
+/// clone they are part of, and the list of nodes the clone roots, which they leave as they found it unless they fail.
+/// https://dom.spec.whatwg.org/#concept-node-clone-ext
+pub(crate) type CloningStep =
+    fn(&mut MainThread<'_>, &mut Cloning<'_>, NodeRef, NodeRef, bool, &mut RootedNodes<'_>) -> Result<(), CloneError>;
+
+/// The adopting steps of a class, which run after those of every node, every element and every HTML element, with the
+/// adopted node and its old document.
+/// https://dom.spec.whatwg.org/#concept-node-adopt-ext
+pub(crate) type AdoptingStep = fn(&mut MainThread<'_>, NodeRef, NodeRef);
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -122,6 +143,18 @@ pub(crate) struct ElementSteps {
     /// The activation behavior of a class, which the dispatch runs itself, and whose C++ class says it has some, see
     /// RUST_FORWARDED_STEPS. That of a class that Rust has none for is that of its C++ class.
     pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
+    /// The adopting steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class that
+    /// Rust has none for are those of its C++ class.
+    pub(crate) adopting_steps: Option<AdoptingStep>,
+    /// The cloning steps of a class, which the clone runs itself. Those of a class that Rust has none for are those of
+    /// its C++ class.
+    pub(crate) cloning_steps: Option<CloningStep>,
+    /// The creation steps of a class, which Rust runs as it makes an element of the class. C++ has none for a class
+    /// whose objects Rust defines.
+    pub(crate) creation_steps: Option<CreationStep>,
+    /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
+    /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
+    pub(crate) payload: Option<&'static PayloadClass>,
 }
 
 impl ElementSteps {
@@ -136,6 +169,10 @@ impl ElementSteps {
         moving_steps: None,
         children_changed_steps: None,
         activation_behavior: None,
+        adopting_steps: None,
+        cloning_steps: None,
+        creation_steps: None,
+        payload: None,
     };
 
     /// The steps of a class whose elements all ask for the box `box_kind`, and for which Rust runs no other step.
@@ -187,6 +224,38 @@ impl ElementSteps {
     const fn with_activation_behavior(self, activation_behavior: ActivationBehaviorStep) -> Self {
         Self {
             activation_behavior: Some(activation_behavior),
+            ..self
+        }
+    }
+
+    /// These steps, with `adopting_steps` as the adopting steps.
+    const fn with_adopting_steps(self, adopting_steps: AdoptingStep) -> Self {
+        Self {
+            adopting_steps: Some(adopting_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `cloning_steps` as the cloning steps.
+    const fn with_cloning_steps(self, cloning_steps: CloningStep) -> Self {
+        Self {
+            cloning_steps: Some(cloning_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `creation_steps` as the creation steps.
+    const fn with_creation_steps(self, creation_steps: CreationStep) -> Self {
+        Self {
+            creation_steps: Some(creation_steps),
+            ..self
+        }
+    }
+
+    /// These steps, for the elements of a class whose state is `payload`.
+    const fn with_payload(self, payload: &'static PayloadClass) -> Self {
+        Self {
+            payload: Some(payload),
             ..self
         }
     }
@@ -293,6 +362,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLTableRowElement, html::TABLE_SECTION_OR_ROW),
     (NodeClassId::HTMLTableSectionElement, html::TABLE_SECTION_OR_ROW),
     (
+        NodeClassId::HTMLTemplateElement,
+        ElementSteps::NONE
+            .with_payload(&template::PAYLOAD)
+            .with_creation_steps(template::creation_steps)
+            .with_cloning_steps(template::cloning_steps)
+            .with_adopting_steps(template::adopting_steps),
+    ),
+    (
         NodeClassId::HTMLTextAreaElement,
         ElementSteps::box_kind(ElementBoxKind::TextArea),
     ),
@@ -356,6 +433,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = ELEMENT_STEPS_BY_CLASS;
 
+#[expect(
+    clippy::large_const_arrays,
+    reason = "only ELEMENT_STEPS and the tables of bits that are computed as Rust is compiled read it"
+)]
 const ELEMENT_STEPS_BY_CLASS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
     let mut table = [ElementSteps::NONE; NODE_CLASS_ID_COUNT];
     let mut listed = 0;
@@ -364,6 +445,10 @@ const ELEMENT_STEPS_BY_CLASS: [ElementSteps; NODE_CLASS_ID_COUNT] = {
         assert!(
             listed == 0 || LISTED_CLASSES[listed - 1].0.index() < class.index(),
             "LISTED_CLASSES must be in the order of the class ids"
+        );
+        assert!(
+            steps.payload.is_none() || class.last_descendant().index() == class.index(),
+            "no class derives from a class whose payload Rust defines"
         );
         // NB: The classes that derive from a class have the ids right after its own, and those listed after it
         //     overwrite the steps they list themselves.
@@ -399,9 +484,10 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id:
-/// the insertion, removing, moving and children changed steps, and the activation behavior. The C++ class of each class
-/// with such tree steps forwards to them from its overrides of inserted(), removed_from(), moved_from() and
-/// children_changed(), after those of its base class, so they run where the steps of a C++ class run. That of each
+/// the insertion, removing, moving, children changed and adopting steps, and the activation behavior. The C++ class of
+/// each class with such steps forwards to them from its overrides of inserted(), removed_from(), moved_from(),
+/// children_changed() and adopted_from(), after those of its base class, so they run where the steps of a C++ class
+/// run. That of each
 /// class with activation behavior in Rust says it has some from its override of has_activation_behavior(), which the
 /// dispatch then runs itself. The classes whose steps C++ has bits for are thus those that have them in either
 /// language.
@@ -426,6 +512,9 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         }
         if steps.activation_behavior.is_some() {
             bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+        }
+        if steps.adopting_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_ADOPTING_STEPS;
         }
         index += 1;
     }
@@ -455,6 +544,22 @@ pub(super) fn verify_class_steps() {
             "the shell of a class forwards to steps that Rust does not have"
         );
     }
+}
+
+/// The class of the elements of the class `class`, whose payload Rust defines, if it does.
+pub(super) fn payload_class(class: NodeClassId) -> Option<&'static PayloadClass> {
+    element_steps(class).payload
+}
+
+/// The creation steps that Rust has for the class `class`, if any.
+pub(super) fn creation_steps(class: NodeClassId) -> Option<CreationStep> {
+    element_steps(class).creation_steps
+}
+
+/// The cloning steps that Rust has for the class `class`, if any.
+#[inline(always)]
+pub(super) fn cloning_steps(class: NodeClassId) -> Option<CloningStep> {
+    element_steps(class).cloning_steps
 }
 
 /// Whether the attribute change steps of the class `class`, which has some, are in Rust.
@@ -575,6 +680,29 @@ pub unsafe extern "C" fn rust_dom_run_class_children_changed_steps(node: &NodeCe
         .children_changed_steps
         .expect("only the C++ class of a class with children changed steps in Rust forwards to them");
     children_changed_steps(&mut main_thread, node);
+}
+
+/// Runs the adopting steps that Rust has for the class of `node`, with `old_document`, for the override of
+/// DOM::Node::adopted_from() in its C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_adopting_steps(node: &NodeCell, old_document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (node, old_document) = unsafe {
+        (
+            NodeRef::from_cell(node, &main_thread),
+            NodeRef::from_cell(old_document, &main_thread),
+        )
+    };
+    let adopting_steps = element_steps(node.class_id())
+        .adopting_steps
+        .expect("only the C++ class of a class with adopting steps in Rust forwards to them");
+    adopting_steps(&mut main_thread, node, old_document);
 }
 
 /// A presentational hint, a value for a property that an attribute of an element maps to, as Rust hands it to C++,

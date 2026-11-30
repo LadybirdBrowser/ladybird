@@ -801,7 +801,7 @@ static WebIDL::ExceptionOr<Utf16String> serialize_element(DOM::Element const& el
     if (ns == html_namespace && element.local_name() == HTML::TagNames::template_) {
         // Append to markup the result of XML serializing a DocumentFragment node given the template element's template contents (a DocumentFragment), providing inherited ns, map, prefix index, and the require well-formed flag.
         auto const& template_element = as<HTML::HTMLTemplateElement>(element);
-        markup.append(TRY(serialize_document_fragment(template_element.content(), inherited_ns, map, prefix_index, require_well_formed)));
+        markup.append(TRY(serialize_document_fragment(HTML::template_contents(template_element), inherited_ns, map, prefix_index, require_well_formed)));
     }
 
     // 19. Otherwise, append to markup the result of running the XML serialization algorithm on each of node's children, in tree order, providing inherited ns, map, prefix index, and the require well-formed flag.

@@ -2125,7 +2125,7 @@ Utf16String HTMLParser::serialize_html_fragment(DOM::Node const& node, Serializa
         // 3. If the node is a template element, then let the node instead be the template element's template contents (a DocumentFragment node).
         //    (NOTE: This is out of order of the spec to avoid another dynamic cast. The second step just creates a string builder, so it shouldn't matter)
         if (is<HTML::HTMLTemplateElement>(element))
-            actual_node = as<HTML::HTMLTemplateElement>(element).content();
+            actual_node = HTML::template_contents(as<HTML::HTMLTemplateElement>(element));
 
         // 4. If current node is a shadow host, then:
         if (element.is_shadow_host()) {
@@ -3073,8 +3073,7 @@ extern "C" void ladybird_html_parser_move_all_children(size_t from, size_t to)
 
 extern "C" size_t ladybird_html_parser_template_content(size_t element)
 {
-    auto& template_element = as<HTMLTemplateElement>(node_from_html_parser_ffi(element));
-    return reinterpret_cast<size_t>(template_element.content().ptr());
+    return reinterpret_cast<size_t>(template_contents(as<HTMLTemplateElement>(node_from_html_parser_ffi(element))).ptr());
 }
 
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t host, RustFfiHtmlShadowRootMode mode, RustFfiHtmlSlotAssignmentMode slot_assignment, bool clonable, bool serializable, bool delegates_focus, bool keep_custom_element_registry_null)
@@ -3108,7 +3107,8 @@ extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t hos
 
 extern "C" void ladybird_html_parser_set_template_content(size_t element, size_t content)
 {
-    as<HTMLTemplateElement>(node_from_html_parser_ffi(element)).set_template_contents(as<DOM::DocumentFragment>(node_from_html_parser_ffi(content)));
+    auto& template_element = as<HTMLTemplateElement>(node_from_html_parser_ffi(element));
+    DOM::RustFFI::rust_html_set_template_contents(&template_element, &as<DOM::DocumentFragment>(node_from_html_parser_ffi(content)));
 }
 
 extern "C" bool ladybird_html_parser_is_shadow_host(size_t node)

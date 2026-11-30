@@ -21,6 +21,7 @@
 
 use super::attributes::copy_attributes;
 use super::element_objects;
+use super::element_steps;
 use super::hooks;
 use super::hooks::FallbackRegistry;
 use super::hooks::HookException;
@@ -40,13 +41,23 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What every step of one clone works with: the slot of the exception a step that C++ runs throws, the fallback
 /// registry, and the document it clones into.
-pub(super) struct Cloning<'a> {
+pub(crate) struct Cloning<'a> {
     pub(super) exception: &'a mut HookException,
     pub(super) fallback_registry: FallbackRegistry,
     pub(super) document: NodeRef,
 }
 
 impl Cloning<'_> {
+    /// The steps of a clone that is part of this one, and puts its exception in the same slot, but clones into
+    /// `document`.
+    pub(crate) fn with_document(&mut self, document: NodeRef) -> Cloning<'_> {
+        Cloning {
+            exception: self.exception,
+            fallback_registry: self.fallback_registry,
+            document,
+        }
+    }
+
     /// The fallback registry a copy is made with, which is null where `uses_fallback_registry` says so.
     fn fallback_registry(&self, uses_fallback_registry: bool) -> FallbackRegistry {
         match uses_fallback_registry {
@@ -57,7 +68,7 @@ impl Cloning<'_> {
 }
 
 /// Why cloning a node threw.
-pub(super) enum CloneError {
+pub(crate) enum CloneError {
     /// A step that C++ runs threw, and the exception slot of the clone holds the exception.
     Threw,
     /// Appending a copy to its parent threw this exception.
@@ -69,7 +80,7 @@ pub(super) enum CloneError {
 /// clones and their copies, above the nodes it holds as the call starts, which it holds again as it returns where
 /// nothing throws.
 /// https://dom.spec.whatwg.org/#concept-node-clone
-pub(super) fn clone_a_node(
+pub(crate) fn clone_a_node(
     main_thread: &mut MainThread<'_>,
     cloning: &mut Cloning<'_>,
     node: NodeRef,
@@ -89,7 +100,15 @@ pub(super) fn clone_a_node(
     // 3. Run any cloning steps defined for node in other applicable specifications and pass node, copy, and subtree as
     //    parameters.
     // 4. If parent is non-null, then append copy to parent.
-    let copy = clone_and_append(main_thread, cloning, node, subtree, parent, uses_fallback_registry)?;
+    let copy = clone_and_append(
+        main_thread,
+        cloning,
+        node,
+        subtree,
+        parent,
+        uses_fallback_registry,
+        copies,
+    )?;
 
     // 5. If subtree is true, then for each child of node's children, in tree order: clone a node given child with
     //    document set to document, subtree set to subtree, parent set to copy, and fallbackRegistry set to
@@ -118,6 +137,7 @@ fn clone_and_append(
     subtree: bool,
     parent: Option<NodeRef>,
     uses_fallback_registry: bool,
+    copies: &mut RootedNodes<'_>,
 ) -> Result<NodeRef, CloneError> {
     // 2. Let copy be the result of cloning a single node given node, document, and fallbackRegistry.
     // NB: Rust makes the copy of a node of a class whose objects it defines, which has no cloning steps for step 3.
@@ -156,6 +176,11 @@ fn clone_and_append(
         if runs_cloning_steps && !hooks::run_element_cloning_steps(main_thread, cloning.exception, node, copy, subtree)
         {
             return Err(CloneError::Threw);
+        }
+        // NB: Those of the class in Rust run after those of C++, which a class whose objects Rust defines has none of
+        //     beyond those of every element.
+        if let Some(cloning_steps) = element_steps::cloning_steps(node.class_id()) {
+            cloning_steps(main_thread, cloning, node, copy, subtree, copies)?;
         }
     }
 
@@ -231,6 +256,7 @@ fn clone_children_and_shadow_roots(
                 true,
                 Some(copies.last()),
                 frame.uses_fallback_registry,
+                copies,
             )?;
             // NB: Steps 5 and 6 for current clone its children and its shadow root's before its next sibling is cloned.
             if current.first_child().is_none() && current.shadow_root().is_none() {

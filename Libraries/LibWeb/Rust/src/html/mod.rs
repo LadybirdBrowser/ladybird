@@ -16,4 +16,5 @@ pub(crate) mod microsyntaxes;
 pub(crate) mod presentational_hints;
 pub(crate) mod summary;
 pub(crate) mod table;
+pub(crate) mod template;
 pub(crate) mod title;

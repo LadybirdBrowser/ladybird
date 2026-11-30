@@ -126,6 +126,10 @@ pub const NODE_CLASS_HAS_PRESENTATIONAL_HINTS: u16 = 1 << 7;
 /// Whether the C++ class works out the box its elements ask for, which C++ does as layout asks for it, see
 /// element_steps.rs.
 pub const NODE_CLASS_HAS_BOX_KIND: u16 = 1 << 8;
+/// Whether the class has adopting steps beyond those of every node, which only a class that overrides adopted_from()
+/// has.
+/// https://dom.spec.whatwg.org/#concept-node-adopt-ext
+pub const NODE_CLASS_HAS_ADOPTING_STEPS: u16 = 1 << 9;
 
 #[cfg(not(test))]
 #[allow(non_upper_case_globals, reason = "the table is named as in C++")]

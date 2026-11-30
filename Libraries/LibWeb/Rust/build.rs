@@ -2585,6 +2585,7 @@ enum ForwardedStep {
     Removing,
     Moving,
     ChildrenChanged,
+    Adopting,
     ActivationBehavior,
 }
 
@@ -2595,6 +2596,7 @@ impl ForwardedStep {
             "removing steps" => Some(Self::Removing),
             "moving steps" => Some(Self::Moving),
             "children changed steps" => Some(Self::ChildrenChanged),
+            "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
         }
@@ -2607,6 +2609,7 @@ impl ForwardedStep {
             Self::Removing => "NODE_CLASS_HAS_REMOVING_STEPS",
             Self::Moving => "NODE_CLASS_HAS_MOVING_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
+            Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
     }
@@ -2640,6 +2643,13 @@ impl ForwardedStep {
                  {\n        \
                  Base::children_changed(metadata);\n        \
                  DOM::RustFFI::rust_dom_run_class_children_changed_steps(this);\n    \
+                 }\n"
+            }
+            Self::Adopting => {
+                "    virtual void adopted_from(DOM::Document& old_document) override\n    \
+                 {\n        \
+                 Base::adopted_from(old_document);\n        \
+                 DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);\n    \
                  }\n"
             }
             // NB: Only the C++ callers of has_activation_behavior() reach this, as the dispatch in libweb_rust runs the
@@ -3254,6 +3264,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),
             manifest_dir.join("src/html/summary.rs"),
+            manifest_dir.join("src/html/template.rs"),
             manifest_dir.join("src/html/title.rs"),
         ],
         &out_dir,

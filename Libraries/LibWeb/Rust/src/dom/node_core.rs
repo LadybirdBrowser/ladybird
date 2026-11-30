@@ -57,7 +57,7 @@ pub struct NodeMember(Cell<u32>);
 
 impl NodeMember {
     #[inline(always)]
-    pub(super) const fn null() -> Self {
+    pub(crate) const fn null() -> Self {
         Self(Cell::new(0))
     }
 
@@ -68,7 +68,7 @@ impl NodeMember {
 
     /// Stores `node`, or null, as GC::Member's assignment does, through the write barrier hook.
     #[inline(always)]
-    pub(super) fn set(&self, node: Option<NodePointer>) {
+    pub(crate) fn set(&self, node: Option<NodePointer>) {
         let compressed = node.map_or(0, NodePointer::compressed);
         write_barrier(self.0.as_ptr(), compressed);
         self.0.set(compressed);
@@ -368,7 +368,7 @@ impl DocumentFragmentCore {
 
     /// Sets the host, as a shadow root is attached to its host or detached from it.
     #[inline(always)]
-    pub(super) fn set_host(&self, host: Option<NodePointer>) {
+    pub(crate) fn set_host(&self, host: Option<NodePointer>) {
         self.host.set(host);
     }
 

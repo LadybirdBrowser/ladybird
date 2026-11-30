@@ -150,7 +150,7 @@ void XMLDocumentBuilder::element_start(Utf16FlyString const& name, Vector<XML::L
     HTML::HTMLOrSVGScriptElement::ParserChildrenChangeScope script_children_change { *current_node() };
     if (current_node()->is_html_template_element()) {
         // When an XML parser would append a node to a template element, it must instead append it to the template element's template contents (a DocumentFragment node).
-        MUST(static_cast<HTML::HTMLTemplateElement&>(*current_node()).content()->append_child(node));
+        MUST(HTML::template_contents(static_cast<HTML::HTMLTemplateElement&>(*current_node()))->append_child(node));
     } else {
         MUST(current_node()->append_child(node));
     }
