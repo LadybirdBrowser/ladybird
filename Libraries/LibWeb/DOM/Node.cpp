@@ -3743,6 +3743,16 @@ public:
         as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
     }
 
+    static void enqueue_form_reset_callback_reaction(Node* element)
+    {
+        as<HTML::HTMLElement>(*element).enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::formResetCallback);
+    }
+
+    static void run_reset_algorithm(Node* element)
+    {
+        as<HTML::HTMLElement>(*element).reset_algorithm();
+    }
+
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
     {
         auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
@@ -3823,6 +3833,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
+        .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
+        .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_table_element = RustDOMHooks::create_table_element,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,

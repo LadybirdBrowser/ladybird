@@ -445,6 +445,10 @@ pub struct ElementStepHooks {
     pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
     /// See [`enqueue_form_associated_callback_reaction`].
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
+    /// See [`enqueue_form_reset_callback_reaction`].
+    pub enqueue_form_reset_callback_reaction: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`run_reset_algorithm`].
+    pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_table_element`].
     pub create_table_element: unsafe extern "C" fn(document: RawNodeRef, name: TableElementName) -> RawNodeRef,
     /// See [`obtain_theme_color`].
@@ -733,6 +737,26 @@ pub(crate) fn enqueue_form_associated_callback_reaction(
             .element_steps
             .enqueue_form_associated_callback_reaction)(element, form.into());
     }
+}
+
+/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
+/// "formResetCallback", and « ».
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn enqueue_form_reset_callback_reaction(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live form-associated custom element.
+    unsafe { (hooks(main_thread).element_steps.enqueue_form_reset_callback_reaction)(element) };
+}
+
+/// Runs the reset algorithm of `element`, a resettable element whose C++ class has one.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
+///
+/// Allocates and can change the tree. Runs no script.
+#[inline]
+pub(crate) fn run_reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element whose C++ class has a reset algorithm.
+    unsafe { (hooks(main_thread).element_steps.run_reset_algorithm)(element) };
 }
 
 /// The result of encoding-parsing-and-serializing `url` relative to the node document of `node`, or none where that

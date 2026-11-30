@@ -24,7 +24,6 @@
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellCheckController.h>
 #include <LibWeb/Editing/WritingSuggestionController.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
@@ -162,18 +161,6 @@ bool FormAssociatedElement::is_autocapitalize_and_autocorrect_inheriting() const
     return form_associated_element_to_html_element().is_autocapitalize_and_autocorrect_inheriting();
 }
 
-// https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts%3Aconcept-form-reset-control
-void FormAssociatedElement::reset_algorithm()
-{
-    // The reset algorithm for form-associated custom elements is to enqueue a custom element callback reaction with
-    // the element, callback name "formResetCallback", and « ».
-    auto& html_element = form_associated_element_to_html_element();
-    if (!html_element.is_form_associated_custom_element())
-        return;
-
-    html_element.enqueue_a_custom_element_callback_reaction(CustomElementReactionNames::formResetCallback);
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validity
 GC::Ref<ValidityState const> FormAssociatedElement::validity() const
 {
@@ -281,7 +268,9 @@ void FormAssociatedElement::clear_algorithm()
 {
     // When the clear algorithm is invoked for an element that does not define its own clear algorithm, its reset
     // algorithm must be invoked instead.
-    reset_algorithm();
+    // NB: libweb_rust invokes the reset algorithm, which the class of the element defines in either language, see
+    //     Rust/src/html/form_controls.rs.
+    DOM::RustFFI::rust_html_run_reset_algorithm(&form_associated_element_to_html_element());
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
