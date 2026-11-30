@@ -471,6 +471,17 @@ static RefPtr<CanonicalNavigation> navigation_with_id(Web::HTML::CrossProcessId 
     return navigation;
 }
 
+// The loader of the navigation of the navigable, or of the history operation that loads its document for the
+// navigation, as a reload does.
+static RefPtr<NavigationLoader> navigation_loader_with_id(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+{
+    if (auto navigation = navigation_with_id(navigable_id, navigation_id))
+        return navigation->loader();
+    if (auto* traversable = CanonicalTraversable::traversable_containing(navigable_id))
+        return traversable->history_population_loader(navigable_id, navigation_id);
+    return nullptr;
+}
+
 static bool navigable_exists(Web::HTML::CrossProcessId navigable_id)
 {
     return CanonicalTraversable::traversable_containing(navigable_id) != nullptr;
@@ -1110,9 +1121,9 @@ void WebDriverBiDi::run_command(u64 command_id, String const& method, JsonValue 
                 //     navigation's loader takes such a body only for the request's URL and with the bytes WebDriver gave.
                 WeakPtr<NavigationLoader> provided_response_loader;
                 if (method == "network.provideResponse"sv && blocked->url.has_value() && blocked->navigation_id.has_value()) {
-                    if (auto navigation = navigation_with_id(blocked->navigable_id, *blocked->navigation_id); navigation) {
+                    if (auto loader = navigation_loader_with_id(blocked->navigable_id, *blocked->navigation_id)) {
                         auto overrides = Web::WebDriver::Network::deserialize_interception_overrides(method, params);
-                        if (auto loader = navigation->loader(); loader && !overrides.is_error()) {
+                        if (!overrides.is_error()) {
                             auto provided = loader->set_response_provided_by_webdriver(NavigationLoader::ResponseProvidedByWebDriver {
                                 .url = *blocked->url,
                                 .body = overrides.release_value().body.value_or({}),

@@ -164,6 +164,10 @@ public:
     Optional<Web::HTML::CrossProcessId> const& focused_navigable_id() const { return m_focused_navigable_id; }
     void set_focused_navigable(CanonicalNavigable&, WebContentPage& requesting_page);
     RefPtr<WebContentPage> focused_navigable_host() const;
+
+    // The loader with which a history operation populates the document of the navigable for the navigation, such as a
+    // reload's, if any.
+    RefPtr<NavigationLoader> history_population_loader(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id) const;
     Web::DevicePixelPoint focused_navigable_host_offset() const;
     Web::DevicePixelPoint local_root_offset(CanonicalNavigable const&) const;
 
