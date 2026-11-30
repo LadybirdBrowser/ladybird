@@ -5,10 +5,7 @@
  */
 
 #include <AK/ByteString.h>
-#include <AK/kmalloc.h>
-#include <LibCore/EventLoop.h>
-#include <LibCore/Notifier.h>
-#include <LibCore/Timer.h>
+#include <LibWebView/DBusEventLoopConnection.h>
 #include <LibWebView/NotificationBackendFreedesktop.h>
 
 #include <dbus/dbus.h>
@@ -31,12 +28,9 @@ NotificationBackendFreedesktop::NotificationBackendFreedesktop()
 
 NotificationBackendFreedesktop::~NotificationBackendFreedesktop()
 {
-    if (!m_connection)
-        return;
-    dbus_connection_set_watch_functions(m_connection, nullptr, nullptr, nullptr, nullptr, nullptr);
-    dbus_connection_set_timeout_functions(m_connection, nullptr, nullptr, nullptr, nullptr, nullptr);
-    dbus_connection_close(m_connection);
-    dbus_connection_unref(m_connection);
+    // NB: The event loop can still hold the connection, and none of its replies may come to this object after now.
+    if (m_event_loop_connection)
+        m_event_loop_connection->close();
 }
 
 bool NotificationBackendFreedesktop::connect()
@@ -49,16 +43,7 @@ bool NotificationBackendFreedesktop::connect()
         dbus_error_free(&error);
         return false;
     }
-    dbus_connection_set_exit_on_disconnect(m_connection, FALSE);
-
-    dbus_connection_set_watch_functions(m_connection, add_watch, remove_watch, toggle_watch, this, nullptr);
-    dbus_connection_set_timeout_functions(m_connection, add_timeout, remove_timeout, toggle_timeout, this, nullptr);
-    dbus_connection_set_dispatch_status_function(
-        m_connection, [](DBusConnection*, DBusDispatchStatus status, void* data) {
-            if (status == DBUS_DISPATCH_DATA_REMAINS)
-                Core::deferred_invoke([backend = static_cast<NotificationBackendFreedesktop*>(data)] { backend->dispatch(); });
-        },
-        this, nullptr);
+    m_event_loop_connection = DBusEventLoopConnection::adopt(m_connection);
 
     dbus_connection_add_filter(
         m_connection, [](DBusConnection*, DBusMessage* message, void* data) -> DBusHandlerResult {
@@ -108,102 +93,16 @@ void NotificationBackendFreedesktop::daemon_owner_changed(char const* new_owner)
         request_capabilities();
 }
 
-void NotificationBackendFreedesktop::dispatch()
-{
-    while (dbus_connection_dispatch(m_connection) == DBUS_DISPATCH_DATA_REMAINS) { }
-}
-
-unsigned NotificationBackendFreedesktop::add_watch(DBusWatch* watch, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    auto flags = dbus_watch_get_flags(watch);
-    auto type = Core::Notifier::Type::None;
-    if (flags & DBUS_WATCH_READABLE)
-        type |= Core::Notifier::Type::Read;
-    if (flags & DBUS_WATCH_WRITABLE)
-        type |= Core::Notifier::Type::Write;
-    auto notifier = Core::Notifier::construct(dbus_watch_get_unix_fd(watch), type);
-    notifier->on_activation = [watch, &backend, flags] {
-        dbus_watch_handle(watch, flags & (DBUS_WATCH_READABLE | DBUS_WATCH_WRITABLE));
-        backend.dispatch();
-    };
-    notifier->set_enabled(dbus_watch_get_enabled(watch));
-    backend.m_watches.append({ watch, move(notifier) });
-    return TRUE;
-}
-
-void NotificationBackendFreedesktop::remove_watch(DBusWatch* watch, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    backend.m_watches.remove_all_matching([&](auto const& entry) { return entry.watch == watch; });
-}
-
-void NotificationBackendFreedesktop::toggle_watch(DBusWatch* watch, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    for (auto& entry : backend.m_watches) {
-        if (entry.watch == watch)
-            entry.notifier->set_enabled(dbus_watch_get_enabled(watch));
-    }
-}
-
-unsigned NotificationBackendFreedesktop::add_timeout(DBusTimeout* timeout, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(dbus_timeout_get_interval(timeout)), [timeout, &backend] {
-        dbus_timeout_handle(timeout);
-        backend.dispatch();
-    });
-    if (dbus_timeout_get_enabled(timeout))
-        timer->start();
-    backend.m_timeouts.append({ timeout, move(timer) });
-    return TRUE;
-}
-
-void NotificationBackendFreedesktop::remove_timeout(DBusTimeout* timeout, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    backend.m_timeouts.remove_all_matching([&](auto const& entry) { return entry.timeout == timeout; });
-}
-
-void NotificationBackendFreedesktop::toggle_timeout(DBusTimeout* timeout, void* data)
-{
-    auto& backend = *static_cast<NotificationBackendFreedesktop*>(data);
-    for (auto& entry : backend.m_timeouts) {
-        if (entry.timeout != timeout)
-            continue;
-        if (dbus_timeout_get_enabled(timeout))
-            entry.timer->start(AK::Duration::from_milliseconds(dbus_timeout_get_interval(timeout)));
-        else
-            entry.timer->stop();
-    }
-}
-
 void NotificationBackendFreedesktop::request_capabilities()
 {
     m_capabilities_requested = true;
     auto* message = dbus_message_new_method_call(bus_name, object_path, interface_name, "GetCapabilities");
-    DBusPendingCall* pending = nullptr;
-    if (!dbus_connection_send_with_reply(m_connection, message, &pending, -1) || !pending) {
-        dbus_message_unref(message);
-        m_capabilities = FreedesktopCapabilities {};
-        return;
-    }
+    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, daemon_generation = m_daemon_generation](DBusMessage& reply) {
+        did_receive_capabilities(daemon_generation, &reply);
+    });
     dbus_message_unref(message);
-    struct Context {
-        AK_ALLOC_WITH_KMALLOC;
-        NotificationBackendFreedesktop* backend;
-        u64 daemon_generation;
-    };
-    dbus_pending_call_set_notify(
-        pending, [](DBusPendingCall* pending, void* data) {
-            auto* context = static_cast<Context*>(data);
-            auto* reply = dbus_pending_call_steal_reply(pending);
-            context->backend->did_receive_capabilities(context->daemon_generation, reply);
-            if (reply)
-                dbus_message_unref(reply); },
-        new Context { this, m_daemon_generation }, [](void* data) { delete static_cast<Context*>(data); });
-    dbus_pending_call_unref(pending);
+    if (!was_sent)
+        m_capabilities = FreedesktopCapabilities {};
 }
 
 void NotificationBackendFreedesktop::did_receive_capabilities(u64 daemon_generation, DBusMessage* reply)
@@ -347,31 +246,16 @@ void NotificationBackendFreedesktop::send_notify(PlatformNotification const& not
 
     dbus_message_iter_append_basic(&iterator, DBUS_TYPE_INT32, &arguments.expire_timeout);
 
-    DBusPendingCall* pending = nullptr;
-    if (!dbus_connection_send_with_reply(m_connection, message, &pending, -1) || !pending) {
-        dbus_message_unref(message);
+    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, id = notification.id, daemon_generation = m_daemon_generation](DBusMessage& reply) {
+        did_receive_notify_reply(id, daemon_generation, &reply);
+    });
+    dbus_message_unref(message);
+    if (!was_sent) {
         if (on_failed)
             on_failed(notification.id);
         return;
     }
-    dbus_message_unref(message);
     m_awaiting_reply.set(notification.id);
-
-    struct Context {
-        AK_ALLOC_WITH_KMALLOC;
-        NotificationBackendFreedesktop* backend;
-        u64 id;
-        u64 daemon_generation;
-    };
-    dbus_pending_call_set_notify(
-        pending, [](DBusPendingCall* pending, void* data) {
-            auto* context = static_cast<Context*>(data);
-            auto* reply = dbus_pending_call_steal_reply(pending);
-            context->backend->did_receive_notify_reply(context->id, context->daemon_generation, reply);
-            if (reply)
-                dbus_message_unref(reply); },
-        new Context { this, notification.id, m_daemon_generation }, [](void* data) { delete static_cast<Context*>(data); });
-    dbus_pending_call_unref(pending);
 }
 
 void NotificationBackendFreedesktop::send_close_notification(u32 daemon_id)
