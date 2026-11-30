@@ -122,6 +122,7 @@ use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
 use super::rooted_nodes::with_rooted_node_list;
+use super::slots;
 use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
@@ -854,6 +855,56 @@ pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
         TableIndex::SectionRowIndex => table::section_row_index(&main_thread, node),
         TableIndex::CellIndex => table::cell_index(node),
     }
+}
+
+/// The nodes that the assignedNodes() method of `this`, a slot, returns, each passed to `callback` in order, or those
+/// of them that are elements, for assignedElements(), where `elements_only` says so.
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignednodes
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assignedelements
+///
+/// # Safety
+///
+/// The node must be a live slot, and the call must be made on the main thread. `callback` may not call into C++.
+#[inline(always)]
+pub unsafe fn slot_element_assigned_nodes<'a>(
+    this: &'a NodeCell,
+    flatten: bool,
+    elements_only: bool,
+    mut callback: impl FnMut(&'a NodeCell),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let slot = unsafe { NodeRef::from_cell(this, &main_thread) };
+    slots::for_each_assigned_node(&mut main_thread, slot, flatten, |node| {
+        // NB: assignedElements() filters the nodes to contain only Element nodes.
+        if !elements_only || node.is_element() {
+            callback(cell_of(this, node));
+        }
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
+///
+/// # Safety
+///
+/// The node must be a live slot, the nodes of `nodes` live elements and Text nodes that stay alive for the call, and
+/// the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn slot_element_assign(this: &NodeCell, nodes: &[&NodeCell]) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (slot, nodes) = unsafe {
+        (
+            NodeRef::from_cell(this, &main_thread),
+            nodes
+                .iter()
+                .map(|&node| NodeRef::from_cell(node, &main_thread))
+                .collect::<Vec<_>>(),
+        )
+    };
+    slots::assign(&mut main_thread, slot, &nodes);
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content

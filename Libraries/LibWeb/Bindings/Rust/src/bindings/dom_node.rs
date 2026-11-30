@@ -12,7 +12,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
+use libjs_rust::api::{
+    ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm, wrappable_of,
+};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod,
     PreInsertValidity,
@@ -61,6 +63,15 @@ impl DomNode {
         //         alive.
         let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
         class_id.is_a(class).then(|| Self(wrappable.cast()))
+    }
+}
+
+// SAFETY: Visits the node in place, which keeps it where it is, as the list that holds the handle cannot be rewritten.
+//         A sequence of nodes that a binding returns holds them in a MarkedVec while their wrappers are made.
+unsafe impl Trace for DomNode {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: A DomNode holds a live node, see above.
+        unsafe { visitor.visit_foreign_cell(self.0.cast()) };
     }
 }
 

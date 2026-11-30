@@ -40,6 +40,7 @@ use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::rooted_nodes::RootedNodes;
+use super::slots;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use crate::css::style::bridge::ElementBoxKind;
@@ -351,6 +352,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
     (NodeClassId::HTMLSelectElement, html::SELECT),
+    (
+        NodeClassId::HTMLSlotElement,
+        ElementSteps::NONE.with_payload(&slots::PAYLOAD),
+    ),
     (
         NodeClassId::HTMLSummaryElement,
         ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),

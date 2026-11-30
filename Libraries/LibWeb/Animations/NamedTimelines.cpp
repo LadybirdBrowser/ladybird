@@ -65,8 +65,8 @@ static void for_each_flat_tree_inclusive_descendant(DOM::Node& node, Callback co
         visit_children_of(*element->shadow_root());
         return;
     }
-    if (auto* slot = as_if<HTML::HTMLSlotElement>(node); slot && !slot->assigned_nodes_internal().is_empty()) {
-        for (auto const& slottable : slot->assigned_nodes_internal())
+    if (auto* slot = as_if<HTML::HTMLSlotElement>(node); slot && !HTML::assigned_nodes_internal(*slot).is_empty()) {
+        for (auto const& slottable : HTML::assigned_nodes_internal(*slot))
             for_each_flat_tree_inclusive_descendant(*slottable, callback);
         return;
     }

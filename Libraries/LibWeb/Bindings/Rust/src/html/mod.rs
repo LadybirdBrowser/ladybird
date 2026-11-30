@@ -96,6 +96,8 @@ pub(crate) mod html_legend_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;
 #[cfg(not(test))]
+pub(crate) mod html_slot_element;
+#[cfg(not(test))]
 pub(crate) mod html_table_cell_element;
 #[cfg(not(test))]
 pub(crate) mod html_table_element;

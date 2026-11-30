@@ -50,6 +50,7 @@
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
+#include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLSummaryElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
@@ -172,7 +173,7 @@ HTMLElement::HTMLElement(DOM::VtableProbe probe)
 HTMLElement::HTMLElement(DOM::RustMadePrefix prefix)
     : Element(prefix)
 {
-    // NB: libweb_rust reads a slot as the HTMLSlotElementPrefix it starts with, which starts with an HTMLElementPrefix.
+    // NB: libweb_rust reads an HTML element as the HTMLElementPrefix it starts with.
     static_assert(sizeof(HTMLElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
     static_assert(offsetof(HTMLElement, m_content_editable_state) == offsetof(DOM::RustFFI::HTMLElementPrefix, content_editable_state));
     static_assert(offsetof(HTMLElement, m_click_in_progress) == offsetof(DOM::RustFFI::HTMLElementPrefix, click_in_progress));
@@ -3375,6 +3376,12 @@ void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const
         slider_track.set_inline_style(nullptr);
     else
         set_own_inline_style(slider_track, slider_track_style_without_native_appearance());
+}
+
+void assign_slottables_if_needed(HTMLSlotElement const& slot)
+{
+    if (auto* shadow_root = as_if<DOM::ShadowRoot>(const_cast<HTMLSlotElement&>(slot).root()))
+        shadow_root->assign_slottables_if_needed();
 }
 
 GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const& template_element)

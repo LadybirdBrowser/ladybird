@@ -62,7 +62,6 @@ use super::prefix::AttrPrefix;
 use super::prefix::DocumentFragmentPrefix;
 use super::prefix::DocumentPrefix;
 use super::prefix::ElementPrefix;
-use super::prefix::HTMLSlotElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::prefix::ShadowRootPrefix;
@@ -472,9 +471,8 @@ impl NodeRef {
         if !is_slot(*self) {
             return None;
         }
-        // SAFETY: Every slot is an HTML::HTMLSlotElement, which starts with an HTMLSlotElementPrefix, as
-        //         HTMLSlotElement.cpp asserts.
-        Some(&unsafe { prefix_of::<HTMLSlotElementPrefix, _>(self.pinned_cell()) }.core)
+        // SAFETY: The payload of a slot is a SlotCore.
+        Some(unsafe { self.payload::<SlotCore>() })
     }
 
     /// The prefix of an element, read for as long as the reference is borrowed, during which nothing may call into C++,

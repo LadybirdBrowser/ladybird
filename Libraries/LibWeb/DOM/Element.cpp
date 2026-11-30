@@ -1736,7 +1736,7 @@ static void for_each_inclusive_descendant_element_in_flat_tree(Element& root, Ca
         if (decision != TraversalDecision::Continue)
             return decision;
         if (auto* slot = as_if<HTML::HTMLSlotElement>(*element)) {
-            for (auto const& assigned_node : slot->assigned_nodes_internal()) {
+            for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot)) {
                 if (auto* assigned_element = as_if<Element>(*assigned_node))
                     for_each_inclusive_descendant_element_in_flat_tree(*assigned_element, callback);
             }
@@ -5677,9 +5677,14 @@ Optional<Element::Directionality> Element::auto_directionality() const
     // 2. If element is a slot element whose root is a shadow root and element's assigned nodes are not empty:
     if (is<HTML::HTMLSlotElement>(this)) {
         auto const& slot = static_cast<HTML::HTMLSlotElement const&>(*this);
-        if (slot.root().is_shadow_root() && !slot.assigned_nodes().is_empty()) {
+        HTML::assign_slottables_if_needed(slot);
+        // NB: Finding the directionality of a child can bring the assigned nodes of slots up to date, so this holds them.
+        Vector<GC::Root<Node>> assigned_nodes;
+        for (auto const& node : HTML::assigned_nodes_internal(slot))
+            assigned_nodes.append(*node);
+        if (slot.root().is_shadow_root() && !assigned_nodes.is_empty()) {
             // 1 . For each node child of element's assigned nodes:
-            for (auto const& child : slot.assigned_nodes()) {
+            for (auto const& child : assigned_nodes) {
                 // 1. Let childDirection be null.
                 Optional<Directionality> child_direction;
 

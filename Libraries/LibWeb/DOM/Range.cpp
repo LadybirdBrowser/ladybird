@@ -187,20 +187,20 @@ static bool children_are_outside_flat_tree(Node const& node)
     if (auto const* element = as_if<Element>(node); element && element->is_shadow_host())
         return true;
     auto const* slot = as_if<HTML::HTMLSlotElement>(node);
-    return slot && !slot->assigned_nodes_internal().is_empty();
+    return slot && !HTML::assigned_nodes_internal(*slot).is_empty();
 }
 
 static size_t flat_tree_child_count_of_host_or_slot(Node const& node)
 {
     if (auto const* slot = as_if<HTML::HTMLSlotElement>(node))
-        return slot->assigned_nodes_internal().size();
+        return HTML::assigned_nodes_internal(*slot).size();
     return as<Element>(node).shadow_root()->child_count();
 }
 
 static Optional<size_t> index_in_flat_tree(Node& node)
 {
     if (auto slot = assigned_slot_for_node(node)) {
-        auto assigned_nodes = slot->assigned_nodes_internal();
+        auto assigned_nodes = HTML::assigned_nodes_internal(*slot);
         for (size_t index = 0; index < assigned_nodes.size(); ++index) {
             if (assigned_nodes[index] == &node)
                 return index;
