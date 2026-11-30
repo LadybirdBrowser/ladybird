@@ -23,7 +23,7 @@
                     "HTML::HTMLAreaElement": {},
                     "HTML::HTMLBRElement": "shell",
                     "HTML::HTMLBaseElement": {},
-                    "HTML::HTMLBodyElement": {},
+                    "HTML::HTMLBodyElement": "shell",
                     "HTML::HTMLButtonElement": {},
                     "HTML::HTMLCanvasElement": {},
                     "HTML::HTMLDListElement": "shell",

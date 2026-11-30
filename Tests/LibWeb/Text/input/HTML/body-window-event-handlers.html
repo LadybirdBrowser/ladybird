@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id=f></iframe>
+<script>
+test(() => {
+    const doc = document.implementation.createHTMLDocument();
+    const f1 = () => {};
+    doc.body.onload = f1;
+    println(`created doc body.onload: ${doc.body.onload === f1} window.onload: ${window.onload === f1}`);
+    doc.body.onunload = f1;
+    println(`created doc body.onunload: ${doc.body.onunload === f1} window.onunload: ${window.onunload === f1}`);
+    const fs = doc.createElement("frameset");
+    fs.onunload = f1;
+    println(`created doc frameset.onunload: ${fs.onunload === f1}`);
+
+    document.body.setAttribute("onhashchange", "return 1;");
+    println(`content attribute window.onhashchange: ${typeof window.onhashchange} ${window.onhashchange === document.body.onhashchange}`);
+    document.body.removeAttribute("onhashchange");
+    println(`removed content attribute window.onhashchange: ${window.onhashchange}`);
+
+    const frame = document.getElementById("f");
+    const innerDoc = frame.contentDocument;
+    const innerWindow = frame.contentWindow;
+    const body = innerDoc.body;
+    frame.remove();
+    body.onload = f1;
+    body.onhashchange = f1;
+    println(`detached doc body.onload: ${body.onload === f1} body.onhashchange: ${body.onhashchange === f1}`);
+    println(`detached window.onload: ${innerWindow.onload === f1} window.onhashchange: ${innerWindow.onhashchange === f1}`);
+});
+</script>

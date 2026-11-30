@@ -96,7 +96,6 @@ struct SpecifierResolution {
 class WEB_API Window final
     : public DOM::EventTarget
     , public GlobalEventHandlers
-    , public WindowEventHandlers
     , public WindowOrWorkerGlobalScopeMixin {
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
@@ -324,9 +323,6 @@ private:
 
     // ^HTML::GlobalEventHandlers
     virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) override { return *this; }
-
-    // ^HTML::WindowEventHandlers
-    virtual GC::Ptr<DOM::EventTarget> window_event_handlers_to_event_target() override { return *this; }
 
     void invoke_idle_callbacks();
     void invoke_idle_callback_timeout(u32 handle);

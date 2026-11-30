@@ -241,7 +241,7 @@ private:
     virtual HTMLElement& form_associated_element_to_html_element() override { return *this; }
 
     // ^HTML::GlobalEventHandlers
-    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) override { return *this; }
+    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name) override;
     virtual void did_receive_focus() override;
     virtual void did_lose_focus() override;
 

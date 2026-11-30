@@ -1,0 +1,7 @@
+created doc body.onload: false window.onload: false
+created doc body.onunload: false window.onunload: false
+created doc frameset.onunload: false
+content attribute window.onhashchange: function true
+removed content attribute window.onhashchange: null
+detached doc body.onload: true body.onhashchange: true
+detached window.onload: true window.onhashchange: true
