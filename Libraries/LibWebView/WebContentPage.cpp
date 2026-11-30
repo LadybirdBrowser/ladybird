@@ -288,6 +288,23 @@ Optional<CanonicalNavigable&> WebContentPage::hosted_navigable(Web::HTML::CrossP
     return *navigable;
 }
 
+Optional<CanonicalNavigable&> WebContentPage::hosted_or_populating_navigable(Web::HTML::CrossProcessId navigable_id) const
+{
+    if (auto navigable = hosted_navigable(navigable_id); navigable.has_value())
+        return navigable;
+    auto navigable = traversable().find(navigable_id);
+    if (!navigable.has_value())
+        return {};
+    bool populating = false;
+    navigable->for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
+        if (document_state.populated_document->document->host() == this)
+            populating = true;
+    });
+    if (!populating)
+        return {};
+    return navigable;
+}
+
 // A page standing in for a lost document hosts its navigable, but not the document.
 bool WebContentPage::hosts_active_document_of(CanonicalNavigable const& navigable) const
 {
