@@ -22,6 +22,7 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
+use ak::Utf16StringUnits;
 use hashbrown::HashSet;
 use libgc_api::Trace;
 use libgc_api::WeakImpl;
@@ -32,6 +33,7 @@ use crate::dom::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LISTED;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::hooks;
+use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -40,7 +42,6 @@ use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
-use crate::dom::strings::units_equal;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
@@ -401,28 +402,10 @@ fn nearest_form_ancestor(element: NodeRef) -> Option<NodeRef> {
     None
 }
 
-/// The first HTML element, in tree order, among the inclusive descendants of `root` whose ID is the value of the form
-/// content attribute of `element`.
-fn first_html_element_with_form_attribute_id(
-    main_thread: &MainThread<'_>,
-    root: NodeRef,
-    element: NodeRef,
-) -> Option<NodeRef> {
+/// The value of the form content attribute of `element`, if it has one.
+fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<Utf16StringUnits<'a>> {
     let element = element.read(main_thread).as_element()?;
-    let value = attribute(element, "form")?.units();
-    let mut current = Some(root);
-    while let Some(node) = current {
-        if node.class_id().is_a(NodeClassId::HTMLElement)
-            && node
-                .element_core()
-                .and_then(|core| core.id())
-                .is_some_and(|id| units_equal(id.units(), value))
-        {
-            return Some(node);
-        }
-        current = node.next_in_subtree(root);
-    }
-    None
+    Some(attribute(element, "form")?.units())
 }
 
 /// Associates `element` with `form`, or with no form, and tells C++ where that changed its form owner.
@@ -447,26 +430,45 @@ fn set_parser_inserted_flag(main_thread: &mut MainThread<'_>, element: NodeRef, 
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
 pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    let old_form = form_owner(element);
+    // To reset the form owner of a form-associated element element:
 
     // 1. Unset element's parser inserted flag.
     set_parser_inserted_flag(main_thread, element, false);
 
-    // 2. If all of the following conditions are true
-    //    - element's form owner is not null
-    //    - element is not listed or its form content attribute is not present
-    //    - element's form owner is its nearest form element ancestor after the change to the ancestor chain
-    //    then do nothing, and return.
-    let is_listed_with_form_attribute = is_listed(element) && has_form_attribute(main_thread, element);
-    if let Some(form) = old_form
-        && !is_listed_with_form_attribute
-        && nearest_form_ancestor(element) == Some(form)
-    {
-        if hooks::is_submit_button(main_thread, element) {
+    // 2. Let newForm be null.
+    // NB: Each of the branches below sets it, to null where it finds no form element.
+    let new_form: Option<NodeRef>;
+
+    // 3. If element is listed, has a form content attribute, and is connected:
+    let form_attribute_value = match is_listed(element) && element.is_connected() {
+        true => form_attribute_value(main_thread, element),
+        false => None,
+    };
+    if let Some(value) = form_attribute_value {
+        // 1. If the first element in element's tree, in tree order, to have an ID that is identical to element's form
+        //    content attribute's value, is a form element, then set newForm to that form element.
+        new_form = get_an_element_by_id(element.root(), value)
+            .filter(|candidate| candidate.class_id().is_a(NodeClassId::HTMLFormElement));
+    }
+    // 4. Otherwise, if element has an ancestor form element, then set newForm to the nearest such ancestor form element.
+    else {
+        new_form = nearest_form_ancestor(element);
+    }
+
+    // 5. If element's form owner is newForm, then return.
+    let old_form = form_owner(element);
+    if old_form == new_form {
+        // NB: The element may have become or stopped being the first submit button of its form.
+        if let Some(form) = old_form
+            && hooks::is_submit_button(main_thread, element)
+        {
             hooks::default_button_state_maybe_changed(main_thread, form);
         }
         return;
     }
+
+    // 6. Set element's form owner to newForm.
+    associate(main_thread, element, new_form);
 
     // AD-HOC: The spec states:
     //         - When the user agent resets the form owner of a form-associated custom element and doing so changes the
@@ -474,39 +476,14 @@ pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRe
     //           argument.
     //         However, this is not specified as algorithmic steps, so we have to do this ourselves.
     //         Spec issue: https://github.com/whatwg/html/issues/12169
-    // 3. Set element's form owner to null.
-    // OPTIMIZATION: An element with no form owner has nothing to unset.
-    if old_form.is_some() {
-        associate(main_thread, element, None);
-    }
-
-    // 4. If element is listed, has a form content attribute, and is connected, then:
-    if is_listed_with_form_attribute && element.is_connected() {
-        // 1. If the first element in element's tree, in tree order, to have an ID that is identical to element's form
-        //    content attribute's value, is a form element, then associate the element with that form element.
-        let candidate = first_html_element_with_form_attribute_id(main_thread, element.root(), element);
-        if let Some(form) = candidate.filter(|candidate| candidate.class_id().is_a(NodeClassId::HTMLFormElement)) {
-            associate(main_thread, element, Some(form));
-        }
-    }
-    // 5. Otherwise, if element has an ancestor form element, then associate element with the nearest such ancestor
-    //    form element.
-    else if let Some(form) = nearest_form_ancestor(element) {
-        associate(main_thread, element, Some(form));
-    }
-
-    // See the AD-HOC comment above.
-    let new_form = form_owner(element);
-    if new_form != old_form && is_form_associated_custom_element(element) {
+    if is_form_associated_custom_element(element) {
         hooks::enqueue_form_associated_callback_reaction(main_thread, element, new_form);
     }
 
-    if (old_form.is_some() || new_form.is_some()) && hooks::is_submit_button(main_thread, element) {
-        if let Some(old_form) = old_form {
-            hooks::default_button_state_maybe_changed(main_thread, old_form);
-        }
-        if let Some(new_form) = new_form.filter(|new_form| Some(*new_form) != old_form) {
-            hooks::default_button_state_maybe_changed(main_thread, new_form);
+    // NB: The element may have been the default button of its old form, and may be that of its new one.
+    if hooks::is_submit_button(main_thread, element) {
+        for form in [old_form, new_form].into_iter().flatten() {
+            hooks::default_button_state_maybe_changed(main_thread, form);
         }
     }
 }

@@ -1,5 +1,5 @@
-Owner with an SVG element first to have the ID: svg-first
+Owner with an SVG element first to have the ID: null
 Before rename: true
 Past name after rename: true
 Owner after an unrelated ID was added: true
-Past name after an unrelated ID was added: false
+Past name after an unrelated ID was added: true
