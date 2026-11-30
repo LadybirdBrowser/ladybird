@@ -134,10 +134,8 @@ impl VisualContextTree {
     /// Per clip node, whether it is `clip` or above it.
     pub fn clips_at_and_above(&self, clip: ClipNodeIndex) -> Vec<bool> {
         let mut clips = vec![false; self.clip_nodes.len()];
-        let mut clip = clip;
-        while !clip.is_none() {
+        for clip in self.clip_chain_from(clip) {
             clips[clip.0 as usize] = true;
-            clip = self.clip_nodes[clip.0 as usize].parent;
         }
         clips
     }
@@ -145,10 +143,8 @@ impl VisualContextTree {
     /// Per effect node, whether it is `effect` or above it.
     pub fn effects_at_and_above(&self, effect: EffectNodeIndex) -> Vec<bool> {
         let mut effects = vec![false; self.effect_nodes.len()];
-        let mut effect = effect;
-        while !effect.is_none() {
+        for effect in self.effect_chain_from(effect) {
             effects[effect.0 as usize] = true;
-            effect = self.effect_nodes[effect.0 as usize].parent;
         }
         effects
     }
@@ -262,11 +258,7 @@ impl VisualContextTree {
         clip_behavior: ClipBehavior,
     ) -> Option<FloatPoint> {
         let mut clip_chain: Vec<ClipNodeIndex> = Vec::with_capacity(8);
-        let mut clip = context.clip;
-        while !clip.is_none() {
-            clip_chain.push(clip);
-            clip = self.clip_nodes[clip.0 as usize].parent;
-        }
+        clip_chain.extend(self.clip_chain_from(context.clip));
         clip_chain.reverse();
 
         let mut context_walk = self.begin_hit_test_walk(world, context.spatial, screen_point);
@@ -513,14 +505,25 @@ impl VisualContextTree {
         }
     }
 
-    pub fn nearest_layer_at_or_above(&self, mut effect: EffectNodeIndex) -> Option<EffectNodeIndex> {
-        while !effect.is_none() {
-            if self.effect_pushes_layer_at_replay(effect) {
-                return Some(effect);
-            }
-            effect = self.effect_nodes[effect.0 as usize].parent;
-        }
-        None
+    /// Yields `effect` followed by its ancestors from innermost to outermost, or nothing if `effect.is_none()`.
+    pub fn effect_chain_from(&self, effect: EffectNodeIndex) -> impl Iterator<Item = EffectNodeIndex> + '_ {
+        std::iter::successors((!effect.is_none()).then_some(effect), |effect| {
+            let parent = self.effect_nodes[effect.0 as usize].parent;
+            (!parent.is_none()).then_some(parent)
+        })
+    }
+
+    /// Yields `clip` followed by its ancestors from innermost to outermost, or nothing if `clip.is_none()`.
+    pub fn clip_chain_from(&self, clip: ClipNodeIndex) -> impl Iterator<Item = ClipNodeIndex> + '_ {
+        std::iter::successors((!clip.is_none()).then_some(clip), |clip| {
+            let parent = self.clip_nodes[clip.0 as usize].parent;
+            (!parent.is_none()).then_some(parent)
+        })
+    }
+
+    pub fn nearest_layer_at_or_above(&self, effect: EffectNodeIndex) -> Option<EffectNodeIndex> {
+        self.effect_chain_from(effect)
+            .find(|&effect| self.effect_pushes_layer_at_replay(effect))
     }
 
     pub fn content_under_effect_composites_into_root_group(&self, effect: EffectNodeIndex) -> bool {

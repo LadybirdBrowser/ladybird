@@ -43,14 +43,16 @@ impl WhyEffectsAreCompositedRegardlessOfLayerContent {
     fn mark_effects_around_as_composited(
         &mut self,
         tree: &VisualContextTree,
-        mut effect_around: EffectNodeIndex,
+        effect_around: EffectNodeIndex,
         why: WhyEffectIsComposited,
     ) {
-        while !effect_around.is_none() && tree.root_isolation_effect != Some(effect_around) {
-            if tree.effect_pushes_layer_at_replay(effect_around) {
-                self.set_unless_composited(effect_around, why);
+        for effect in tree
+            .effect_chain_from(effect_around)
+            .take_while(|&effect| tree.root_isolation_effect != Some(effect))
+        {
+            if tree.effect_pushes_layer_at_replay(effect) {
+                self.set_unless_composited(effect, why);
             }
-            effect_around = tree.effect_nodes[effect_around.0 as usize].parent;
         }
     }
 }
@@ -389,16 +391,12 @@ impl ListBeingPlaced<'_> {
             {
                 return false;
             }
-            let mut composited = effect;
-            while !composited.is_none() && tree.root_isolation_effect != Some(composited) {
-                if (composited == effect || tree.effect_pushes_layer_at_replay(composited))
-                    && self.composited_effect_cuts_read_tiles_of(runs, composited, candidate)
-                {
-                    return true;
-                }
-                composited = tree.effect_nodes[composited.0 as usize].parent;
-            }
-            false
+            tree.effect_chain_from(effect)
+                .take_while(|&composited| tree.root_isolation_effect != Some(composited))
+                .any(|composited| {
+                    (composited == effect || tree.effect_pushes_layer_at_replay(composited))
+                        && self.composited_effect_cuts_read_tiles_of(runs, composited, candidate)
+                })
         })
     }
 
