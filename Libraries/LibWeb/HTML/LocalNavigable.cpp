@@ -2578,15 +2578,21 @@ static void perform_navigation_params_fetch(JS::Realm& realm, GC::Ref<Navigation
         // history policy container: a clone of the oldDocState's history policy container if it is non-null; null otherwise
         // request referrer: oldDocState's request referrer
         // request referrer policy: oldDocState's request referrer policy
+        // initiator origin: oldDocState's initiator origin
         // origin: oldDocState's origin
+        // about base URL: oldDocState's about base URL
         // resource: oldDocState's resource
         // ever populated: oldDocState's ever populated
+        // was created via cross-origin redirects: oldDocState's was created via cross-origin redirects
         // navigable target name: oldDocState's navigable target name
+        // FIXME: A document state has no "was created via cross-origin redirects" to carry.
         auto new_doc_state = DocumentState::create(state_holder->navigable->page().client().allocate_cross_process_id());
         new_doc_state->set_history_policy_container(state_holder->history_policy_container);
         new_doc_state->set_request_referrer(state_holder->request_referrer);
         new_doc_state->set_request_referrer_policy(state_holder->request_referrer_policy);
+        new_doc_state->set_initiator_origin(state_holder->initiator_origin);
         new_doc_state->set_origin(state_holder->origin);
+        new_doc_state->set_about_base_url(state_holder->about_base_url);
         new_doc_state->set_resource(state_holder->resource);
         new_doc_state->set_ever_populated(state_holder->ever_populated);
         new_doc_state->set_navigable_target_name(state_holder->navigable_target_name);
@@ -2594,8 +2600,6 @@ static void perform_navigation_params_fetch(JS::Realm& realm, GC::Ref<Navigation
         //     entry still sends Sec-Fetch-Site:none for a URL the user agent supplied.
         new_doc_state->set_user_agent_initiated(state_holder->user_agent_initiated);
         state_holder->replacement_document_state = new_doc_state;
-        state_holder->initiator_origin = {};
-        state_holder->about_base_url = {};
 
         // 20. If locationURL's scheme is not an HTTP(S) scheme, then:
         if (!Fetch::Infrastructure::is_http_or_https_scheme(state_holder->location_url.value()->scheme())) {
