@@ -498,6 +498,13 @@ pub(super) fn text_descendants(node: NodeRef) -> impl Iterator<Item = NodeRef> {
     })
 }
 
+/// https://dom.spec.whatwg.org/#concept-descendant-text-content
+pub(crate) fn descendant_text_content(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
+    // The descendant text content of a node node is the concatenation of the data of all the Text node descendants of
+    // node, in tree order.
+    concatenated_data(main_thread, text_descendants(node))
+}
+
 /// The raw word of a reference to the descendant text content of the node, which passes to the caller.
 /// https://dom.spec.whatwg.org/#concept-descendant-text-content
 ///
@@ -510,9 +517,7 @@ pub unsafe extern "C" fn rust_dom_descendant_text_content(node: &NodeCell) -> us
     let main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    // The descendant text content of a node node is the concatenation of the data of all the Text node descendants of
-    // node, in tree order.
-    concatenated_data(&main_thread, text_descendants(node)).into_raw()
+    descendant_text_content(&main_thread, node).into_raw()
 }
 
 /// The raw word of a reference to the child text content of the node, which passes to the caller.

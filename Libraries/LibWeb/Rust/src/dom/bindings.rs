@@ -134,6 +134,7 @@ use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 use crate::html::form_owner;
 use crate::html::legend;
+use crate::html::output;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
@@ -1001,6 +1002,77 @@ pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: The value lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     title::set_text(&mut main_thread, element, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor, as the start of the cell of the
+/// DOMTokenList, which the element keeps alive.
+///
+/// # Safety
+///
+/// The node must be a live output element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn output_element_html_for(this: &NodeCell) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    output::html_for(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
+///
+/// # Safety
+///
+/// The node must be a live output element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn output_element_default_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    output::default_value(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
+///
+/// # Safety
+///
+/// The node must be a live output element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_output_element_default_value(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    output::set_default_value(&mut main_thread, element, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
+///
+/// # Safety
+///
+/// The node must be a live output element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn output_element_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    output::value(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
+///
+/// # Safety
+///
+/// The node must be a live output element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_output_element_value(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    output::set_value(&mut main_thread, element, value);
 }
 
 /// https://dom.spec.whatwg.org/#dom-processinginstruction-target

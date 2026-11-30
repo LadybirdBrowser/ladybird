@@ -397,7 +397,6 @@ set(SOURCES
     HTML/HTMLOptionsCollection.cpp
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLOrSVGScriptElement.cpp
-    HTML/HTMLOutputElement.cpp
     HTML/HTMLProgressElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLSelectedContentElement.cpp
@@ -973,6 +972,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLModElement.h
         HTML/HTMLOListElement.h
         HTML/HTMLOptGroupElement.h
+        HTML/HTMLOutputElement.h
         HTML/HTMLParagraphElement.h
         HTML/HTMLParamElement.h
         HTML/HTMLPictureElement.h

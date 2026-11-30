@@ -1310,7 +1310,11 @@ def write_rust_operation_set(
 
 
 def write_rust_attributes(
-    out: TextIO, context: GenerationContext, interface: Interface, attributes: List[RustAttribute]
+    out: TextIO,
+    context: GenerationContext,
+    interface: Interface,
+    attributes: List[RustAttribute],
+    implementation_is_rust_interface: bool = True,
 ) -> None:
     """The native functions of the getters and the setters of the attributes."""
     for attribute in attributes:
@@ -1356,7 +1360,7 @@ def write_rust_attributes(
         if attribute.setter_method is not None:
             write_rust_attribute_setter(out, context, interface, attribute)
         elif attribute.put_forwards is not None:
-            write_rust_put_forwards_setter(out, attribute)
+            write_rust_put_forwards_setter(out, attribute, implementation_is_rust_interface)
 
 
 def write_rust_interface(
@@ -2537,14 +2541,26 @@ def write_rust_attribute_setter(
     )
 
 
-def write_rust_put_forwards_setter(out: TextIO, attribute: RustAttribute) -> None:
+def write_rust_put_forwards_setter(
+    out: TextIO, attribute: RustAttribute, implementation_is_rust_interface: bool
+) -> None:
     """The native function of the setter of a [PutForwards] attribute, which sets the attribute that it names on the
     value of the attribute: https://webidl.spec.whatwg.org/#dfn-attribute-setter"""
+    this_check = f'let (object, _) = this_object(vm, Implementation::wrapper_class(), Implementation::NAME, "{attribute.attribute.name}", SecurityCheckType::Setter)?;'
+    if not implementation_is_rust_interface:
+        # NB: The this value of a member of an interface implemented in C++, or of a node, is a wrapper that passed the
+        #     check, or the global object it stands for where it is nullish.
+        this_check = f"""this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
+        let this_value = vm.this_value();
+        let object = match this_value.is_nullish() {{
+            true => vm.current_realm().expect("a native function runs in a realm").global_object(),
+            false => this_value.as_object(),
+        }};"""
     out.write(
         f"""
     fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let value = vm.argument(0);
-        let (object, _) = this_object(vm, Implementation::wrapper_class(), Implementation::NAME, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
+        {this_check}
         let receiver = object.get(vm, &PropertyKey::from_utf8("{attribute.attribute.name}"))?;
         if !receiver.is_object() {{
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&"{attribute.attribute.name}"]);
@@ -2904,7 +2920,9 @@ def write_rust_members_of_cpp_interface_with_handles(
 
 {this_implementation}"""
     )
-    write_rust_attributes(out, context, rust_members_of_interface, members.attributes)
+    write_rust_attributes(
+        out, context, rust_members_of_interface, members.attributes, implementation_is_rust_interface=False
+    )
     for attribute in members.attributes:
         name = attribute.attribute.name
         getter = f"raw_native!({attribute.getter_function})"

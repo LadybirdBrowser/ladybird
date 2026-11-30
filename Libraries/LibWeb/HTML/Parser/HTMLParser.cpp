@@ -1355,8 +1355,10 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
         if (html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
             // 20. If element is a resettable element and not a form-associated custom element, then invoke its reset algorithm.
             //     (This initializes the element's value and checkedness based on the element's attributes.)
+            // NB: libweb_rust invokes the reset algorithm, which the class of the element defines in either language, see
+            //     Rust/src/html/form_controls.rs.
             if (html_element->is_resettable())
-                html_element->reset_algorithm();
+                DOM::RustFFI::rust_html_run_reset_algorithm(html_element);
         }
     }
 
@@ -1590,7 +1592,7 @@ public:
                 }
                 auto& html_element = as<HTMLElement>(*element);
                 if (html_element.is_form_associated_element() && html_element.is_resettable())
-                    html_element.reset_algorithm();
+                    DOM::RustFFI::rust_html_run_reset_algorithm(&html_element);
                 append(element);
                 if (operation.kind == RustFfiHtmlFragmentOperationKind::OpenElement)
                     parents.append(element);

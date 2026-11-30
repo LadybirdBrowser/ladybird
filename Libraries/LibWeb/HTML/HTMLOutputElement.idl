@@ -3,13 +3,13 @@
 interface HTMLOutputElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [SameObject, PutForwards=value] readonly attribute DOMTokenList htmlFor;
+    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList htmlFor;
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect] attribute DOMString name;
 
-    readonly attribute DOMString type;
-    [CEReactions] attribute DOMString defaultValue;
-    [CEReactions] attribute DOMString value;
+    [ImplementedIn=Rust] readonly attribute DOMString type;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString defaultValue;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString value;
 
     readonly attribute boolean willValidate;
     readonly attribute ValidityState validity;

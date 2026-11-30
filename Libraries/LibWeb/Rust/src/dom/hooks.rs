@@ -445,6 +445,11 @@ pub struct ElementStepHooks {
     pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
     /// See [`enqueue_form_associated_callback_reaction`].
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
+    /// See [`create_dom_token_list`].
+    pub create_dom_token_list:
+        unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
+    /// See [`dom_token_list_attribute_changed`].
+    pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>, value: usize, has_value: bool),
     /// See [`enqueue_form_disabled_callback_reaction`].
     pub enqueue_form_disabled_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, is_disabled: bool),
     /// See [`enqueue_form_reset_callback_reaction`].
@@ -733,6 +738,47 @@ pub(crate) fn enqueue_form_associated_callback_reaction(
         (hooks(main_thread)
             .element_steps
             .enqueue_form_associated_callback_reaction)(element, form.into());
+    }
+}
+
+/// The attribute that a DOMTokenList an element keeps in Rust reflects.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenListAttribute {
+    For,
+}
+
+/// A new DOMTokenList that C++ allocates, whose element is `element` and whose attribute name is `attribute`, as the
+/// start of its cell.
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_dom_token_list(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    attribute: TokenListAttribute,
+) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.create_dom_token_list)(element, attribute) }
+}
+
+/// Runs the attribute change steps of the DOMTokenList whose cell starts at `list`, whose attribute was set to `value`,
+/// or removed.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn dom_token_list_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    list: NonNull<c_void>,
+    value: Option<&ak::Utf16String>,
+) {
+    // SAFETY: The callback is called on the main thread with a live DOMTokenList, and the value lives for the call.
+    unsafe {
+        (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(
+            list,
+            value.map_or(0, ak::Utf16String::raw_identity),
+            value.is_some(),
+        );
     }
 }
 
