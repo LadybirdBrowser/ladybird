@@ -1325,14 +1325,17 @@ impl RegExpPrototype {
 
         let need_legacy = typed_regexp.legacy_features_enabled() && realm == typed_regexp.realm();
 
-        // NB: The result is at least as long as the string when the replacement is not shorter than what it replaces.
-        let mut accumulated_result =
-            Utf16StringBuilder::with_capacity(length_s + replace_string.length_in_code_units());
+        // NB: Defer allocating the output builder until a match actually changes the string, so
+        //     zero-match and no-op replacements (e.g. replacing single spaces with " ") return the
+        //     original string with no allocation or copy.
+        let mut accumulated_result: Option<Utf16StringBuilder> = None;
         let mut accumulated_result_length: usize = 0;
         let mut next_source_position: usize = 0;
         let mut had_match = false;
         let mut last_match_start: usize = 0;
         let mut last_match_end: usize = 0;
+        let replace_len = replace_string.length_in_code_units();
+        let single_replace_unit = (replace_len == 1).then(|| replace_string.code_unit_at(0));
 
         // OPTIMIZATION: For global, non-sticky patterns, use batch find_all
         // to find all matches in a single Rust call.
@@ -1351,6 +1354,18 @@ impl RegExpPrototype {
                     let found_match = compiled_regex.find_all_match(i);
                     let (match_start, match_end) = (found_match.start as usize, found_match.end as usize);
                     if match_start >= next_source_position {
+                        let match_len = match_end - match_start;
+                        let is_noop = if let Some(unit) = single_replace_unit {
+                            match_len == 1 && utf16_view.code_unit_at(match_start) == unit
+                        } else {
+                            match_len == replace_len
+                                && utf16_view.substring_view(match_start, match_len) == replace_string
+                        };
+                        if is_noop {
+                            continue;
+                        }
+                        let builder = accumulated_result
+                            .get_or_insert_with(|| Utf16StringBuilder::with_capacity(length_s + replace_len));
                         let substring =
                             utf16_view.substring_view(next_source_position, match_start - next_source_position);
                         accumulated_result_length = checked_js_string_length_sum(
@@ -1359,14 +1374,14 @@ impl RegExpPrototype {
                             substring.length_in_code_units(),
                             ErrorType::StringSizeMustNotOverflow,
                         )?;
-                        accumulated_result.append(substring);
+                        builder.append(substring);
                         accumulated_result_length = checked_js_string_length_sum(
                             vm,
                             accumulated_result_length,
-                            replace_string.length_in_code_units(),
+                            replace_len,
                             ErrorType::StringSizeMustNotOverflow,
                         )?;
-                        accumulated_result.append(replace_string);
+                        builder.append(replace_string);
                         next_source_position = match_end;
                     }
                 }
@@ -1436,22 +1451,33 @@ impl RegExpPrototype {
 
                 // Append the part of the string before this match + the replacement.
                 if match_start >= next_source_position {
-                    let substring = utf16_view.substring_view(next_source_position, match_start - next_source_position);
-                    accumulated_result_length = checked_js_string_length_sum(
-                        vm,
-                        accumulated_result_length,
-                        substring.length_in_code_units(),
-                        ErrorType::StringSizeMustNotOverflow,
-                    )?;
-                    accumulated_result.append(substring);
-                    accumulated_result_length = checked_js_string_length_sum(
-                        vm,
-                        accumulated_result_length,
-                        replace_string.length_in_code_units(),
-                        ErrorType::StringSizeMustNotOverflow,
-                    )?;
-                    accumulated_result.append(replace_string);
-                    next_source_position = match_start + match_length;
+                    let is_noop = if let Some(unit) = single_replace_unit {
+                        match_length == 1 && utf16_view.code_unit_at(match_start) == unit
+                    } else {
+                        match_length == replace_len
+                            && utf16_view.substring_view(match_start, match_length) == replace_string
+                    };
+                    if !is_noop {
+                        let builder = accumulated_result
+                            .get_or_insert_with(|| Utf16StringBuilder::with_capacity(length_s + replace_len));
+                        let substring =
+                            utf16_view.substring_view(next_source_position, match_start - next_source_position);
+                        accumulated_result_length = checked_js_string_length_sum(
+                            vm,
+                            accumulated_result_length,
+                            substring.length_in_code_units(),
+                            ErrorType::StringSizeMustNotOverflow,
+                        )?;
+                        builder.append(substring);
+                        accumulated_result_length = checked_js_string_length_sum(
+                            vm,
+                            accumulated_result_length,
+                            replace_len,
+                            ErrorType::StringSizeMustNotOverflow,
+                        )?;
+                        builder.append(replace_string);
+                        next_source_position = match_start + match_length;
+                    }
                 }
 
                 if !is_global {
@@ -1498,10 +1524,10 @@ impl RegExpPrototype {
             invalidate_legacy_regexp_static_properties(realm.intrinsics().regexp_constructor(vm));
         }
 
-        // Fast path: if no matches were found, return the original string.
-        if !had_match {
+        // Fast path: if no matches changed the string, return the original string.
+        let Some(mut accumulated_result) = accumulated_result else {
             return Ok(Some(Value::from_string(string)));
-        }
+        };
 
         // Append the trailing portion of the string.
         if next_source_position < length_s {
