@@ -11,12 +11,33 @@ use super::*;
 /// How many effects whose opacity or filter the compositor animates get layers of their own, first in paint order.
 pub const MAXIMUM_ANIMATED_NODES_WITH_LAYERS: usize = 32;
 
-// A backdrop reader that a composited effect painted before it, within its group, would get composited.
-struct BackdropReaderAnAnimationMayCut {
-    reader: EffectNodeIndex,
-    backdrop_root: EffectNodeIndex,
-    first_run_index: usize,
-    read_tiles: Reach<IntRect>,
+/// The region read from below by a backdrop-filter or blending effect.
+pub(super) struct BackdropRead {
+    pub(super) effect: EffectNodeIndex,
+    pub(super) first_run_index: usize,
+    /// Enclosing isolated group effect that bounds the backdrop, or `None` when reading from the root group.
+    backdrop_root: Option<EffectNodeIndex>,
+    /// Read region in the raster coordinates of the effect's run group's space.
+    reach: Reach<IntRect>,
+    /// Tile-aligned bounds of `reach`.
+    tiles: Reach<IntRect>,
+    reads_nothing_past_mirrored_edge: bool,
+}
+
+pub(super) struct BackdropReads {
+    pub(super) in_paint_order: Vec<BackdropRead>,
+    position_in_paint_order_by_effect_index: Vec<Option<usize>>,
+}
+
+impl BackdropReads {
+    fn of_effect(&self, effect: EffectNodeIndex) -> Option<&BackdropRead> {
+        self.position_in_paint_order_by_effect_index[effect.0 as usize].map(|position| &self.in_paint_order[position])
+    }
+
+    /// Nothing for an effect that reads nothing below it.
+    pub(super) fn reach_of(&self, effect: EffectNodeIndex) -> Reach<IntRect> {
+        self.of_effect(effect).map_or(Reach::Nothing, |read| read.reach)
+    }
 }
 
 // Why each effect is composited whatever its layers hold, and the effects that are, in the order they became so.
@@ -140,9 +161,10 @@ impl ListBeingPlaced<'_> {
             }
         }
 
-        let later_backdrop_readers_once_worked_out = std::cell::OnceCell::new();
-        let later_backdrop_readers = || {
-            later_backdrop_readers_once_worked_out.get_or_init(|| self.backdrop_readers_an_animation_may_cut(placed))
+        let reads_that_only_a_composited_effect_cuts_once_worked_out = std::cell::OnceCell::new();
+        let reads_that_only_a_composited_effect_cuts = || {
+            reads_that_only_a_composited_effect_cuts_once_worked_out
+                .get_or_init(|| self.reads_that_only_a_composited_effect_cuts(placed))
         };
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
             if !tree.effect_opacity_or_filter_is_animated(effect) {
@@ -185,7 +207,7 @@ impl ListBeingPlaced<'_> {
                 if self.later_effect_reads_as_backdrop(
                     placed,
                     effect,
-                    later_backdrop_readers(),
+                    reads_that_only_a_composited_effect_cuts(),
                     &why_composited_regardless_of_layer_content.composited_effects,
                 ) {
                     return Some(WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop);
@@ -273,106 +295,116 @@ impl ListBeingPlaced<'_> {
             .filter(|root| tree.root_isolation_effect != Some(*root))
     }
 
-    // The backdrop readers that a layer of an animation could get composited: those that read within a group of their
-    // own, and that nothing but a composited effect painted before them would get composited, with the tiles they read.
-    fn backdrop_readers_an_animation_may_cut(
-        &self,
-        placed: &PlacedBeforeEffects,
-    ) -> Vec<BackdropReaderAnAnimationMayCut> {
-        let list = self.list;
-        let (runs, placed_media) = (&placed.runs, &placed.media);
-        let mut readers = Vec::new();
-        for &reader in &self.effects_in_paint_order_with_outer_before_inner {
-            let Some(backdrop_reader) = self.facts_of(reader).backdrop_reader else {
+    pub(super) fn backdrop_reads(&self, runs: &RunGroupsPlaced) -> BackdropReads {
+        let mut reads = BackdropReads {
+            in_paint_order: Vec::new(),
+            position_in_paint_order_by_effect_index: vec![None; self.tree.effect_nodes.len()],
+        };
+        for &effect in &self.effects_in_paint_order_with_outer_before_inner {
+            let Some(backdrop_reader) = self.facts_of(effect).backdrop_reader else {
                 continue;
             };
-            let Some(backdrop_root) = self.backdrop_root_of_reader(reader) else {
-                continue;
-            };
-            if self.effect_holds_content_of_several_spaces(backdrop_root) {
-                continue;
-            }
-            let (backdrop_read_reach, reads_nothing_past_mirrored_edge) =
-                self.backdrop_read_reach(runs, reader, backdrop_reader);
-            if !reads_nothing_past_mirrored_edge {
-                continue;
-            }
-            let read_tiles = match backdrop_read_reach {
+            let (reach, reads_nothing_past_mirrored_edge) = self.backdrop_read_reach(runs, effect, backdrop_reader);
+            let tiles = match reach {
                 Reach::Within(rect) => Reach::Within(CellRange::touched_by(rect).rect()),
-                backdrop_read_reach => backdrop_read_reach,
+                reach => reach,
             };
-            let first_run_index = self.facts_of(reader).first_run_index;
-            let read_tiles_cut_by_earlier_media = placed_media.iter().any(|media| {
-                let effect_of_media = list.run(media.run_index.0 as usize).context.effect;
-                (media.run_index.0 as usize) < first_run_index
-                    && self
-                        .nesting_of_live_effects
-                        .is_or_is_inside(effect_of_media, backdrop_root)
-                    && read_tiles.meets(Reach::Within(media.reach))
-            });
-            if read_tiles_cut_by_earlier_media {
-                continue;
-            }
-            readers.push(BackdropReaderAnAnimationMayCut {
-                reader,
-                backdrop_root,
-                first_run_index,
-                read_tiles,
+            reads.position_in_paint_order_by_effect_index[effect.0 as usize] = Some(reads.in_paint_order.len());
+            reads.in_paint_order.push(BackdropRead {
+                effect,
+                first_run_index: self.facts_of(effect).first_run_index,
+                backdrop_root: self.backdrop_root_of_reader(effect),
+                reach,
+                tiles,
+                reads_nothing_past_mirrored_edge,
             });
         }
-        readers
+        reads
     }
 
-    // Whether a composited effect cuts the tiles the reader reads, so that the reader reads what its own layer does not
-    // hold, as `note_backdrop_readers` works out.
-    fn composited_effect_cuts_read_tiles_of(
+    // Whether placed media painted before `read` inside the same backdrop group overlaps `read.tiles`.
+    fn media_painted_before_cuts_tiles_read(&self, placed: &PlacedBeforeEffects, read: &BackdropRead) -> bool {
+        let Some(backdrop_root) = read.backdrop_root else {
+            return false;
+        };
+        placed.media.iter().any(|media| {
+            let effect_of_media = self.list.run(media.run_index.0 as usize).context.effect;
+            (media.run_index.0 as usize) < read.first_run_index
+                && self
+                    .nesting_of_live_effects
+                    .is_or_is_inside(effect_of_media, backdrop_root)
+                && read.tiles.meets(Reach::Within(media.reach))
+        })
+    }
+
+    // Whether `composited` splits the tiles `read` needs from its backdrop group: `composited` is painted before
+    // `read`, lies inside `read`'s backdrop group without enclosing `read`, and its draw or backdrop-read bounds
+    // overlap `read.tiles`.
+    fn composited_effect_cuts_tiles_read(
         &self,
         placed: &PlacedBeforeEffects,
         composited: EffectNodeIndex,
-        candidate: &BackdropReaderAnAnimationMayCut,
+        read: &BackdropRead,
     ) -> bool {
-        let runs = &placed.runs;
-        if composited == candidate.reader
-            || self.facts_of(composited).first_run_index >= candidate.first_run_index
+        let Some(backdrop_root) = read.backdrop_root else {
+            return false;
+        };
+        if composited == read.effect
+            || self.facts_of(composited).first_run_index >= read.first_run_index
             || !self
                 .nesting_of_live_effects
-                .is_strictly_inside(composited, candidate.backdrop_root)
-            || self
-                .nesting_of_live_effects
-                .is_strictly_inside(candidate.reader, composited)
+                .is_strictly_inside(composited, backdrop_root)
+            || self.nesting_of_live_effects.is_strictly_inside(read.effect, composited)
         {
             return false;
         }
-        let mut reach = self.reach_of_effect(runs, composited);
-        if let Some(backdrop_reader) = self.facts_of(composited).backdrop_reader
-            && let Reach::Within(rect) = self.backdrop_read_reach(runs, composited, backdrop_reader).0
-        {
-            reach = reach.united(rect);
+        let mut reach = self.reach_of_effect(&placed.runs, composited);
+        if let Reach::Within(read_rect) = placed.backdrop_reads.reach_of(composited) {
+            reach = reach.united(read_rect);
         }
-        candidate.read_tiles.meets(Reach::Within(reach))
+        read.tiles.meets(Reach::Within(reach))
     }
 
-    // A layer of an animation of the effect composites the effect and every effect around it that pushes a layer. A
-    // backdrop reader painted after the effect, and outside it, that reads where one of those reaches within its own
-    // group would then be composited for reading what its own layer does not hold, and so would every effect around it,
-    // as `note_backdrop_readers` works out. A reader composited already, or that an effect composited already cuts, is
-    // composited anyway.
+    fn backdrop_is_in_group_holding_content_of_several_spaces(&self, read: &BackdropRead) -> bool {
+        read.backdrop_root
+            .is_some_and(|backdrop_root| self.effect_holds_content_of_several_spaces(backdrop_root))
+    }
+
+    // Backdrop reads inside an isolated group that stay in their own layer unless an earlier composited effect cuts
+    // their tiles.
+    fn reads_that_only_a_composited_effect_cuts<'p>(&self, placed: &'p PlacedBeforeEffects) -> Vec<&'p BackdropRead> {
+        placed
+            .backdrop_reads
+            .in_paint_order
+            .iter()
+            .filter(|read| {
+                read.backdrop_root.is_some()
+                    && read.reads_nothing_past_mirrored_edge
+                    && !self.backdrop_is_in_group_holding_content_of_several_spaces(read)
+                    && !self.media_painted_before_cuts_tiles_read(placed, read)
+            })
+            .collect()
+    }
+
+    // Giving `effect` an animated layer composites `effect` and every enclosing layer-pushing effect up to the root
+    // group. Returns true if doing so would cut the tiles of a later backdrop reader (outside `effect`) that is not
+    // already forced to composite for another reason.
     fn later_effect_reads_as_backdrop(
         &self,
         placed: &PlacedBeforeEffects,
         effect: EffectNodeIndex,
-        later_backdrop_readers: &[BackdropReaderAnAnimationMayCut],
+        reads_that_only_a_composited_effect_cuts: &[&BackdropRead],
         composited_effects: &[EffectNodeIndex],
     ) -> bool {
         let tree = self.tree;
         let first_run_index = self.facts_of(effect).first_run_index;
-        later_backdrop_readers.iter().any(|candidate| {
-            if candidate.first_run_index <= first_run_index
-                || self.nesting_of_live_effects.is_or_is_inside(candidate.reader, effect)
-                || composited_effects.contains(&candidate.reader)
+        reads_that_only_a_composited_effect_cuts.iter().any(|read| {
+            if read.first_run_index <= first_run_index
+                || self.nesting_of_live_effects.is_or_is_inside(read.effect, effect)
+                || composited_effects.contains(&read.effect)
                 || composited_effects
                     .iter()
-                    .any(|&composited| self.composited_effect_cuts_read_tiles_of(placed, composited, candidate))
+                    .any(|&composited| self.composited_effect_cuts_tiles_read(placed, composited, read))
             {
                 return false;
             }
@@ -380,103 +412,46 @@ impl ListBeingPlaced<'_> {
                 .take_while(|&composited| tree.root_isolation_effect != Some(composited))
                 .any(|composited| {
                     (composited == effect || tree.effect_pushes_layer_at_replay(composited))
-                        && self.composited_effect_cuts_read_tiles_of(placed, composited, candidate)
+                        && self.composited_effect_cuts_tiles_read(placed, composited, read)
                 })
         })
     }
 
-    // What each backdrop reader reads, in paint order, and whether it reads the root group. An effect that reads what
-    // its own layer does not hold is composited.
-    pub(super) fn note_backdrop_readers(
+    // An effect that reads what its own layer does not hold is composited, and so is each effect around it that pushes
+    // a layer at replay. Whether a reader of the root group is composited is left to the bands of the stack.
+    pub(super) fn composite_readers_of_what_their_own_layers_do_not_hold(
         &self,
         placed: &PlacedBeforeEffects,
         why_composited_regardless_of_layer_content: &mut WhyEffectsAreCompositedRegardlessOfLayerContent,
-    ) -> (Vec<Reach<IntRect>>, Vec<EffectNodeIndex>, Vec<bool>) {
-        let (tree, list) = (self.tree, self.list);
-        let (runs, placed_media) = (&placed.runs, &placed.media);
-        let mut backdrop_read_reach_by_effect_index = vec![Reach::Nothing; tree.effect_nodes.len()];
-        let mut backdrop_readers_in_paint_order = Vec::new();
-        // Empty until an effect reads the root group.
-        let mut reads_root_group_by_effect_index: Vec<bool> = Vec::new();
-        for &effect in &self.effects_in_paint_order_with_outer_before_inner {
-            let Some(backdrop_reader) = self.facts_of(effect).backdrop_reader else {
-                continue;
-            };
-            let (backdrop_read_reach, reads_nothing_past_mirrored_edge) =
-                self.backdrop_read_reach(runs, effect, backdrop_reader);
-            backdrop_read_reach_by_effect_index[effect.0 as usize] = backdrop_read_reach;
-            let reading_effect_node = &tree.effect_nodes[effect.0 as usize];
-            let backdrop_root = self.backdrop_root_of_reader(effect);
-            let why_composited = if !reads_nothing_past_mirrored_edge {
-                Some(WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame)
-            } else if backdrop_root.is_some_and(|root| self.effect_holds_content_of_several_spaces(root)) {
-                // Its backdrop is in nodes of several spaces.
-                Some(WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold)
-            } else if let Some(backdrop_root) = backdrop_root {
-                let backdrop_read_tiles = match backdrop_read_reach {
-                    Reach::Within(rect) => Reach::Within(CellRange::touched_by(rect).rect()),
-                    backdrop_read_reach => backdrop_read_reach,
-                };
-                let read_tiles_cut_by_earlier_composited_effect = why_composited_regardless_of_layer_content
+    ) {
+        let tree = self.tree;
+        for read in &placed.backdrop_reads.in_paint_order {
+            let why_composited = if !read.reads_nothing_past_mirrored_edge {
+                WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame
+            } else if self.backdrop_is_in_group_holding_content_of_several_spaces(read)
+                || self.media_painted_before_cuts_tiles_read(placed, read)
+                || why_composited_regardless_of_layer_content
                     .composited_effects
                     .iter()
-                    .any(|&other_effect| {
-                        other_effect != effect
-                            && self.facts_of(other_effect).first_run_index < self.facts_of(effect).first_run_index
-                            && self
-                                .nesting_of_live_effects
-                                .is_strictly_inside(other_effect, backdrop_root)
-                            && !self.nesting_of_live_effects.is_strictly_inside(effect, other_effect)
-                            && backdrop_read_tiles.meets(Reach::Within(
-                                self.reach_of_effect(runs, other_effect).united(
-                                    match backdrop_read_reach_by_effect_index[other_effect.0 as usize] {
-                                        Reach::Within(rect) => rect,
-                                        _ => IntRect::default(),
-                                    },
-                                ),
-                            ))
-                    });
-                let read_tiles_cut_by_earlier_media = placed_media.iter().any(|media| {
-                    let effect_of_media = list.run(media.run_index.0 as usize).context.effect;
-                    (media.run_index.0 as usize) < self.facts_of(effect).first_run_index
-                        && self
-                            .nesting_of_live_effects
-                            .is_or_is_inside(effect_of_media, backdrop_root)
-                        && backdrop_read_tiles.meets(Reach::Within(media.reach))
-                });
-                (read_tiles_cut_by_earlier_composited_effect || read_tiles_cut_by_earlier_media)
-                    .then_some(WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold)
+                    .any(|&composited| self.composited_effect_cuts_tiles_read(placed, composited, read))
+            {
+                WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold
             } else {
-                None
-            };
-            backdrop_readers_in_paint_order.push(effect);
-            if backdrop_root.is_none() {
-                reads_root_group_by_effect_index.resize(tree.effect_nodes.len(), false);
-                reads_root_group_by_effect_index[effect.0 as usize] = true;
-            }
-            let Some(why_composited) = why_composited else {
                 continue;
             };
-            why_composited_regardless_of_layer_content.set(effect, why_composited);
+            why_composited_regardless_of_layer_content.set(read.effect, why_composited);
             why_composited_regardless_of_layer_content.mark_effects_around_as_composited(
                 tree,
-                reading_effect_node.parent,
+                tree.effect_nodes[read.effect.0 as usize].parent,
                 WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
             );
         }
-        (
-            backdrop_read_reach_by_effect_index,
-            backdrop_readers_in_paint_order,
-            reads_root_group_by_effect_index,
-        )
     }
 
     pub(super) fn place_effects(
         &self,
         placed: &PlacedBeforeEffects,
         why_composited_regardless_of_layer_content: &WhyEffectsAreCompositedRegardlessOfLayerContent,
-        backdrop_read_reach_by_effect_index: &[Reach<IntRect>],
-        reads_root_group_by_effect_index: &[bool],
     ) -> (Vec<PlacedEffect>, Vec<Option<PlacedEffectIndex>>) {
         let tree = self.tree;
         // Effects come after the effects around them, so the innermost placed effect at or around each is known by
@@ -493,10 +468,10 @@ impl ListBeingPlaced<'_> {
             innermost_placed_effect_at_or_around_by_effect_index[effect.0 as usize] = innermost_placed_effect_around;
             let why_composited_regardless_of_layer_content =
                 why_composited_regardless_of_layer_content.why_by_effect_index[effect.0 as usize];
-            let reads_root_group = reads_root_group_by_effect_index
-                .get(effect.0 as usize)
-                .copied()
-                .unwrap_or(false);
+            let reads_root_group = placed
+                .backdrop_reads
+                .of_effect(effect)
+                .is_some_and(|read| read.backdrop_root.is_none());
             if why_composited_regardless_of_layer_content.is_none() && !reads_root_group {
                 continue;
             }
@@ -506,7 +481,7 @@ impl ListBeingPlaced<'_> {
                 effect,
                 placed_effect_around_index: innermost_placed_effect_around,
                 reach: self.reach_of_effect(&placed.runs, effect),
-                backdrop_read_reach: backdrop_read_reach_by_effect_index[effect.0 as usize],
+                backdrop_read_reach: placed.backdrop_reads.reach_of(effect),
                 why_composited_regardless_of_layer_content,
                 space_of_node_holding_content_of_several_spaces:
                     Self::node_of_effect_holding_content_of_several_spaces(&placed.runs, effect).map(|node| node.space),
