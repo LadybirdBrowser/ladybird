@@ -5,6 +5,7 @@
  */
 
 #include <AK/Platform.h>
+#include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
@@ -2255,6 +2256,8 @@ public:
             return TOOLTIP_DELAY_MS;
         if (hint == SH_ToolTip_FallAsleepDelay)
             return TOOLTIP_GRACE_PERIOD_MS;
+        if (hint == SH_MenuBar_AltKeyNavigation && show_menu_bar_option_available() && widget && widget->objectName() == "LadybirdMenuBar")
+            return true;
         if (hint == SH_Menu_SubMenuPopupDelay || hint == SH_Menu_SubMenuSloppyCloseTimeout)
             return SUBMENU_DELAY_MS;
         if (hint == SH_Menu_SubMenuUniDirection)
