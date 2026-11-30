@@ -460,12 +460,21 @@ impl LockedFile {
     /// https://fs.spec.whatwg.org/#file-entry-lock-release, which is known to have happened when this returns. A swap
     /// file takes the place of its file first if `commit` is set, and is discarded if not.
     pub(crate) fn close(self, environment: &CppEnvironmentSettingsObject, commit: bool) -> Result<(), FileSystemError> {
+        // NB: A swap file is on the storage device before it takes the place of its file, so that the file holds
+        //     what it held before or all of what was written, whenever the system stops. One that could not be
+        //     transferred is discarded.
+        let transferred = !commit || self.file.sync_data().is_ok();
         let arguments = Arguments {
-            flag: commit,
+            flag: commit && transferred,
             handle: self.handle,
             ..Arguments::default()
         };
-        request(environment, Operation::Close, &[], &arguments).map(|_| ())
+        request(environment, Operation::Close, &[], &arguments)?;
+        if transferred {
+            Ok(())
+        } else {
+            Err(FileSystemError::Failed)
+        }
     }
 }
 
