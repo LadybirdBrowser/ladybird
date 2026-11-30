@@ -768,6 +768,10 @@
                         const addDate = item.dateAdded ? Math.floor(item.dateAdded / 1000) : 0;
                         let attrs = `HREF="${escapeHtml(item.url)}" ADD_DATE="${addDate}"`;
 
+                        if (item.lastModified) {
+                            attrs += ` LAST_MODIFIED="${Math.floor(item.lastModified / 1000)}"`;
+                        }
+
                         if (item.favicon) {
                             attrs += ` ICON="data:image/png;base64,${item.favicon}"`;
                         }
