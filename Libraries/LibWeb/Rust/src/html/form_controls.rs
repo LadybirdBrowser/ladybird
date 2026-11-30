@@ -279,10 +279,18 @@ pub(crate) fn is_disabled_field_set(main_thread: &MainThread<'_>, field_set: Nod
 //         formDisabledCallback should be enqueued. However, there are no explicit algorithmic steps for this outside of
 //         "upgrade an element". We track the disabled state and enqueue the callback when it changes.
 //         See: https://github.com/whatwg/html/issues/12169
+// OPTIMIZATION: Every form-associated element runs this as it is inserted, removed or moved, and as the disabled state
+//               of a fieldset ancestor changes, and few are form-associated custom elements, which is checked inline.
+#[inline(always)]
 pub(crate) fn update_face_disabled_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    if !is_form_associated_custom_element(element) {
-        return;
+    if is_form_associated_custom_element(element) {
+        update_disabled_state_of_form_associated_custom_element(main_thread, element);
     }
+}
+
+/// See [`update_face_disabled_state`], for `element`, a form-associated custom element.
+#[inline(never)]
+fn update_disabled_state_of_form_associated_custom_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let is_disabled = is_disabled_form_control(main_thread, element);
     if is_disabled == face_disabled_state(element) {
         return;
