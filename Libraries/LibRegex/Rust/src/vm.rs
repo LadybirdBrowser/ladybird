@@ -688,6 +688,47 @@ pub fn find_all_with_scratch<I: Input>(
 }
 
 /// Find all matches for simple scan patterns (no VM needed).
+#[inline(always)]
+fn find_all_greedy_code_units<I: Input, F: Fn(u16) -> bool>(
+    input: I,
+    start_pos: usize,
+    min: u32,
+    max: Option<u32>,
+    result_buf: &mut [i32],
+    predicate: F,
+) -> i32 {
+    let len = input.len();
+    let capacity = result_buf.len();
+    let min = min as usize;
+    let mut count = 0i32;
+    let mut pos = start_pos;
+    while pos < len {
+        if !predicate(input.code_unit(pos)) {
+            pos += 1;
+            continue;
+        }
+        let match_start = pos;
+        pos += 1;
+        let limit = match max {
+            Some(m) => (match_start + m as usize).min(len),
+            None => len,
+        };
+        while pos < limit && predicate(input.code_unit(pos)) {
+            pos += 1;
+        }
+        if (pos - match_start) >= min {
+            let idx = count as usize * 2;
+            if idx + 1 >= capacity {
+                return -1;
+            }
+            result_buf[idx] = match_start as i32;
+            result_buf[idx + 1] = pos as i32;
+            count += 1;
+        }
+    }
+    count
+}
+
 fn find_all_simple_scan<I: Input>(
     program: &Program,
     input: I,
@@ -695,6 +736,54 @@ fn find_all_simple_scan<I: Input>(
     scan: &SimpleScan,
     result_buf: &mut [i32],
 ) -> i32 {
+    if !program.unicode
+        && let SimpleScan::GreedyQuantifier { matcher, min, max } = scan
+        && *min >= 1
+    {
+        match matcher {
+            SimpleMatch::CharClass { ranges, negated } => {
+                let negated = *negated;
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    ranges.contains(u32::from(cu)) != negated
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Whitespace) => {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    is_whitespace(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWhitespace) => {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    !is_whitespace(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Digit) => {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    is_digit(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Word) => {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    is_word_char(u32::from(cu))
+                });
+            }
+            SimpleMatch::Char(c) => {
+                let target = *c;
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    u32::from(cu) == target
+                });
+            }
+            SimpleMatch::CharNoCase(c1, c2) => {
+                let (c1, c2) = (*c1, *c2);
+                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                    let cp = u32::from(cu);
+                    cp == c1 || cp == c2
+                });
+            }
+            _ => {}
+        }
+    }
+
     let capacity = result_buf.len();
     let mut count = 0i32;
     let mut pos = start_pos;
@@ -812,6 +901,94 @@ fn execute_into_impl<I: Input>(
         } else {
             VmResult::NoMatch
         };
+    }
+
+    if let Some(ref filter) = hints.first_filter
+        && !program.unicode
+        && !hints.starts_with_anchor
+        && hints.first_char.is_none()
+    {
+        #[inline(always)]
+        fn run_with_first_filter<I: Input, F: Fn(u16) -> bool>(
+            vm: &mut Vm<'_, I>,
+            program: &Program,
+            input: I,
+            start_pos: usize,
+            out: &mut [i32],
+            predicate: F,
+        ) -> VmResult {
+            let len = input.len();
+            let mut hit_limit = false;
+            let mut pos = start_pos;
+            while pos < len {
+                if !predicate(input.code_unit(pos)) {
+                    pos += 1;
+                    continue;
+                }
+                vm.reset(pos);
+                match vm.run() {
+                    VmResult::Match => {
+                        copy_captures_to_out(vm.registers, program.capture_count, out);
+                        return VmResult::Match;
+                    }
+                    VmResult::LimitExceeded => hit_limit = true,
+                    VmResult::Interrupted => return VmResult::Interrupted,
+                    VmResult::NoMatch => {}
+                }
+                pos += 1;
+            }
+            if hit_limit {
+                VmResult::LimitExceeded
+            } else {
+                VmResult::NoMatch
+            }
+        }
+
+        match filter {
+            SimpleMatch::CharClass { ranges, negated } => {
+                let negated = *negated;
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    ranges.contains(u32::from(cu)) != negated
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Whitespace) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    is_whitespace(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWhitespace) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    !is_whitespace(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Digit) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| is_digit(u32::from(cu)));
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonDigit) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| !is_digit(u32::from(cu)));
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Word) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    is_word_char(u32::from(cu))
+                });
+            }
+            SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWord) => {
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    !is_word_char(u32::from(cu))
+                });
+            }
+            SimpleMatch::Char(c) => {
+                let target = *c;
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| u32::from(cu) == target);
+            }
+            SimpleMatch::AnyChar { dot_all } => {
+                let dot_all = *dot_all;
+                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                    dot_all || !is_line_terminator(u32::from(cu))
+                });
+            }
+            _ => {}
+        }
     }
 
     // General start-position loop.
