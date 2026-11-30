@@ -132,12 +132,18 @@ fn paint_box_shadow_layers<O: Observer>(
         if offset_x == 0 && offset_y == 0 && blur_radius == 0 && spread_distance == 0 {
             continue;
         }
+        let color = Color(layer.color.resolve(current_color));
+        // NB: A fully transparent shadow paints nothing. Frameworks like Tailwind leave such layers in every
+        //     box-shadow list, so skipping them saves real work at raster time.
+        if color.alpha() == 0 {
+            continue;
+        }
         let inner = layer.is_inner();
         let device_content_rect = converter.rounded_device_rect(geometry.content_rect);
 
         if let Some(shadow_shapes) = &shadow_shapes {
             recorder.recorder.paint_path_box_shadow(
-                Color(layer.color.resolve(current_color)),
+                color,
                 blur_radius,
                 spread_distance as f32,
                 FloatPoint {
@@ -196,7 +202,7 @@ fn paint_box_shadow_layers<O: Observer>(
 
             recorder.recorder.paint_inner_box_shadow(
                 PaintInnerBoxShadow {
-                    color: Color(layer.color.resolve(current_color)),
+                    color,
                     blur_radius,
                     device_content_rect,
                     content_corner_radii: padding_corner_radii,
@@ -214,7 +220,7 @@ fn paint_box_shadow_layers<O: Observer>(
 
             recorder.recorder.paint_outer_box_shadow(
                 PaintOuterBoxShadow {
-                    color: Color(layer.color.resolve(current_color)),
+                    color,
                     blur_radius,
                     device_content_rect,
                     content_corner_radii: corner_radii,
