@@ -1220,9 +1220,10 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         // NB: libweb_rust resets the form owner, see Rust/src/html/form_owner.rs.
         if (name == HTML::AttributeNames::form)
             DOM::RustFFI::rust_html_form_attribute_changed(this, old_value.has_value());
-        form_associated_element_attribute_changed(name, old_value, value, namespace_);
-        if (name == HTML::AttributeNames::disabled)
+        if (name == HTML::AttributeNames::disabled) {
+            DOM::RustFFI::rust_html_update_face_disabled_state(this);
             disabled_state_may_have_changed();
+        }
     }
 }
 
@@ -1304,19 +1305,12 @@ void HTMLElement::inserted()
         set_subtree_inertness(true);
 
     if (is_form_associated_element()) {
+        // NB: libweb_rust runs the insertion steps of a form-associated element, see Rust/src/html/form_owner.rs.
         DOM::RustFFI::rust_html_form_associated_element_was_inserted(this);
-        form_associated_element_was_inserted();
 
         // The control brought its constraints into a form and whatever fieldsets are above it, and
-        // `:invalid` on either of those is a statement about the controls under it. Published here
-        // rather than in form_associated_element_was_inserted(), which subclasses override without
-        // calling up.
+        // `:invalid` on either of those is a statement about the controls under it.
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-        // Whether the placeholder shows is decided by the control's value, which a text control
-        // keeps in the shadow tree that form_associated_element_was_inserted() has just built. The
-        // state published as the element connected was read before that existed.
-        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
     }
 }
 
@@ -2917,7 +2911,6 @@ void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor
     // FIXME: Follow the spec here.
     if (is_form_associated_element()) {
         DOM::RustFFI::rust_html_form_associated_element_was_removed(this);
-        form_associated_element_was_removed(old_ancestor);
 
         // The control took its constraints out of the form and fieldsets it was under, and they
         // answer for `:valid`/`:invalid` on behalf of what is left.
@@ -2950,10 +2943,8 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     // 2. If movedNode is a form-associated element with a non-null form owner and movedNode and its form owner are no
     //    longer in the same tree, then reset the form owner of movedNode.
     // FIXME: Follow the spec here.
-    if (is_form_associated_element()) {
+    if (is_form_associated_element())
         DOM::RustFFI::rust_html_form_associated_element_was_moved(this);
-        form_associated_element_was_moved(old_ancestor);
-    }
 
     // AD-HOC: Update inertness
     if (!has_attribute(HTML::AttributeNames::inert)) {

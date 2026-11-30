@@ -99,8 +99,12 @@ void HTMLObjectElement::adopted_from(DOM::Document& old_document)
         delayer = DOM::DocumentLoadEventDelayer { document() };
 }
 
-void HTMLObjectElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&)
+void HTMLObjectElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
     // Whenever one of the following conditions occur:
     if (
@@ -116,8 +120,9 @@ void HTMLObjectElement::form_associated_element_attribute_changed(Utf16FlyString
     }
 }
 
-void HTMLObjectElement::form_associated_element_was_removed(DOM::Node*)
+void HTMLObjectElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
 {
+    Base::removed_from(is_subtree_root, old_ancestor, old_root);
     destroy_the_child_navigable();
 }
 

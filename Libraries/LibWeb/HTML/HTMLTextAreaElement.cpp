@@ -169,9 +169,14 @@ WebIDL::ExceptionOr<void> HTMLTextAreaElement::cloned(DOM::Node& copy, bool subt
     return {};
 }
 
-void HTMLTextAreaElement::form_associated_element_was_inserted()
+void HTMLTextAreaElement::inserted()
 {
+    Base::inserted();
     create_shadow_tree_if_needed();
+
+    // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
+    // that was just built. The state published as the element connected was read before that existed.
+    CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
@@ -579,8 +584,12 @@ void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metada
     }
 }
 
-void HTMLTextAreaElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const&)
+void HTMLTextAreaElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+
     if (name == HTML::AttributeNames::placeholder) {
         if (m_placeholder_text_node)
             m_placeholder_text_node->set_data(value.has_value() ? value->utf16_view() : u""sv);

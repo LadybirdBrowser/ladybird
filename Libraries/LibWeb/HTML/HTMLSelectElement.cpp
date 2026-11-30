@@ -634,13 +634,15 @@ void HTMLSelectElement::did_select_item(Optional<u32> const& id)
     send_select_update_notifications();
 }
 
-void HTMLSelectElement::form_associated_element_was_inserted()
+void HTMLSelectElement::inserted()
 {
+    Base::inserted();
     create_shadow_tree_if_needed();
 }
 
-void HTMLSelectElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void HTMLSelectElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
     if (namespace_.has_value())
         return;
 

@@ -42,6 +42,7 @@ use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
+use crate::html::form_controls::update_face_disabled_state;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
@@ -673,7 +674,7 @@ pub unsafe extern "C" fn rust_html_submit_button_state_changed(element: &NodeCel
     submit_button_state_changed(&mut main_thread, element);
 }
 
-/// Runs the insertion steps of `element`, a form-associated element, for C++.
+/// Runs the insertion steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
 ///
 /// # Safety
 ///
@@ -685,9 +686,10 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_inserted(element:
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     insertion_steps(&mut main_thread, element);
+    update_face_disabled_state(&mut main_thread, element);
 }
 
-/// Runs the removing steps of `element`, a form-associated element, for C++.
+/// Runs the removing steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
 ///
 /// # Safety
 ///
@@ -699,9 +701,10 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_removed(element: 
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     removing_steps(&mut main_thread, element);
+    update_face_disabled_state(&mut main_thread, element);
 }
 
-/// Runs the moving steps of `element`, a form-associated element, for C++.
+/// Runs the moving steps of `element`, a form-associated element, for C++, then has it follow its disabled state.
 ///
 /// # Safety
 ///
@@ -713,6 +716,7 @@ pub unsafe extern "C" fn rust_html_form_associated_element_was_moved(element: &N
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     moving_steps(&mut main_thread, element);
+    update_face_disabled_state(&mut main_thread, element);
 }
 
 /// Runs the steps for the form content attribute of `element`, a form-associated element, which was set, changed or
