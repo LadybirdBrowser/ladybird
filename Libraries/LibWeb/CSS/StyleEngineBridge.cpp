@@ -264,7 +264,7 @@ Optional<StyleEngine::DemandedPseudoElement> StyleEngine::demanded_pseudo_elemen
 
 StyleEngineFFI::FfiRecordDemandAnswer StyleEngine::answer_record_demand(Layout::BegunRead const& read, StyleNodeID node, RecordDemand demand)
 {
-    return StyleEngineFFI::style_engine_answer_record_demand(m_render_document->host(), &read, node.value(), demand);
+    return StyleEngineFFI::style_engine_answer_record_demand(m_render_document->host(), &read, node.value(), to_underlying(demand));
 }
 
 StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
