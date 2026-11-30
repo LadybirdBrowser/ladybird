@@ -118,9 +118,14 @@ void HTMLBodyElement::attribute_changed(Utf16FlyString const& name, Optional<Utf
         document().set_visited_link_color(color);
     } else if (name == HTML::AttributeNames::background) {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-page:attr-background
+        // When a body element has a background attribute set to a non-empty value, the new value is expected to be
+        // encoding-parsed-and-serialized relative to the element's node document, and if that does not return failure,
+        // the user agent is expected to treat the attribute as a presentational hint setting the element's
+        // 'background-image' property to the return value.
         m_background_style_value = nullptr;
-        if (auto maybe_background_url = document().encoding_parse_url(value.has_value() ? value->utf16_view() : u""sv); maybe_background_url.has_value()) {
-            m_background_style_value = CSS::ImageStyleValue::create(maybe_background_url.value());
+        if (value.has_value() && !value->is_empty()) {
+            if (auto maybe_background_url = document().encoding_parse_url(value->utf16_view()); maybe_background_url.has_value())
+                m_background_style_value = CSS::ImageStyleValue::create(maybe_background_url.value());
         }
     }
 
