@@ -2697,6 +2697,19 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
     apply_the_push_or_replace_history_step(operation, *target_step, parameters.history_handling, parameters.user_involvement);
 }
 
+RefPtr<NavigationLoader> CanonicalTraversable::history_population_loader(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id) const
+{
+    for (auto const& it : m_history_operations) {
+        auto const& operation = it.value;
+        auto* changing_navigable = operation->algorithm ? operation->algorithm->changing_navigable(navigable_id) : nullptr;
+        if (!changing_navigable)
+            continue;
+        if (auto loader = changing_navigable->population_loader(); loader && loader->request().navigation_id == navigation_id)
+            return loader;
+    }
+    return nullptr;
+}
+
 Optional<Utf16String> CanonicalTraversable::reload_navigation_id(Web::HTML::CrossProcessId operation_id) const
 {
     auto it = m_reload_navigation_ids.find(operation_id);

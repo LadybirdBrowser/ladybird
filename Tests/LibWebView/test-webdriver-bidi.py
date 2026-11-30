@@ -1724,6 +1724,38 @@ def check_network_intercepted_adopted_navigation(bidi, context, server, action):
             )
 
 
+def check_network_provided_reload(bidi, context, server):
+    url = f"http://127.0.0.1:{server.server_port}/provided-reload"
+    bidi.command("browsingContext.navigate", {"context": context, "url": url, "wait": "complete"})
+    subscription = bidi.command("session.subscribe", {"events": ["network.beforeRequestSent"]})["subscription"]
+    intercept = bidi.command(
+        "network.addIntercept",
+        {"phases": ["beforeRequestSent"], "urlPatterns": [{"type": "string", "pattern": url}]},
+    )["intercept"]
+    try:
+        # The reload's document is loaded by a history step, not by a navigation.
+        pending = bidi.send("browsingContext.reload", {"context": context, "wait": "interactive"})
+        event = intercepted_event(bidi, "network.beforeRequestSent", url)
+        provided = "<!doctype html><title>Provided reload</title>"
+        bidi.command(
+            "network.provideResponse",
+            {
+                "request": event["request"]["request"],
+                "statusCode": 200,
+                "headers": [{"name": "Content-Type", "value": {"type": "string", "value": "text/html"}}],
+                "body": {"type": "string", "value": provided},
+            },
+        )
+        result = bidi.response(pending)
+        assert result["type"] == "success", result
+        title = bidi.evaluate(context, "document.title")["result"]["value"]
+        assert title == "Provided reload", title
+    finally:
+        if sys.exc_info()[0] is None:
+            bidi.command("network.removeIntercept", {"intercept": intercept})
+            bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+
+
 def check_network_provided_body_at_response_started(bidi, context, server):
     url = f"http://127.0.0.1:{server.server_port}/network-interception/fail-body"
     provided = "provided body"
@@ -1902,6 +1934,8 @@ def check_network_interception(bidi, context, server, case="all"):
         check_network_failed_response_transport(bidi, context, server)
     if case in ["all", "provided-body-at-response-started"]:
         check_network_provided_body_at_response_started(bidi, context, server)
+    if case in ["all", "provided-reload"]:
+        check_network_provided_reload(bidi, context, server)
     if case in ["all", "document-abort-object"]:
         check_network_document_abort_releases_blocked_object(bidi, context, server)
     if case in ["all", "abort-after-gc"]:
@@ -3305,6 +3339,7 @@ if __name__ == "__main__":
             "scoped-headers",
             "fail-transport",
             "provided-body-at-response-started",
+            "provided-reload",
             "document-abort-object",
             "abort-after-gc",
             "events-off-abort",
