@@ -37,7 +37,8 @@ use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as C
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::time::{Duration, MonotonicTime};
 use libgfx_rust::{
-    AffineTransform, Color, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntRect, IntSize, enclosing_int_rect,
+    AffineTransform, Color, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect, IntSize,
+    enclosing_int_rect,
 };
 use pacing::PacedTickRequest;
 use std::rc::Rc;
@@ -140,7 +141,10 @@ impl LayeredPaintState {
     /// The state of a first frame of the screenshot's size that the window server and the presentation do not show:
     /// no layers, tiles or frame from before, no overlay of the layers, and a raster at the screenshot's own scale,
     /// whatever scale the parent draws the context at. Without published stores, the frame draws no LCD text.
-    fn of_screenshot(target_size: IntSize) -> Self {
+    /// The target's top left corner is at `origin`, in device pixels from the viewport's: the raster holds the part of
+    /// the context's pixels at `origin` with the target's size, and the translation moves that part's corner to the
+    /// target's.
+    fn of_screenshot(target_size: IntSize, origin: IntPoint) -> Self {
         Self {
             layers: ContextLayers::default(),
             painted_frame: None,
@@ -152,8 +156,11 @@ impl LayeredPaintState {
                 width: 1.0,
                 height: 1.0,
             },
-            raster_translation: FloatPoint::default(),
-            raster_region: None,
+            raster_translation: FloatPoint {
+                x: -(origin.x as f32),
+                y: -(origin.y as f32),
+            },
+            raster_region: Some(IntRect::new(origin.x, origin.y, target_size.width, target_size.height)),
         }
     }
 }
@@ -294,7 +301,8 @@ pub struct ContextPresenting {
     raster_scale: FloatSize,
     raster_translation: FloatPoint,
     /// Where the viewport is too large to raster whole at the scale the parent draws it at, the part of it the surface
-    /// the parent draws holds, in viewport pixels. The translation then moves the part's origin to the surface's.
+    /// the parent draws holds, in viewport pixels, and for a screenshot, the part the screenshot shows. The translation
+    /// then moves the part's origin to the surface's.
     raster_region: Option<IntRect>,
 
     painted_frame: Option<PaintedFrame>,
@@ -824,10 +832,10 @@ impl ContextPresenting {
         if self.viewport_size.is_empty() {
             return IntSize::default();
         }
-        if self.presents_to_client {
-            return self.viewport_size;
-        }
         let rastered_rect = self.raster_region.unwrap_or_else(|| rect_of_size(self.viewport_size));
+        if self.presents_to_client {
+            return size_of(rastered_rect);
+        }
         IntSize {
             width: ((rastered_rect.x + rastered_rect.width) as f32 * self.raster_scale.width
                 + self.raster_translation.x)
@@ -1088,6 +1096,7 @@ impl ContextPresenting {
         &mut self,
         env: &PresentingEnvironment<'_>,
         target: &Rc<PaintingSurface>,
+        origin: IntPoint,
         display_list: &Rc<DisplayList>,
         frame_inputs: &FrameInputs,
     ) {
@@ -1096,7 +1105,7 @@ impl ContextPresenting {
             frame_inputs,
         };
         let target_size = target.size();
-        self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size), |this| {
+        self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size, origin), |this| {
             let live_content = this.live_content(env, frame.display_list);
             let pending_frame = PendingFrame::within(rect_of_size(target_size));
             let mut frame_damage = this.frame_damage_for(env, &pending_frame, &frame, &live_content);

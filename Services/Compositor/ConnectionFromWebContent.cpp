@@ -314,11 +314,11 @@ void ConnectionFromWebContent::did_paint_contexts_for_screenshot(u64 preparation
     m_compositor_state->did_paint_contexts_for_screenshot(*this, preparation_id);
 }
 
-void ConnectionFromWebContent::request_screenshot(Web::CompositorContextId context_id, Compositing::ScreenshotRequestId request_id, Gfx::ShareableBitmap target_bitmap)
+void ConnectionFromWebContent::request_screenshot(Web::CompositorContextId context_id, Compositing::ScreenshotRequestId request_id, Gfx::ShareableBitmap target_bitmap, Gfx::IntPoint origin)
 {
     if (!context_is_owned_by_this_connection(context_id))
         return;
-    m_compositor_state->request_screenshot(*this, context_id, request_id, move(target_bitmap));
+    m_compositor_state->request_screenshot(*this, context_id, request_id, move(target_bitmap), origin);
 }
 
 }

@@ -29,7 +29,7 @@ use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisi
 use libcompositing_rust::scrolling::{CompositorContextId, DisplayList, KeyboardScrollState, ScrollStateSnapshot};
 use libcompositing_rust::time::MonotonicTime;
 use libcompositing_rust::visual_context::VisualContextTree;
-use libgfx_rust::{FloatPoint, IntSize};
+use libgfx_rust::{FloatPoint, IntPoint, IntSize};
 use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -672,11 +672,12 @@ impl CompositorCore {
         &self,
         context_id: CompositorContextId,
         target: &Rc<PaintingSurface>,
+        origin: IntPoint,
         now: MonotonicTime,
     ) -> bool {
         let _entered = self.enter();
 
-        let painted = self.paint_screenshot_inner(context_id, target, now);
+        let painted = self.paint_screenshot_inner(context_id, target, origin, now);
         self.finish_entry(now);
         painted
     }
