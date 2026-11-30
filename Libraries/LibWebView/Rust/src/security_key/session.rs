@@ -105,12 +105,16 @@ pub struct Session<'a> {
     refusal: Option<Refusal>,
     /// Whether the user chose a key with a touch. No other key gets the request after that.
     has_chosen_key: bool,
-    /// Whether one device is connected, which is then the key that the user means.
+    /// Whether one device is connected and the user has no other authenticator to choose, so that the device is the
+    /// key that the user means.
     is_only_device: bool,
     /// Whether the key that the PIN is for is connected. A key that was connected again is another device, so the PIN
     /// that the user gave for it before is for no key that is there. The session then goes on as one without a PIN,
     /// and asks for it again.
     is_pin_usable: bool,
+    /// Whether the user has an authenticator to choose that the session does not see, such as a phone. A key then is
+    /// not the one that the user means before they touch it.
+    is_beside_another_authenticator: bool,
 }
 
 impl<'a> Session<'a> {
@@ -129,7 +133,15 @@ impl<'a> Session<'a> {
             has_chosen_key: false,
             is_only_device: false,
             is_pin_usable: false,
+            is_beside_another_authenticator: false,
         }
+    }
+
+    /// Says that the user can choose an authenticator that the session does not see. The session then ends for no
+    /// key that the user did not touch.
+    pub fn beside_another_authenticator(mut self, is_beside_another_authenticator: bool) -> Self {
+        self.is_beside_another_authenticator = is_beside_another_authenticator;
+        self
     }
 
     pub fn run(mut self) -> Outcome {
@@ -157,7 +169,11 @@ impl<'a> Session<'a> {
                     continue;
                 }
                 // NB: A key that cannot answer the request ends the session when no other key is there to wait for.
-                if let Some(refusal) = self.refusal {
+                //     With another authenticator at hand, the user may not mean a key at all, so only the key that
+                //     they chose ends it.
+                if let Some(refusal) = self.refusal
+                    && (self.has_chosen_key || !self.is_beside_another_authenticator)
+                {
                     return Outcome::failure(refusal.error, refusal.device_id);
                 }
                 // NB: The key that the user chose is gone.
@@ -238,7 +254,8 @@ impl<'a> Session<'a> {
         }
         let new_devices = self.host.open_new_devices(&self.known_device_ids);
         self.has_devices_to_take_in_again = false;
-        self.is_only_device = self.known_device_ids.len() + new_devices.len() == 1;
+        self.is_only_device =
+            !self.is_beside_another_authenticator && self.known_device_ids.len() + new_devices.len() == 1;
         // NB: The PIN is of use while its key has the request, or is about to get it. A device with the ID of that
         //     key that the session could not open, or that is no key, is nothing to wait for.
         self.is_pin_usable = self.pin.is_some_and(|pin| {

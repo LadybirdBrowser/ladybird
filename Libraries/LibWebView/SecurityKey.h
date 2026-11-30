@@ -51,6 +51,9 @@ struct SecurityKeyMakeCredentialRequest {
     ByteBuffer pin;
     // The key that the PIN is for. No other key gets the PIN.
     Optional<u64> pin_device_id {};
+    // Whether the user can choose an authenticator instead that is no security key, such as a phone. The wait then
+    // ends for no key that the user did not touch.
+    bool is_beside_another_authenticator { false };
 };
 
 struct SecurityKeyAttestation {
@@ -73,6 +76,8 @@ struct SecurityKeyGetAssertionRequest {
     ByteBuffer pin;
     // The key that the PIN is for. No other key gets the PIN.
     Optional<u64> pin_device_id {};
+    // See SecurityKeyMakeCredentialRequest.
+    bool is_beside_another_authenticator { false };
 };
 
 struct SecurityKeyAssertion {

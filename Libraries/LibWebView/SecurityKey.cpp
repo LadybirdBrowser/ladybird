@@ -104,7 +104,7 @@ static SecurityKeyOutcome run_request(SecurityKeyMakeCredentialRequest const& re
     auto pin = ffi_pin(request.pin, request.pin_device_id);
 
     SecurityKeyOutcome outcome;
-    auto result = FFI::webview_security_key_make_credential(&host, &ffi_request.request, &pin, &outcome, [](void* context, FFI::FfiAttestation const* attestation) {
+    auto result = FFI::webview_security_key_make_credential(&host, &ffi_request.request, &pin, request.is_beside_another_authenticator, &outcome, [](void* context, FFI::FfiAttestation const* attestation) {
         static_cast<SecurityKeyOutcome*>(context)->attestation = security_key_attestation(*attestation);
     });
     take_result(outcome, result);
@@ -118,7 +118,7 @@ static SecurityKeyOutcome run_request(SecurityKeyGetAssertionRequest const& requ
     auto pin = ffi_pin(request.pin, request.pin_device_id);
 
     SecurityKeyOutcome outcome;
-    auto result = FFI::webview_security_key_get_assertion(&host, &ffi_request.request, &pin, &outcome, [](void* context, FFI::FfiAssertion const* assertion) {
+    auto result = FFI::webview_security_key_get_assertion(&host, &ffi_request.request, &pin, request.is_beside_another_authenticator, &outcome, [](void* context, FFI::FfiAssertion const* assertion) {
         static_cast<SecurityKeyOutcome*>(context)->assertions.append(security_key_assertion(*assertion));
     });
     take_result(outcome, result);

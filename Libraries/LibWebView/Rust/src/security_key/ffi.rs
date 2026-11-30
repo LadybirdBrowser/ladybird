@@ -326,6 +326,7 @@ fn run_session(
     host: &FfiHost,
     request: &Request,
     pin: Option<&Pin>,
+    is_beside_another_authenticator: bool,
     on_attestation: impl FnOnce(&Attestation),
     mut on_assertion: impl FnMut(&Assertion),
 ) -> FfiOutcome {
@@ -333,7 +334,10 @@ fn run_session(
         host,
         epoch: Instant::now(),
     };
-    match Session::new(request, pin, &mut host).run() {
+    match Session::new(request, pin, &mut host)
+        .beside_another_authenticator(is_beside_another_authenticator)
+        .run()
+    {
         Outcome::Attestation(attestation) => {
             on_attestation(&attestation);
             FfiOutcome::of(FfiOutcomeKind::Success)
@@ -357,6 +361,9 @@ fn run_session(
 
 /// Asks the security keys to make a credential, and waits for the user to touch one. This blocks until then.
 ///
+/// With another authenticator at hand that the user can choose instead, such as a phone, the wait ends for no key
+/// that the user did not touch.
+///
 /// # Safety
 /// Every pointer of `request` and `pin` points to as many items as the count or length beside it says. The functions
 /// of `host` can be called with its context and its devices until this returns. `on_attestation` takes `context`.
@@ -365,6 +372,7 @@ pub unsafe extern "C" fn webview_security_key_make_credential(
     host: &FfiHost,
     request: &FfiMakeCredentialRequest,
     pin: &FfiPin,
+    is_beside_another_authenticator: bool,
     context: *mut c_void,
     on_attestation: unsafe extern "C" fn(context: *mut c_void, attestation: &FfiAttestation),
 ) -> FfiOutcome {
@@ -375,6 +383,7 @@ pub unsafe extern "C" fn webview_security_key_make_credential(
             host,
             &request,
             pin.as_ref(),
+            is_beside_another_authenticator,
             |attestation| {
                 let attestation = FfiAttestation::of(attestation);
                 // SAFETY: The callback takes the context, and the bytes live for the call.
@@ -395,6 +404,7 @@ pub unsafe extern "C" fn webview_security_key_get_assertion(
     host: &FfiHost,
     request: &FfiGetAssertionRequest,
     pin: &FfiPin,
+    is_beside_another_authenticator: bool,
     context: *mut c_void,
     on_assertion: unsafe extern "C" fn(context: *mut c_void, assertion: &FfiAssertion),
 ) -> FfiOutcome {
@@ -405,6 +415,7 @@ pub unsafe extern "C" fn webview_security_key_get_assertion(
             host,
             &request,
             pin.as_ref(),
+            is_beside_another_authenticator,
             |_| {},
             |assertion| {
                 let assertion = FfiAssertion::of(assertion);
