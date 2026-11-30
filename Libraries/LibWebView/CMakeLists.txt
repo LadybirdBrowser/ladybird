@@ -140,7 +140,7 @@ if (LINUX OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     # Web notifications reach the desktop's notification daemon over the session bus. On Linux, the passkeys of the
     # browser reach the keyring of the user over it too.
     pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
-    list(APPEND SOURCES NotificationBackendFreedesktop.cpp)
+    list(APPEND SOURCES DBusEventLoopConnection.cpp NotificationBackendFreedesktop.cpp)
 endif()
 
 set(GENERATED_SOURCES ${CURRENT_LIB_GENERATED})
