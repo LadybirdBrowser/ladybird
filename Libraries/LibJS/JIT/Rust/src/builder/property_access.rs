@@ -347,16 +347,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(offset) = accessor.cached_value_offset else {
             return Ok(false);
         };
+        let location @ Some((Some(_), _)) = first.accessor_location(AccessorPart::Getter) else {
+            return Ok(false);
+        };
         let same_cached_getter = entries.iter().all(|entry| {
             entry.holds_accessor
-                && matches!(
-                    entry.action,
-                    Action::Get {
-                        holder: Holder::Prototype { .. },
-                        ..
-                    }
-                )
-                && entry.action == first.action
+                && entry.accessor_location(AccessorPart::Getter) == location
                 && entry.accessor_function.is_some_and(|entry_accessor| {
                     entry_accessor.function == accessor.function
                         && entry_accessor.cached_value_offset == accessor.cached_value_offset
@@ -471,10 +467,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let index = entry.accessor_function?.inline_executable?;
             Some(self.snapshot.executables.get(index as usize)?.cell)
         };
+        let location = first.accessor_location(part)?;
         let index = first.accessor_function?.inline_executable?;
         let executable = executable_of(&first)?;
         let same_executable = entries.iter().all(|entry| {
-            entry.calls_accessor(part) && entry.action == first.action && executable_of(entry) == Some(executable)
+            entry.calls_accessor(part)
+                && entry.accessor_location(part) == Some(location)
+                && executable_of(entry) == Some(executable)
         });
         let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::BadCallTarget];
         if !same_executable || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
