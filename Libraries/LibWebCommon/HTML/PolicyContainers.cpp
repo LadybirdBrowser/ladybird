@@ -32,6 +32,43 @@ bool url_requires_storing_the_policy_container_in_history(URL::URL const& url)
     return Fetch::Infrastructure::is_local_url(url);
 }
 
+// https://html.spec.whatwg.org/multipage/browsers.html#determining-navigation-params-policy-container
+NonnullRefPtr<PolicyContainer> determine_navigation_params_policy_container(URL::URL const& response_url,
+    RefPtr<PolicyContainer const> history_policy_container,
+    RefPtr<PolicyContainer const> initiator_policy_container,
+    RefPtr<PolicyContainer const> parent_policy_container,
+    RefPtr<PolicyContainer const> response_policy_container)
+{
+    // 1. If historyPolicyContainer is not null, then:
+    if (history_policy_container) {
+        // FIXME: 1. Assert: responseURL requires storing the policy container in history.
+
+        // 2. Return a clone of historyPolicyContainer.
+        return history_policy_container->clone();
+    }
+
+    // 2. If responseURL is about:srcdoc, then:
+    if (response_url == URL::about_srcdoc()) {
+        // 1. Assert: parentPolicyContainer is not null.
+        VERIFY(parent_policy_container);
+
+        // 2. Return a clone of parentPolicyContainer.
+        return parent_policy_container->clone();
+    }
+
+    // 3. If responseURL is local and initiatorPolicyContainer is not null, then return a clone of initiatorPolicyContainer.
+    if (Fetch::Infrastructure::is_local_url(response_url) && initiator_policy_container)
+        return initiator_policy_container->clone();
+
+    // 4. If responsePolicyContainer is not null, then return responsePolicyContainer.
+    // FIXME: File a spec issue to say "a clone of" here for consistency
+    if (response_policy_container)
+        return response_policy_container->clone();
+
+    // 5. Return a new policy container.
+    return PolicyContainer::create();
+}
+
 NonnullRefPtr<PolicyContainer> create_a_policy_container_from_serialized_policy_container(SerializedPolicyContainer const& serialized_policy_container)
 {
     auto result = PolicyContainer::create();

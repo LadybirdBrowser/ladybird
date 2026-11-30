@@ -2145,43 +2145,6 @@ bool LocalNavigable::is_familiar_with(Navigable& other)
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/browsers.html#determining-navigation-params-policy-container
-static NonnullRefPtr<PolicyContainer> determine_navigation_params_policy_container(URL::URL const& response_url,
-    RefPtr<PolicyContainer> history_policy_container,
-    RefPtr<PolicyContainer> initiator_policy_container,
-    RefPtr<PolicyContainer> parent_policy_container,
-    RefPtr<PolicyContainer> response_policy_container)
-{
-    // 1. If historyPolicyContainer is not null, then:
-    if (history_policy_container) {
-        // FIXME: 1. Assert: responseURL requires storing the policy container in history.
-
-        // 2. Return a clone of historyPolicyContainer.
-        return history_policy_container->clone();
-    }
-
-    // 2. If responseURL is about:srcdoc, then:
-    if (response_url == URL::about_srcdoc()) {
-        // 1. Assert: parentPolicyContainer is not null.
-        VERIFY(parent_policy_container);
-
-        // 2. Return a clone of parentPolicyContainer.
-        return parent_policy_container->clone();
-    }
-
-    // 3. If responseURL is local and initiatorPolicyContainer is not null, then return a clone of initiatorPolicyContainer.
-    if (Fetch::Infrastructure::is_local_url(response_url) && initiator_policy_container)
-        return initiator_policy_container->clone();
-
-    // 4. If responsePolicyContainer is not null, then return responsePolicyContainer.
-    // FIXME: File a spec issue to say "a clone of" here for consistency
-    if (response_policy_container)
-        return response_policy_container->clone();
-
-    // 5. Return a new policy container.
-    return PolicyContainer::create();
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#hand-off-to-external-software
 // FIXME: `resource` can also be a response: https://fetch.spec.whatwg.org/#concept-response
 static void hand_off_to_external_software(URL::URL const& resource, GC::Ref<LocalNavigable> navigable, SandboxingFlagSet sandboxing_flags, bool has_transient_activation, URL::Origin const& initiator_origin)
