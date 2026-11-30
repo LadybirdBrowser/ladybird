@@ -58,6 +58,7 @@ JsonObject SystemFacts::to_json() const
         JsonObject gpu_object;
         gpu_object.set("vendor_id"sv, gpu->vendor_id);
         gpu_object.set("device_id"sv, gpu->device_id);
+        gpu_object.set("device_type"sv, gpu->device_type);
         gpu_object.set("device_name"sv, gpu->device_name);
         gpu_object.set("driver_id"sv, gpu->driver_id);
         gpu_object.set("driver_name"sv, gpu->driver_name);
@@ -162,6 +163,7 @@ ErrorOr<SystemFacts> SystemFacts::from_json(JsonObject const& object)
         GpuFacts gpu;
         gpu.vendor_id = TRY(read_u32(gpu_object, "vendor_id"sv));
         gpu.device_id = TRY(read_u32(gpu_object, "device_id"sv));
+        gpu.device_type = TRY(read_u32(gpu_object, "device_type"sv));
         gpu.device_name = TRY(read_string(gpu_object, "device_name"sv));
         gpu.driver_id = TRY(read_u32(gpu_object, "driver_id"sv));
         gpu.driver_name = TRY(read_string(gpu_object, "driver_name"sv));

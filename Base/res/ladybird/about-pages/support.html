@@ -348,6 +348,11 @@
                 return "0x" + value.toString(16).padStart(digits, "0");
             }
 
+            function physicalDeviceType(value) {
+                const types = ["Other", "Integrated GPU", "Discrete GPU", "Virtual GPU", "CPU"];
+                return types[value] ?? `Unknown (${value})`;
+            }
+
             function vulkanVersion(value) {
                 return `${(value >>> 22) & 0x7f}.${(value >>> 12) & 0x3ff}.${value & 0xfff}`;
             }
@@ -467,6 +472,7 @@
                 } else if (gpu) {
                     appendSection("GPU", [
                         ["Device", gpu.device_name],
+                        ["Device type", physicalDeviceType(gpu.device_type)],
                         ["Vendor and device ID", `${hex(gpu.vendor_id)}:${hex(gpu.device_id)}`],
                         ["Driver", `${gpu.driver_name} ${gpu.driver_info} (driver ID ${gpu.driver_id})`],
                         [

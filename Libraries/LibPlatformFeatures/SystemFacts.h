@@ -29,6 +29,8 @@ struct VideoDecodeFacts {
 struct GpuFacts {
     u32 vendor_id { 0 };
     u32 device_id { 0 };
+    // VkPhysicalDeviceType, which tells hardware GPUs apart from CPU software rasterizers such as llvmpipe.
+    u32 device_type { 0 };
     String device_name;
     // VkDriverId, which tells apart drivers for the same vendor's hardware.
     u32 driver_id { 0 };

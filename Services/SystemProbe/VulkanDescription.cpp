@@ -49,6 +49,7 @@ Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::G
     PlatformFeatures::GpuFacts gpu;
     gpu.vendor_id = properties.properties.vendorID;
     gpu.device_id = properties.properties.deviceID;
+    gpu.device_type = properties.properties.deviceType;
     gpu.device_name = string_from_driver(properties.properties.deviceName, sizeof(properties.properties.deviceName));
     gpu.driver_id = driver_properties.driverID;
     gpu.driver_name = string_from_driver(driver_properties.driverName, sizeof(driver_properties.driverName));
