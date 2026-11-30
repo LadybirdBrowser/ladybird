@@ -18,9 +18,11 @@ use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
 use super::element::Element;
+use super::event::EventRef;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::node::NodeCell;
+use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
@@ -30,7 +32,7 @@ use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
 use super::node_class::NODE_CLASS_ID_COUNT;
 use super::node_class::NodeClassId;
-use super::node_class::SHELL_FORWARDED_TREE_STEPS;
+use super::node_class::SHELL_FORWARDED_STEPS;
 use super::node_ref::NodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::strings::BorrowedString;
@@ -42,6 +44,7 @@ use crate::html::box_kinds;
 use crate::html::legend;
 use crate::html::meta;
 use crate::html::presentational_hints as html;
+use crate::html::summary;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
@@ -81,6 +84,11 @@ pub(crate) type MovingStep = fn(&mut MainThread<'_>, NodeRef, IsSubtreeRoot, Nod
 /// https://dom.spec.whatwg.org/#concept-node-children-changed-ext
 pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef);
 
+/// The activation behavior of a class, with the element and the event. Every element of a class that has activation
+/// behavior in Rust has it.
+/// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
+pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef);
+
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
 pub(crate) enum BoxKindStep {
@@ -102,13 +110,16 @@ pub(crate) struct ElementSteps {
     /// attribute change steps of every element run.
     pub(crate) attribute_change_steps: Option<AttributeChangeStep>,
     /// The insertion steps, the removing steps and the moving steps of a class, which its C++ class forwards to, see
-    /// RUST_TREE_STEPS. Those of a class that Rust has none for are those of its C++ class.
+    /// RUST_FORWARDED_STEPS. Those of a class that Rust has none for are those of its C++ class.
     pub(crate) insertion_steps: Option<InsertionStep>,
     pub(crate) removing_steps: Option<RemovingStep>,
     pub(crate) moving_steps: Option<MovingStep>,
-    /// The children changed steps of a class, which its C++ class forwards to, see RUST_TREE_STEPS. Those of a class
+    /// The children changed steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
     /// that Rust has none for are those of its C++ class.
     pub(crate) children_changed_steps: Option<ChildrenChangedStep>,
+    /// The activation behavior of a class, which the dispatch runs itself, and whose C++ class says it has some, see
+    /// RUST_FORWARDED_STEPS. That of a class that Rust has none for is that of its C++ class.
+    pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
 }
 
 impl ElementSteps {
@@ -122,6 +133,7 @@ impl ElementSteps {
         removing_steps: None,
         moving_steps: None,
         children_changed_steps: None,
+        activation_behavior: None,
     };
 
     /// The steps of a class whose elements all ask for the box `box_kind`, and for which Rust runs no other step.
@@ -165,6 +177,14 @@ impl ElementSteps {
     const fn with_children_changed_steps(self, children_changed_steps: ChildrenChangedStep) -> Self {
         Self {
             children_changed_steps: Some(children_changed_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `activation_behavior` as the activation behavior.
+    const fn with_activation_behavior(self, activation_behavior: ActivationBehaviorStep) -> Self {
+        Self {
+            activation_behavior: Some(activation_behavior),
             ..self
         }
     }
@@ -251,6 +271,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
+    (
+        NodeClassId::HTMLSummaryElement,
+        ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
+    ),
     (NodeClassId::HTMLTableCaptionElement, html::TABLE_CAPTION),
     (NodeClassId::HTMLTableColElement, html::TABLE_COL),
     (
@@ -357,14 +381,16 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     bits
 };
 
-/// The NODE_CLASS_HAS_* bits of the tree steps that Rust has for each class, by class id: the insertion, removing,
-/// moving and children changed steps. The C++ class of each such class forwards to them from its overrides of
-/// inserted(), removed_from(), moved_from() and children_changed(), after those of its base class, so they run where
-/// the steps of a C++ class run, and the classes whose steps C++ has bits for are those that have them in either
+/// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id:
+/// the insertion, removing, moving and children changed steps, and the activation behavior. The C++ class of each class
+/// with such tree steps forwards to them from its overrides of inserted(), removed_from(), moved_from() and
+/// children_changed(), after those of its base class, so they run where the steps of a C++ class run. That of each
+/// class with activation behavior in Rust says it has some from its override of has_activation_behavior(), which the
+/// dispatch then runs itself. The classes whose steps C++ has bits for are thus those that have them in either
 /// language.
 // OPTIMIZATION: The callbacks that run the tree steps of every node reach the steps of a class through its vtable,
 //               which they load anyway, so the nodes of the classes without tree steps in Rust run no code for them.
-const RUST_TREE_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
+const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
     let mut bits = [0; NODE_CLASS_ID_COUNT];
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
@@ -381,6 +407,9 @@ const RUST_TREE_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         if steps.children_changed_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
         }
+        if steps.activation_behavior.is_some() {
+            bits[index] |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
+        }
         index += 1;
     }
     bits
@@ -392,7 +421,7 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 }
 
 /// Checks, as C++ registers its hooks, that no class has a step both in Rust and in C++, whose C++ code nothing would
-/// run, and that the C++ class of each class with tree steps in Rust forwards to them, and to no others.
+/// run, and that the C++ class of each class with forwarded steps in Rust forwards to them, and to no others.
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
         let cxx_steps = NodeClassId::from_index(index).cxx_steps();
@@ -401,12 +430,12 @@ pub(super) fn verify_class_steps() {
             "a class has a step both in Rust and in C++"
         );
         assert!(
-            cxx_steps & RUST_TREE_STEPS[index] == RUST_TREE_STEPS[index],
-            "the C++ class of a class does not forward to its tree steps in Rust"
+            cxx_steps & RUST_FORWARDED_STEPS[index] == RUST_FORWARDED_STEPS[index],
+            "the C++ class of a class does not forward to its steps in Rust"
         );
         assert!(
-            SHELL_FORWARDED_TREE_STEPS[index] & !RUST_TREE_STEPS[index] == 0,
-            "the shell of a class forwards to tree steps that Rust does not have"
+            SHELL_FORWARDED_STEPS[index] & !RUST_FORWARDED_STEPS[index] == 0,
+            "the shell of a class forwards to steps that Rust does not have"
         );
     }
 }
@@ -415,6 +444,12 @@ pub(super) fn verify_class_steps() {
 #[inline(always)]
 pub(super) fn has_rust_attribute_change_steps(class: NodeClassId) -> bool {
     element_steps(class).attribute_change_steps.is_some()
+}
+
+/// The activation behavior that Rust has for the class `class`, if any.
+#[inline(always)]
+pub(super) fn activation_behavior(class: NodeClassId) -> Option<ActivationBehaviorStep> {
+    element_steps(class).activation_behavior
 }
 
 /// Runs the attribute change steps of the class of `element` that Rust has, for a change to its attribute whose

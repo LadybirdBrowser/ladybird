@@ -14,6 +14,8 @@
 use core::cell::UnsafeCell;
 use core::ops::ControlFlow;
 
+use super::element_steps;
+use super::element_steps::ActivationBehaviorStep;
 use super::event::EVENT_PHASE_AT_TARGET;
 use super::event::EVENT_PHASE_BUBBLING;
 use super::event::EVENT_PHASE_CAPTURING;
@@ -240,6 +242,40 @@ fn set_target_of_coalesced_events(main_thread: &mut MainThread<'_>, event: Event
     unsafe { (hooks(main_thread).set_target_of_coalesced_events)(event) }
 }
 
+/// An activation target of an event, with the activation behavior that Rust has for its class, if any, which the
+/// dispatch runs without asking C++ of the target's activation behavior: an element of such a class has no
+/// legacy-pre-activation or legacy-canceled-activation behavior, is no label, and is no button.
+#[derive(Clone, Copy)]
+struct ActivationTarget {
+    target: EventTargetRef,
+    rust_activation_behavior: Option<ActivationBehaviorStep>,
+}
+
+/// `target` as an activation target, if it has activation behavior, asking C++ only for a node whose class can have it,
+/// and does not have it in Rust.
+// OPTIMIZATION: The dispatch asks this of every target in an event path until one has activation behavior, and of most
+//               only the bit of their class, which is checked inline.
+#[inline(always)]
+fn as_activation_target(main_thread: &mut MainThread<'_>, target: EventTargetRef) -> Option<ActivationTarget> {
+    if target.class_id().steps() & NODE_CLASS_HAS_ACTIVATION_BEHAVIOR == 0 {
+        return None;
+    }
+    as_activation_target_of_class_with_activation_behavior(main_thread, target)
+}
+
+/// `target`, whose class can have activation behavior, as an activation target, if it has activation behavior.
+#[inline(never)]
+fn as_activation_target_of_class_with_activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    target: EventTargetRef,
+) -> Option<ActivationTarget> {
+    let rust_activation_behavior = element_steps::activation_behavior(target.class_id());
+    (rust_activation_behavior.is_some() || has_activation_behavior(main_thread, target)).then_some(ActivationTarget {
+        target,
+        rust_activation_behavior,
+    })
+}
+
 /// Step 6.12 of dispatching `event`: runs `activation_target`'s legacy-pre-activation behavior, if it has one. Before
 /// that, answers whether the clicked target, `activation_event_target`, is an interactive descendant of an activation
 /// target that is a label, which the label's activation behavior needs after listeners may have moved it.
@@ -247,11 +283,16 @@ fn set_target_of_coalesced_events(main_thread: &mut MainThread<'_>, event: Event
 /// Can run script, allocate and change the tree.
 fn run_legacy_pre_activation_behavior(
     main_thread: &mut MainThread<'_>,
-    activation_target: EventTargetRef,
+    activation_target: ActivationTarget,
     activation_event_target: EventTargetRef,
 ) -> bool {
+    if activation_target.rust_activation_behavior.is_some() {
+        return false;
+    }
     // SAFETY: The callback is called on the main thread with live targets.
-    unsafe { (hooks(main_thread).run_legacy_pre_activation_behavior)(activation_target, activation_event_target) }
+    unsafe {
+        (hooks(main_thread).run_legacy_pre_activation_behavior)(activation_target.target, activation_event_target)
+    }
 }
 
 /// The activation target of `event` once its listeners have run, for `activation_target`: a link that contains a
@@ -261,10 +302,17 @@ fn run_legacy_pre_activation_behavior(
 fn activation_target_after_listeners(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
-    activation_target: EventTargetRef,
-) -> EventTargetRef {
-    // SAFETY: The callback is called on the main thread with a live event and target.
-    unsafe { (hooks(main_thread).activation_target_after_listeners)(event, activation_target) }
+    activation_target: ActivationTarget,
+) -> ActivationTarget {
+    if activation_target.rust_activation_behavior.is_some() {
+        return activation_target;
+    }
+    // NB: The activation target that C++ answers with is one of a class whose activation behavior is in C++.
+    ActivationTarget {
+        // SAFETY: The callback is called on the main thread with a live event and target.
+        target: unsafe { (hooks(main_thread).activation_target_after_listeners)(event, activation_target.target) },
+        rust_activation_behavior: None,
+    }
 }
 
 /// Step 12.1 of dispatching `event`: runs `activation_target`'s activation behavior with `event`.
@@ -273,21 +321,32 @@ fn activation_target_after_listeners(
 fn run_activation_behavior(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
-    activation_target: EventTargetRef,
+    activation_target: ActivationTarget,
     is_interactive_label_descendant: bool,
 ) {
+    if let Some(activation_behavior) = activation_target.rust_activation_behavior {
+        let node = activation_target
+            .target
+            .as_node()
+            .expect("only a node has activation behavior in Rust");
+        activation_behavior(main_thread, node, event);
+        return;
+    }
     // SAFETY: The callback is called on the main thread with a live event and target.
     unsafe {
-        (hooks(main_thread).run_activation_behavior)(event, activation_target, is_interactive_label_descendant);
+        (hooks(main_thread).run_activation_behavior)(event, activation_target.target, is_interactive_label_descendant);
     }
 }
 
 /// Step 12.2 of dispatching an event: runs `activation_target`'s legacy-canceled-activation behavior, if it has one.
 ///
 /// Can run script, allocate and change the tree.
-fn run_legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, activation_target: EventTargetRef) {
+fn run_legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, activation_target: ActivationTarget) {
+    if activation_target.rust_activation_behavior.is_some() {
+        return;
+    }
     // SAFETY: The callback is called on the main thread with a live target.
-    unsafe { (hooks(main_thread).run_legacy_canceled_activation_behavior)(activation_target) }
+    unsafe { (hooks(main_thread).run_legacy_canceled_activation_behavior)(activation_target.target) }
 }
 
 /// What dispatch reads of the event that does not change while its path is built.
@@ -433,11 +492,6 @@ fn append_to_an_event_path(
     );
 }
 
-/// Whether `target` has activation behavior, asking C++ only for a node whose class can have it.
-fn target_has_activation_behavior(main_thread: &mut MainThread<'_>, target: EventTargetRef) -> bool {
-    target.class_id().steps() & NODE_CLASS_HAS_ACTIVATION_BEHAVIOR != 0 && has_activation_behavior(main_thread, target)
-}
-
 /// Whether `target` is an element that is a disabled form control.
 fn target_is_disabled_form_control(main_thread: &mut MainThread<'_>, target: EventTargetRef) -> bool {
     target.as_node().is_some_and(NodeRef::is_element) && is_disabled_form_control(main_thread, target)
@@ -468,7 +522,7 @@ pub(crate) fn dispatch(
     // NB: C++ works out targetOverride.
 
     // 3. Let activationTarget be null.
-    let mut activation_target: Option<EventTargetRef> = None;
+    let mut activation_target: Option<ActivationTarget> = None;
     // NB: Labels need the click target relative to their tree, even after dispatch retargets or clears event.target.
     let mut activation_event_target = target;
     let mut is_interactive_label_descendant = false;
@@ -556,8 +610,8 @@ pub(crate) fn dispatch(
         // NB: C++ tells whether it is, see DISPATCH_IS_ACTIVATION_EVENT.
 
         // 5. If isActivationEvent is true and target has activation behavior, then set activationTarget to target.
-        if is_activation_event && target_has_activation_behavior(main_thread, target) {
-            activation_target = Some(target);
+        if is_activation_event && let Some(target_as_activation_target) = as_activation_target(main_thread, target) {
+            activation_target = Some(target_as_activation_target);
             activation_event_target = target;
         }
 
@@ -626,9 +680,9 @@ pub(crate) fn dispatch(
                 if is_activation_event
                     && event.core().bubbles()
                     && activation_target.is_none()
-                    && target_has_activation_behavior(main_thread, current_parent)
+                    && let Some(parent_as_activation_target) = as_activation_target(main_thread, current_parent)
                 {
-                    activation_target = Some(current_parent);
+                    activation_target = Some(parent_as_activation_target);
                     activation_event_target = target;
                 }
 
@@ -656,9 +710,9 @@ pub(crate) fn dispatch(
                 //    set activationTarget to target.
                 if is_activation_event
                     && activation_target.is_none()
-                    && target_has_activation_behavior(main_thread, target)
+                    && let Some(target_as_activation_target) = as_activation_target(main_thread, target)
                 {
-                    activation_target = Some(target);
+                    activation_target = Some(target_as_activation_target);
                     activation_event_target = target;
                 }
 

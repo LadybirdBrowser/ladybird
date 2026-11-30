@@ -2571,26 +2571,29 @@ struct NodeClass {
     /// For a class of elements that adds nothing to the class it derives from, whose C++ class is the header-only shell
     /// that generate_element_shells() writes: whether the class has an IDL interface of its own.
     shell: Option<ShellInterface>,
-    /// The tree steps that Rust has for the class, which its shell forwards to.
-    forwarded_tree_steps: Vec<TreeStep>,
+    /// The steps that Rust has for the class, which its shell forwards to.
+    forwarded_steps: Vec<ForwardedStep>,
 }
 
-/// A tree step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
-/// function that runs the step, after that of its base class. DOM/NodeClasses.json names those of a shell after its
-/// kind, as in ["shell", "insertion steps"].
+/// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
+/// function that runs the step, after that of its base class, or for activation behavior, which the dispatch in
+/// libweb_rust runs itself, which the shell says it has. DOM/NodeClasses.json names those of a shell after its kind, as
+/// in ["shell", "insertion steps"].
 #[derive(Clone, Copy, PartialEq)]
-enum TreeStep {
+enum ForwardedStep {
     Insertion,
     Removing,
     ChildrenChanged,
+    ActivationBehavior,
 }
 
-impl TreeStep {
+impl ForwardedStep {
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "insertion steps" => Some(Self::Insertion),
             "removing steps" => Some(Self::Removing),
             "children changed steps" => Some(Self::ChildrenChanged),
+            "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
         }
     }
@@ -2601,6 +2604,7 @@ impl TreeStep {
             Self::Insertion => "NODE_CLASS_HAS_INSERTION_STEPS",
             Self::Removing => "NODE_CLASS_HAS_REMOVING_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
+            Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
     }
 
@@ -2626,6 +2630,14 @@ impl TreeStep {
                  {\n        \
                  Base::children_changed(metadata);\n        \
                  DOM::RustFFI::rust_dom_run_class_children_changed_steps(this);\n    \
+                 }\n"
+            }
+            // NB: Only the C++ callers of has_activation_behavior() reach this, as the dispatch in libweb_rust runs the
+            //     activation behavior that Rust has without asking C++.
+            Self::ActivationBehavior => {
+                "    virtual bool has_activation_behavior() const override\n    \
+                 {\n        \
+                 return true;\n    \
                  }\n"
             }
         }
@@ -2664,7 +2676,7 @@ fn collect_node_classes(
             "non-IDL shell" => Some(ShellInterface::NonIdl),
             _ => None,
         };
-        let (subclasses, shell, forwarded_tree_steps) = match subclasses {
+        let (subclasses, shell, forwarded_steps) = match subclasses {
             serde_json::Value::Object(subclasses) => (subclasses, None, Vec::new()),
             serde_json::Value::String(kind) if shell_kind(kind).is_some() => (&empty, shell_kind(kind), Vec::new()),
             serde_json::Value::Array(entries)
@@ -2676,10 +2688,10 @@ fn collect_node_classes(
             {
                 let steps = entries[1..]
                     .iter()
-                    .map(|step| step.as_str().and_then(TreeStep::from_name))
+                    .map(|step| step.as_str().and_then(ForwardedStep::from_name))
                     .collect::<Option<Vec<_>>>()
                     .ok_or_else(|| {
-                        format!("{qualified_name} in DOM/NodeClasses.json names a tree step that is none")
+                        format!("{qualified_name} in DOM/NodeClasses.json names a step that a shell cannot forward to")
                     })?;
                 (&empty, entries[0].as_str().and_then(shell_kind), steps)
             }
@@ -2699,7 +2711,7 @@ fn collect_node_classes(
             last_descendant: index,
             rust_owned,
             shell,
-            forwarded_tree_steps,
+            forwarded_steps,
         });
         collect_node_classes(subclasses, Some(index), list)?;
         list[index].last_descendant = list.len() - 1;
@@ -2793,11 +2805,11 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
     }
     rust.push_str("];\n\n");
     rust.push_str(
-        "/// The NODE_CLASS_HAS_* bits of the tree steps that the shell of each class forwards to in Rust, by the class's id.\n\
-         pub const SHELL_FORWARDED_TREE_STEPS: [u16; NODE_CLASS_ID_COUNT] = [0",
+        "/// The NODE_CLASS_HAS_* bits of the steps that the shell of each class forwards to in Rust, by the class's id.\n\
+         pub const SHELL_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = [0",
     );
     for class in &classes {
-        let bits: Vec<&str> = class.forwarded_tree_steps.iter().map(|step| step.bit()).collect();
+        let bits: Vec<&str> = class.forwarded_steps.iter().map(|step| step.bit()).collect();
         if bits.is_empty() {
             rust.push_str(", 0");
         } else {
@@ -2865,8 +2877,8 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 
 // Writes the C++ class of each class of elements that DOM/NodeClasses.json lists as a shell: a header-only class that
 // adds nothing to the class it derives from. The class keeps the C++ type identity of the elements, for is<>, as<> and
-// the bindings, and the interface name its vtable answers with, and overrides the C++ virtual functions of the tree
-// steps that Rust has for the class, to forward to them. CMakeLists.txt copies the headers to where
+// the bindings, and the interface name its vtable answers with, and overrides the C++ virtual functions of the steps
+// that Rust has for the class, to forward to them (see ForwardedStep). CMakeLists.txt copies the headers to where
 // <LibWeb/Namespace/Class.h> finds them.
 //
 // A shell that derives from a layout class is one libweb_rust makes the elements of whole, with the vtable pointers
@@ -2917,7 +2929,7 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
             base_namespace = base.namespace,
             namespace = class.namespace,
             forwarders = class
-                .forwarded_tree_steps
+                .forwarded_steps
                 .iter()
                 .map(|step| format!("\n{}", step.forwarder()))
                 .collect::<String>(),
@@ -3231,6 +3243,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/trace.rs"),
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),
+            manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/title.rs"),
         ],
         &out_dir,

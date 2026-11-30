@@ -74,7 +74,7 @@
                     "HTML::HTMLSourceElement": {},
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": {},
-                    "HTML::HTMLSummaryElement": {},
+                    "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior"],
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": {},
                     "HTML::HTMLTableColElement": "shell",

@@ -13,4 +13,5 @@ pub(crate) mod legend;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub(crate) mod presentational_hints;
+pub(crate) mod summary;
 pub(crate) mod title;
