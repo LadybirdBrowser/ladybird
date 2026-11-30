@@ -1480,13 +1480,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         &mut self,
         index: u32,
         getter: Option<NodeId>,
-        this: Operand,
+        this: InlineValue,
         dst: Operand,
     ) -> Result<Option<Flow>, CompileFailure> {
         self.inline_call(InlinedCallSite {
             closure: getter,
             check_closure: getter.is_some(),
-            ..InlinedCallSite::new(index, InlineValue::Operand(this), ZoneVec::new_in(self.work), 0, dst)
+            ..InlinedCallSite::new(index, this, ZoneVec::new_in(self.work), 0, dst)
         })
     }
 
@@ -2168,7 +2168,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// are charged to the budget here too, as one call inlines up to
     /// `MAX_CALLEE_CASES` of them, which may have calls with a few callees
     /// themselves.
-    fn may_inline_callee_case(&self, index: u32) -> bool {
+    pub(super) fn may_inline_callee_case(&self, index: u32) -> bool {
         let Some(callee_executable) = self.snapshot.executables.get(index as usize) else {
             return false;
         };

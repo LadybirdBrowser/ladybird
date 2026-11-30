@@ -1909,6 +1909,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_inline_getter(dst, base, cache)? {
                     return Ok(Some(flow));
                 }
+                if let Some(flow) = self.try_inline_polymorphic_getter(instruction, dst, base, cache)? {
+                    return Ok(Some(flow));
+                }
                 if self.try_build_native_getter(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));
                 }

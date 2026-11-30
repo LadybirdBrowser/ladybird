@@ -251,4 +251,60 @@ describe("Inlined getters in JIT code", () => {
         expect(getInherited(a)).toBe(100);
         expect(getInherited(b)).toBe(50);
     });
+
+    test("polymorphic getters across subclasses", () => {
+        class BaseNode {
+            constructor(size) {
+                this._size = size;
+            }
+            get nodeSize() {
+                return 2 + this._size;
+            }
+        }
+        class TextNode extends BaseNode {
+            constructor(text) {
+                super(text.length);
+                this.text = text;
+            }
+            get nodeSize() {
+                return this.text.length;
+            }
+        }
+        function getNodeSize(node) {
+            return node.nodeSize;
+        }
+        const a = new BaseNode(10);
+        const b = new TextNode("hello");
+        for (let i = 0; i < iterations; ++i) {
+            expect(getNodeSize(i % 2 === 0 ? a : b)).toBe(i % 2 === 0 ? 12 : 5);
+        }
+        Object.defineProperty(TextNode.prototype, "nodeSize", {
+            get() {
+                return this.text.length * 10;
+            },
+            configurable: true,
+        });
+        expect(getNodeSize(a)).toBe(12);
+        expect(getNodeSize(b)).toBe(50);
+    });
+
+    test("polymorphic mix of getter and data property", () => {
+        class Wrapper {
+            constructor(n) {
+                this._n = n;
+            }
+            get size() {
+                return this._n * 2;
+            }
+        }
+        function getSize(x) {
+            return x.size;
+        }
+        const wrapped = new Wrapper(7);
+        const plain = { size: 42 };
+        for (let i = 0; i < iterations; ++i) {
+            expect(getSize(i % 2 === 0 ? wrapped : plain)).toBe(i % 2 === 0 ? 14 : 42);
+        }
+        expect(getSize({ size: "other" })).toBe("other");
+    });
 });
