@@ -2314,12 +2314,6 @@ static RefPtr<CSS::StyleValue const> parse_current_dimension_value(double value,
 }
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
-RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View input)
-{
-    double unclamped_value;
-    return parse_dimension_value(input, unclamped_value);
-}
-
 RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View input, double& unclamped_value)
 {
     // 1. Let input be the string being parsed.

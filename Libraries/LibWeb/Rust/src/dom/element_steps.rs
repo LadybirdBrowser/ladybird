@@ -224,7 +224,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLBodyElement, html::BODY),
     (
         NodeClassId::HTMLCanvasElement,
-        ElementSteps::box_kind(ElementBoxKind::Canvas),
+        html::CANVAS.with_box_kind(BoxKindStep::Is(ElementBoxKind::Canvas)),
     ),
     (NodeClassId::HTMLDivElement, html::DIV),
     (
@@ -238,8 +238,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
-    (NodeClassId::HTMLImageElement, ElementSteps::NONE),
-    (NodeClassId::HTMLInputElement, ElementSteps::NONE),
+    (NodeClassId::HTMLImageElement, html::IMAGE),
+    (NodeClassId::HTMLInputElement, html::INPUT),
     (
         NodeClassId::HTMLLIElement,
         html::LI.with_attribute_change_steps(attribute_change_steps::li),
@@ -273,6 +273,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLParagraphElement, html::PARAGRAPH),
     (NodeClassId::HTMLPreElement, html::PRE),
+    (NodeClassId::HTMLSelectElement, html::SELECT),
     (
         NodeClassId::HTMLSummaryElement,
         ElementSteps::NONE.with_activation_behavior(summary::activation_behavior),
@@ -296,14 +297,16 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
     (NodeClassId::NavigableContainer, ElementSteps::NONE),
+    (NodeClassId::HTMLEmbedElement, html::EMBED),
     (
         NodeClassId::HTMLFrameElement,
         ElementSteps::NONE.with_box_kind(BoxKindStep::Of(box_kinds::frame)),
     ),
     (
         NodeClassId::HTMLIFrameElement,
-        ElementSteps::box_kind(ElementBoxKind::NavigableContainerViewport),
+        html::IFRAME.with_box_kind(BoxKindStep::Is(ElementBoxKind::NavigableContainerViewport)),
     ),
+    (NodeClassId::HTMLObjectElement, html::OBJECT),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
     (NodeClassId::MathMLMiElement, mathml::MI),
     (NodeClassId::MathMLMspaceElement, mathml::MSPACE),

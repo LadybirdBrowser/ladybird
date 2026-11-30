@@ -14,8 +14,6 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
@@ -1079,25 +1077,6 @@ bool HTMLSelectElement::renders_as_list_box() const
     // A select element whose multiple attribute is present, or whose display size is greater than 1, is expected to
     // render as a multi-select list box.
     return has_attribute(AttributeNames::multiple) || display_size() > 1;
-}
-
-bool HTMLSelectElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-    return first_is_one_of(name, HTML::AttributeNames::size, HTML::AttributeNames::multiple);
-}
-
-void HTMLSelectElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    Base::apply_presentational_hints(properties);
-
-    // AD-HOC: A list box is as tall as the number of rows its display size asks for, whatever options it holds. Its
-    //         rows are its contents, so size containment keeps that height through its contain-intrinsic-block-size.
-    if (!renders_as_list_box())
-        return;
-    auto rows = max(display_size(), 1u);
-    properties.append({ .property_id = CSS::PropertyID::ContainIntrinsicBlockSize, .value = CSS::LengthStyleValue::create(CSS::Length(rows * list_box_row_height_in_em, CSS::LengthUnit::Em)) });
 }
 
 void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root)

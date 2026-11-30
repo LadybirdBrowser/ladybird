@@ -175,6 +175,11 @@ pub(crate) fn px_length_unit() -> u8 {
     *PX.get_or_init(|| LENGTH_UNIT_NAMES.iter().position(|&name| name == "px").unwrap() as u8)
 }
 
+pub(crate) fn em_length_unit() -> u8 {
+    static EM: OnceLock<u8> = OnceLock::new();
+    *EM.get_or_init(|| LENGTH_UNIT_NAMES.iter().position(|&name| name == "em").unwrap() as u8)
+}
+
 pub(crate) fn none_keyword() -> u16 {
     keyword::NONE
 }

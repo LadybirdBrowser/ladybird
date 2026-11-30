@@ -29,9 +29,6 @@ public:
 private:
     explicit HTMLEmbedElement(DOM::RustMadePrefix);
 
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
-
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void initialize_element() override;
     virtual void adopted_from(DOM::Document&) override;
