@@ -152,6 +152,18 @@ TEST_CASE(firmware_names_the_hypervisor_of_a_virtual_machine)
     EXPECT(!WebView::hypervisor_from_dmi(""sv, ""sv).has_value());
 }
 
+TEST_CASE(wsl_is_known_by_its_kernel_release)
+{
+    EXPECT(WebView::is_wsl_kernel_release("6.6.87.2-microsoft-standard-WSL2"sv));
+    EXPECT(WebView::is_wsl_kernel_release("4.4.0-19041-Microsoft"sv));
+    EXPECT(WebView::is_wsl_kernel_release("4.19.104-microsoft-standard"sv));
+    EXPECT(WebView::is_wsl_kernel_release("6.6.87.2-custom-wsl2"sv));
+
+    EXPECT(!WebView::is_wsl_kernel_release("6.12.10-arch1-1"sv));
+    EXPECT(!WebView::is_wsl_kernel_release("6.8.0-1021-azure"sv));
+    EXPECT(!WebView::is_wsl_kernel_release("6.6.87.2"sv));
+}
+
 TEST_CASE(a_session_without_a_type_is_named_by_its_display)
 {
     EXPECT_EQ(WebView::session_type_from("wayland"sv, ""sv, ":0"sv), "wayland"sv);
