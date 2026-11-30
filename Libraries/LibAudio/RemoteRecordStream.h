@@ -29,7 +29,7 @@ public:
     u64 stream_id() const { return m_stream_id; }
 
     // Pump thread. Frames the connection popped from the device's ring, in this stream's format.
-    void deliver(ReadonlySpan<float> interleaved_samples);
+    void deliver(ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at);
     // Control thread. The connection died: nothing more arrives, and the owner should open a new stream.
     void connection_lost();
     // Control thread. The server closed the stream: the tab's permission to capture is gone.

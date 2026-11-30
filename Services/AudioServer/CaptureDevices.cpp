@@ -70,8 +70,8 @@ void CaptureDevices::open_device(ByteString const& device_id, Device& device)
 {
     auto specification = native_specification_for(device_id);
     auto fragment_size_bytes = specification.sample_rate() / FRAGMENTS_PER_SECOND * specification.channel_count() * sizeof(float);
-    auto promise = m_factory(specification, static_cast<u32>(fragment_size_bytes), device_id, [fanout = device.fanout](ReadonlyBytes interleaved_samples, SampleSpecification const&) {
-        fanout->deliver(interleaved_samples);
+    auto promise = m_factory(specification, static_cast<u32>(fragment_size_bytes), device_id, [fanout = device.fanout](ReadonlyBytes interleaved_samples, SampleSpecification const&, MonotonicTime captured_at) {
+        fanout->deliver(interleaved_samples, captured_at);
     });
     promise->when_resolved([self = NonnullRefPtr(*this), device_id, fanout = device.fanout](NonnullRefPtr<RecordStream>& stream) {
         self->device_opened(device_id, *fanout, stream);
@@ -158,7 +158,7 @@ void CaptureDevices::unsubscribe(CaptureSubscriberId subscriber_id)
         m_devices.remove(subscriber->device_id);
 }
 
-void CaptureDevices::Fanout::deliver(ReadonlyBytes interleaved_samples)
+void CaptureDevices::Fanout::deliver(ReadonlyBytes interleaved_samples, MonotonicTime captured_at)
 {
     ReadonlySpan<float> samples { reinterpret_cast<float const*>(interleaved_samples.data()), interleaved_samples.size() / sizeof(float) };
     MutexLocker locker(m_mutex);
@@ -166,7 +166,7 @@ void CaptureDevices::Fanout::deliver(ReadonlyBytes interleaved_samples)
         if (samples.size() % ring.channel_count() != 0)
             continue;
         // A ring whose reader has fallen behind loses what does not fit.
-        (void)ring.try_push(samples);
+        (void)ring.try_push_captured(samples, captured_at);
     }
 }
 
