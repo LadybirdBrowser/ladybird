@@ -97,6 +97,9 @@ struct StackBeingBuilt<'a> {
     node_of_run_group: Vec<PlacementNodeIndex>,
     children_of_node: Vec<Vec<PlacementNodeIndex>>,
     bands_being_built: Vec<BandBeingBuilt>,
+    /// Per node, the band that the next records of the node go into, if the node has one open.
+    open_band_by_node_index: Vec<Option<BandBeingBuiltIndex>>,
+    composited_nodes_whose_bands_may_be_open: Vec<PlacementNodeIndex>,
     /// Per placed effect, once decided, the node the compositor composites it in, if it composites it.
     composited_node_once_decided_by_placed_effect: Vec<Option<Option<PlacementNodeIndex>>>,
     composited_effects_around_node_by_node_index: Vec<usize>,
@@ -122,6 +125,7 @@ impl StackBeingBuilt<'_> {
             .push(innermost_composited_node_around);
         self.nodes.push(node);
         self.children_of_node.push(Vec::new());
+        self.open_band_by_node_index.push(None);
         let node_index = PlacementNodeIndex(self.nodes.len() - 1);
         if let Some(parent_index) = parent_index {
             self.children_of_node[parent_index.0].push(node_index);
@@ -329,7 +333,12 @@ impl StackBeingBuilt<'_> {
             first_record_stretch_index,
             root_group_reach_so_far: Reach::Nothing,
         });
-        BandBeingBuiltIndex(self.bands_being_built.len() - 1)
+        let band_being_built_index = BandBeingBuiltIndex(self.bands_being_built.len() - 1);
+        self.open_band_by_node_index[placement_node_index.0] = Some(band_being_built_index);
+        if self.nodes[placement_node_index.0].composited_effect.is_some() {
+            self.composited_nodes_whose_bands_may_be_open.push(placement_node_index);
+        }
+        band_being_built_index
     }
 
     fn reach_can_meet_tiles(
@@ -362,9 +371,9 @@ impl StackBeingBuilt<'_> {
     fn reader_painted_next_finds_all_it_reads_in_own_layer(
         &self,
         reader_node: PlacementNodeIndex,
-        open_band_of_reader_node: Option<BandBeingBuiltIndex>,
         read_tiles: IntRect,
     ) -> bool {
+        let open_band_of_reader_node = self.open_band_by_node_index[reader_node.0];
         let path_from_root_to_reader_node = self.path_from_root_to(reader_node);
         let another_band_shows_root_group_in_read_tiles =
             self.bands_being_built.iter().enumerate().any(|(index, band)| {
@@ -399,15 +408,16 @@ impl StackBeingBuilt<'_> {
             })
     }
 
+    // Borrows only the two fields it touches so callers can iterate other fields of `self` at the same time.
     fn close_bands_of_node_and_nodes_inside(
-        &self,
-        node_index: PlacementNodeIndex,
+        children_of_node: &[Vec<PlacementNodeIndex>],
         open_band_by_node_index: &mut [Option<BandBeingBuiltIndex>],
+        node_index: PlacementNodeIndex,
     ) {
         let mut nodes_to_close = vec![node_index];
         while let Some(node_index) = nodes_to_close.pop() {
             open_band_by_node_index[node_index.0] = None;
-            nodes_to_close.extend_from_slice(&self.children_of_node[node_index.0]);
+            nodes_to_close.extend_from_slice(&children_of_node[node_index.0]);
         }
     }
 
@@ -415,7 +425,6 @@ impl StackBeingBuilt<'_> {
         &self,
         placed_effect: &PlacedEffect,
         node_of_first_stretch_painted_next: PlacementNodeIndex,
-        open_band_of_node: Option<BandBeingBuiltIndex>,
     ) -> bool {
         if placed_effect.why_composited_regardless_of_layer_content.is_some() {
             return true;
@@ -424,7 +433,6 @@ impl StackBeingBuilt<'_> {
             Reach::Nothing => true,
             Reach::Within(backdrop_read_rect) => self.reader_painted_next_finds_all_it_reads_in_own_layer(
                 node_of_first_stretch_painted_next,
-                open_band_of_node,
                 CellRange::touched_by(backdrop_read_rect).rect(),
             ),
             Reach::Anywhere => false,
@@ -432,11 +440,7 @@ impl StackBeingBuilt<'_> {
         !finds_all_it_reads_in_own_layer
     }
 
-    fn node_of_stretch(
-        &mut self,
-        stretch: &PlacedRecordStretch,
-        open_band_by_node_index: &mut Vec<Option<BandBeingBuiltIndex>>,
-    ) -> Result<PlacementNodeIndex, WhyListIsOneLayer> {
+    fn node_of_stretch(&mut self, stretch: &PlacedRecordStretch) -> Result<PlacementNodeIndex, WhyListIsOneLayer> {
         let mut node_index = self.node_of_run_group[stretch.run_group_index.0];
         for placed_effect_index in self.placed_effects_around_stretch_outermost_first(stretch) {
             if self.placement.placed_effects[placed_effect_index.0]
@@ -450,11 +454,7 @@ impl StackBeingBuilt<'_> {
                 Some(composited_node_index) => composited_node_index,
                 None => {
                     let placed_effect = self.placement.placed_effects[placed_effect_index.0];
-                    let composited_node_index = if self.placed_effect_is_composited(
-                        &placed_effect,
-                        node_index,
-                        open_band_by_node_index[node_index.0],
-                    ) {
+                    let composited_node_index = if self.placed_effect_is_composited(&placed_effect, node_index) {
                         if self.composited_effects_around_node_by_node_index[node_index.0]
                             >= MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS
                         {
@@ -468,10 +468,7 @@ impl StackBeingBuilt<'_> {
                             return Err(WhyListIsOneLayer::EffectTheCompositorCannotCompositeIsComposited(why));
                         }
                         let draw_and_read_reach = self.draw_and_read_reach_of_placed_effect(placed_effect_index);
-                        let composited_node_index =
-                            self.add_composited_node_inside(node_index, placed_effect.effect, draw_and_read_reach);
-                        open_band_by_node_index.push(None);
-                        Some(composited_node_index)
+                        Some(self.add_composited_node_inside(node_index, placed_effect.effect, draw_and_read_reach))
                     } else {
                         None
                     };
@@ -490,17 +487,14 @@ impl StackBeingBuilt<'_> {
 
     fn cut_into_bands(&mut self) -> Result<(), WhyListIsOneLayer> {
         let placement = self.placement;
-        let root_node_index = PlacementNodeIndex(0);
-        let mut open_band_by_node_index: Vec<Option<BandBeingBuiltIndex>> = vec![None; self.nodes.len()];
-        open_band_by_node_index[root_node_index.0] = Some(self.open_band(root_node_index, RecordStretchIndex(0)));
-        let mut composited_nodes_whose_bands_may_be_open: Vec<PlacementNodeIndex> = Vec::new();
+        self.open_band(PlacementNodeIndex(0), RecordStretchIndex(0));
         let mut node_is_on_path_of_stretch: Vec<bool> = Vec::new();
         for (index, stretch) in placement.record_stretches.iter().enumerate() {
             let stretch_index = RecordStretchIndex(index);
             if stretch.reach.is_empty() {
                 continue;
             }
-            let node_of_stretch = self.node_of_stretch(stretch, &mut open_band_by_node_index)?;
+            let node_of_stretch = self.node_of_stretch(stretch)?;
             let reach_read_by_blending_records =
                 placement.run_groups[stretch.run_group_index.0].reach_read_by_records_blending_with_root_group;
             if reach_read_by_blending_records != Reach::Nothing {
@@ -510,7 +504,6 @@ impl StackBeingBuilt<'_> {
                             CellRange::touched_by(stretch.reach.united(read_rect)).rect();
                         self.reader_painted_next_finds_all_it_reads_in_own_layer(
                             node_of_stretch,
-                            open_band_by_node_index[node_of_stretch.0],
                             tiles_blending_records_draw_or_read,
                         )
                     }
@@ -523,17 +516,22 @@ impl StackBeingBuilt<'_> {
             let path_from_root_to_node_of_stretch = self.path_from_root_to(node_of_stretch);
             // A replay of the list composites an effect anew wherever content outside it is painted, so the bands of
             // its node end there.
-            composited_nodes_whose_bands_may_be_open.retain(|node| open_band_by_node_index[node.0].is_some());
-            if !composited_nodes_whose_bands_may_be_open.is_empty() {
+            self.composited_nodes_whose_bands_may_be_open
+                .retain(|node| self.open_band_by_node_index[node.0].is_some());
+            if !self.composited_nodes_whose_bands_may_be_open.is_empty() {
                 node_is_on_path_of_stretch.resize(self.nodes.len(), false);
                 for node_on_path in &path_from_root_to_node_of_stretch {
                     node_is_on_path_of_stretch[node_on_path.0] = true;
                 }
-                for &composited_node_index in &composited_nodes_whose_bands_may_be_open {
-                    if open_band_by_node_index[composited_node_index.0].is_some()
+                for &composited_node_index in &self.composited_nodes_whose_bands_may_be_open {
+                    if self.open_band_by_node_index[composited_node_index.0].is_some()
                         && !node_is_on_path_of_stretch[composited_node_index.0]
                     {
-                        self.close_bands_of_node_and_nodes_inside(composited_node_index, &mut open_band_by_node_index);
+                        Self::close_bands_of_node_and_nodes_inside(
+                            &self.children_of_node,
+                            &mut self.open_band_by_node_index,
+                            composited_node_index,
+                        );
                     }
                 }
                 for node_on_path in &path_from_root_to_node_of_stretch {
@@ -542,28 +540,28 @@ impl StackBeingBuilt<'_> {
             }
             for depth in 0..path_from_root_to_node_of_stretch.len() {
                 let node_on_path = path_from_root_to_node_of_stretch[depth];
-                let open_band_of_node_on_path =
-                    open_band_by_node_index[node_on_path.0].expect("the bands along the path of a stretch are open");
+                let open_band_of_node_on_path = self.open_band_by_node_index[node_on_path.0]
+                    .expect("the bands along the path of a stretch are open");
                 let next_node_on_path = path_from_root_to_node_of_stretch.get(depth + 1).copied();
                 let reach_of_stretch_in_node_on_path = match next_node_on_path {
                     Some(next_node) => self.nodes[next_node.0].reach_in_parent_node,
                     None => Reach::Within(stretch.reach),
                 };
                 for &other_child in &self.children_of_node[node_on_path.0] {
-                    if Some(other_child) == next_node_on_path || open_band_by_node_index[other_child.0].is_none() {
+                    if Some(other_child) == next_node_on_path || self.open_band_by_node_index[other_child.0].is_none() {
                         continue;
                     }
                     if reach_of_stretch_in_node_on_path.meets(self.nodes[other_child.0].reach_in_parent_node) {
-                        self.close_bands_of_node_and_nodes_inside(other_child, &mut open_band_by_node_index);
+                        Self::close_bands_of_node_and_nodes_inside(
+                            &self.children_of_node,
+                            &mut self.open_band_by_node_index,
+                            other_child,
+                        );
                     }
                 }
                 match next_node_on_path {
-                    Some(next_node) if open_band_by_node_index[next_node.0].is_none() => {
+                    Some(next_node) if self.open_band_by_node_index[next_node.0].is_none() => {
                         let new_band_of_next_node = self.open_band(next_node, stretch_index);
-                        open_band_by_node_index[next_node.0] = Some(new_band_of_next_node);
-                        if self.nodes[next_node.0].composited_effect.is_some() {
-                            composited_nodes_whose_bands_may_be_open.push(next_node);
-                        }
                         self.bands_being_built[open_band_of_node_on_path.0].barriers.push(
                             BarrierBeingBuilt::NestedNodeBand {
                                 band_being_built_index: new_band_of_next_node,
@@ -584,7 +582,7 @@ impl StackBeingBuilt<'_> {
                 }
             }
             if placement.run_groups[stretch.run_group_index.0].paints_within_root_group {
-                let open_band_of_stretch = open_band_by_node_index[node_of_stretch.0]
+                let open_band_of_stretch = self.open_band_by_node_index[node_of_stretch.0]
                     .expect("the band of a stretch is open once it is placed");
                 let band_of_stretch = &mut self.bands_being_built[open_band_of_stretch.0];
                 band_of_stretch.root_group_reach_so_far = band_of_stretch
@@ -716,6 +714,8 @@ pub(super) fn assemble_plan(
         node_of_run_group: Vec::new(),
         children_of_node: Vec::new(),
         bands_being_built: Vec::new(),
+        open_band_by_node_index: Vec::new(),
+        composited_nodes_whose_bands_may_be_open: Vec::new(),
         composited_node_once_decided_by_placed_effect: vec![None; placement.placed_effects.len()],
         composited_effects_around_node_by_node_index: Vec::new(),
         innermost_composited_node_around_by_node_index: Vec::new(),
