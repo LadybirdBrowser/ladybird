@@ -78,7 +78,7 @@ pub(super) fn append_elliptical_arc(
     let center_x = cos_rotation * center_in_frame_x - sin_rotation * center_in_frame_y + (start_x + end_x) / 2.0;
     let center_y = sin_rotation * center_in_frame_x + cos_rotation * center_in_frame_y + (start_y + end_y) / 2.0;
 
-    // The angles of both end points on the unit circle that the ellipse is a mapping of.
+    // Both end points on the unit circle that the ellipse is a mapping of, and the angle between them.
     let start_on_circle = (
         (start_in_frame_x - center_in_frame_x) / radius_x,
         (start_in_frame_y - center_in_frame_y) / radius_y,
@@ -87,7 +87,6 @@ pub(super) fn append_elliptical_arc(
         (-start_in_frame_x - center_in_frame_x) / radius_x,
         (-start_in_frame_y - center_in_frame_y) / radius_y,
     );
-    let start_angle = math::atan2(start_on_circle.1, start_on_circle.0);
     let mut sweep_angle = math::atan2(
         start_on_circle.0 * end_on_circle.1 - start_on_circle.1 * end_on_circle.0,
         start_on_circle.0 * end_on_circle.0 + start_on_circle.1 * end_on_circle.1,
@@ -97,7 +96,15 @@ pub(super) fn append_elliptical_arc(
     } else if sweep && sweep_angle < 0.0 {
         sweep_angle += 2.0 * PI;
     }
-    if !(start_angle.is_finite() && sweep_angle.is_finite() && center_x.is_finite() && center_y.is_finite()) {
+    // The start point is on the unit circle but for rounding.
+    let start_length = (start_on_circle.0 * start_on_circle.0 + start_on_circle.1 * start_on_circle.1).sqrt();
+    let start_on_circle = (start_on_circle.0 / start_length, start_on_circle.1 / start_length);
+    if !(start_on_circle.0.is_finite()
+        && start_on_circle.1.is_finite()
+        && sweep_angle.is_finite()
+        && center_x.is_finite()
+        && center_y.is_finite())
+    {
         geometry.contour_line_to(end);
         return;
     }
@@ -115,21 +122,31 @@ pub(super) fn append_elliptical_arc(
         .ceil()
         .max(1.0) as usize;
     let angle_per_conic = sweep_angle / conic_count as f64;
-    let half_angle_cosine = math::cos(angle_per_conic / 2.0);
+    // NB: Each point is the one before it turned by half the angle of a conic. That takes one sine and one cosine for
+    //     the whole arc. The angles of the points themselves are often whole quarter turns, where a correctly rounded
+    //     sine or cosine is at its slowest.
+    let (half_angle_sine, half_angle_cosine) = math::sincos(angle_per_conic / 2.0);
+    let turned_by_half_angle = |(x, y): (f64, f64)| {
+        (
+            x * half_angle_cosine - y * half_angle_sine,
+            y * half_angle_cosine + x * half_angle_sine,
+        )
+    };
     let weight = half_angle_cosine as f32;
+    let mut from_on_circle = start_on_circle;
     for index in 0..conic_count {
-        let from_angle = start_angle + angle_per_conic * index as f64;
-        let middle_angle = from_angle + angle_per_conic / 2.0;
-        let to_angle = from_angle + angle_per_conic;
+        let middle_on_circle = turned_by_half_angle(from_on_circle);
+        let to_on_circle = turned_by_half_angle(middle_on_circle);
         let control = to_ellipse(
-            math::cos(middle_angle) / half_angle_cosine,
-            math::sin(middle_angle) / half_angle_cosine,
+            middle_on_circle.0 / half_angle_cosine,
+            middle_on_circle.1 / half_angle_cosine,
         );
         let conic_end = if index + 1 == conic_count {
             end
         } else {
-            to_ellipse(math::cos(to_angle), math::sin(to_angle))
+            to_ellipse(to_on_circle.0, to_on_circle.1)
         };
+        from_on_circle = to_on_circle;
         geometry.contour_conic_to(control, conic_end, weight);
     }
 }
