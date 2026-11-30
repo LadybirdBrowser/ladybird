@@ -9,6 +9,7 @@
 pub(crate) mod attribute_change_steps;
 pub(crate) mod box_kinds;
 pub(crate) mod legend;
+pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub(crate) mod presentational_hints;
 pub(crate) mod title;

@@ -510,7 +510,9 @@ pub(super) fn handle_attribute_changes(
     }
     // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust.
     if class_has_steps {
-        element_steps::run_attribute_change_steps(main_thread, element, parts, value_changed);
+        // SAFETY: The caller holds a reference to the old value.
+        let old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
+        element_steps::run_attribute_change_steps(main_thread, element, parts, old_value, value_changed);
     }
 
     // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which

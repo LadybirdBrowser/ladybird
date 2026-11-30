@@ -10,11 +10,18 @@ use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
 /// The attribute change steps of an li element.
-pub(crate) fn li(main_thread: &mut MainThread<'_>, element: NodeRef, name: &QualifiedNameImpl, _value_changed: bool) {
+pub(crate) fn li(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
+    _value_changed: bool,
+) {
     // NB: The value attribute of a list item gives its ordinal value, which renumbers the list of its list owner.
     if units_equal_ascii(name.local_name().units(), "value") {
         hooks::schedule_list_item_renumbering_for_list_owner(main_thread, element);
@@ -26,6 +33,7 @@ pub(crate) fn optgroup(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
     value_changed: bool,
 ) {
     // NB: The rows of a list box show the label of the group, leave out a hidden group, and gray out the options of a

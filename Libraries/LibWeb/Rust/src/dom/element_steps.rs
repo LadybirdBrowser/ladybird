@@ -39,6 +39,7 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
 use crate::html::box_kinds;
 use crate::html::legend;
+use crate::html::meta;
 use crate::html::presentational_hints as html;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
@@ -53,9 +54,11 @@ pub(crate) type IsPresentationalHintStep = fn(Element<'_>, Utf16StringUnits<'_>)
 pub(crate) type PresentationalHintsStep = fn(Element<'_>, &mut PresentationalHints);
 
 /// The attribute change steps of a class, which run after those of every element and every HTML element, for a change
-/// to the attribute of an element whose qualified name is given, which changes its value where the flag says so.
+/// to the attribute of an element whose qualified name is given, from the old value given, or none where the element
+/// had no such attribute, which changes its value where the flag says so.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
-pub(crate) type AttributeChangeStep = fn(&mut MainThread<'_>, NodeRef, &QualifiedNameImpl, bool);
+pub(crate) type AttributeChangeStep =
+    fn(&mut MainThread<'_>, NodeRef, &QualifiedNameImpl, Option<BorrowedString>, bool);
 
 /// The insertion steps of a class, which run after those of every node, every element and every HTML element, with the
 /// inserted node.
@@ -224,6 +227,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLVideoElement,
         ElementSteps::box_kind(ElementBoxKind::Video),
+    ),
+    (
+        NodeClassId::HTMLMetaElement,
+        ElementSteps::NONE
+            .with_attribute_change_steps(meta::attribute_change_steps)
+            .with_insertion_steps(meta::insertion_steps)
+            .with_removing_steps(meta::removing_steps),
     ),
     (NodeClassId::HTMLOListElement, html::OLIST),
     (
@@ -399,17 +409,18 @@ pub(super) fn has_rust_attribute_change_steps(class: NodeClassId) -> bool {
 }
 
 /// Runs the attribute change steps of the class of `element` that Rust has, for a change to its attribute whose
-/// qualified name is `name`, which changes its value where `value_changed` says so. The caller has checked that the
-/// class has attribute change steps.
+/// qualified name is `name`, from `old_value`, which changes its value where `value_changed` says so. The caller has
+/// checked that the class has attribute change steps.
 #[inline(always)]
 pub(super) fn run_attribute_change_steps(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
+    old_value: Option<BorrowedString>,
     value_changed: bool,
 ) {
     if let Some(attribute_change_steps) = element_steps(element.class_id()).attribute_change_steps {
-        attribute_change_steps(main_thread, element, name, value_changed);
+        attribute_change_steps(main_thread, element, name, old_value, value_changed);
     }
 }
 
