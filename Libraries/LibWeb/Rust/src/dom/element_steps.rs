@@ -134,7 +134,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLTableColElement, html::TABLE_COL),
     (
         NodeClassId::HTMLTextAreaElement,
-        ElementSteps::box_kind(ElementBoxKind::TextArea),
+        html::TEXT_AREA.with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea)),
     ),
     (NodeClassId::HTMLUListElement, html::ULIST),
     (NodeClassId::NavigableContainer, ElementSteps::NONE),
