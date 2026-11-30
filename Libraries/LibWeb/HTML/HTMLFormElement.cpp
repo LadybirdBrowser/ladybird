@@ -1075,6 +1075,14 @@ void HTMLFormElement::plan_to_navigate_to(URL::URL url, DocumentResource post_re
         });
     }
 
+    // AD-HOC: Cancel the target navigable's queued javascript: URL navigations so that this navigation takes precedence
+    //         over them, as Chrome and Firefox do. See https://github.com/whatwg/html/issues/12120 and
+    //         https://github.com/whatwg/html/issues/12607.
+    if (url.scheme() != "javascript"sv) {
+        if (auto* local_target_navigable = as_if<LocalNavigable>(*target_navigable))
+            local_target_navigable->cancel_queued_javascript_url_navigations();
+    }
+
     // 4. Queue an element task on the DOM manipulation task source given the form element and the following steps:
     queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(*this, url, post_resource, move(static_cast<Vector<XHR::FormDataEntry>&>(entry_list)), target_navigable, history_handling, referrer_policy, user_involvement, submitter), [](auto& self, auto& url, auto& post_resource, auto& entry_list, auto& target_navigable, auto& history_handling, auto& referrer_policy, auto& user_involvement, auto& submitter) {
         // 1. Set the form's planned navigation to null.
