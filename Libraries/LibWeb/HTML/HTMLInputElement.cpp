@@ -34,8 +34,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -2699,77 +2697,6 @@ EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
     else
         commit_pending_changes();
     return EventResult::Handled;
-}
-
-bool HTMLInputElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-
-    if (type_state() != TypeAttributeState::ImageButton)
-        return false;
-
-    return first_is_one_of(name,
-        HTML::AttributeNames::align,
-        HTML::AttributeNames::border,
-        HTML::AttributeNames::height,
-        HTML::AttributeNames::hspace,
-        HTML::AttributeNames::vspace,
-        HTML::AttributeNames::width);
-}
-
-void HTMLInputElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    Base::apply_presentational_hints(properties);
-
-    if (type_state() != TypeAttributeState::ImageButton)
-        return;
-
-    for_each_attribute([&](Utf16FlyString const& name, Utf16View value) {
-        if (name == HTML::AttributeNames::align) {
-            // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
-            // When an embed, iframe, img, or object element, or an input element whose type attribute is in the Image Button state,
-            // has an align attribute whose value is an ASCII case-insensitive match for the string "center" or the string "middle",
-            // the user agent is expected to act as if the element's 'vertical-align' property was set to a value that aligns the
-            // vertical middle of the element with the parent element's baseline.
-            if (value.equals_ignoring_ascii_case(u"center"sv) || value.equals_ignoring_ascii_case(u"middle"sv))
-                properties.append({ .property_id = CSS::PropertyID::VerticalAlign, .value = CSS::KeywordStyleValue::create(CSS::Keyword::LibwebBaselineMiddle) });
-        } else if (name == HTML::AttributeNames::border) {
-            if (auto parsed_value = parse_non_negative_integer(value); parsed_value.has_value()) {
-                auto width_style_value = CSS::LengthStyleValue::create(CSS::Length::make_px(*parsed_value));
-                properties.append({ .property_id = CSS::PropertyID::BorderTopWidth, .value = width_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderRightWidth, .value = width_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderBottomWidth, .value = width_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderLeftWidth, .value = width_style_value });
-
-                auto border_style_value = CSS::KeywordStyleValue::create(CSS::Keyword::Solid);
-                properties.append({ .property_id = CSS::PropertyID::BorderTopStyle, .value = border_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderRightStyle, .value = border_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderBottomStyle, .value = border_style_value });
-                properties.append({ .property_id = CSS::PropertyID::BorderLeftStyle, .value = border_style_value });
-            }
-        } else if (name == HTML::AttributeNames::height) {
-            if (auto parsed_value = parse_dimension_value(value)) {
-                properties.append({ .property_id = CSS::PropertyID::Height, .value = *parsed_value });
-            }
-        }
-        // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images:maps-to-the-dimension-property
-        else if (name == HTML::AttributeNames::hspace) {
-            if (auto parsed_value = parse_dimension_value(value)) {
-                properties.append({ .property_id = CSS::PropertyID::MarginLeft, .value = *parsed_value });
-                properties.append({ .property_id = CSS::PropertyID::MarginRight, .value = *parsed_value });
-            }
-        } else if (name == HTML::AttributeNames::vspace) {
-            if (auto parsed_value = parse_dimension_value(value)) {
-                properties.append({ .property_id = CSS::PropertyID::MarginTop, .value = *parsed_value });
-                properties.append({ .property_id = CSS::PropertyID::MarginBottom, .value = *parsed_value });
-            }
-        } else if (name == HTML::AttributeNames::width) {
-            if (auto parsed_value = parse_dimension_value(value)) {
-                properties.append({ .property_id = CSS::PropertyID::Width, .value = *parsed_value });
-            }
-        }
-    });
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#the-input-element%3Aconcept-node-clone-ext

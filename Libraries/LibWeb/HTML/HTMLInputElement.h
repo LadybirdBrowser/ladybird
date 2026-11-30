@@ -333,8 +333,6 @@ private:
     virtual void prepare_for_style_computation() override { create_shadow_tree_if_needed(); }
     virtual bool needs_preparation_for_style_computation() const override { return true; }
 
-    virtual bool is_presentational_hint(Utf16FlyString const&) const override;
-    virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const override;
     virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
 
     // ^DOM::EventTarget

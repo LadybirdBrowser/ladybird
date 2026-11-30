@@ -24,11 +24,13 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::parser::color_parser::make_legacy_color;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
+use crate::css::style_compute::em_length_unit;
 use crate::css::style_compute::px_length_unit;
 use crate::css::style_value::CounterDefinitionsPayload;
 use crate::css::style_value::CounterStylePayload;
 use crate::css::style_value::ImagePayload;
 use crate::css::style_value::ImageResourceContext;
+use crate::css::style_value::RatioPayload;
 use crate::css::style_value::RetainedCounterDefinition;
 use crate::css::style_value::RetainedCounterDefinitionList;
 use crate::css::style_value::RetainedRequestUrlModifierList;
@@ -1122,4 +1124,240 @@ fn body_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
             None => hints.set_navigable_container_pixel_length(property, container_attribute),
         }
     }
+}
+
+// https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
+fn embedded_content_align_hint(hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
+    // When an embed, iframe, img, or object element, or an input element whose type attribute is in the Image Button
+    // state, has an align attribute whose value is an ASCII case-insensitive match for the string "center" or the
+    // string "middle", the user agent is expected to act as if the element's 'vertical-align' property was set to a
+    // value that aligns the vertical middle of the element with the parent element's baseline.
+    if equals_ignoring_case(value, "center") || equals_ignoring_case(value, "middle") {
+        hints.set(
+            property_id::VERTICAL_ALIGN,
+            keyword_value(keyword::_LIBWEB_BASELINE_MIDDLE),
+        );
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
+fn embedded_content_border_hint(hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
+    // When an img element, object element, or input element with a type attribute in the Image Button state has a
+    // border attribute whose value, when parsed using the rules for parsing non-negative integers, is found to be a
+    // number greater than zero, the user agent is expected to use the parsed value for eight presentational hints: four
+    // setting the parsed value as a pixel length for the element's 'border-top-width', 'border-right-width',
+    // 'border-bottom-width', and 'border-left-width' properties, and four setting the element's 'border-top-style',
+    // 'border-right-style', 'border-bottom-style', and 'border-left-style' properties to the value 'solid'.
+    // AD-HOC: A border of zero maps to the same hints, of zero widths.
+    let Some(border) = parse_non_negative_integer(&code_units(value)) else {
+        return;
+    };
+    let width = px_value(f64::from(border));
+    for property in [
+        property_id::BORDER_TOP_WIDTH,
+        property_id::BORDER_RIGHT_WIDTH,
+        property_id::BORDER_BOTTOM_WIDTH,
+        property_id::BORDER_LEFT_WIDTH,
+    ] {
+        hints.set(property, width.clone());
+    }
+    for property in [
+        property_id::BORDER_TOP_STYLE,
+        property_id::BORDER_RIGHT_STYLE,
+        property_id::BORDER_BOTTOM_STYLE,
+        property_id::BORDER_LEFT_STYLE,
+    ] {
+        hints.set(property, keyword_value(keyword::SOLID));
+    }
+}
+
+/// Appends the hints of the attributes of embedded content that `names` lists, in the order of the attributes.
+// https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images:maps-to-the-dimension-property
+fn embedded_content_hints(element: Element<'_>, hints: &mut PresentationalHints, names: &[&str]) {
+    for (name, value) in attributes(element) {
+        if !is_one_of(name, names) {
+            continue;
+        }
+        if units_equal_ascii(name, "align") {
+            embedded_content_align_hint(hints, value);
+        } else if units_equal_ascii(name, "border") {
+            embedded_content_border_hint(hints, value);
+        } else if units_equal_ascii(name, "height") {
+            dimension_hint(hints, value, parse_dimension_value, &[property_id::HEIGHT]);
+        } else if units_equal_ascii(name, "hspace") {
+            dimension_hint(
+                hints,
+                value,
+                parse_dimension_value,
+                &[property_id::MARGIN_LEFT, property_id::MARGIN_RIGHT],
+            );
+        } else if units_equal_ascii(name, "vspace") {
+            dimension_hint(
+                hints,
+                value,
+                parse_dimension_value,
+                &[property_id::MARGIN_TOP, property_id::MARGIN_BOTTOM],
+            );
+        } else if units_equal_ascii(name, "width") {
+            dimension_hint(hints, value, parse_dimension_value, &[property_id::WIDTH]);
+        }
+    }
+}
+
+const IMAGE_ATTRIBUTES: &[&str] = &["align", "hspace", "vspace", "border"];
+
+/// NB: The width and height attributes of img elements map to hints that the style computer adds, see
+///     supports_dimension_attributes().
+pub(crate) const IMAGE: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, IMAGE_ATTRIBUTES)),
+    presentational_hints: Some(|element, hints| embedded_content_hints(element, hints, IMAGE_ATTRIBUTES)),
+    ..ElementSteps::NONE
+};
+
+const IMAGE_BUTTON_ATTRIBUTES: &[&str] = &["align", "border", "height", "hspace", "vspace", "width"];
+
+/// Whether `input`, an input element, is in the Image Button state, as its type attribute says.
+/// https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image)
+fn is_image_button(input: Element<'_>) -> bool {
+    attribute_in_no_namespace(input, "type").is_some_and(|value| equals_ignoring_case(value.units(), "image"))
+}
+
+pub(crate) const INPUT: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|element, name| is_image_button(element) && is_one_of(name, IMAGE_BUTTON_ATTRIBUTES)),
+    presentational_hints: Some(|element, hints| {
+        if is_image_button(element) {
+            embedded_content_hints(element, hints, IMAGE_BUTTON_ATTRIBUTES);
+        }
+    }),
+    ..ElementSteps::NONE
+};
+
+const EMBED_ATTRIBUTES: &[&str] = &["align", "height", "hspace", "vspace", "width"];
+
+pub(crate) const EMBED: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, EMBED_ATTRIBUTES)),
+    presentational_hints: Some(|element, hints| embedded_content_hints(element, hints, EMBED_ATTRIBUTES)),
+    ..ElementSteps::NONE
+};
+
+const OBJECT_ATTRIBUTES: &[&str] = &["align", "border", "height", "hspace", "vspace", "width"];
+
+pub(crate) const OBJECT: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, OBJECT_ATTRIBUTES)),
+    presentational_hints: Some(|element, hints| embedded_content_hints(element, hints, OBJECT_ATTRIBUTES)),
+    ..ElementSteps::NONE
+};
+
+/// NB: The width and height attributes of iframe elements map to hints that the style computer adds, see
+///     supports_dimension_attributes().
+pub(crate) const IFRAME: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, &["align", "frameborder"])),
+    presentational_hints: Some(iframe_presentational_hints),
+    ..ElementSteps::NONE
+};
+
+fn iframe_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    if let Some(align) = attribute(element, "align") {
+        embedded_content_align_hint(hints, align.units());
+    }
+
+    // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images:attr-iframe-frameborder
+    // When an iframe element has a frameborder attribute whose value, when parsed using the rules for parsing integers,
+    // is zero or an error, the user agent is expected to have presentational hints setting the element's
+    // 'border-top-width', 'border-right-width', 'border-bottom-width', and 'border-left-width' properties to zero.
+    if let Some(frameborder) = attribute(element, "frameborder")
+        && parse_integer(&code_units(frameborder.units())).is_none_or(|frameborder| frameborder == 0)
+    {
+        let zero = px_value(0.0);
+        for property in [
+            property_id::BORDER_TOP_WIDTH,
+            property_id::BORDER_RIGHT_WIDTH,
+            property_id::BORDER_BOTTOM_WIDTH,
+            property_id::BORDER_LEFT_WIDTH,
+        ] {
+            hints.set(property, zero.clone());
+        }
+    }
+}
+
+pub(crate) const CANVAS: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, &["width", "height"])),
+    presentational_hints: Some(canvas_presentational_hints),
+    ..ElementSteps::NONE
+};
+
+fn canvas_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
+    // The width and height attributes map to the aspect-ratio property on canvas elements.
+    // https://html.spec.whatwg.org/multipage/rendering.html#map-to-the-aspect-ratio-property
+    // if element has both attributes w and h, and parsing those attributes' values using the rules for parsing
+    // non-negative integers doesn't generate an error for either
+    let dimension =
+        |name| attribute(element, name).and_then(|value| parse_non_negative_integer(&code_units(value.units())));
+    let (Some(width), Some(height)) = (dimension("width"), dimension("height")) else {
+        return;
+    };
+    // then the user agent is expected to use the parsed integers as a presentational hint for the 'aspect-ratio'
+    // property of the form auto w / h.
+    hints.set(
+        property_id::ASPECT_RATIO,
+        aspect_ratio_value(f64::from(width), f64::from(height)),
+    );
+}
+
+const VALUE_LIST_SEPARATOR_SPACE: u8 = 0;
+
+/// The value 'auto width / height' of 'aspect-ratio'.
+fn aspect_ratio_value(width: f64, height: f64) -> StyleValueArc {
+    let ratio = StyleValueData::Ratio(StyleValueBox::new(RatioPayload {
+        numerator: RetainedStyleValueData::from_owned(StyleValueData::Number { value: width }),
+        denominator: RetainedStyleValueData::from_owned(StyleValueData::Number { value: height }),
+    }));
+    StyleValueArc::new(StyleValueData::ValueList {
+        separator: VALUE_LIST_SEPARATOR_SPACE,
+        collapsible: true,
+        values: RetainedStyleValueDataList::from_retained_values(vec![
+            RetainedStyleValueData::from_owned(StyleValueData::Keyword { keyword: keyword::AUTO }),
+            RetainedStyleValueData::from_owned(ratio),
+        ]),
+    })
+}
+
+/// The height of a row of a list box, in ems.
+const LIST_BOX_ROW_HEIGHT_IN_EM: f64 = 1.2;
+
+pub(crate) const SELECT: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_one_of(name, &["size", "multiple"])),
+    presentational_hints: Some(select_presentational_hints),
+    ..ElementSteps::NONE
+};
+
+fn select_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    // https://html.spec.whatwg.org/multipage/form-elements.html#concept-select-size
+    // The display size of a select element is the result of applying the rules for parsing non-negative integers to
+    // the value of the element's size attribute, if it has one and parsing it is successful. If applying those rules to
+    // the attribute's value is not successful, or if the size attribute is absent, then the element's display size is
+    // 4 if the element's multiple content attribute is present, and 1 otherwise.
+    let multiple = has_attribute(element, "multiple");
+    let display_size = attribute(element, "size")
+        .and_then(|size| parse_non_negative_integer(&code_units(size.units())))
+        .unwrap_or(if multiple { 4 } else { 1 });
+
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
+    // A select element whose multiple attribute is present, or whose display size is greater than 1, is expected to
+    // render as a multi-select list box.
+    if !multiple && display_size <= 1 {
+        return;
+    }
+
+    // AD-HOC: A list box is as tall as the number of rows its display size asks for, whatever options it holds. Its
+    //         rows are its contents, so size containment keeps that height through its contain-intrinsic-block-size.
+    let rows = display_size.max(1);
+    hints.set(
+        property_id::CONTAIN_INTRINSIC_BLOCK_SIZE,
+        shared_style_value(StyleValueData::Length {
+            value: f64::from(rows) * LIST_BOX_ROW_HEIGHT_IN_EM,
+            unit: em_length_unit(),
+        }),
+    );
 }

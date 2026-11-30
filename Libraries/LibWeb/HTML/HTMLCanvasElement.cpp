@@ -18,10 +18,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/Canvas/SerializeBitmap.h>
@@ -87,41 +83,6 @@ void HTMLCanvasElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_context);
-}
-
-bool HTMLCanvasElement::is_presentational_hint(Utf16FlyString const& name) const
-{
-    if (Base::is_presentational_hint(name))
-        return true;
-
-    return first_is_one_of(name,
-        HTML::AttributeNames::width,
-        HTML::AttributeNames::height);
-}
-
-void HTMLCanvasElement::apply_presentational_hints(Vector<CSS::StyleProperty>& properties) const
-{
-    Base::apply_presentational_hints(properties);
-    // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
-    // The width and height attributes map to the aspect-ratio property on canvas elements.
-
-    // FIXME: Multiple elements have aspect-ratio presentational hints, make this into a helper function
-
-    // https://html.spec.whatwg.org/multipage/rendering.html#map-to-the-aspect-ratio-property
-    // if element has both attributes w and h, and parsing those attributes' values using the rules for parsing non-negative integers doesn't generate an error for either
-    auto w = parse_non_negative_integer(attribute(HTML::AttributeNames::width).value_or({}));
-    auto h = parse_non_negative_integer(attribute(HTML::AttributeNames::height).value_or({}));
-
-    // then the user agent is expected to use the parsed integers as a presentational hint for the 'aspect-ratio' property of the form auto w / h.
-    if (w.has_value() && h.has_value()) {
-        auto aspect_ratio = CSS::StyleValueList::create(
-            CSS::StyleValueVector {
-                CSS::KeywordStyleValue::create(CSS::Keyword::Auto),
-                CSS::RatioStyleValue::create(CSS::NumberStyleValue::create(w.value()), CSS::NumberStyleValue::create(h.value())),
-            },
-            CSS::StyleValueList::Separator::Space);
-        properties.append({ .property_id = CSS::PropertyID::AspectRatio, .value = aspect_ratio });
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width

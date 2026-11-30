@@ -188,6 +188,7 @@ RENDER_STATE_ALLOWED = {
             "css/parser/stylesheet_cache.rs:KEYS",
             "css/property_metadata.rs:SHORTHAND_LEAVES",
             "css/style_compute.rs:DIRECT",
+            "css/style_compute.rs:EM",
             "css/style_compute.rs:FONT_ORDER",
             "css/style_compute.rs:FONT_PHASES",
             "css/style_compute.rs:KINDS",
