@@ -86,6 +86,7 @@
 #include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 #include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
+#include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -2206,44 +2207,60 @@ CSS::PreferredColorScheme Document::canvas_color_scheme(Layout::BegunRead const&
     return color_scheme;
 }
 
-void Document::update_base_element(Badge<HTML::HTMLBaseElement>)
+void Document::first_base_elements_changed(GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_href, GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target, bool href_of_first_base_element_with_href_changed)
 {
-    GC::Ptr<HTML::HTMLBaseElement> base_element_with_href = nullptr;
-    GC::Ptr<HTML::HTMLBaseElement> base_element_with_target = nullptr;
+    m_first_base_element_with_target_in_tree_order = first_base_element_with_target;
 
-    for_each_in_subtree_of_type<HTML::HTMLBaseElement>([&base_element_with_href, &base_element_with_target](HTML::HTMLBaseElement& base_element_in_tree) {
-        if (!base_element_with_href && base_element_in_tree.has_attribute_ns({}, HTML::AttributeNames::href)) {
-            base_element_with_href = &base_element_in_tree;
-            if (base_element_with_target)
-                return TraversalDecision::Break;
-        }
-        if (!base_element_with_target && base_element_in_tree.has_attribute(HTML::AttributeNames::target)) {
-            base_element_with_target = &base_element_in_tree;
-            if (base_element_with_href)
-                return TraversalDecision::Break;
-        }
+    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+    // The frozen base URL must be immediately set for an element whenever any of the following situations occur:
+    // - The base element becomes the first base element in tree order with an href content attribute in its Document.
+    // - The base element is the first base element in tree order with an href content attribute in its Document, and
+    //   its href content attribute is changed.
+    bool must_set_the_frozen_base_url = first_base_element_with_href
+        && (first_base_element_with_href != m_first_base_element_with_href_in_tree_order || href_of_first_base_element_with_href_changed);
+    Optional<URL::URL> old_base_url;
+    if (must_set_the_frozen_base_url)
+        old_base_url = base_url();
 
-        return TraversalDecision::Continue;
-    });
-
-    m_first_base_element_with_href_in_tree_order = base_element_with_href;
-    m_first_base_element_with_target_in_tree_order = base_element_with_target;
+    m_first_base_element_with_href_in_tree_order = first_base_element_with_href;
     m_serialized_base_url.clear();
+
+    if (must_set_the_frozen_base_url)
+        set_the_frozen_base_url(*first_base_element_with_href, *old_base_url);
 }
 
-void Document::did_set_frozen_base_url(Badge<HTML::HTMLBaseElement>)
+// https://html.spec.whatwg.org/multipage/semantics.html#set-the-frozen-base-url
+void Document::set_the_frozen_base_url(HTML::HTMLBaseElement const& element, URL::URL const& old_base_url)
 {
+    // 1. Let document be element's node document.
+    // NB: That is this document.
+
+    // 2. Let urlRecord be the result of parsing the value of element's href content attribute with document's fallback
+    //    base URL, and document's character encoding. (Thus, the base element isn't affected by itself.)
+    auto href = element.get_attribute_ns({}, HTML::AttributeNames::href).value_or({});
+    auto encoding = encoding_or_default();
+    auto url_record = DOMURL::parse(href, fallback_base_url(), encoding.utf16_view());
+
+    // 3. If any of the following are true:
+    //    - urlRecord is failure;
+    //    - urlRecord's scheme is "data" or "javascript"; or
+    //    - running Is base allowed for Document? on urlRecord and document returns "Blocked",
+    if (!url_record.has_value()
+        || url_record->scheme() == "data"
+        || url_record->scheme() == "javascript"
+        || ContentSecurityPolicy::is_base_allowed_for_document(url_record.value(), *this) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
+        // then set element's frozen base URL to document's fallback base URL and return.
+        m_frozen_base_url = fallback_base_url();
+        m_serialized_base_url.clear();
+        return;
+    }
+
+    // 4. Set element's frozen base URL to urlRecord.
+    m_frozen_base_url = url_record.release_value();
     m_serialized_base_url.clear();
-}
 
-GC::Ptr<HTML::HTMLBaseElement> Document::first_base_element_with_href_in_tree_order() const
-{
-    return m_first_base_element_with_href_in_tree_order;
-}
-
-GC::Ptr<HTML::HTMLBaseElement> Document::first_base_element_with_target_in_tree_order() const
-{
-    return m_first_base_element_with_target_in_tree_order;
+    // 5. Respond to base URL changes given document.
+    respond_to_base_url_changes(url(), old_base_url);
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#respond-to-base-url-changes
@@ -2358,8 +2375,8 @@ URL::URL Document::base_url() const
 {
     // 1. If document has a descendant base element that has an href attribute, then return the frozen base URL of the
     //    first such base element in tree order.
-    if (auto base_element = first_base_element_with_href_in_tree_order())
-        return base_element->frozen_base_url();
+    if (m_first_base_element_with_href_in_tree_order)
+        return m_frozen_base_url;
 
     // 2. If document's base URL override is non-null, then return document's base URL override.
     if (m_base_url_override.has_value())

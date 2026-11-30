@@ -478,10 +478,12 @@ public:
     HoverLinkReporter& hover_link_reporter();
     void update_hover_link_base();
 
-    void update_base_element(Badge<HTML::HTMLBaseElement>);
-    void did_set_frozen_base_url(Badge<HTML::HTMLBaseElement>);
-    GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_href_in_tree_order() const;
-    GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target_in_tree_order() const;
+    // Takes in which of the document's base elements are the first with an href attribute and the first with a target
+    // attribute, in tree order, which libweb_rust works out where either may have changed (see Rust/src/html/base.rs),
+    // as the href attribute of the first with one may have changed where href_of_first_base_element_with_href_changed
+    // says so.
+    void first_base_elements_changed(GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_href, GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target, bool href_of_first_base_element_with_href_changed);
+    GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target_in_tree_order() const { return m_first_base_element_with_target_in_tree_order; }
     void respond_to_base_url_changes(URL::URL const& old_document_url, URL::URL const& old_base_url);
 
     Utf16String url_string_for_bindings() const { return utf16_string_from_url_ascii(m_url.to_string()); }
@@ -1934,6 +1936,8 @@ protected:
 private:
     bool script_edits_for_the_user() const;
 
+    void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
+
     void cancel_active_refresh();
 
     Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only);
@@ -2422,9 +2426,13 @@ private:
     bool custom_highlight_static_ranges_may_have_changed() const;
     u64 m_custom_highlight_observers_character_data_version { 0 };
 
-    // NOTE: This is a cache to make finding the first <base href> or <base target> element O(1).
+    // NB: These make finding the first <base href> or <base target> element O(1).
     GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_href_in_tree_order;
     GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_target_in_tree_order;
+
+    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
+    // NB: The frozen base URL of the first base element with an href attribute, the only one that anything reads.
+    URL::URL m_frozen_base_url;
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     GC::Ptr<HTML::ListOfAvailableImages> m_list_of_available_images;

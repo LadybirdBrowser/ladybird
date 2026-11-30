@@ -37,6 +37,7 @@ use super::strings::BorrowedString;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
+use crate::html::base;
 use crate::html::box_kinds;
 use crate::html::legend;
 use crate::html::meta;
@@ -190,6 +191,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLBRElement,
         html::BR.with_box_kind(BoxKindStep::Is(ElementBoxKind::Break)),
+    ),
+    (
+        NodeClassId::HTMLBaseElement,
+        ElementSteps::NONE
+            .with_attribute_change_steps(base::attribute_change_steps)
+            .with_insertion_steps(base::insertion_steps)
+            .with_removing_steps(base::removing_steps)
+            .with_moving_steps(base::moving_steps),
     ),
     (
         NodeClassId::HTMLCanvasElement,

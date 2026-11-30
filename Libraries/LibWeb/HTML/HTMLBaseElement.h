@@ -13,27 +13,20 @@ namespace Web::HTML {
 
 class HTMLBaseElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLBaseElement, HTMLElement);
+    friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual ~HTMLBaseElement() override;
-
     Utf16String href() const;
     void set_href(Utf16View href);
 
-    URL::URL const& frozen_base_url() const { return m_frozen_base_url; }
+private:
+    explicit HTMLBaseElement(DOM::VtableProbe);
+    virtual ~HTMLBaseElement() override = default;
 
+    // NB: These forward to the steps of the class that libweb_rust has, see Rust/src/html/base.rs.
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
-    virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
-
-private:
-    explicit HTMLBaseElement(DOM::RustMadePrefix);
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
-    // A base element that is the first base element with an href content attribute in a document tree has a frozen base URL.
-    URL::URL m_frozen_base_url;
-
-    void set_the_frozen_base_url(URL::URL const& old_base_url);
+    virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
 };
 
 }

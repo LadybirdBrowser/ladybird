@@ -5,9 +5,9 @@ Insert a later base element: baseURI=https://first-changed.example/dir/ link=htt
 Change the href of a later base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
 Insert a base element before the first one: baseURI=https://earlier.example/dir/ link=https://earlier.example/dir/page
 Remove the first base element: baseURI=https://first-changed.example/dir/ link=https://first-changed.example/dir/page
-Remove the href of the first base element: baseURI= link=:/page
+Remove the href of the first base element: baseURI=https://second-changed.example/dir/ link=https://second-changed.example/dir/page
 Add an href to a base element before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
-Move the first base element after a later one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
+Move the first base element after a later one: baseURI=https://second-changed.example/dir/ link=https://second-changed.example/dir/page
 Move a base element before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
 Remove a later base element: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page
 Insert a base element without an href before the first one: baseURI=https://first-again.example/dir/ link=https://first-again.example/dir/page

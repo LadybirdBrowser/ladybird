@@ -7,6 +7,7 @@
 //! The steps of HTML elements that Rust runs, see dom/element_steps.rs.
 
 pub(crate) mod attribute_change_steps;
+pub(crate) mod base;
 pub(crate) mod box_kinds;
 pub(crate) mod legend;
 pub(crate) mod meta;

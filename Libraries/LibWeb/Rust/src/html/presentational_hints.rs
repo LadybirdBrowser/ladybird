@@ -64,6 +64,20 @@ pub(crate) fn has_attribute(element: Element<'_>, name: &str) -> bool {
     attribute(element, name).is_some()
 }
 
+/// The value of the attribute of `element` in no namespace whose local name is `local_name`, as getting an attribute
+/// by namespace and local name finds it.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
+pub(crate) fn attribute_in_no_namespace<'a>(element: Element<'a>, local_name: &str) -> Option<&'a StringField> {
+    element
+        .attributes()
+        .iter()
+        .find(|attribute| {
+            attribute.name().namespace().is_none()
+                && units_equal_ascii(attribute.name().local_name().units(), local_name)
+        })
+        .map(|attribute| attribute.value())
+}
+
 /// Whether `value` is `ascii` when ASCII letters compare without their case, as AK's equals_ignoring_ascii_case() has
 /// it.
 pub(crate) fn equals_ignoring_case(value: Utf16StringUnits<'_>, ascii: &str) -> bool {

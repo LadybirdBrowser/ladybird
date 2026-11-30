@@ -9,8 +9,8 @@
 use ak::Utf16StringUnits;
 
 use super::presentational_hints::attribute;
+use super::presentational_hints::attribute_in_no_namespace;
 use super::presentational_hints::equals_ignoring_case;
-use crate::dom::element::Element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
@@ -72,20 +72,6 @@ impl HttpEquivAttributeState {
         .find(|(keyword, _)| equals_ignoring_case(value, keyword))
         .map(|(_, state)| state)
     }
-}
-
-/// The value of the attribute of `element` in no namespace whose local name is `local_name`, as getting an attribute
-/// by namespace and local name finds it.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
-fn attribute_in_no_namespace<'a>(element: Element<'a>, local_name: &str) -> Option<&'a StringField> {
-    element
-        .attributes()
-        .iter()
-        .find(|attribute| {
-            attribute.name().namespace().is_none()
-                && units_equal_ascii(attribute.name().local_name().units(), local_name)
-        })
-        .map(|attribute| attribute.value())
 }
 
 fn is_in_a_document_tree(element: NodeRef) -> bool {
