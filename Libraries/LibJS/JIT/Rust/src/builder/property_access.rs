@@ -49,6 +49,7 @@ use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
+use crate::snapshot::PrimitiveReceiver;
 use crate::snapshot::keyed_feedback_bits;
 use ak::ZoneVec;
 
@@ -257,6 +258,58 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             None,
         );
         constant
+    }
+
+    /// Builds `dst = base.property` as the method `%String.prototype%` or `%Number.prototype%` holds, for a cache that
+    /// only ever looked the property up for strings or for numbers: other values exit. Returns false, having built
+    /// nothing, if it cannot speculate.
+    ///
+    /// OPTIMIZATION: The method is a constant while its watchpoint set is valid, so a call of it needs no lookup, and
+    ///               no check of what it calls.
+    pub(super) fn try_build_primitive_method(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let method = self.snapshot[self.function.executable.property_caches]
+            .get(cache as usize)
+            .and_then(|cache| cache.primitive_method);
+        let Some(method) = method else {
+            return Ok(false);
+        };
+        if !self.may_speculate(ExitKind::BadType) || !self.may_speculate(ExitKind::UnexpectedValue) {
+            return Ok(false);
+        }
+        let value = self.read(base)?;
+        if method.receiver == PrimitiveReceiver::Number {
+            self.number(value);
+            self.embed(method.watchpoint);
+            self.embed(method.method);
+            self.assume(Dependency::WatchpointSetValid(method.watchpoint));
+            let bits = self.boxed_object(method.method);
+            if let Some(intrinsic) = method.intrinsic {
+                self.intrinsics.insert(bits, intrinsic);
+            }
+            let constant = self.constant(bits);
+            self.write(dst, constant)?;
+            return Ok(true);
+        }
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadType);
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
+        self.embed(method.watchpoint);
+        self.embed(method.method);
+        self.assume(Dependency::WatchpointSetValid(method.watchpoint));
+        let bits = self.boxed_object(method.method);
+        if let Some(intrinsic) = method.intrinsic {
+            self.intrinsics.insert(bits, intrinsic);
+        }
+        let constant = self.constant(bits);
+        self.end_hot_path(&mut slow_paths, &[constant]);
+        let result = self.join_hot_paths(slow_paths).expect("GetById has a value");
+        self.write(dst, result)?;
+        Ok(true)
     }
 
     /// Builds `dst = base.property` from the instruction's property cache.

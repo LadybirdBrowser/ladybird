@@ -1900,6 +1900,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
             }
             Instruction::GetById { dst, base, cache, .. } => {
+                if self.try_build_primitive_method(dst, base, cache)? {
+                    return Ok(Some(Flow::Continue));
+                }
                 if self.try_build_cached_getter(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));
                 }

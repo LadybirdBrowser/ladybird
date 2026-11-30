@@ -59,7 +59,8 @@ jit.compile(characters);
 
 // CHECK-FUNCTION: characters
 // CHECK-PASS: graph building
-// CHECK: BranchBuiltin {{[0-9]+}}
+// CHECK-NOT: BranchBuiltin
+// CHECK: AssumeValid
 // CHECK: BranchInt32Value ([[I:v[0-9]+]])
 // CHECK: [[INTEGER:v[0-9]+]] = RefineInt32Value ([[I]])
 // CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = UnboxInt32 ([[INTEGER]])

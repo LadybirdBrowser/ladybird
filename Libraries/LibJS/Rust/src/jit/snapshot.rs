@@ -22,8 +22,9 @@ use libjs_jit::snapshot::{
     FeedbackSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot,
     GlobalsSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic, KeyedFeedbackSnapshot,
     LexicalEnvironmentTemplateSnapshot, List, NativeCallTarget, ObjectShapeCacheSnapshot, OrdinaryHasInstanceSnapshot,
-    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
-    Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
+    PrimitiveMethodSnapshot, PrimitiveReceiver, PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind,
+    PropertyCacheSnapshot, Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot,
+    SuperConstructTarget, TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -482,6 +483,12 @@ impl SnapshotBuilder<'_> {
             realm.boolean_prototype(self.vm).shape(),
         ];
         let mut sees_primitives = false;
+        let primitive_method = [
+            (PrimitiveReceiver::String, realm.string_prototype(self.vm)),
+            (PrimitiveReceiver::Number, realm.number_prototype(self.vm)),
+        ]
+        .into_iter()
+        .find_map(|(receiver, prototype)| self.primitive_method(cache, receiver, prototype));
         let entries = self.snapshot.begin();
         let known_shape_slot = known_shape.and_then(|shape| cache.megamorphic_entry_for_shape(shape, 0));
         let slots = match known_shape_slot {
@@ -587,7 +594,51 @@ impl SnapshotBuilder<'_> {
         PropertyCacheSnapshot {
             kind,
             entries: self.snapshot.end(entries),
+            primitive_method,
         }
+    }
+
+    /// The object `prototype`, the prototype of the primitives of `receiver`, holds in the property of `cache`, if the
+    /// cache only ever looked the property up for such primitives and found an object there (such as a method), whose
+    /// slot can be watched.
+    fn primitive_method(
+        &mut self,
+        cache: &PropertyLookupCache,
+        receiver: PrimitiveReceiver,
+        prototype: Gc<Object>,
+    ) -> Option<PrimitiveMethodSnapshot> {
+        if cache.tier() != PropertyLookupCacheTier::Monomorphic {
+            return None;
+        }
+        let shape = prototype.shape();
+        let mut entries = cache
+            .entries()
+            .iter()
+            .map(|slot| slot.get())
+            .filter(|entry| entry.entry_type != PropertyLookupCacheEntryType::Empty);
+        let (entry, None) = (entries.next()?, entries.next()) else {
+            return None;
+        };
+        if entry.entry_type != PropertyLookupCacheEntryType::GetOwnProperty
+            || entry.shape != Some(ShapeKey::of(shape))
+            || entry.prototype.is_some()
+            || shape.is_dictionary()
+            || entry.property_offset >= shape.property_count()
+            || shape.was_slot_replaced(entry.property_offset)
+        {
+            return None;
+        }
+        let value = prototype.get_direct(entry.property_offset);
+        if !value.is_object() {
+            return None;
+        }
+        let watchpoint = shape.watch_slot_for_replacements(self.vm, entry.property_offset)?;
+        Some(PrimitiveMethodSnapshot {
+            receiver,
+            method: self.cell(value.as_object()),
+            intrinsic: intrinsic_of(self.vm, Some(value.as_cell())),
+            watchpoint: self.cell(watchpoint),
+        })
     }
 
     /// What the global variable caches of `executable`, whose frames run in the realm of `caller`, know about the global

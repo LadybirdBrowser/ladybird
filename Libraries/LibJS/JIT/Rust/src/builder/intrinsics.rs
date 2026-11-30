@@ -193,7 +193,7 @@ impl<'a> GraphBuilder<'a, '_> {
             && arguments.len() == 1
         {
             return self
-                .build_string_character(character, dst, callee, this_value, first)
+                .build_string_character(character, dst, callee, this_value, first, call_feedback)
                 .map(Some);
         }
         Ok(None)
@@ -468,6 +468,7 @@ impl<'a> GraphBuilder<'a, '_> {
         callee: Operand,
         this_value: Operand,
         argument: Operand,
+        call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
         let layout = &self.runtime.layout;
         let builtin = match character {
@@ -478,8 +479,15 @@ impl<'a> GraphBuilder<'a, '_> {
         let callee = self.read(callee)?;
         let string = self.read(this_value)?;
         let index = self.read(argument)?;
+        // NB: A callee that is the constant the site saw is the builtin.
+        let is_builtin = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_builtin(builtin))
+            .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
+        if !is_builtin {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
+        }
         let index = self.int32_or_slow_path(&mut slow_paths, index);
         if character == StringCharacter::CodePoint {
             let result = self.string_code_point(slow_paths, string, index);
