@@ -57,13 +57,14 @@
 
 namespace Ladybird {
 
-// Bookmarks are 24 px buttons with 6 px corners, padded as much after their title as before their favicon.
+// Bookmarks are buttons at least 24 px tall with 6 px corners, padded as much after their title as before their
+// favicon.
 static constexpr int BOOKMARK_BUTTON_MAX_WIDTH = 168;
 static constexpr int BOOKMARK_BUTTON_ICON_SIZE = 16;
 static constexpr int BOOKMARK_BUTTON_HEIGHT = 24;
 static constexpr int BOOKMARK_BUTTON_CORNER_RADIUS = 6;
 static constexpr int BOOKMARK_BUTTON_HORIZONTAL_PADDING = 6;
-static constexpr int BOOKMARK_TITLE_PIXEL_SIZE = 12;
+static constexpr int BOOKMARK_BUTTON_VERTICAL_PADDING = 3;
 static constexpr int BOOKMARK_BUTTON_ICON_TEXT_SPACING = 6;
 
 static constexpr char const* BOOKMARK_ITEM_PROPERTY = "bookmark_item";
@@ -74,13 +75,6 @@ static constexpr char const* BOOKMARK_DROP_TARGET_PROPERTY = "bookmark_drop_targ
 static constexpr int BOOKMARK_DROP_INDICATOR_WIDTH = 2;
 static constexpr qreal BOOKMARK_DRAG_IMAGE_OPACITY = 0.7;
 static constexpr int BOOKMARK_DRAG_MENU_SCROLL_INTERVAL_MS = 50;
-
-static QFont bookmark_title_font(QToolButton const& button)
-{
-    auto font = ChromeStyle::chrome_title_font(button.font());
-    font.setPixelSize(BOOKMARK_TITLE_PIXEL_SIZE);
-    return font;
-}
 
 static QStyleOptionToolButton bookmark_button_style_option(QToolButton const& button)
 {
@@ -168,7 +162,7 @@ static BookmarkButtonLayout bookmark_button_layout(QToolButton const& button, QS
     auto preferred_width = BOOKMARK_BUTTON_HORIZONTAL_PADDING * 2
         + layout.icon_width
         + layout.icon_text_spacing
-        + qCeil(QFontMetricsF(bookmark_title_font(button)).horizontalAdvance(text))
+        + qCeil(QFontMetricsF(ChromeStyle::chrome_title_font()).horizontalAdvance(text))
         + layout.menu_indicator_width;
     layout.preferred_width = min(preferred_width, button_rect.width());
 
@@ -199,7 +193,7 @@ static void paint_bookmark_button(QToolButton& button)
         option.icon.paint(&painter, layout.icon_rect, Qt::AlignCenter, mode, button.isChecked() ? QIcon::On : QIcon::Off);
     }
 
-    auto title_font = bookmark_title_font(button);
+    auto title_font = ChromeStyle::chrome_title_font();
     auto elided_text = QFontMetrics(title_font).elidedText(option.text, Qt::ElideRight, layout.available_text_width);
 
     // NB: The style would draw the title in the button's own font, so draw it here.
@@ -431,7 +425,7 @@ void BookmarksBar::slide_out(int index, QPixmap const& image)
     placeholder->setPixmap(image);
     placeholder->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     auto width = qRound(image.width() / image.devicePixelRatio());
-    placeholder->setFixedSize(width, BOOKMARK_BUTTON_HEIGHT);
+    placeholder->setFixedSize(width, qRound(image.height() / image.devicePixelRatio()));
     auto* placeholder_action = index < items.size() ? insertWidget(items[index], placeholder) : addWidget(placeholder);
 
     auto* animation = new QVariantAnimation(placeholder);
@@ -551,8 +545,8 @@ int BookmarksBar::set_up_bookmark_button(QToolButton& button, QString const& tit
 
     auto option = bookmark_button_style_option(button);
 
-    QFontMetrics title_font_metrics(bookmark_title_font(button));
-    auto height = BOOKMARK_BUTTON_HEIGHT;
+    QFontMetrics title_font_metrics(ChromeStyle::chrome_title_font());
+    auto height = max(BOOKMARK_BUTTON_HEIGHT, title_font_metrics.height() + (2 * BOOKMARK_BUTTON_VERTICAL_PADDING));
     auto max_size_rect = QRect { 0, 0, BOOKMARK_BUTTON_MAX_WIDTH, height };
 
     auto layout = bookmark_button_layout(button, option, title, max_size_rect);
@@ -1311,6 +1305,13 @@ void BookmarksBar::paintEvent(QPaintEvent* event)
     }
 }
 
+void BookmarksBar::changeEvent(QEvent* event)
+{
+    QToolBar::changeEvent(event);
+    if (event->type() == QEvent::FontChange && m_has_been_built)
+        rebuild();
+}
+
 bool BookmarksBar::handle_middle_mouse_click(QMouseEvent* event, QObject* item)
 {
     auto activate_tab = event->modifiers().testFlag(Qt::ShiftModifier) ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes;
@@ -1636,6 +1637,8 @@ bool BookmarksBarContainer::event(QEvent* event)
 {
     if (event->type() == QEvent::PaletteChange)
         m_bar->update_chrome_style();
+    if (event->type() == QEvent::FontChange)
+        m_bar->rebuild();
     return QWidget::event(event);
 }
 

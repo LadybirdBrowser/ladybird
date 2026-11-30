@@ -47,6 +47,7 @@ public:
 private:
     virtual bool eventFilter(QObject* object, QEvent* event) override;
     virtual void paintEvent(QPaintEvent*) override;
+    virtual void changeEvent(QEvent*) override;
 
     bool handle_left_mouse_click(QMouseEvent*, QObject*);
     bool handle_middle_mouse_click(QMouseEvent*, QObject*);
