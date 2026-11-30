@@ -82,6 +82,7 @@ void Bookmarks::create_menus()
     m_show_bookmarks_bar_always_action = add_show_bookmarks_bar_option("Always"sv, WebView::ShowBookmarksBar::Always);
     m_show_bookmarks_bar_never_action = add_show_bookmarks_bar_option("Never"sv, WebView::ShowBookmarksBar::Never);
     m_show_bookmarks_bar_on_hover_action = add_show_bookmarks_bar_option("Only When Hovering the Navigation Toolbar"sv, WebView::ShowBookmarksBar::OnHover);
+    m_show_bookmarks_bar_on_new_tab_page_action = add_show_bookmarks_bar_option("Only on the New Tab Page"sv, WebView::ShowBookmarksBar::OnNewTabPage);
     update_show_bookmarks_bar_actions();
 
     m_menu->add_submenu(*m_show_bookmarks_bar_menu);
@@ -315,6 +316,9 @@ void Bookmarks::update_show_bookmarks_bar_actions()
         break;
     case WebView::ShowBookmarksBar::OnHover:
         m_show_bookmarks_bar_on_hover_action->set_checked(true);
+        break;
+    case WebView::ShowBookmarksBar::OnNewTabPage:
+        m_show_bookmarks_bar_on_new_tab_page_action->set_checked(true);
         break;
     }
 }
