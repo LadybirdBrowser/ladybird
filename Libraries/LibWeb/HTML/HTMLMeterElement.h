@@ -34,13 +34,6 @@ public:
     // ^HTMLElement
     virtual void inserted() override;
 
-    // https://html.spec.whatwg.org/multipage/forms.html#category-label
-    virtual bool is_labelable() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-meter-element-2
-    // The meter element is a devolvable widget.
-    virtual bool is_devolvable_widget() const override { return true; }
-
     enum class ValueState : u8 {
         Optimal,
         Suboptimal,

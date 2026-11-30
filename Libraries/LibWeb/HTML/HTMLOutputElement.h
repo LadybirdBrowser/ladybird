@@ -35,23 +35,6 @@ public:
     virtual Utf16String form_value() const override { return value(); }
     void set_value(Utf16View);
 
-    // ^FormAssociatedElement
-    virtual bool is_form_associated_element() const override { return true; }
-
-    // ^FormAssociatedElement
-    // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    virtual bool is_listed() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    virtual bool is_resettable() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    virtual bool is_autocapitalize_and_autocorrect_inheriting() const override { return true; }
-
-    // ^HTMLElement
-    // https://html.spec.whatwg.org/multipage/forms.html#category-label
-    virtual bool is_labelable() const override { return true; }
-
     virtual void reset_algorithm() override;
     virtual void clear_algorithm() override;
 

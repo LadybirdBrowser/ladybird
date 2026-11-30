@@ -28,16 +28,6 @@ public:
 
     GC::Ptr<DOM::HTMLCollection> const& elements();
 
-    // ^FormAssociatedElement
-    virtual bool is_form_associated_element() const override { return true; }
-
-    // ^FormAssociatedElement
-    // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    virtual bool is_listed() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    virtual bool is_autocapitalize_and_autocorrect_inheriting() const override { return true; }
-
     void refresh_disabled_state_of_descendant_form_controls();
 
 private:

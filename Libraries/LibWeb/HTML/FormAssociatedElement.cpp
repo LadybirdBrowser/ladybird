@@ -137,28 +137,30 @@ static WebIDL::ExceptionOr<void> validate_selection_direction_applies(FormAssoci
     return {};
 }
 
-// https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
+// NB: HTML::HTMLElement answers these from the categories of its class.
 bool FormAssociatedElement::is_form_associated_element() const
 {
-    return form_associated_element_to_html_element().is_form_associated_custom_element();
+    return form_associated_element_to_html_element().is_form_associated_element();
 }
 
-// https://html.spec.whatwg.org/multipage/forms.html#category-listed
 bool FormAssociatedElement::is_listed() const
 {
-    return form_associated_element_to_html_element().is_form_associated_custom_element();
+    return form_associated_element_to_html_element().is_listed();
 }
 
-// https://html.spec.whatwg.org/multipage/forms.html#category-submit
 bool FormAssociatedElement::is_submittable() const
 {
-    return form_associated_element_to_html_element().is_form_associated_custom_element();
+    return form_associated_element_to_html_element().is_submittable();
 }
 
-// https://html.spec.whatwg.org/multipage/forms.html#category-reset
 bool FormAssociatedElement::is_resettable() const
 {
-    return form_associated_element_to_html_element().is_form_associated_custom_element();
+    return form_associated_element_to_html_element().is_resettable();
+}
+
+bool FormAssociatedElement::is_autocapitalize_and_autocorrect_inheriting() const
+{
+    return form_associated_element_to_html_element().is_autocapitalize_and_autocorrect_inheriting();
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts%3Aconcept-form-reset-control

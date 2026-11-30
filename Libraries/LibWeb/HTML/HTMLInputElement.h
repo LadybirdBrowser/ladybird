@@ -218,21 +218,6 @@ public:
     // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
     virtual bool is_focusable() const override;
 
-    // ^FormAssociatedElement
-    virtual bool is_form_associated_element() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    virtual bool is_listed() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-submit
-    virtual bool is_submittable() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-reset
-    virtual bool is_resettable() const override { return true; }
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    virtual bool is_autocapitalize_and_autocorrect_inheriting() const override { return true; }
-
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     virtual bool is_button() const override;
 
@@ -252,10 +237,6 @@ public:
     virtual void form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
-
-    // ^HTMLElement
-    // https://html.spec.whatwg.org/multipage/forms.html#category-label
-    virtual bool is_labelable() const override { return type_state() != TypeAttributeState::Hidden; }
 
     virtual Optional<ARIA::Role> default_role() const override;
 
@@ -320,7 +301,6 @@ public:
 
     virtual bool is_mutable() const override;
     virtual bool uses_button_layout() const override;
-    virtual bool is_devolvable_widget() const override;
     bool is_allowed_to_be_readonly() const;
 
 private:

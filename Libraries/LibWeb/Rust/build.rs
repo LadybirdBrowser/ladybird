@@ -3226,6 +3226,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .rename
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
+    // NB: C++ declares the table of the categories of HTML elements itself, whose length names the count of classes
+    //     that cbindgen does not see.
+    dom_config
+        .export
+        .exclude
+        .push("ladybird_html_element_categories".to_string());
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
         "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class NodeIterator; class ShadowRoot; class TreeWalker; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }",
     );
