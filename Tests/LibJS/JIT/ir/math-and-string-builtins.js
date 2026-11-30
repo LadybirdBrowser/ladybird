@@ -164,3 +164,39 @@ jit.compile(otherNames);
 // CHECK: SingleCharacterString
 
 console.log(otherNames(2.5, "abc"));
+
+// Math.random draws a number from the generator of the function's realm in
+// the code, which only changes the state of the generator: the code after it
+// keeps what it knew. Every draw gives its own number, so two calls stay two
+// draws, and a draw in a loop stays there.
+
+function randomBytes(bytes) {
+    for (let i = 0; i < bytes.length; ++i) bytes[i] = Math.floor(100 * Math.random() + 20);
+    return Math.random() - Math.random();
+}
+jit.prepare(randomBytes);
+for (let i = 0; i < 10; ++i) randomBytes(new Uint8Array(8));
+jit.compile(randomBytes);
+
+// CHECK-FUNCTION: randomBytes
+// CHECK-PASS: graph building
+// CHECK: CallFloat64Random
+// CHECK-NOT: CallNative
+// CHECK-NOT: CallSlowPath Call @
+// CHECK-PASS: loop invariant code motion
+// CHECK-NOT: CallFloat64Random
+// CHECK: loop:
+// CHECK: [[FIRST:v[0-9]+]]:float64 = CallFloat64Random
+// CHECK: [[SECOND:v[0-9]+]]:float64 = CallFloat64Random
+// CHECK: Float64Sub ([[FIRST]], [[SECOND]])
+// CHECK: CallFloat64Random
+
+{
+    const bytes = new Uint8Array(64);
+    const difference = randomBytes(bytes);
+    console.log(
+        bytes.every(byte => byte >= 20 && byte < 120),
+        new Set(bytes).size > 8,
+        difference > -1 && difference < 1 && difference !== 0
+    );
+}

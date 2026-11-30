@@ -2238,6 +2238,7 @@ pub struct RuntimeLayout {
     pub builtin_math_cos: u8,
     pub builtin_math_tan: u8,
     pub builtin_math_pow: u8,
+    pub builtin_math_random: u8,
     /// The strings `typeof` results in, as values, or all 0 for code
     /// without them.
     pub typeof_strings: TypeofStrings,
@@ -2281,6 +2282,10 @@ pub struct RuntimeLayout {
     pub large_numeric_string_cache_string: u32,
     /// `Environment::outer` (cell pointer).
     pub environment_outer: u32,
+    /// `NativeFunction::realm`, a compressed cell pointer.
+    pub native_function_realm: u32,
+    /// `Realm::random_number_generator_state`: the two words of the state of the generator of `Math.random`.
+    pub realm_random_number_generator_state: u32,
     /// `Environment::declarative` (bool): whether the environment is a
     /// `DeclarativeEnvironment` or extends it.
     pub environment_declarative: u32,

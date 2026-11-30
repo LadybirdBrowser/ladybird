@@ -157,6 +157,11 @@ impl<'a> GraphBuilder<'a, '_> {
         ];
         // NB: Only calls with as many arguments as the builtin reads take the inline path. The code calls the
         //     builtin directly for others, which are rare, and the slow path of the inline path would not.
+        if feedback.target_builtin == Some(layout.builtin_math_random) && arguments.is_empty() {
+            return self
+                .build_math_call(Float64Function::Random, dst, callee, arguments, call_feedback)
+                .map(Some);
+        }
         let Some(&first) = arguments.first() else {
             return Ok(None);
         };
@@ -262,7 +267,9 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds `Math.<function>(arguments...)`, a `Call` of the builtin, for
     /// numbers, like `build_math_function()`: the code
     /// calls the runtime's function of doubles for it, which only computes,
-    /// so nothing after the call forgets what it knew.
+    /// so nothing after the call forgets what it knew. `Math.random()` takes
+    /// no number: the code draws one from the generator of the callee's
+    /// realm, which changes nothing but the state of that generator.
     pub(super) fn build_math_call(
         &mut self,
         function: Float64Function,
@@ -279,6 +286,7 @@ impl<'a> GraphBuilder<'a, '_> {
             Float64Function::Cos => layout.builtin_math_cos,
             Float64Function::Tan => layout.builtin_math_tan,
             Float64Function::Pow => layout.builtin_math_pow,
+            Float64Function::Random => layout.builtin_math_random,
         };
         let target = self
             .call_feedback(call_feedback)
@@ -300,6 +308,10 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut numbers = self.node_list();
         for &value in &values {
             numbers.push(self.float64_of_number(&mut slow_paths, value));
+        }
+        if function == Float64Function::Random {
+            let address = self.cell_address(callee);
+            numbers.push(address);
         }
         let result = self.emit(Op::CallFloat64Function { function }, &numbers, Some(Repr::Float64));
         self.release_node_list(numbers);

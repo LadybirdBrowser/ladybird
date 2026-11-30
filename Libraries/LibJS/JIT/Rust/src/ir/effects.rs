@@ -45,6 +45,11 @@ impl Locations {
     /// `Op::CheckInterrupt`, which counts as writing it: a check has to stay
     /// in its loop, and no other node gets in its way.
     pub const INTERRUPT: Self = Self(1 << 9);
+    /// The state of the generator of `Math.random`. No node names it but
+    /// `Float64Function::Random`, which reads and writes it: every draw
+    /// gives its own number where the code has it. Like `INTERRUPT`, it is
+    /// part of `ALL`.
+    pub const RANDOM_GENERATOR: Self = Self(1 << 10);
     /// Every location.
     pub const ALL: Self = Self(u16::MAX);
 

@@ -26,5 +26,8 @@ pub struct Realm {
     pub array_iterator_next_watchpoint_set: Cell<Option<Gc<WatchpointSet>>>,
     /// Valid while array iterators of the realm have no `return` method (see `runtime::realm_watchpoints`).
     pub array_iterator_return_watchpoint_set: Cell<Option<Gc<WatchpointSet>>>,
+    /// The state of the generator of Math.random, which is all zeros until the realm draws its first number (see
+    /// `Realm::random_number()`).
+    pub random_number_generator_state: Cell<[u64; 2]>,
     pub storage: RealmStorage,
 }
