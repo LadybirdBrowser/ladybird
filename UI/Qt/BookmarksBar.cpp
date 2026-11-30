@@ -1517,10 +1517,13 @@ void BookmarksBarContainer::bind(Tab* tab)
     // A tab that hasn't loaded has no page yet for the bar to lie over.
     if (tab && !tab->is_loaded()) {
         QObject::connect(tab, &Tab::loaded, this, [this, tab] { bind(tab); }, Qt::SingleShotConnection);
-        return;
-    }
-    if (tab)
+    } else if (tab) {
         tab->location_edit().installEventFilter(this);
+        QObject::connect(tab, &Tab::url_changed, this, [this] {
+            if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage)
+                update_geometry();
+        });
+    }
     update_geometry();
 }
 
@@ -1619,11 +1622,14 @@ void BookmarksBarContainer::set_hover_expanded(bool expanded)
 
 void BookmarksBarContainer::update_geometry()
 {
-    auto show_bookmarks_bar = Application::settings().appearance().show_bookmarks_bar;
+    auto const& settings = Application::settings();
+    auto show_bookmarks_bar = settings.appearance().show_bookmarks_bar;
     auto on_hover = show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover;
+
     auto visible = !m_suppressed && !window()->isFullScreen()
         && (show_bookmarks_bar == WebView::ShowBookmarksBar::Always
-            || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnHover && m_hover_expanded));
+            || (on_hover && m_hover_expanded)
+            || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && m_tab && m_tab->url() == settings.new_tab_page_url()));
 
     auto full_height = m_bar->sizeHint().height();
     auto height = on_hover

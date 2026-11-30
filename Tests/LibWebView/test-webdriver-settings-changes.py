@@ -92,9 +92,12 @@ def run_test(webdriver_binary):
                 document.querySelector('#dns-server').value = 'unfinished.example';
             """)
 
-            changes = change("setAppearance", {"showBookmarksBar": "always"})
+            changes = change("setAppearance", {"showBookmarksBar": "onNewTabPage"})
             assert set(changes) == {"appearance"}, changes
-            assert changes["appearance"]["showBookmarksBar"] == "always"
+            assert changes["appearance"]["showBookmarksBar"] == "onNewTabPage"
+            assert script("return document.querySelector('#show-bookmarks-bar').value;") == "onNewTabPage"
+            saved_appearance = json.loads((config / "Settings.json").read_text())["appearance"]
+            assert saved_appearance["showBookmarksBar"] == "onNewTabPage"
             assert script("""
                 return draftInput === document.getElementById(draftInput.id)
                     && draftInput === document.activeElement && draftInput.value === '999'

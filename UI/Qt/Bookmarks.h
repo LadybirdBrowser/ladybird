@@ -82,6 +82,7 @@ private:
     RefPtr<Action> m_show_bookmarks_bar_always_action;
     RefPtr<Action> m_show_bookmarks_bar_never_action;
     RefPtr<Action> m_show_bookmarks_bar_on_hover_action;
+    RefPtr<Action> m_show_bookmarks_bar_on_new_tab_page_action;
     size_t m_menu_static_size { 0 };
     Optional<ContextMenuItem> m_context_menu_item;
 

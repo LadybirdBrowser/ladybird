@@ -2108,6 +2108,12 @@ void BrowserWindow::appearance_changed()
     });
 }
 
+void BrowserWindow::new_tab_page_url_changed()
+{
+    if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage)
+        m_tabs_container->update_bookmarks_bar_visibility();
+}
+
 void BrowserWindow::config_variable_changed(WebView::ConfigVariableID variable)
 {
     if (variable == WebView::ConfigVariableID::UseClientSideWindowDecorations)
