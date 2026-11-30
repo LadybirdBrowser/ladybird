@@ -1858,8 +1858,8 @@ void HTMLInputElement::did_receive_focus()
     web_authentication_field_received_focus(document().last_focus_trigger());
 
     if (!m_date_time_fields.is_empty()) {
-        // NB: Keyboard focus starts at the first field; a click picks the field it lands on.
-        if (document().last_focus_trigger() == FocusTrigger::Key)
+        // NB: Focus starts at the first field, unless a click picked the field it lands on.
+        if (document().last_focus_trigger() != FocusTrigger::Click)
             m_active_date_time_field = 0;
         m_date_time_field_typed_digits = 0;
         update_date_time_field_elements();

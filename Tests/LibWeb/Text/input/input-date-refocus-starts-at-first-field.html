@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<script src="include.js"></script>
+<input type="date">
+<button>Other</button>
+<script>
+    test(() => {
+        const date = document.querySelector("input");
+        date.focus();
+        internals.sendText(date, "04042024");
+        println(date.value);
+
+        document.querySelector("button").focus();
+        date.focus();
+        internals.sendText(date, "01012020");
+        println(date.value);
+    });
+</script>
