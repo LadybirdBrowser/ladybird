@@ -545,18 +545,24 @@ impl ContextPresenting {
                 .is_none_or(AffineTransform::is_whole_pixel_translation);
         let rect_of_raster_shown = rect_of_raster_shown_through(painted.raster_to_frame, self.raster_rect());
         let mut groups_of_entered_composited_bands: Vec<Option<usize>> = Vec::new();
-        let layers_shown = painted
+        let layers_shown_with_bands_around = painted
             .compositing_of_layers
             .iter()
             .filter(|compositing| compositing.shown_by_window_server)
-            .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity));
+            .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity))
+            .map(|compositing| {
+                let bands_around = painted
+                    .stack
+                    .composited_bands_around_layer_innermost_first(compositing.layer_index);
+                (compositing, bands_around)
+            });
         let innermost_group_index = |groups_of_entered_composited_bands: &[Option<usize>]| {
             groups_of_entered_composited_bands
                 .last()
                 .copied()
                 .unwrap_or(index_of_group_of_raster)
         };
-        walk_composition(&painted.stack, layers_shown, |step| {
+        walk_composition(layers_shown_with_bands_around, |step| {
             let compositing = match step {
                 CompositionStep::EnterBandOfCompositedEffect(band_index) => {
                     let index_of_group_around = innermost_group_index(&groups_of_entered_composited_bands);
@@ -572,7 +578,7 @@ impl ContextPresenting {
                     groups_of_entered_composited_bands.pop();
                     return;
                 }
-                CompositionStep::Layer(compositing) => compositing,
+                CompositionStep::Composite(compositing) => compositing,
             };
             let layer_index = compositing.layer_index;
             let layer = compositing.layer_in(&painted.stack);
