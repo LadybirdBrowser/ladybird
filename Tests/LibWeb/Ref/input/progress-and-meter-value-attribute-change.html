@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/progress-and-meter-value-attribute-change-ref.html">
+<style>
+    progress, meter {
+        display: block;
+        width: 200px;
+        height: 20px;
+        margin: 4px;
+    }
+</style>
+<progress id="progressValue" max="100" value="25"></progress>
+<progress id="progressMax" max="100" value="25"></progress>
+<meter id="meterValue" max="100" value="25"></meter>
+<meter id="meterMin" min="0" max="100" value="50"></meter>
+<meter id="meterLow" min="0" max="100" low="50" high="80" optimum="60" value="30"></meter>
+<script>
+    document.body.offsetWidth;
+    document.getElementById("progressValue").setAttribute("value", "75");
+    document.getElementById("progressMax").setAttribute("max", "50");
+    document.getElementById("meterValue").setAttribute("value", "75");
+    document.getElementById("meterMin").setAttribute("min", "40");
+    document.getElementById("meterLow").setAttribute("optimum", "10");
+</script>

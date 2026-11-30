@@ -34,6 +34,9 @@ private:
     // ^DOM::Node
     virtual void visit_edges(Cell::Visitor&) override;
 
+    // ^DOM::Element
+    virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
+
     virtual void computed_properties_changed() override;
 
     void create_shadow_tree_if_needed();
