@@ -1362,6 +1362,188 @@ QVariant AccessibilityInterface::attributeValue(QAccessible::Attribute key) cons
 
 // QAccessibleTableCellInterface
 
+static WebView::AccessibilityNodeData const* table_ancestor(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& data)
+{
+    for (auto ancestor_id = data.parent_id; ancestor_id != -1;) {
+        auto const* ancestor = manager.node(ancestor_id);
+        if (!ancestor)
+            return nullptr;
+        if (is_table_container_role(ancestor->role.bytes_as_string_view()))
+            return ancestor;
+        ancestor_id = ancestor->parent_id;
+    }
+    return nullptr;
+}
+
+struct TableCellPlacement {
+    i64 id { -1 };
+    StringView role;
+    // The cell's first row and the number of rows it covers, counting the rows of the accessibility tree.
+    int row { 0 };
+    int row_span { 1 };
+    // The same rows in the row positions the spans are measured in, which count rows left out of the tree.
+    int first_row_position { 0 };
+    int end_row_position { 1 };
+    int column { 0 };
+    int column_span { 1 };
+};
+
+// The cells of a table and the slots they cover, with the rows counted in tree order: the table's rows and the rows of
+// its row groups, looking through ignored generic containers as the rest of the bridge does.
+//
+// LibWeb gives the cells and rows of an HTML table their slots in the table model of HTML, which counts the cells and
+// rows the accessibility tree leaves out, so those are used as they are, with the row spans measured in the indices of
+// the rows in the table. In an ARIA grid, a cell takes the first column of its row that no cell of an earlier row
+// spans down into, and a row span of 0, or one that reaches past the end of the row group, spans the rest of the group,
+// as in the HTML table model.
+// https://html.spec.whatwg.org/multipage/tables.html#forming-a-table
+static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& table)
+{
+    // NB: The spans come from the WebContent process, so bound them, and the width of the table, before they size
+    //     anything. HTML caps colspan at 1000 and rowspan at 65534.
+    static constexpr int max_column_span = 1000;
+    static constexpr int max_row_span = 65534;
+    static constexpr int max_column_count = 10'000;
+    // NB: Row indices come from there too, and a row span is added to them.
+    static constexpr int max_row_index = 1'000'000;
+
+    auto unignored_children = [&](i64 node_id) {
+        QList<i64> children;
+        gather_unignored_children(&manager, node_id, children);
+        return children;
+    };
+
+    // NB: Consecutive rows that are children of the table form a row group of their own.
+    Vector<Vector<WebView::AccessibilityNodeData const*>> row_groups;
+    bool previous_child_was_row = false;
+    bool every_row_has_table_index = true;
+    for (auto child_id : unignored_children(table.id)) {
+        auto const* child = manager.node(child_id);
+        if (!child)
+            continue;
+        auto role = child->role.bytes_as_string_view();
+        if (role == "row"sv) {
+            if (!previous_child_was_row)
+                row_groups.append({});
+            row_groups.last().append(child);
+            every_row_has_table_index &= child->details->table_row_index >= 0 && child->details->table_row_index <= max_row_index;
+            previous_child_was_row = true;
+        } else if (role == "rowgroup"sv) {
+            Vector<WebView::AccessibilityNodeData const*> rows;
+            for (auto row_id : unignored_children(child->id)) {
+                if (auto const* row = manager.node(row_id); row && row->role.bytes_as_string_view() == "row"sv) {
+                    rows.append(row);
+                    every_row_has_table_index &= row->details->table_row_index >= 0 && row->details->table_row_index <= max_row_index;
+                }
+            }
+            row_groups.append(move(rows));
+            previous_child_was_row = false;
+        }
+    }
+
+    Vector<TableCellPlacement> placements;
+    int first_row_of_group = 0;
+    for (auto const& rows : row_groups) {
+        int row_count = static_cast<int>(rows.size());
+        // The position of each row of the group: its index in the table where every row has one (an HTML table), and
+        // its index in the tree otherwise (an ARIA grid).
+        Vector<int> row_positions;
+        for (int row_in_group = 0; row_in_group < row_count; ++row_in_group)
+            row_positions.append(every_row_has_table_index ? rows[row_in_group]->details->table_row_index : first_row_of_group + row_in_group);
+        int end_of_group = row_count > 0 ? row_positions.last() + 1 : 0;
+
+        // The row position up to which each column is spanned by a cell of an earlier row.
+        Vector<int> column_spanned_until;
+        for (int row_in_group = 0; row_in_group < row_count; ++row_in_group) {
+            auto row_position = row_positions[row_in_group];
+            int column = 0;
+            for (auto cell_id : unignored_children(rows[row_in_group]->id)) {
+                auto const* cell = manager.node(cell_id);
+                if (!cell)
+                    continue;
+                auto role = cell->role.bytes_as_string_view();
+                if (role != "cell"sv && role != "gridcell"sv && role != "columnheader"sv && role != "rowheader"sv)
+                    continue;
+                if (every_row_has_table_index && cell->details->cell_column_index >= 0) {
+                    column = min(cell->details->cell_column_index, max_column_count);
+                } else {
+                    while (column < static_cast<int>(column_spanned_until.size()) && column_spanned_until[column] > row_position)
+                        ++column;
+                }
+                auto column_span = clamp(cell->details->column_span, 1, max_column_span);
+                if (column + column_span > max_column_count)
+                    break;
+
+                auto row_span = cell->details->row_span;
+                auto end_row_position = row_span <= 0 ? end_of_group : row_position + min(row_span, max_row_span);
+                end_row_position = clamp(end_row_position, row_position + 1, max(end_of_group, row_position + 1));
+                int covered_rows = 0;
+                for (int other_row = row_in_group; other_row < row_count && row_positions[other_row] < end_row_position; ++other_row)
+                    ++covered_rows;
+
+                placements.append({ cell->id, role, first_row_of_group + row_in_group, max(covered_rows, 1), row_position, end_row_position, column, column_span });
+                if (static_cast<int>(column_spanned_until.size()) < column + column_span)
+                    column_spanned_until.resize(column + column_span);
+                for (int spanned_column = column; spanned_column < column + column_span; ++spanned_column)
+                    column_spanned_until[spanned_column] = end_row_position;
+                column += column_span;
+            }
+        }
+        first_row_of_group += row_count;
+    }
+    return placements;
+}
+
+static Optional<TableCellPlacement> table_cell_placement(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& cell_data)
+{
+    auto const* table = table_ancestor(manager, cell_data);
+    if (!table)
+        return {};
+    auto placements = table_cell_placements(manager, *table);
+    auto placement = placements.first_matching([&](auto const& placement) { return placement.id == cell_data.id; });
+    if (!placement.has_value())
+        return {};
+    return *placement;
+}
+
+enum class HeaderAxis {
+    Column,
+    Row,
+};
+
+// The header cells of a cell are the column headers in the columns it spans, or the row headers in the rows it spans,
+// as Blink (AXTableCell's column and row header lookups) and Gecko (CachedTableCellAccessible) give them.
+static QList<QAccessibleInterface*> header_cells_of(WebContentView& view, WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& cell_data, HeaderAxis axis)
+{
+    auto const* table = table_ancestor(manager, cell_data);
+    if (!table)
+        return {};
+
+    auto placements = table_cell_placements(manager, *table);
+    auto cell = placements.first_matching([&](auto const& placement) { return placement.id == cell_data.id; });
+    if (!cell.has_value())
+        return {};
+
+    auto header_role = axis == HeaderAxis::Column ? "columnheader"sv : "rowheader"sv;
+    auto overlaps = [](int start, int span, int other_start, int other_span) {
+        return start < other_start + other_span && other_start < start + span;
+    };
+
+    QList<QAccessibleInterface*> headers;
+    for (auto const& placement : placements) {
+        if (placement.id == cell->id || placement.role != header_role)
+            continue;
+        bool applies = axis == HeaderAxis::Column
+            ? overlaps(placement.column, placement.column_span, cell->column, cell->column_span)
+            : overlaps(placement.first_row_position, placement.end_row_position - placement.first_row_position, cell->first_row_position, cell->end_row_position - cell->first_row_position);
+        if (!applies)
+            continue;
+        if (auto* header = view.accessibility_interface_for_node(placement.id))
+            headers.append(header);
+    }
+    return headers;
+}
+
 int AccessibilityInterface::columnExtent() const
 {
     auto const* data = node_data();
@@ -1370,7 +1552,10 @@ int AccessibilityInterface::columnExtent() const
 
 QList<QAccessibleInterface*> AccessibilityInterface::columnHeaderCells() const
 {
-    return {};
+    auto const* data = node_data();
+    if (!data)
+        return {};
+    return header_cells_of(*m_view, *m_manager, *data, HeaderAxis::Column);
 }
 
 int AccessibilityInterface::columnIndex() const
@@ -1379,10 +1564,9 @@ int AccessibilityInterface::columnIndex() const
     if (!data)
         return 0;
 
-    // Prefer the colspan-aware index LibWeb already computed; the flat sibling loop below mis-reports every
-    // cell after a colspan>1 cell.
-    if (data->details->cell_column_index >= 0)
-        return data->details->cell_column_index;
+    // The column of the cell's slot, which accounts for the column and row spans of the cells before it.
+    if (auto placement = table_cell_placement(*m_manager, *data); placement.has_value())
+        return placement->column;
 
     auto const* row = m_manager->node(data->parent_id);
     if (!row)
@@ -1400,12 +1584,20 @@ int AccessibilityInterface::columnIndex() const
 int AccessibilityInterface::rowExtent() const
 {
     auto const* data = node_data();
-    return data ? data->details->row_span : 1;
+    if (!data)
+        return 1;
+    // NB: A rowspan of 0 spans the rest of the row group.
+    if (auto placement = table_cell_placement(*m_manager, *data); placement.has_value())
+        return placement->row_span;
+    return max(data->details->row_span, 1);
 }
 
 QList<QAccessibleInterface*> AccessibilityInterface::rowHeaderCells() const
 {
-    return {};
+    auto const* data = node_data();
+    if (!data)
+        return {};
+    return header_cells_of(*m_view, *m_manager, *data, HeaderAxis::Row);
 }
 
 int AccessibilityInterface::rowIndex() const
@@ -1413,6 +1605,9 @@ int AccessibilityInterface::rowIndex() const
     auto const* data = node_data();
     if (!data)
         return 0;
+
+    if (auto placement = table_cell_placement(*m_manager, *data); placement.has_value())
+        return placement->row;
 
     i64 table_id = -1;
     i64 ancestor_id = data->parent_id;
