@@ -19,7 +19,10 @@ use crate::display_list::commands::{
 };
 use crate::display_list::replay::backdrop_is_drawn_by_masks;
 use crate::display_list::tape::{DisplayListCommandHeader, DisplayListCommandRun, InlineClipKind};
-use crate::visual_context::{ClipNodeData, ClipPathData, EffectNodeData, VisualContextTree, WorldTransforms};
+use crate::visual_context::{
+    ClipNodeData, ClipPathData, EffectNodeData, SpatialNodeTransforms, VisualContextTree,
+    WorldTransformsWorkedOutAsRead,
+};
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
@@ -264,7 +267,7 @@ fn clip_leaves_content_whole(
 /// The matrix from a space that a clip is in to the viewport, where the window server can clip in that space: one
 /// that is 2D affine, without rotation or skew.
 fn clip_space_to_viewport(
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     space: SpatialNodeIndex,
 ) -> Result<FloatMatrix4x4, WhyWindowServerCannotShowMedia> {
     let matrix = world
@@ -287,7 +290,7 @@ struct ClipsInViewport {
 impl ClipsInViewport {
     fn add(
         &mut self,
-        world: &WorldTransforms,
+        world: &WorldTransformsWorkedOutAsRead<'_>,
         space: SpatialNodeIndex,
         rect: FloatRect,
         corner_radii: CornerRadii,
@@ -321,7 +324,7 @@ impl ClipsInViewport {
     /// Adds a clip by a path in `space`, whose bounds join the rect clips.
     fn add_path(
         &mut self,
-        world: &WorldTransforms,
+        world: &WorldTransformsWorkedOutAsRead<'_>,
         space: SpatialNodeIndex,
         clip_path: &ClipPathData,
     ) -> Result<(), WhyWindowServerCannotShowMedia> {
@@ -581,7 +584,7 @@ fn corner_radii_scaled_to_whole_device_pixels(corner_radii: CornerRadii, scale: 
 /// cannot apply the filter.
 fn window_server_backdrop_of_effect(
     tree: &VisualContextTree,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     effect: EffectNodeIndex,
 ) -> Result<WindowServerBackdrop, WhyWindowServerCannotCompositeEffect> {
     let node = &tree.effect_nodes[effect.0 as usize];
@@ -631,7 +634,7 @@ fn window_server_backdrop_of_effect(
 /// `window_server_filters_what_is_below_layers`.
 pub fn window_server_placement_of_effect(
     tree: &VisualContextTree,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     effect: EffectNodeIndex,
     output_clip: ClipNodeIndex,
     clip_entered_outside_effect: ClipNodeIndex,
@@ -707,7 +710,7 @@ pub fn window_server_placement_of_effect(
 /// `viewport_rect`, or why it cannot.
 pub fn window_server_placement(
     tree: &VisualContextTree,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     viewport_rect: IntRect,
     run: &DisplayListCommandRun,
     header: &DisplayListCommandHeader,
@@ -836,7 +839,13 @@ mod tests {
         let canvas_position = list.whole_span().begin;
         let run = &list.chunk(canvas_position.chunk_index).runs()[0];
         let (header, payload) = list.record_at(canvas_position);
-        let world = WorldTransforms::new(&tree, &[], Some(FloatMatrix4x4::identity()));
+        let world = WorldTransformsWorkedOutAsRead::new(
+            &tree,
+            &[][..],
+            Some(FloatMatrix4x4::identity()),
+            None,
+            Default::default(),
+        );
         assert_eq!(
             window_server_placement(&tree, &world, VIEWPORT, run, &header, payload),
             Err(WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave)

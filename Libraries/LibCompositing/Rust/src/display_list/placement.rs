@@ -24,7 +24,8 @@ use crate::visual_context::world_transforms::{
     bounds_of_projected_rect_if_corners_in_front_of_eye, translation_on_whole_device_pixels,
 };
 use crate::visual_context::{
-    ClipNodeData, CompositorScrollNodeRecord, RasterRoot, SpatialData, StickyData, VisualContextTree, WorldTransforms,
+    ClipNodeData, CompositorScrollNodeRecord, EntriesWorkedOutAsRead, RasterRoot, SpatialData, SpatialNodeTransforms,
+    StickyData, VisualContextTree, WorldTransformsWorkedOutAsRead,
 };
 use libgfx_rust::{CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect, enclosing_int_rect};
 use libipc_rust::wire::{Decode, Encode};
@@ -868,9 +869,8 @@ pub(crate) fn antialiased_reach_in_device_pixels(bounds: Option<FloatRect>) -> R
     antialiased_reach_of(reach_within_extent_limit(bounds))
 }
 
-/// What the geometries of every space of a tree share: the order its spatial nodes are filled in, and what it culls.
+/// What the geometries of every space of a tree share: what the tree culls.
 pub struct WhatEverySpaceOfTreeShares {
-    spatial_dependency_order: Vec<u32>,
     culling: TreeCullingScratch,
 }
 
@@ -892,23 +892,18 @@ impl WhatEverySpaceOfTreeShares {
             |clip| is_marked(clips_left_out, clip.0),
             |effect| is_marked(effects_left_out, effect.0),
         );
-        Rc::new(Self {
-            spatial_dependency_order: tree.spatial_dependency_order(),
-            culling,
-        })
-    }
-
-    pub(crate) fn spatial_dependency_order(&self) -> &[u32] {
-        &self.spatial_dependency_order
+        Rc::new(Self { culling })
     }
 }
 
 /// Where the content of one raster space lands in the space's raster coordinates under the scroll offsets of a frame:
 /// the transforms of the tree's spatial nodes with the anchors of the space's chain at their origin, what the tree
 /// culls, and the bounds of its clip chains.
-pub struct RasterSpaceGeometry {
-    pub raster_scroll_offsets: Vec<FloatPoint>,
-    pub world: Rc<WorldTransforms>,
+pub struct RasterSpaceGeometry<'a> {
+    pub raster_scroll_offsets: Rc<[FloatPoint]>,
+    /// Works out the transforms of the nodes it is asked for, of which a space reads those of its own content and the
+    /// chains above them.
+    pub world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
     what_every_space_of_tree_shares: Rc<WhatEverySpaceOfTreeShares>,
     /// Empty for the viewport's space, which applies every clip.
     pub clips_left_to_composite: Rc<[bool]>,
@@ -916,11 +911,11 @@ pub struct RasterSpaceGeometry {
     pub(crate) rastered_affine_own_clip_bounds_by_clip: Vec<Option<FloatRect>>,
 }
 
-impl RasterSpaceGeometry {
+impl<'a> RasterSpaceGeometry<'a> {
     /// `viewport_to_raster_transform` maps the device pixels of the viewport into those of the raster. It is the
     /// identity wherever there is more than one space.
     pub fn new(
-        tree: &VisualContextTree,
+        tree: &'a VisualContextTree,
         spaces: &RasterSpaces,
         space: RasterSpaceIndex,
         scroll_offsets: &[FloatPoint],
@@ -928,14 +923,14 @@ impl RasterSpaceGeometry {
         what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
     ) -> Self {
         debug_assert!(viewport_to_raster_transform == FloatMatrix4x4::identity() || spaces.len() == 1);
-        let raster_scroll_offsets = raster_scroll_offsets(spaces.spaces(), space, scroll_offsets);
-        let mut world = WorldTransforms::default();
-        world.fill(
+        let raster_scroll_offsets: Rc<[FloatPoint]> =
+            raster_scroll_offsets(spaces.spaces(), space, scroll_offsets).into();
+        let world = WorldTransformsWorkedOutAsRead::new(
             tree,
-            &what_every_space_of_tree_shares.spatial_dependency_order,
-            &raster_scroll_offsets,
+            raster_scroll_offsets.clone(),
             Some(viewport_to_raster_transform),
             spaces.spaces()[space.0].raster_root(),
+            EntriesWorkedOutAsRead::default(),
         );
         Self::with_world(
             tree,
@@ -947,13 +942,13 @@ impl RasterSpaceGeometry {
         )
     }
 
-    /// As `new`, with the world transforms that `new` fills for the space under `raster_scroll_offsets`.
-    pub(crate) fn with_world(
+    /// As `new`, with world transforms that hold what `new` fills for the space under `raster_scroll_offsets`.
+    pub fn with_world(
         tree: &VisualContextTree,
         spaces: &RasterSpaces,
         space: RasterSpaceIndex,
-        raster_scroll_offsets: Vec<FloatPoint>,
-        world: Rc<WorldTransforms>,
+        raster_scroll_offsets: Rc<[FloatPoint]>,
+        world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
         what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
     ) -> Self {
         let clips_left_to_composite = if space == RasterSpaceIndex::VIEWPORT {
@@ -974,8 +969,8 @@ impl RasterSpaceGeometry {
     /// composited.
     pub(crate) fn with_world_leaving_clips_to_composite(
         tree: &VisualContextTree,
-        raster_scroll_offsets: Vec<FloatPoint>,
-        world: Rc<WorldTransforms>,
+        raster_scroll_offsets: Rc<[FloatPoint]>,
+        world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
         what_every_space_of_tree_shares: &Rc<WhatEverySpaceOfTreeShares>,
         clips_left_to_composite: Rc<[bool]>,
     ) -> Self {
@@ -1022,7 +1017,7 @@ impl RasterSpaceGeometry {
                 .what_every_space_of_tree_shares
                 .culling
                 .context_culls_everything(context)
-            || self.world.backface_culled[context.spatial.0 as usize]
+            || self.world.is_backface_culled(context.spatial)
     }
 
     /// Where content of `context` can show in the space's raster coordinates, antialiased: drawn within `drawn_within`

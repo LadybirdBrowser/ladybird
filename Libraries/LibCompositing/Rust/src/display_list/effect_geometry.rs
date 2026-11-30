@@ -20,7 +20,9 @@ use crate::display_list::reach::Reach;
 use crate::filter_bytes::filter_functions_graph;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_animation::VisualAnimationValue;
-use crate::visual_context::{EffectNode, EffectNodeData, VisualContextTree, WorldTransforms};
+use crate::visual_context::{
+    EffectNode, EffectNodeData, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
+};
 use libgfx_rust::filter::Filter;
 use libgfx_rust::{FloatMatrix4x4, FloatRect, IntRect};
 use std::collections::HashMap;
@@ -116,7 +118,7 @@ pub fn mask_rect_in_raster_space(
 
 fn extent_mapped_between_spaces(
     extent: Extent,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     from: SpatialNodeIndex,
     to: SpatialNodeIndex,
 ) -> Extent {
@@ -396,7 +398,7 @@ pub fn changed_extent_through_filters(
     space: SpatialNodeIndex,
     rect: FloatRect,
     effect: EffectNodeIndex,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
 ) -> (SpatialNodeIndex, Extent) {
     let mut space = space;
     let mut extent = Extent::Within(rect);
@@ -422,7 +424,7 @@ pub struct EffectGeometry {
 pub fn compute_effect_geometry<'a>(
     tree: &VisualContextTree,
     command_runs: impl IntoIterator<Item = &'a DisplayListCommandRun>,
-    world: &WorldTransforms,
+    world: &WorldTransformsWorkedOutAsRead<'_>,
     geometry: &mut Vec<EffectGeometry>,
 ) {
     geometry.clear();
@@ -532,7 +534,13 @@ mod tests {
 
     fn geometry_of(tree: &VisualContextTree, runs: &[DisplayListCommandRun]) -> Vec<EffectGeometry> {
         let mut geometry = Vec::new();
-        let world = WorldTransforms::new(tree, &[], Some(FloatMatrix4x4::identity()));
+        let world = WorldTransformsWorkedOutAsRead::new(
+            tree,
+            &[][..],
+            Some(FloatMatrix4x4::identity()),
+            None,
+            Default::default(),
+        );
         compute_effect_geometry(tree, runs, &world, &mut geometry);
         geometry
     }
@@ -650,7 +658,13 @@ mod tests {
             EffectNodeIndex::NONE
         );
         let content = FloatRect::new(10.0, 20.0, 30.0, 40.0);
-        let world = WorldTransforms::new(&tree, &[], Some(FloatMatrix4x4::identity()));
+        let world = WorldTransformsWorkedOutAsRead::new(
+            &tree,
+            &[][..],
+            Some(FloatMatrix4x4::identity()),
+            None,
+            Default::default(),
+        );
         assert_eq!(
             changed_extent_through_filters(&tree, &filters, scaled, content, shadow, &world),
             (VISUAL_VIEWPORT_NODE_INDEX, within(-10.0, 10.0, 120.0, 160.0))

@@ -7,8 +7,8 @@
 use super::world_transforms::MINIMUM_PROJECTION_W;
 use super::{
     ClipData, ClipMode, ClipNode, ClipNodeData, ClipNodeIndex, ContextRef, EffectNodeData, EffectNodeIndex,
-    IncludeVisualViewportTransform, SpatialData, SpatialNodeIndex, StickyData, TransformDataRole,
-    VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms, device_offset_for_index,
+    IncludeVisualViewportTransform, SpatialData, SpatialNodeIndex, SpatialNodeTransforms, StickyData,
+    TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms, device_offset_for_index,
 };
 use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect};
 
@@ -163,7 +163,7 @@ impl VisualContextTree {
         chain.reverse();
         SpatialChainWalk {
             chain,
-            maps_point_onto_each_plane_through_flattened_matrix: !world.to_root[leaf.0 as usize].is_2d_affine(),
+            maps_point_onto_each_plane_through_flattened_matrix: !world.to_root_matrix(leaf).is_2d_affine(),
             point: screen_point,
             applied_steps: 0,
         }
@@ -177,13 +177,13 @@ impl VisualContextTree {
     ) -> bool {
         let node = walk.chain[position];
         if !walk.maps_point_onto_each_plane_through_flattened_matrix {
-            let Some(inverse) = world.local[node.0 as usize].extract_2d_affine().inverse() else {
+            let Some(inverse) = world.local_matrix(node).extract_2d_affine().inverse() else {
                 return false;
             };
             walk.point = inverse.map_point(walk.point);
             return true;
         }
-        let is_backface_marker_drawing_in_plane_of_parent = world.draw_space[node.0 as usize] != node;
+        let is_backface_marker_drawing_in_plane_of_parent = world.draw_space_of(node) != node;
         if is_backface_marker_drawing_in_plane_of_parent {
             return true;
         }
@@ -287,7 +287,7 @@ impl VisualContextTree {
             }
         }
         if !Self::apply_hit_test_spatial_steps_through_node(world, &mut context_walk, context.spatial, screen_point)
-            || world.backface_culled[context.spatial.0 as usize]
+            || world.is_backface_culled(context.spatial)
         {
             return None;
         }

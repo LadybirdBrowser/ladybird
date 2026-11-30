@@ -36,7 +36,8 @@ use super::tiles::{CellRange, TileCoord, entries_within, for_each_entry_within, 
 use super::window_server_placement::RoundedRect;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle};
 use crate::visual_context::{
-    ClipData, ClipNodeData, EffectNodeData, VisualContextTree, WorldTransforms, device_offset_for_index,
+    ClipData, ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
+    device_offset_for_index,
 };
 use foldhash::fast::{FixedState, FoldHasher};
 use libgfx_rust::{Color, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, IntRect};
@@ -553,7 +554,7 @@ impl BackdropReadsOfBand {
 impl RoundedRect {
     /// The rect in device pixels, where its space maps onto them by a scale and a translation.
     fn device_aligned_of(
-        world: &WorldTransforms,
+        world: &WorldTransformsWorkedOutAsRead<'_>,
         spatial: SpatialNodeIndex,
         rect: FloatRect,
         corner_radii: &CornerRadii,
@@ -1115,7 +1116,7 @@ enum EffectHashScope {
 
 pub struct TileKeyingOfRasterSpace<'a> {
     list: &'a TileKeyingOfList<'a>,
-    geometry: &'a RasterSpaceGeometry,
+    geometry: &'a RasterSpaceGeometry<'a>,
     spatial_content_hashes: LazyContentHashesPerNode,
     clip_content_hashes: LazyContentHashesPerNode,
     effect_content_hashes_by_scope: [LazyContentHashesPerNode; 3],
@@ -1130,7 +1131,7 @@ pub struct TileKeyingOfRasterSpace<'a> {
 const CONTENT_HASH_OF_EFFECT_LEFT_OUT_OF_TILES: ContentHash = 1;
 
 impl<'a> TileKeyingOfRasterSpace<'a> {
-    pub fn new(list: &'a TileKeyingOfList<'a>, geometry: &'a RasterSpaceGeometry) -> Self {
+    pub fn new(list: &'a TileKeyingOfList<'a>, geometry: &'a RasterSpaceGeometry<'a>) -> Self {
         let tree = list.tree;
         Self {
             list,
@@ -1279,7 +1280,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         }
         let mut hasher = ContentHasher::new();
         hasher.write_matrix(&self.geometry.world.draw_matrix(spatial));
-        hasher.write_bool(self.geometry.world.backface_culled[spatial.0 as usize]);
+        hasher.write_bool(self.geometry.world.is_backface_culled(spatial));
         self.spatial_content_hashes.cache(spatial.0, hasher.finish())
     }
 
@@ -2359,11 +2360,11 @@ mod tests {
         )
     }
 
-    fn geometry_of_space(
-        tree: &VisualContextTree,
+    fn geometry_of_space<'a>(
+        tree: &'a VisualContextTree,
         stack: &LayerStack,
         raster_space_index: RasterSpaceIndex,
-    ) -> RasterSpaceGeometry {
+    ) -> RasterSpaceGeometry<'a> {
         let spaces = RasterSpaces::of_spaces(tree, stack.spaces.clone());
         RasterSpaceGeometry::new(
             tree,

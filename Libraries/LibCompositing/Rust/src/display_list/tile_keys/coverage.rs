@@ -12,7 +12,7 @@ use super::{
 use crate::display_list::commands::{ClipMode, ClipNodeIndex, ContextRef, EffectNodeIndex};
 use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
 use crate::display_list::window_server_placement::RoundedRect;
-use crate::visual_context::{ClipData, ClipNode, ClipNodeData, EffectNodeData};
+use crate::visual_context::{ClipData, ClipNode, ClipNodeData, EffectNodeData, SpatialNodeTransforms};
 use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatRect, IntRect};
 use std::collections::HashSet;
 
@@ -191,13 +191,9 @@ impl TileKeyingOfRasterSpace<'_> {
         area_in_device_pixels: FloatRect,
         known: &mut WhatLeavesAreaOfTileUnclipped,
     ) -> bool {
-        let backface_culled = self
-            .geometry
-            .world
-            .backface_culled
-            .get(context.spatial.0 as usize)
-            .copied()
-            .unwrap_or(false);
+        let world = &self.geometry.world;
+        let backface_culled =
+            (context.spatial.0 as usize) < world.spatial_node_count() && world.is_backface_culled(context.spatial);
         !backface_culled
             && self.list.effects_applied_in_tiles_are_plain_groups(context.effect)
             && self.clip_chain_leaves_area_unclipped(context.clip, area_in_device_pixels, known)

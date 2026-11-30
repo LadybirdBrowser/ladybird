@@ -16,7 +16,9 @@
 use crate::display_list::commands::SpatialNodeIndex;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::ipc_types::Compositing_DisplayListWindow;
-use crate::visual_context::{ScrollData, SpatialData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms};
+use crate::visual_context::{
+    ScrollData, SpatialData, SpatialNodeTransforms, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms,
+};
 use libgfx_rust::{AffineTransform, FloatPoint, FloatRect, FloatSize, IntSize, multiply_affine};
 use std::sync::Arc;
 

@@ -5,14 +5,17 @@
  */
 
 use super::{
-    IncludeVisualViewportTransform, LocalTransformKind, SpatialData, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
-    VisualContextTree, should_cull_back_face,
+    IncludeVisualViewportTransform, LocalTransform, LocalTransformKind, SpatialData, SpatialNodeIndex,
+    VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, should_cull_back_face,
 };
 use crate::display_list::placement::is_finite_rect;
 use libgfx_rust::{
     AffineTransform, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, map_rect_through_matrix, multiply_affine,
     scale_matrix, translation_matrix,
 };
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// A spatial node whose subtree a table maps into the node's own coordinates times `raster_scale`, under the root's
 /// parent matrix, rather than through the node's transform, which the compositor animates: the subtree lands alike in
@@ -34,14 +37,8 @@ pub const MINIMUM_PROJECTION_W: f32 = 0.0001;
 ///
 /// Scroll, sticky and anchor scroll shift translations under no transform but identities round to whole device pixels
 /// of the layout viewport, so scrolled content never lands on subpixel positions. Under a transform they stay exact.
-#[derive(Default)]
 pub struct WorldTransforms {
-    pub local: Vec<FloatMatrix4x4>,
-    pub to_root: Vec<FloatMatrix4x4>,
-    pub flattens_inherited_transform: Vec<bool>,
-    pub backface_culled: Vec<bool>,
-    pub draw_space: Vec<SpatialNodeIndex>,
-    pub translations_snap_to_device_pixels: Vec<bool>,
+    entry_by_spatial_index: Vec<EntryOfSpatialNode>,
 }
 
 /// The translation by `offset` of a scroll, sticky or anchor scroll shift node under no transform, on whole device
@@ -61,141 +58,141 @@ pub fn translation_on_whole_device_pixels(offset: FloatPoint, sticky_box_origin:
     }
 }
 
-fn backface_culled_at_element_establishing_sorting_context(
+/// What a table holds of one spatial node.
+#[derive(Clone, Copy)]
+pub struct EntryOfSpatialNode {
+    local: FloatMatrix4x4,
+    to_root: FloatMatrix4x4,
+    draw_space: SpatialNodeIndex,
+    flattens_inherited_transform: bool,
+    backface_culled: bool,
+    translations_snap_to_device_pixels: bool,
+}
+
+impl EntryOfSpatialNode {
+    /// What a table reads of a node it holds no entry of: one the tree has removed, or one that reads the node whose
+    /// entry is being worked out.
+    fn of_node_without_entry(node: SpatialNodeIndex) -> Self {
+        Self {
+            local: FloatMatrix4x4::identity(),
+            to_root: FloatMatrix4x4::identity(),
+            draw_space: node,
+            flattens_inherited_transform: false,
+            backface_culled: false,
+            translations_snap_to_device_pixels: false,
+        }
+    }
+}
+
+fn element_establishing_sorting_context_of(
     tree: &VisualContextTree,
-    backface_culled: &[bool],
     sorting_context_root: SpatialNodeIndex,
-) -> bool {
+) -> Option<SpatialNodeIndex> {
     let mut index = sorting_context_root;
     loop {
         if tree.local_transform(index, &[]).establishes_sorting_context {
-            return backface_culled[index.0 as usize];
+            return Some(index);
         }
         if index.0 == 0 {
-            return false;
+            return None;
         }
         index = tree.spatial_nodes[index.0 as usize].parent;
     }
 }
 
+/// The entry of `node` in a table of `tree` under `scroll_offsets`, with `root_parent_matrix` as what the visual
+/// viewport node's transform applies on top of, or with that transform left out, and the subtree of `raster_root`
+/// mapped as it says. `local` is the node's local transform under those scroll offsets, and
+/// `entry_worked_out_before` gives the entries of the nodes the entry reads: its parent, the element that establishes
+/// its sorting context, and the root of its backface plane.
+fn entry_of_spatial_node(
+    tree: &VisualContextTree,
+    node: SpatialNodeIndex,
+    mut local: LocalTransform,
+    root_parent_matrix: Option<FloatMatrix4x4>,
+    raster_root: Option<RasterRoot>,
+    entry_worked_out_before: impl Fn(SpatialNodeIndex) -> EntryOfSpatialNode,
+) -> EntryOfSpatialNode {
+    let is_visual_viewport_node = node.0 == 0;
+    let parent = if is_visual_viewport_node {
+        EntryOfSpatialNode::of_node_without_entry(node)
+    } else {
+        entry_worked_out_before(tree.spatial_nodes[node.0 as usize].parent)
+    };
+    let raster_root_here = raster_root.filter(|raster_root| raster_root.anchor == node);
+    if let Some(raster_root) = raster_root_here {
+        let scale = scale_matrix(raster_root.raster_scale, raster_root.raster_scale, 1.0);
+        local.matrix = scale;
+        local.flattens_inherited_transform = false;
+    }
+    let has_non_identity_transform = raster_root_here.is_some()
+        || (local.is_transform_or_perspective() && local.matrix != FloatMatrix4x4::identity());
+    let translations_snap_to_device_pixels =
+        is_visual_viewport_node || (parent.translations_snap_to_device_pixels && !has_non_identity_transform);
+    if let LocalTransformKind::Translation(offset) = local.kind
+        && translations_snap_to_device_pixels
+    {
+        let sticky_box_origin = match &tree.spatial_nodes[node.0 as usize].data {
+            SpatialData::Sticky(sticky) => Some(sticky.border_box_origin),
+            _ => None,
+        };
+        let snapped_offset = translation_on_whole_device_pixels(offset, sticky_box_origin);
+        local.matrix = translation_matrix(snapped_offset.x, snapped_offset.y, 0.0);
+    }
+    let to_root = match (is_visual_viewport_node, root_parent_matrix) {
+        (true, None) => FloatMatrix4x4::identity(),
+        (true, Some(root_parent_matrix)) => local.applied_to(root_parent_matrix),
+        _ if raster_root_here.is_some() => local.applied_to(root_parent_matrix.unwrap_or(FloatMatrix4x4::identity())),
+        _ => local.applied_to(parent.to_root),
+    };
+    let mut draw_space = node;
+    let mut backface_culled = !is_visual_viewport_node && parent.backface_culled;
+    // https://drafts.csswg.org/css-transforms-2/#3d-rendering-contexts
+    // A participant in a 3D rendering context is its own plane, so the hidden backfaces of other planes in the
+    // context don't cull it. But a context is part of the content flattened into the plane its establishing
+    // element sits in, so whatever culls that plane culls the whole context: A participant starts from the
+    // cull state of the element that establishes its context. The spec doesn't yet say if a hidden backface
+    // culls the 3D rendering contexts nested in it:
+    // https://github.com/w3c/csswg-drafts/issues/918
+    if let Some(root) = local.sorting_context_root {
+        backface_culled = element_establishing_sorting_context_of(tree, root)
+            .is_some_and(|element| entry_worked_out_before(element).backface_culled);
+    }
+    if let Some(plane_root) = local.backface_plane_root {
+        draw_space = parent.draw_space;
+        backface_culled =
+            backface_culled || should_cull_back_face(to_root, entry_worked_out_before(plane_root).to_root);
+    }
+    EntryOfSpatialNode {
+        local: local.matrix,
+        to_root,
+        draw_space,
+        flattens_inherited_transform: local.flattens_inherited_transform,
+        backface_culled,
+        translations_snap_to_device_pixels,
+    }
+}
+
 impl WorldTransforms {
+    /// The table of every node of the tree, with `root_parent_matrix` as what the visual viewport node's transform
+    /// applies on top of, or with that transform left out.
     pub fn new(
         tree: &VisualContextTree,
         scroll_offsets: &[FloatPoint],
         root_parent_matrix: Option<FloatMatrix4x4>,
     ) -> Self {
-        let mut world = Self::default();
-        world.fill(
-            tree,
-            &tree.spatial_dependency_order(),
-            scroll_offsets,
-            root_parent_matrix,
-            None,
-        );
-        world
-    }
-
-    pub fn clear(&mut self) {
-        self.local.clear();
-        self.to_root.clear();
-        self.flattens_inherited_transform.clear();
-        self.backface_culled.clear();
-        self.draw_space.clear();
-        self.translations_snap_to_device_pixels.clear();
-    }
-
-    /// Fills the table, with `root_parent_matrix` as what the visual viewport node's transform applies on top of, or
-    /// with that transform left out, and the subtree of `raster_root` mapped as it says.
-    pub fn fill(
-        &mut self,
-        tree: &VisualContextTree,
-        spatial_dependency_order: &[u32],
-        scroll_offsets: &[FloatPoint],
-        root_parent_matrix: Option<FloatMatrix4x4>,
-        raster_root: Option<RasterRoot>,
-    ) {
-        let node_count = tree.spatial_nodes.len();
-        self.clear();
-        self.local.resize(node_count, FloatMatrix4x4::identity());
-        self.to_root.resize(node_count, FloatMatrix4x4::identity());
-        self.flattens_inherited_transform.resize(node_count, false);
-        self.backface_culled.resize(node_count, false);
-        self.draw_space
-            .extend((0..node_count).map(|index| SpatialNodeIndex(index as u32)));
-        self.translations_snap_to_device_pixels.resize(node_count, false);
-        for &index in spatial_dependency_order {
-            let i = index as usize;
-            let parent = tree.spatial_nodes[i].parent.0 as usize;
-            let mut local = tree.local_transform(SpatialNodeIndex(index), scroll_offsets);
-            let raster_root_here = raster_root.filter(|raster_root| raster_root.anchor.0 == index);
-            if let Some(raster_root) = raster_root_here {
-                let scale = scale_matrix(raster_root.raster_scale, raster_root.raster_scale, 1.0);
-                local.matrix = scale;
-                local.flattens_inherited_transform = false;
-            }
-            let has_non_identity_transform = raster_root_here.is_some()
-                || (local.is_transform_or_perspective() && local.matrix != FloatMatrix4x4::identity());
-            let translations_snap =
-                i == 0 || (self.translations_snap_to_device_pixels[parent] && !has_non_identity_transform);
-            self.translations_snap_to_device_pixels[i] = translations_snap;
-            if let LocalTransformKind::Translation(offset) = local.kind
-                && translations_snap
-            {
-                let sticky_box_origin = match &tree.spatial_nodes[i].data {
-                    SpatialData::Sticky(sticky) => Some(sticky.border_box_origin),
-                    _ => None,
-                };
-                let snapped_offset = translation_on_whole_device_pixels(offset, sticky_box_origin);
-                local.matrix = translation_matrix(snapped_offset.x, snapped_offset.y, 0.0);
-            }
-            self.to_root[i] = match (i, root_parent_matrix) {
-                (0, None) => FloatMatrix4x4::identity(),
-                (0, Some(root_parent_matrix)) => local.applied_to(root_parent_matrix),
-                _ if raster_root_here.is_some() => {
-                    local.applied_to(root_parent_matrix.unwrap_or(FloatMatrix4x4::identity()))
-                }
-                _ => local.applied_to(self.to_root[parent]),
-            };
-            self.local[i] = local.matrix;
-            self.flattens_inherited_transform[i] = local.flattens_inherited_transform;
-            let mut culled = i != 0 && self.backface_culled[parent];
-            // https://drafts.csswg.org/css-transforms-2/#3d-rendering-contexts
-            // A participant in a 3D rendering context is its own plane, so the hidden backfaces of other planes in the
-            // context don't cull it. But a context is part of the content flattened into the plane its establishing
-            // element sits in, so whatever culls that plane culls the whole context: A participant starts from the
-            // cull state of the element that establishes its context. The spec doesn't yet say if a hidden backface
-            // culls the 3D rendering contexts nested in it:
-            // https://github.com/w3c/csswg-drafts/issues/918
-            if let Some(root) = local.sorting_context_root {
-                culled = backface_culled_at_element_establishing_sorting_context(tree, &self.backface_culled, root);
-            }
-            if let Some(plane_root) = local.backface_plane_root {
-                self.draw_space[i] = self.draw_space[parent];
-                culled = culled || should_cull_back_face(self.to_root[i], self.to_root[plane_root.0 as usize]);
-            }
-            self.backface_culled[i] = culled;
+        let mut world = Self {
+            entry_by_spatial_index: (0..tree.spatial_nodes.len() as u32)
+                .map(|index| EntryOfSpatialNode::of_node_without_entry(SpatialNodeIndex(index)))
+                .collect(),
+        };
+        for index in tree.spatial_dependency_order() {
+            let node = SpatialNodeIndex(index);
+            let local = tree.local_transform(node, scroll_offsets);
+            world.entry_by_spatial_index[index as usize] =
+                entry_of_spatial_node(tree, node, local, root_parent_matrix, None, |read| world.entry_of(read));
         }
-    }
-
-    /// The matrix that content recorded in `space` is drawn with.
-    pub fn draw_matrix(&self, space: SpatialNodeIndex) -> FloatMatrix4x4 {
-        self.to_root[self.draw_space[space.0 as usize].0 as usize]
-    }
-
-    pub fn translations_snap_to_device_pixels(&self, node: SpatialNodeIndex) -> bool {
-        self.translations_snap_to_device_pixels
-            .get(node.0 as usize)
-            .copied()
-            .unwrap_or(false)
-    }
-
-    pub fn draw_matrix_if_known(&self, space: SpatialNodeIndex) -> Option<FloatMatrix4x4> {
-        ((space.0 as usize) < self.draw_space.len()).then(|| self.draw_matrix(space))
-    }
-
-    /// Where content drawn within `rect` in `space` lands in the root's space.
-    pub fn map_rect_to_root(&self, space: SpatialNodeIndex, rect: FloatRect) -> FloatRect {
-        map_rect_through(self.draw_matrix(space), rect)
+        world
     }
 
     /// The matrix from `node`'s space to the viewport, in a table filled without a root parent matrix.
@@ -204,11 +201,11 @@ impl WorldTransforms {
         node: SpatialNodeIndex,
         include_visual_viewport_transform: IncludeVisualViewportTransform,
     ) -> FloatMatrix4x4 {
-        debug_assert!(self.to_root[0] == FloatMatrix4x4::identity());
-        let matrix = self.to_root[node.0 as usize];
+        debug_assert!(self.entry_by_spatial_index[0].to_root == FloatMatrix4x4::identity());
+        let matrix = self.entry_by_spatial_index[node.0 as usize].to_root;
         match include_visual_viewport_transform {
             IncludeVisualViewportTransform::No => matrix,
-            IncludeVisualViewportTransform::Yes => self.local[0].multiplied(matrix),
+            IncludeVisualViewportTransform::Yes => self.entry_by_spatial_index[0].local.multiplied(matrix),
         }
     }
 
@@ -264,7 +261,7 @@ impl WorldTransforms {
         let mut current = node;
         while current != VISUAL_VIEWPORT_NODE_INDEX {
             if let LocalTransformKind::Translation(_) = tree.local_transform(current, &[]).kind {
-                let local = &self.local[current.0 as usize].elements;
+                let local = &self.entry_by_spatial_index[current.0 as usize].local.elements;
                 offset.x += local[0][3];
                 offset.y += local[1][3];
             }
@@ -272,10 +269,62 @@ impl WorldTransforms {
         }
         offset
     }
+}
+
+/// What readers ask of the transforms of a tree's spatial nodes under one set of scroll offsets, whether the table
+/// behind it was filled for every node or works out the entries it is asked for.
+pub trait SpatialNodeTransforms {
+    fn spatial_node_count(&self) -> usize;
+    /// What the table holds of `node`, or what it reads of a node it holds no entry of.
+    fn entry_of(&self, node: SpatialNodeIndex) -> EntryOfSpatialNode;
+
+    fn local_matrix(&self, node: SpatialNodeIndex) -> FloatMatrix4x4 {
+        self.entry_of(node).local
+    }
+
+    fn to_root_matrix(&self, node: SpatialNodeIndex) -> FloatMatrix4x4 {
+        self.entry_of(node).to_root
+    }
+
+    /// The node whose to-root matrix content recorded in `node` is drawn with: a backface marker's parent, as
+    /// `WorldTransforms` says.
+    fn draw_space_of(&self, node: SpatialNodeIndex) -> SpatialNodeIndex {
+        self.entry_of(node).draw_space
+    }
+
+    fn is_backface_culled(&self, node: SpatialNodeIndex) -> bool {
+        self.entry_of(node).backface_culled
+    }
+
+    fn flattens_inherited_transform_at(&self, node: SpatialNodeIndex) -> bool {
+        self.entry_of(node).flattens_inherited_transform
+    }
+
+    fn translations_snap_to_device_pixels(&self, node: SpatialNodeIndex) -> bool {
+        self.entry_of(node).translations_snap_to_device_pixels
+    }
+
+    /// The matrix that content recorded in `space` is drawn with.
+    fn draw_matrix(&self, space: SpatialNodeIndex) -> FloatMatrix4x4 {
+        let entry = self.entry_of(space);
+        if entry.draw_space == space {
+            return entry.to_root;
+        }
+        self.entry_of(entry.draw_space).to_root
+    }
+
+    fn draw_matrix_if_known(&self, space: SpatialNodeIndex) -> Option<FloatMatrix4x4> {
+        ((space.0 as usize) < self.spatial_node_count()).then(|| self.draw_matrix(space))
+    }
+
+    /// Where content drawn within `rect` in `space` lands in the root's space.
+    fn map_rect_to_root(&self, space: SpatialNodeIndex, rect: FloatRect) -> FloatRect {
+        map_rect_through(self.draw_matrix(space), rect)
+    }
 
     /// Maps `rect` from `from`'s space into `to`'s, or gives `None` when either space is not a two-dimensional
     /// transform of the root or `to`'s cannot be inverted.
-    pub fn map_rect_between_spaces(
+    fn map_rect_between_spaces(
         &self,
         rect: FloatRect,
         from: SpatialNodeIndex,
@@ -295,7 +344,7 @@ impl WorldTransforms {
 
     /// As `map_rect_between_spaces`, with spaces in perspective too, unless a corner of `rect` lies behind the eye or
     /// does not project back onto `to`'s plane in front of the eye.
-    pub fn bounds_of_rect_mapped_between_spaces(
+    fn bounds_of_rect_mapped_between_spaces(
         &self,
         rect: FloatRect,
         from: SpatialNodeIndex,
@@ -309,14 +358,220 @@ impl WorldTransforms {
         Some(bounds_of_corners(corners_in_to)).filter(|bounds| is_finite_rect(*bounds))
     }
 
-    pub fn bounds_in_root_of_rect_drawn_in(&self, space: SpatialNodeIndex, rect: FloatRect) -> Option<FloatRect> {
+    fn bounds_in_root_of_rect_drawn_in(&self, space: SpatialNodeIndex, rect: FloatRect) -> Option<FloatRect> {
         bounds_of_projected_rect_if_corners_in_front_of_eye(self.draw_matrix(space), rect)
             .filter(|bounds| is_finite_rect(*bounds))
     }
 
-    pub fn bounds_in_space_of_root_rect(&self, space: SpatialNodeIndex, rect: FloatRect) -> Option<FloatRect> {
+    fn bounds_in_space_of_root_rect(&self, space: SpatialNodeIndex, rect: FloatRect) -> Option<FloatRect> {
         let corners = corners_on_plane_projecting_onto(self.draw_matrix(space), corners_of(rect))?;
         Some(bounds_of_corners(corners)).filter(|bounds| is_finite_rect(*bounds))
+    }
+}
+
+impl SpatialNodeTransforms for WorldTransforms {
+    fn spatial_node_count(&self) -> usize {
+        self.entry_by_spatial_index.len()
+    }
+
+    fn entry_of(&self, node: SpatialNodeIndex) -> EntryOfSpatialNode {
+        self.entry_by_spatial_index
+            .get(node.0 as usize)
+            .copied()
+            .unwrap_or_else(|| EntryOfSpatialNode::of_node_without_entry(node))
+    }
+}
+
+const NO_ENTRY: u32 = u32::MAX;
+const ENTRY_BEING_WORKED_OUT: u32 = u32::MAX - 1;
+
+/// The storage of a `WorldTransformsWorkedOutAsRead`, which one table can take over from another.
+#[derive(Default)]
+pub struct EntriesWorkedOutAsRead {
+    entry_index_by_spatial_index: Vec<u32>,
+    entries: Vec<EntryOfSpatialNode>,
+    nodes_waiting_for_an_entry_they_read: Vec<SpatialNodeIndex>,
+}
+
+impl EntriesWorkedOutAsRead {
+    pub fn capacity_in_spatial_nodes(&self) -> usize {
+        self.entry_index_by_spatial_index.capacity()
+    }
+
+    fn entry_of(&self, node: SpatialNodeIndex) -> Option<EntryOfSpatialNode> {
+        match self.entry_index_by_spatial_index.get(node.0 as usize) {
+            Some(&entry_index) if entry_index < ENTRY_BEING_WORKED_OUT => Some(self.entries[entry_index as usize]),
+            _ => None,
+        }
+    }
+}
+
+/// The tree a `WorldTransformsWorkedOutAsRead` reads: one it borrows, or one it holds on to until `read_tree` gives it
+/// another, as a table that outlives the frame it was made in does.
+pub enum TreeRead<'a> {
+    Borrowed(&'a VisualContextTree),
+    Followed(RefCell<Arc<VisualContextTree>>),
+}
+
+impl<'a> From<&'a VisualContextTree> for TreeRead<'a> {
+    fn from(tree: &'a VisualContextTree) -> Self {
+        Self::Borrowed(tree)
+    }
+}
+
+impl From<Arc<VisualContextTree>> for TreeRead<'_> {
+    fn from(tree: Arc<VisualContextTree>) -> Self {
+        Self::Followed(RefCell::new(tree))
+    }
+}
+
+pub enum ScrollOffsetsRead<'a> {
+    Borrowed(&'a [FloatPoint]),
+    Shared(Rc<[FloatPoint]>),
+}
+
+impl<'a> From<&'a [FloatPoint]> for ScrollOffsetsRead<'a> {
+    fn from(scroll_offsets: &'a [FloatPoint]) -> Self {
+        Self::Borrowed(scroll_offsets)
+    }
+}
+
+impl From<Rc<[FloatPoint]>> for ScrollOffsetsRead<'_> {
+    fn from(scroll_offsets: Rc<[FloatPoint]>) -> Self {
+        Self::Shared(scroll_offsets)
+    }
+}
+
+/// The table `WorldTransforms::new` fills, with the subtree of `raster_root` mapped as it says, worked out one node at
+/// a time as readers ask, each entry from the entries it reads. A raster of part of a list reads the nodes of what it
+/// draws and the chains above them, which on a page of many spaces is a small part of the tree.
+pub struct WorldTransformsWorkedOutAsRead<'a> {
+    tree: TreeRead<'a>,
+    scroll_offsets: ScrollOffsetsRead<'a>,
+    root_parent_matrix: Option<FloatMatrix4x4>,
+    raster_root: Option<RasterRoot>,
+    worked_out: RefCell<EntriesWorkedOutAsRead>,
+}
+
+impl<'a> WorldTransformsWorkedOutAsRead<'a> {
+    /// A table in `storage`, which it empties.
+    pub fn new(
+        tree: impl Into<TreeRead<'a>>,
+        scroll_offsets: impl Into<ScrollOffsetsRead<'a>>,
+        root_parent_matrix: Option<FloatMatrix4x4>,
+        raster_root: Option<RasterRoot>,
+        mut storage: EntriesWorkedOutAsRead,
+    ) -> Self {
+        let tree = tree.into();
+        let spatial_node_count = match &tree {
+            TreeRead::Borrowed(tree) => tree.spatial_nodes.len(),
+            TreeRead::Followed(tree) => tree.borrow().spatial_nodes.len(),
+        };
+        storage.entry_index_by_spatial_index.clear();
+        storage
+            .entry_index_by_spatial_index
+            .resize(spatial_node_count, NO_ENTRY);
+        storage.entries.clear();
+        storage.nodes_waiting_for_an_entry_they_read.clear();
+        Self {
+            tree,
+            scroll_offsets: scroll_offsets.into(),
+            root_parent_matrix,
+            raster_root,
+            worked_out: RefCell::new(storage),
+        }
+    }
+
+    pub fn into_storage(self) -> EntriesWorkedOutAsRead {
+        self.worked_out.into_inner()
+    }
+
+    /// Has a table that holds on to its tree read entries not worked out yet from `tree` from now on. Every entry a
+    /// reader of the table reads has to be the same in `tree` as in the tree the table was reading.
+    pub fn read_tree(&self, tree: &Arc<VisualContextTree>) {
+        let TreeRead::Followed(followed_tree) = &self.tree else {
+            return;
+        };
+        debug_assert_eq!(tree.spatial_nodes.len(), followed_tree.borrow().spatial_nodes.len());
+        if !Arc::ptr_eq(&followed_tree.borrow(), tree) {
+            *followed_tree.borrow_mut() = tree.clone();
+        }
+    }
+}
+
+impl SpatialNodeTransforms for WorldTransformsWorkedOutAsRead<'_> {
+    fn spatial_node_count(&self) -> usize {
+        self.worked_out.borrow().entry_index_by_spatial_index.len()
+    }
+
+    fn entry_of(&self, node: SpatialNodeIndex) -> EntryOfSpatialNode {
+        let mut worked_out = self.worked_out.borrow_mut();
+        if let Some(entry) = worked_out.entry_of(node) {
+            return entry;
+        }
+        let followed_tree;
+        let tree: &VisualContextTree = match &self.tree {
+            TreeRead::Borrowed(tree) => tree,
+            TreeRead::Followed(tree) => {
+                followed_tree = tree.borrow();
+                &followed_tree
+            }
+        };
+        let scroll_offsets: &[FloatPoint] = match &self.scroll_offsets {
+            ScrollOffsetsRead::Borrowed(scroll_offsets) => scroll_offsets,
+            ScrollOffsetsRead::Shared(scroll_offsets) => scroll_offsets,
+        };
+        // The nodes `WorldTransforms::new` fills: those the tree has not removed.
+        let has_entry_to_work_out = |node: SpatialNodeIndex| {
+            tree.spatial_nodes
+                .get(node.0 as usize)
+                .is_some_and(|node| node.data.is_live())
+        };
+        if !has_entry_to_work_out(node) {
+            return EntryOfSpatialNode::of_node_without_entry(node);
+        }
+        let mut waiting = std::mem::take(&mut worked_out.nodes_waiting_for_an_entry_they_read);
+        waiting.push(node);
+        worked_out.entry_index_by_spatial_index[node.0 as usize] = ENTRY_BEING_WORKED_OUT;
+        while let Some(&current) = waiting.last() {
+            let local = tree.local_transform(current, scroll_offsets);
+            let parent = (current.0 != 0).then(|| tree.spatial_nodes[current.0 as usize].parent);
+            let element_establishing_sorting_context = local
+                .sorting_context_root
+                .and_then(|root| element_establishing_sorting_context_of(tree, root));
+            // A node that waits for its own entry further down is read as a filled table reads it there, where it is
+            // filled after the node that reads it: without an entry.
+            let read_without_entry = [parent, element_establishing_sorting_context, local.backface_plane_root]
+                .into_iter()
+                .flatten()
+                .find(|&read| {
+                    has_entry_to_work_out(read) && worked_out.entry_index_by_spatial_index[read.0 as usize] == NO_ENTRY
+                });
+            if let Some(read) = read_without_entry {
+                worked_out.entry_index_by_spatial_index[read.0 as usize] = ENTRY_BEING_WORKED_OUT;
+                waiting.push(read);
+                continue;
+            }
+            let entry = entry_of_spatial_node(
+                tree,
+                current,
+                local,
+                self.root_parent_matrix,
+                self.raster_root,
+                |read| {
+                    worked_out
+                        .entry_of(read)
+                        .unwrap_or_else(|| EntryOfSpatialNode::of_node_without_entry(read))
+                },
+            );
+            worked_out.entry_index_by_spatial_index[current.0 as usize] = worked_out.entries.len() as u32;
+            worked_out.entries.push(entry);
+            waiting.pop();
+        }
+        worked_out.nodes_waiting_for_an_entry_they_read = waiting;
+        worked_out
+            .entry_of(node)
+            .expect("the node has the entry worked out for it last")
     }
 }
 

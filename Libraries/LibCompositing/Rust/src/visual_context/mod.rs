@@ -31,7 +31,10 @@ pub use scroll_table::{
     CompositorScrollNodeKind, CompositorScrollNodeRecord, CompositorScrollTable, CompositorSnapAreaRecord,
     CompositorSnapContainerRecord,
 };
-pub use world_transforms::{RasterRoot, RectMapping, WorldTransforms};
+pub use world_transforms::{
+    EntriesWorkedOutAsRead, RasterRoot, RectMapping, SpatialNodeTransforms, WorldTransforms,
+    WorldTransformsWorkedOutAsRead,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
