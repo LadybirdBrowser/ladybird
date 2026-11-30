@@ -103,19 +103,6 @@ impl ListBeingPlaced<'_> {
             .flatten()
     }
 
-    // Per effect node, the innermost effect at or around it that holds content of several spaces, or none. Empty where
-    // no effect holds content of several spaces.
-    pub(super) fn innermost_effect_holding_content_of_several_spaces_at_or_around_by_effect_index(
-        &self,
-    ) -> Vec<EffectNodeIndex> {
-        if self.effect_holds_content_of_several_spaces_by_effect_index.is_empty() {
-            return Vec::new();
-        }
-        nearest_effects_at_or_above_where(self.tree, |effect, _| {
-            self.effect_holds_content_of_several_spaces_by_effect_index[effect.0 as usize]
-        })
-    }
-
     // The node of each effect that holds content of several spaces is in the lowest space that holds the run groups of
     // its content, and reaches where that content can show in that space, wherever the spaces inside it take it.
     pub(super) fn place_nodes_of_effects_holding_content_of_several_spaces(
