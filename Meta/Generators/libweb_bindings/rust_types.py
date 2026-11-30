@@ -145,10 +145,15 @@ def is_member_implemented_in_rust(member) -> bool:
 
 
 def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
-    """Whether the stringifier of an interface implemented in C++ is [ImplementedIn=Rust], which only one that is no
-    attribute can be: the Rust bindings define its toString()."""
+    """Whether the stringifier of an interface implemented in C++ is implemented in Rust: one that is no attribute where
+    it is [ImplementedIn=Rust], and one that is an attribute where the attribute is. The Rust bindings define its
+    toString()."""
     stringifier = interface.stringifier
-    return stringifier is not None and stringifier.attribute is None and is_member_implemented_in_rust(stringifier)
+    if stringifier is None:
+        return False
+    if stringifier.attribute is not None:
+        return is_member_implemented_in_rust(stringifier.attribute)
+    return is_member_implemented_in_rust(stringifier)
 
 
 def rust_member_definition_entry_point(interface: Interface, member) -> str:
@@ -172,7 +177,9 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
 
     def without_implemented_in(member):
         extended_attributes = dict(member.extended_attributes)
-        del extended_attributes["ImplementedIn"]
+        # NB: A stringifier that is an attribute is implemented where the attribute is, which carries the extended
+        #     attribute.
+        extended_attributes.pop("ImplementedIn", None)
         return replace(member, extended_attributes=extended_attributes)
 
     return replace(
