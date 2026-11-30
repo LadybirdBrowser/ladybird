@@ -185,7 +185,7 @@ TEST_CASE(crash_report_submission)
     track(review, outcome);
     name = write_report(reports_directory, "2026-10-01T13-00-00Z-ladybird-render-abc123.txt"sv);
     MUST(review.open(name));
-    server.respond_with({ 400, "{}", {} });
+    server.respond_with({ 400, R"({"error":"Line one\nLine two"})", {} });
 
     VERIFY(!review.send(""_string, {}).has_value());
     Core::EventLoop::current().spin_until([&] { return outcome.is_finished(); });
@@ -212,10 +212,11 @@ TEST_CASE(crash_report_submission)
     track(review, outcome);
     name = write_report(reports_directory, "2026-10-01T13-30-00Z-ladybird-render-abc123.txt"sv);
     MUST(review.open(name));
-    server.respond_with({ 400, "{}", {} });
+    server.respond_with({ 400, R"({"error":"Text field is too large"})", {} });
     VERIFY(!review.send("I clicked a link"_string, "https://example.com/"_string).has_value());
     Core::EventLoop::current().spin_until([&] { return outcome.is_finished(); });
     VERIFY(outcome.failure == WebView::ReportSubmission::Failure::Sending);
+    VERIFY(outcome.reason == "Report server returned 400 while requesting a challenge: Text field is too large."sv);
 
     track(review, outcome);
     server.respond_with(challenge("changed"sv));
