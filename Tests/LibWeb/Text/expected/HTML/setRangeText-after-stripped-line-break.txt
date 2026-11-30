@@ -1,0 +1,6 @@
+input[type=text] "X\nY": "AXYB" -> "AXQB", selectionStart=2
+input[type=text] "X\r\nY": "AXYB" -> "AXQB", selectionStart=2
+input[type=search] "X\nY": "AXYB" -> "AXQB", selectionStart=2
+input[type=url] "X\nY": "AXYB" -> "AXQB", selectionStart=2
+input[type=text] "XY": "AXYB" -> "AXQB", selectionStart=2
+textarea "X\nY": "AX\nYB" -> "AX\nQB", selectionStart=3

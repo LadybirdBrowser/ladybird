@@ -743,6 +743,23 @@ Optional<Utf16String> HTMLInputElement::optional_value() const
     }
 }
 
+// https://infra.spec.whatwg.org/#strip-newlines
+static Utf16String strip_newlines(Utf16View value)
+{
+    if (!value.contains('\r') && !value.contains('\n'))
+        return Utf16String::from_utf16(value);
+
+    Utf16StringBuilder builder;
+
+    for (size_t i = 0; i < value.length_in_code_units(); ++i) {
+        auto code_unit = value.code_unit_at(i);
+        if (code_unit != '\r' && code_unit != '\n')
+            builder.append_code_unit(code_unit);
+    }
+
+    return builder.to_string();
+}
+
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 Utf16String HTMLInputElement::relevant_value() const
 {
@@ -753,8 +770,13 @@ Utf16String HTMLInputElement::relevant_value() const
     return value();
 }
 
-WebIDL::ExceptionOr<void> HTMLInputElement::set_relevant_value(Utf16View value)
+WebIDL::ExceptionOr<void> HTMLInputElement::set_relevant_value(Utf16View raw_value)
 {
+    // AD-HOC: A single-line text control can not hold line breaks, so strip them from the raw text buffer as well.
+    //         Otherwise, offsets into the relevant value would count line breaks that the value does not have.
+    auto stripped_value = strip_newlines(raw_value);
+    auto value = stripped_value.utf16_view();
+
     if (m_text_node)
         m_text_node->set_data(value);
 
@@ -2377,18 +2399,7 @@ Utf16String HTMLInputElement::serialize_a_color_well_control_color(CSS::StyleVal
 Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) const
 {
     auto strip_newlines = [&]() {
-        if (!value.contains('\r') && !value.contains('\n'))
-            return Utf16String::from_utf16(value);
-
-        Utf16StringBuilder builder;
-
-        for (size_t i = 0; i < value.length_in_code_units(); ++i) {
-            auto code_unit = value.code_unit_at(i);
-            if (code_unit != '\r' && code_unit != '\n')
-                builder.append_code_unit(code_unit);
-        }
-
-        return builder.to_string();
+        return HTML::strip_newlines(value);
     };
 
     auto strip_newlines_and_trim = [&]() {

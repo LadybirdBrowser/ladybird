@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [tag, type, insertion] of [
+            ["input", "text", "X\nY"],
+            ["input", "text", "X\r\nY"],
+            ["input", "search", "X\nY"],
+            ["input", "url", "X\nY"],
+            ["input", "text", "XY"],
+            ["textarea", null, "X\nY"],
+        ]) {
+            const field = document.body.appendChild(document.createElement(tag));
+            if (type)
+                field.type = type;
+            field.value = "AB";
+            field.focus();
+            field.setRangeText(insertion, 1, 1, "start");
+            const first = field.value;
+            const index = first.indexOf("Y");
+            field.setRangeText("Q", index, index + 1, "start");
+            println(`${tag}${type ? `[type=${type}]` : ""} ${JSON.stringify(insertion)}: ${JSON.stringify(first)} -> ${JSON.stringify(field.value)}, selectionStart=${field.selectionStart}`);
+            field.remove();
+        }
+    });
+</script>
