@@ -18,10 +18,21 @@
 namespace Ladybird::Theme {
 
 static WebView::ThemePreference s_interface_theme { WebView::ThemePreference::System };
+static Optional<bool> s_desktop_prefers_dark;
 
 void set_interface_theme(WebView::ThemePreference theme)
 {
     s_interface_theme = theme;
+}
+
+void set_desktop_prefers_dark(Optional<bool> prefers_dark)
+{
+    s_desktop_prefers_dark = prefers_dark;
+}
+
+Optional<bool> desktop_prefers_dark()
+{
+    return s_desktop_prefers_dark;
 }
 
 bool is_dark()
@@ -38,6 +49,8 @@ bool is_dark()
     auto color_scheme = QGuiApplication::styleHints()->colorScheme();
     if (color_scheme != Qt::ColorScheme::Unknown)
         return color_scheme == Qt::ColorScheme::Dark;
+    if (s_desktop_prefers_dark.has_value())
+        return *s_desktop_prefers_dark;
     return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
 }
 
