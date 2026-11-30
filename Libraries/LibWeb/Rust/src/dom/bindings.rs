@@ -132,6 +132,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use crate::html::form_owner;
 use crate::html::legend;
 use crate::html::table;
 pub use crate::html::table::TableException;
@@ -643,10 +644,27 @@ pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
 #[inline(always)]
 pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let legend = unsafe { NodeRef::from_cell(this, &main_thread) };
-    let form = legend::form(&mut main_thread, legend)?;
+    let form = legend::form(legend)?;
+    Some(cell_of(this, form))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
+///
+/// # Safety
+///
+/// The node must be a live listed form-associated element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // Listed form-associated elements except for form-associated custom elements have a form IDL attribute, which, on
+    // getting, must return the element's form owner, or null if there isn't one.
+    let form = form_owner::form_owner(element)?;
     Some(cell_of(this, form))
 }
 

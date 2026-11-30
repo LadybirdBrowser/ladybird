@@ -202,15 +202,9 @@ protected:
         bool disabled_state { false };
     };
 
+    // NB: libweb_rust keeps the form owner and the parser inserted flag, see Rust/src/html/form_owner.rs.
     struct RareData {
         void visit_edges(JS::Cell::Visitor&);
-
-        GC::Weak<HTMLFormElement> form;
-
-        // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#parser-inserted-flag
-        bool parser_inserted { false };
-
-        bool in_associated_elements_list { false };
 
         // State used only by form-associated custom elements.
         OwnPtr<FACERareData> face_rare_data;

@@ -19,7 +19,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect=colorspace, Enumerated=ColorSpaceAttribute] attribute DOMString colorSpace;
     [CEReactions, Reflect=dirname] attribute DOMString dirName;
     [CEReactions, Reflect] attribute boolean disabled;
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     attribute FileList? files;
     [CEReactions] attribute USVString formAction;
     [CEReactions, Reflect=formenctype, Enumerated=FormEnctypeAttribute] attribute DOMString formEnctype;

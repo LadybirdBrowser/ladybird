@@ -4,7 +4,7 @@ interface HTMLFieldSetElement : HTMLElement {
     [HTMLConstructor] constructor();
 
     [CEReactions, Reflect] attribute boolean disabled;
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect] attribute DOMString name;
 
     readonly attribute DOMString type;

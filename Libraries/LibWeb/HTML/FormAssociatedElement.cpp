@@ -66,16 +66,15 @@ FormAssociatedElement::FACERareData const& FormAssociatedElement::face_rare_data
     return rare_data && rare_data->face_rare_data ? *rare_data->face_rare_data : *empty_data;
 }
 
+// NB: libweb_rust keeps the form owner, see Rust/src/html/form_owner.rs.
 HTMLFormElement* FormAssociatedElement::form()
 {
-    auto* rare_data = form_associated_rare_data();
-    return rare_data ? rare_data->form.ptr().ptr() : nullptr;
+    return static_cast<HTMLFormElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_owner(&form_associated_element_to_html_element())));
 }
 
 HTMLFormElement const* FormAssociatedElement::form() const
 {
-    auto const* rare_data = form_associated_rare_data();
-    return rare_data ? rare_data->form.ptr().ptr() : nullptr;
+    return static_cast<HTMLFormElement const*>(DOM::RustFFI::rust_html_form_owner(&form_associated_element_to_html_element()));
 }
 
 void FormAssociatedElement::set_custom_validity_error_message(Badge<ElementInternals>, Utf16View value)
@@ -178,20 +177,9 @@ void FormAssociatedElement::reset_algorithm()
 void FormAssociatedElement::set_form(HTMLFormElement* form)
 {
     auto& element = form_associated_element_to_html_element();
-    GC::Ptr<HTMLFormElement> old_form { this->form() };
-    if (old_form)
-        old_form->remove_associated_element({}, element);
-    if (form)
-        ensure_form_associated_rare_data().form = form;
-    else if (auto* rare_data = form_associated_rare_data())
-        rare_data->form = nullptr;
-
-    auto in_associated_elements_list = form && &element.root() == &form->root();
-    if (in_associated_elements_list)
-        form->add_associated_element({}, element);
-    if (auto* rare_data = form_associated_rare_data())
-        rare_data->in_associated_elements_list = in_associated_elements_list;
-    if (old_form.ptr() != form) {
+    if (auto* old_form = this->form())
+        old_form->remove_past_names_of_associated_element({}, element);
+    if (DOM::RustFFI::rust_html_set_form_owner(&element, form)) {
         element.document().bump_form_controls_version();
         form_associated_element_form_owner_changed();
     }
@@ -247,20 +235,17 @@ bool FormAssociatedElement::enabled() const
 
 void FormAssociatedElement::set_parser_inserted(Badge<HTMLParser>)
 {
-    ensure_form_associated_rare_data().parser_inserted = true;
+    DOM::RustFFI::rust_html_set_parser_inserted(&form_associated_element_to_html_element(), true);
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-inserted
 void FormAssociatedElement::form_node_was_inserted()
 {
     // 1. If the form-associated element's parser inserted flag is set, then return.
-    auto* rare_data = form_associated_rare_data();
-    if (rare_data && rare_data->parser_inserted) {
+    auto& element = form_associated_element_to_html_element();
+    if (DOM::RustFFI::rust_html_form_association_flags(&element) & DOM::RustFFI::FORM_ASSOCIATION_PARSER_INSERTED) {
         if (auto* form = this->form()) {
-            if (!rare_data->in_associated_elements_list) {
-                form->add_associated_element({}, form_associated_element_to_html_element());
-                rare_data->in_associated_elements_list = true;
-            }
+            DOM::RustFFI::rust_html_add_to_associated_elements_of_form_owner(&element);
             if (is_submit_button())
                 form->default_button_state_maybe_changed();
         }
@@ -293,33 +278,12 @@ void FormAssociatedElement::form_node_was_moved()
 
 void FormAssociatedElement::reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root)
 {
-    GC::RootHashMap<GC::Ref<HTMLFormElement>, GC::RootVector<GC::Ref<HTMLElement>>> moved_elements_by_form;
-    moved_subtree_root.for_each_in_inclusive_subtree_of_type<HTMLElement>([&](HTMLElement& element) {
-        if (!element.is_form_associated_element())
-            return TraversalDecision::Continue;
-
-        FormAssociatedElement& form_associated_element = element;
-        auto const* rare_data = form_associated_element.form_associated_rare_data();
-        if (!rare_data || !rare_data->in_associated_elements_list)
-            return TraversalDecision::Continue;
-
-        if (auto* form = form_associated_element.form())
-            moved_elements_by_form.ensure(*form).append(element);
-        return TraversalDecision::Continue;
-    });
-
-    for (auto& [form, moved_elements] : moved_elements_by_form)
-        form->reposition_moved_associated_elements({}, moved_elements);
+    DOM::RustFFI::rust_html_reposition_associated_elements_after_move(&moved_subtree_root);
 }
 
 void FormAssociatedElement::submit_button_state_changed()
 {
-    auto const* rare_data = form_associated_rare_data();
-    if (!rare_data || !rare_data->in_associated_elements_list)
-        return;
-
-    if (auto* form = this->form())
-        form->associated_element_submit_button_state_changed({}, form_associated_element_to_html_element());
+    DOM::RustFFI::rust_html_submit_button_state_changed(&form_associated_element_to_html_element());
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:category-listed-3
@@ -376,8 +340,7 @@ void FormAssociatedElement::reset_form_owner()
     GC::Ptr<HTMLFormElement> old_form { form() };
 
     // 1. Unset element's parser inserted flag.
-    if (auto* rare_data = form_associated_rare_data())
-        rare_data->parser_inserted = false;
+    DOM::RustFFI::rust_html_set_parser_inserted(&html_element, false);
 
     // 2. If all of the following conditions are true
     //    - element's form owner is not null

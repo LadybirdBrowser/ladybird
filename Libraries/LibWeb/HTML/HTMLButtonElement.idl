@@ -13,7 +13,7 @@ interface HTMLButtonElement : HTMLElement {
     [CEReactions] attribute DOMString command;
     [CEReactions, Reflect=commandfor] attribute Element? commandForElement;
     [CEReactions, Reflect] attribute boolean disabled;
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions] attribute USVString formAction;
     [CEReactions, Reflect=formenctype, Enumerated=FormEnctypeAttribute] attribute DOMString formEnctype;
     [CEReactions, Reflect=formmethod, Enumerated=FormMethodAttribute] attribute DOMString formMethod;

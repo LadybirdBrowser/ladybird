@@ -627,10 +627,10 @@ protected:
         //     Rust/src/dom/mutation_observers.rs.
         RustFFI::RegisteredObserverList registered_observer_list {};
 
-        // The collections the node keeps, by their filters.
-        // NB: libweb_rust owns and traces the list, at RustFFI::RARE_DATA_CACHED_COLLECTIONS_OFFSET, see
-        //     Rust/src/dom/collection.rs.
-        RustFFI::CachedCollections cached_collections {};
+        // The state Rust keeps for the node, such as the collections it keeps and its form owner.
+        // NB: libweb_rust owns and traces the extras, at RustFFI::RARE_DATA_EXTRAS_OFFSET, see
+        //     Rust/src/dom/rare_extras.rs.
+        RustFFI::RareExtrasField rust_extras {};
 
         Optional<String> webdriver_node_id;
 
