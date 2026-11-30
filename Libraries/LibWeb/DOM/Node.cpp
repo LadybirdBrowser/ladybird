@@ -3719,11 +3719,6 @@ public:
             node->document().invalidate_cached_accessibility_data(*node);
     }
 
-    static bool is_submit_button(Node* element)
-    {
-        return as<HTML::HTMLElement>(*element).is_submit_button();
-    }
-
     static void form_owner_changed(Node* element, Node* old_form)
     {
         auto& html_element = as<HTML::HTMLElement>(*element);
@@ -3856,7 +3851,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
-        .is_submit_button = RustDOMHooks::is_submit_button,
         .form_owner_changed = RustDOMHooks::form_owner_changed,
         .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,

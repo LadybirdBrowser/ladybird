@@ -201,6 +201,11 @@ void FormAssociatedElement::submit_button_state_changed()
     DOM::RustFFI::rust_html_submit_button_state_changed(&form_associated_element_to_html_element());
 }
 
+bool FormAssociatedElement::is_submit_button() const
+{
+    return DOM::RustFFI::rust_html_is_submit_button(&form_associated_element_to_html_element());
+}
+
 // https://w3c.github.io/webdriver/#dfn-clear-algorithm
 // NB: libweb_rust runs the clear algorithm of a class that has one in Rust, or else the reset algorithm, which the
 //     class defines in either language, see Rust/src/html/form_controls.rs.

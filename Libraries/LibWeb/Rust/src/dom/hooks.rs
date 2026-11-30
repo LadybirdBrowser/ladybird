@@ -437,8 +437,6 @@ pub struct ElementStepHooks {
     pub image_map_areas_need_publication: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`disabled_state_may_have_changed`].
     pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
-    /// See [`is_submit_button`].
-    pub is_submit_button: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`form_owner_changed`].
     pub form_owner_changed: unsafe extern "C" fn(element: RawNodeRef, old_form: RawNullableNodeRef),
     /// See [`default_button_state_maybe_changed`].
@@ -693,16 +691,6 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
 pub(crate) fn disabled_state_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live form-associated element.
     unsafe { (hooks(main_thread).element_steps.disabled_state_may_have_changed)(element) };
-}
-
-/// Whether `element`, a form-associated element, is a submit button, which C++ works out from its type.
-/// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-///
-/// Runs no script, allocates nothing, and leaves the tree as it is.
-#[inline]
-pub(crate) fn is_submit_button(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live form-associated element.
-    unsafe { (hooks(main_thread).element_steps.is_submit_button)(element) }
 }
 
 /// Tells the systems whose state C++ keeps that the form owner of `element`, a form-associated element, went from
