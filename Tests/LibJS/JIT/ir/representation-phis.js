@@ -88,7 +88,8 @@ jit.compile(addActions);
 
 // CHECK-FUNCTION: addActions
 // CHECK-PASS: dead code elimination
-// CHECK: [[ELEMENT:v[0-9]+]]:float64 = LoadElementAt TypedArray(Uint32)
+// CHECK: [[BITS:v[0-9]+]]:int32 = LoadElementAt TypedArray(Int32)
+// CHECK-NEXT: [[ELEMENT:v[0-9]+]]:float64 = Uint32ToFloat64 ([[BITS]])
 // CHECK-NOT: BoxFloat64
 // CHECK: [[START:v[0-9]+]]:int32 = CheckFloat64Int32 ([[ELEMENT]])
 // CHECK: loop:
