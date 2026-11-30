@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 13 tests
+
+13 Pass
+Pass	getFileHandle(create=false) rejects for non-existing files
+Pass	getFileHandle(create=true) creates an empty file for non-existing files
+Pass	getFileHandle(create=true) creates an empty file with all valid ASCII characters in the name
+Pass	getFileHandle(create=true) creates an empty file with non-ASCII characters in the name
+Pass	getFileHandle(create=false) returns existing files
+Pass	getFileHandle(create=true) returns existing files without erasing
+Pass	getFileHandle(create=false) when a directory already exists with the same name
+Pass	getFileHandle(create=true) when a directory already exists with the same name
+Pass	getFileHandle() with empty name
+Pass	getFileHandle() with "." name
+Pass	getFileHandle() with ".." name
+Pass	getFileHandle(create=false) with a path separator when the file exists.
+Pass	getFileHandle(create=true) with a path separator

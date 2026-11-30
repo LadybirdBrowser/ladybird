@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	Test reading an empty file through a sync access handle.
+Pass	Test using an empty ArrayBuffer.
+Pass	Test using an ArrayBuffer.
+Pass	Test writing and reading through a sync access handle.
+Pass	Test second write that is bigger than the first write
+Pass	Test second write that is smaller than the first write
+Pass	Test initial write with an offset
+Pass	Test overwriting the file at an offset
+Pass	Test read at an offset
+Pass	Test read with default options
+Pass	Test write with default options
+Pass	Test reading at a negative offset fails.
+Pass	Test writing at a negative offset fails.
+Pass	Test reading and writing a file using the cursor

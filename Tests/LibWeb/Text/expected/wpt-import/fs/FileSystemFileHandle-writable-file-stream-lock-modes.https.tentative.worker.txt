@@ -1,0 +1,20 @@
+Harness status: OK
+
+Found 15 tests
+
+15 Pass
+Pass	A writable stream opens in siloed mode by default
+Pass	A writable stream in siloed mode has a mode property equal to siloed
+Pass	A writable stream in siloed mode takes a lock that is shared
+Pass	When there's an open writable stream in siloed mode on a file, can open another writable stream in siloed on a different file
+Pass	When there's an open writable stream in siloed mode on a file, can open another writable stream in exclusive on a different file
+Pass	When there's an open writable stream in siloed mode on a file, cannot open another writable stream in exclusive on that same file
+Pass	After all writable streams in siloed mode on a file has been closed, can open another writable stream in exclusive on the same file
+Pass	A writable stream in exclusive mode has a mode property equal to exclusive
+Pass	A writable stream in exclusive mode takes a lock that is exclusive
+Pass	When there's an open writable stream in exclusive mode on a file, can open another writable stream in siloed on a different file
+Pass	When there's an open writable stream in exclusive mode on a file, cannot open another writable stream in siloed on that same file
+Pass	After a writable stream in exclusive mode on a file has been closed, can open another writable stream in siloed on the same file
+Pass	When there's an open writable stream in exclusive mode on a file, can open another writable stream in exclusive on a different file
+Pass	When there's an open writable stream in exclusive mode on a file, cannot open another writable stream in exclusive on that same file
+Pass	After a writable stream in exclusive mode on a file has been closed, can open another writable stream in exclusive on the same file

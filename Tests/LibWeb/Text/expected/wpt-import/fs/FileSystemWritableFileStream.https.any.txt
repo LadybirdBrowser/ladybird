@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 9 tests
+
+8 Pass
+1 Fail
+Pass	truncate() to shrink a file
+Pass	truncate() to grow a file
+Pass	createWritable() fails when parent directory is removed
+Pass	createWritable({keepExistingData: true}): atomic writable file stream initialized with source contents
+Pass	createWritable({keepExistingData: false}): atomic writable file stream initialized with empty file
+Fail	createWritable() can be called on two handles representing the same file
+Pass	cursor position: truncate size > offset
+Pass	cursor position: truncate size < offset
+Pass	commands are queued, stream is unlocked after each operation
