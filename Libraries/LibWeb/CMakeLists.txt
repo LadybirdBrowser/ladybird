@@ -380,7 +380,6 @@ set(SOURCES
     HTML/HTMLFormControlsCollection.cpp
     HTML/HTMLFormElement.cpp
     HTML/HTMLFrameElement.cpp
-    HTML/HTMLFrameSetElement.cpp
     HTML/HTMLHtmlElement.cpp
     HTML/HTMLHyperlinkElementUtils.cpp
     HTML/HTMLIFrameElement.cpp
@@ -963,6 +962,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h
         HTML/HTMLFontElement.h
+        HTML/HTMLFrameSetElement.h
         HTML/HTMLHRElement.h
         HTML/HTMLHeadElement.h
         HTML/HTMLHeadingElement.h

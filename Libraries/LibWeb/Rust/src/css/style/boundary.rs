@@ -89,10 +89,6 @@ carried! {
         |span| unsafe { borrow(span.data, span.size) }.iter().map(|&raw| unsafe { CssString::from_borrowed_raw(raw) }).collect();
     Box<[u32]>: FfiSpan<u32> as "ReadonlySpan<u32>" = |span| unsafe { borrow(span.data, span.size) }.into();
     Box<[u64]>: FfiSpan<u64> as "ReadonlySpan<u64>" = |span| unsafe { borrow(span.data, span.size) }.into();
-    Box<[FfiFrameSetDimension]>: FfiSpan<FfiFrameSetDimension> as "ReadonlySpan<FfiFrameSetDimension>" =
-        |span| unsafe { borrow(span.data, span.size) }.into();
-    Box<[FfiFrameSetBorder]>: FfiSpan<FfiFrameSetBorder> as "ReadonlySpan<FfiFrameSetBorder>" =
-        |span| unsafe { borrow(span.data, span.size) }.into();
     Box<[StyleAtomID]>: FfiSpan<u32> as "ReadonlySpan<StyleAtomID>" =
         |span| unsafe { borrow(span.data, span.size) }.iter().copied().map(StyleAtomID).collect();
     Box<[StyleNodeID]>: FfiSpan<u32> as "ReadonlySpan<StyleNodeID>" =
@@ -239,6 +235,9 @@ macro_rules! style_boundary {
         writes {
             $($write:ident => $(@$published:ident)? $Change:ident $({ $($field:ident: $type:ty),+ })? $(=> $apply:expr)?;)+
         }
+        rust_writes {
+            $($RustChange:ident { $($rust_field:ident: $rust_type:ty),+ } => $rust_apply:expr;)*
+        }
         |$host:ident|
         host_writes { $($host_write:ident { $($host_field:ident: $host_type:ty),+ } => $host_apply:expr;)+ }
         reads { $($read:ident($($argument:ident: $argument_type:ty),*) -> $answer:ty $(=> $ask:expr)?;)+ }
@@ -246,6 +245,7 @@ macro_rules! style_boundary {
         /// A write of the host or of Rust to the document's style engine, which the render state applies to it.
         pub(crate) enum StyleChange {
             $($Change $({ $($field: <$type as Carried>::Held),+ })?,)+
+            $($RustChange { $($rust_field: $rust_type),+ },)*
         }
 
         impl StyleChange {
@@ -255,6 +255,7 @@ macro_rules! style_boundary {
                         $($(let Some($field) = <$type>::applied($field) else { return };)+)?
                         style_boundary!(@apply $engine $write($($($field),+)?) $($apply)?);
                     })+
+                    $(Self::$RustChange { $($rust_field),+ } => $rust_apply,)*
                 }
             }
         }
@@ -350,18 +351,6 @@ style_boundary! {
                 column_span: u16::try_from(column_span).expect("a column span is clamped to 1000"),
                 row_span: u16::try_from(row_span).expect("a row span is clamped to 65534"),
             });
-        set_element_frameset_layout => SetElementFrameSetLayout {
-            node: StyleNodeID,
-            columns: Box<[FfiFrameSetDimension]>,
-            rows: Box<[FfiFrameSetDimension]>,
-            borders: Box<[FfiFrameSetBorder]>,
-            border_thickness: u32
-        } =>
-            {
-                let (column_borders, row_borders) = borders.split_at(columns.len());
-                let (column_borders, row_borders) = (column_borders.into(), row_borders.into());
-                engine.set_element_frameset_layout(node, FrameSetLayout { columns, rows, column_borders, row_borders, border_thickness });
-            };
         record_environment_change => RecordEnvironmentChange { changes: u8 };
         record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
@@ -424,6 +413,21 @@ style_boundary! {
             drop(released);
         };
         set_sheet_conditions_hold => SetSheetConditionsHold { sheet: SheetID, conditions_hold: bool };
+    }
+
+    // NB: The writes that only Rust makes, which the host has no entry for.
+    rust_writes {
+        SetElementFrameSetLayout {
+            node: StyleNodeID,
+            columns: Box<[FfiFrameSetDimension]>,
+            rows: Box<[FfiFrameSetDimension]>,
+            borders: Box<[FfiFrameSetBorder]>,
+            border_thickness: u32
+        } => {
+            let (column_borders, row_borders) = borders.split_at(columns.len());
+            let (column_borders, row_borders) = (column_borders.into(), row_borders.into());
+            engine.set_element_frameset_layout(node, FrameSetLayout { columns, rows, column_borders, row_borders, border_thickness });
+        };
     }
 
     // The writes of the host's projection rows, which the host makes on its own thread as its DOM changes, and the

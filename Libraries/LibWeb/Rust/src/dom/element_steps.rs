@@ -49,6 +49,7 @@ use crate::html::attribute_change_steps;
 use crate::html::base;
 use crate::html::body;
 use crate::html::box_kinds;
+use crate::html::frameset;
 use crate::html::legend;
 use crate::html::map;
 use crate::html::meta;
@@ -309,7 +310,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLFontElement, html::FONT),
     (
         NodeClassId::HTMLFrameSetElement,
-        ElementSteps::box_kind(ElementBoxKind::FrameSet),
+        ElementSteps::box_kind(ElementBoxKind::FrameSet)
+            .with_attribute_change_steps(frameset::attribute_change_steps)
+            .with_children_changed_steps(frameset::children_changed_steps),
     ),
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),

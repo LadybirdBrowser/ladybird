@@ -67,7 +67,7 @@ void HTMLFrameElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
 
     if (first_is_one_of(name, HTML::AttributeNames::frameborder, HTML::AttributeNames::bordercolor)) {
         if (auto* frameset = as_if<HTMLFrameSetElement>(parent()))
-            frameset->layout_data_changed();
+            DOM::RustFFI::rust_html_frameset_element_layout_data_changed(frameset);
     }
 }
 

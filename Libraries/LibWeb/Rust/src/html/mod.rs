@@ -10,6 +10,7 @@ pub(crate) mod attribute_change_steps;
 pub(crate) mod base;
 pub(crate) mod body;
 pub(crate) mod box_kinds;
+pub(crate) mod frameset;
 pub(crate) mod legend;
 pub(crate) mod map;
 pub(crate) mod meta;
