@@ -30,6 +30,7 @@ static SystemFacts facts_with_a_coinciding_dpb()
     GpuFacts gpu;
     gpu.vendor_id = 0x10de;
     gpu.device_id = 0x2204;
+    gpu.device_type = 2; // VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
     gpu.device_name = "NVIDIA GeForce RTX 3090"_string;
     gpu.driver_id = 4;
     gpu.driver_name = "NVIDIA"_string;
@@ -151,6 +152,42 @@ TEST_CASE(a_failed_probe_turns_off_gpu_painting)
     auto const& status = decisions.status_of(Feature::GpuPainting);
     EXPECT_EQ(status.state, FeatureStatus::State::Unsupported);
     EXPECT(status.reason.contains("The probe crashed"sv));
+}
+
+TEST_CASE(llvmpipe_and_cpu_vulkan_devices_blocklist_gpu_painting)
+{
+    auto facts = facts_with_a_separate_dpb();
+    facts.gpu->vendor_id = 0x10005;
+    facts.gpu->device_id = 0;
+    facts.gpu->device_type = 0; // VK_PHYSICAL_DEVICE_TYPE_OTHER, so only the driver ID matches
+    facts.gpu->device_name = "llvmpipe (LLVM 22.1.8, 256 bits)"_string;
+    facts.gpu->driver_id = 13; // VK_DRIVER_ID_MESA_LLVMPIPE
+    facts.gpu->driver_name = "llvmpipe"_string;
+
+    auto decisions = evaluate(facts);
+    auto const& gpu_painting = decisions.status_of(Feature::GpuPainting);
+    EXPECT_EQ(gpu_painting.state, FeatureStatus::State::Blocklisted);
+    EXPECT_EQ(gpu_painting.rule_id, "vulkan-software-rasterizer"sv);
+    EXPECT(decisions.features_for(FeatureProcess::Compositor).to_byte_string().is_empty());
+    for (auto feature : PlatformFeatures::all_features) {
+        if (feature != Feature::GpuPainting)
+            EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
+    }
+
+    // Any other CPU Vulkan rasterizer (e.g. SwiftShader) is blocklisted too.
+    facts.gpu->device_type = 4; // VK_PHYSICAL_DEVICE_TYPE_CPU
+    facts.gpu->device_name = "SwiftShader Device"_string;
+    facts.gpu->driver_id = 10; // VK_DRIVER_ID_GOOGLE_SWIFTSHADER
+    facts.gpu->driver_name = "SwiftShader"_string;
+    EXPECT_EQ(evaluate(facts).status_of(Feature::GpuPainting).state, FeatureStatus::State::Blocklisted);
+
+    // Explicitly forcing gpu_painting still overrides the blocklist rule.
+    FeatureOverrides overrides;
+    overrides.force_enabled.set(Feature::GpuPainting);
+    auto forced = evaluate(facts, overrides);
+    EXPECT(forced.is_enabled(Feature::GpuPainting));
+    EXPECT(forced.status_of(Feature::GpuPainting).forced);
+    EXPECT_EQ(forced.status_of(Feature::GpuPainting).rule_id, "vulkan-software-rasterizer"sv);
 }
 
 TEST_CASE(a_missing_capability_blocks_dependents_with_the_root_cause)
