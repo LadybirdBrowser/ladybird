@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form id="outerForm">
+    <fieldset id="fieldsetInForm"><legend id="legendInFieldsetInForm"></legend></fieldset>
+    <legend id="legendInForm"></legend>
+    <fieldset><div><legend id="legendInDivInFieldset"></legend></div></fieldset>
+</form>
+<form id="otherForm"></form>
+<fieldset form="otherForm"><legend id="legendInFieldsetWithFormAttribute"></legend></fieldset>
+<fieldset><legend id="legendInFieldsetWithoutForm"></legend></fieldset>
+<script>
+    test(() => {
+        const describe = form => form ? form.id : "null";
+        for (const id of ["legendInFieldsetInForm", "legendInForm", "legendInDivInFieldset", "legendInFieldsetWithFormAttribute", "legendInFieldsetWithoutForm"])
+            println(`${id}: ${describe(document.getElementById(id).form)}`);
+        println(`detached legend: ${describe(document.createElement("legend").form)}`);
+    });
+</script>

@@ -90,6 +90,8 @@ pub(crate) mod hash_change_event;
 #[cfg(not(test))]
 pub(crate) mod html_form_element;
 #[cfg(not(test))]
+pub(crate) mod html_legend_element;
+#[cfg(not(test))]
 pub(crate) mod html_title_element;
 #[cfg(not(test))]
 pub(crate) mod image_bitmap;

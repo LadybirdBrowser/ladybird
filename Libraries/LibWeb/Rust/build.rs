@@ -2583,6 +2583,7 @@ struct NodeClass {
 enum ForwardedStep {
     Insertion,
     Removing,
+    Moving,
     ChildrenChanged,
     ActivationBehavior,
 }
@@ -2592,6 +2593,7 @@ impl ForwardedStep {
         match name {
             "insertion steps" => Some(Self::Insertion),
             "removing steps" => Some(Self::Removing),
+            "moving steps" => Some(Self::Moving),
             "children changed steps" => Some(Self::ChildrenChanged),
             "activation behavior" => Some(Self::ActivationBehavior),
             _ => None,
@@ -2603,6 +2605,7 @@ impl ForwardedStep {
         match self {
             Self::Insertion => "NODE_CLASS_HAS_INSERTION_STEPS",
             Self::Removing => "NODE_CLASS_HAS_REMOVING_STEPS",
+            Self::Moving => "NODE_CLASS_HAS_MOVING_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
         }
@@ -2623,6 +2626,13 @@ impl ForwardedStep {
                  {\n        \
                  Base::removed_from(is_subtree_root, old_ancestor, old_root);\n        \
                  DOM::RustFFI::rust_dom_run_class_removing_steps(this, is_subtree_root, old_ancestor, &old_root);\n    \
+                 }\n"
+            }
+            Self::Moving => {
+                "    virtual void moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor) override\n    \
+                 {\n        \
+                 Base::moved_from(is_subtree_root, old_ancestor);\n        \
+                 DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());\n    \
                  }\n"
             }
             Self::ChildrenChanged => {

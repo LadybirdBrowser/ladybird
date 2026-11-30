@@ -1,0 +1,6 @@
+legendInFieldsetInForm: outerForm
+legendInForm: null
+legendInDivInFieldset: null
+legendInFieldsetWithFormAttribute: otherForm
+legendInFieldsetWithoutForm: null
+detached legend: null
