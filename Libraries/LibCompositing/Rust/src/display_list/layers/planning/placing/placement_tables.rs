@@ -107,7 +107,10 @@ pub(super) fn spaces_of_runs_by_effect_index(
     spaces_of_runs_by_effect_index
 }
 
-type CompositeClipsOfContextInSpace = Option<Rc<[CompositeClip]>>;
+/// Cached placement of a context in a space: the clips left for the compositor to apply, and the ancestor effects
+/// that prevent rastering in this space unless they hold content of several spaces. `None` if the context's spatial
+/// node or clip chain prevents rastering in this space.
+type ContextInSpace = Option<(Rc<[CompositeClip]>, Vec<EffectNodeIndex>)>;
 
 /// Where content is placed among the spaces at a set of anchors: the spaces, the clips that can be left to apply when
 /// rasters are composited, and the effects whose content reads its backdrop. Where each context is placed is worked out
@@ -122,12 +125,7 @@ pub(super) struct PlacementTables {
     placement_constraint_of_effects: Vec<EffectPlacementConstraint>,
     deepest_space_and_backdrop_filter_read_rect_by_effect: Vec<Option<(RasterSpaceIndex, IntRect)>>,
     animated_space_holding_every_run_of_effect: Vec<Option<RasterSpaceIndex>>,
-    /// Per effect node, whether the compositor composites it around content it keeps in several spaces, so that it
-    /// neither keeps its content out of spaces deeper than its own nor moves that content within a space. Empty where
-    /// no effect is.
-    effect_is_composited_around_content_of_several_spaces_by_effect_index: Vec<bool>,
-    cached_composite_clips_of_contexts:
-        RefCell<HashMap<(ContextRef, RasterSpaceIndex), CompositeClipsOfContextInSpace>>,
+    cached_contexts_in_spaces: RefCell<HashMap<(ContextRef, RasterSpaceIndex), ContextInSpace>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,23 +223,8 @@ impl PlacementTables {
             placement_constraint_of_effects,
             deepest_space_and_backdrop_filter_read_rect_by_effect,
             animated_space_holding_every_run_of_effect: Vec::new(),
-            effect_is_composited_around_content_of_several_spaces_by_effect_index: Vec::new(),
-            cached_composite_clips_of_contexts: RefCell::new(HashMap::new()),
+            cached_contexts_in_spaces: RefCell::new(HashMap::new()),
         }
-    }
-
-    /// Notes the effects the compositor composites around content it keeps in several spaces. Where content goes then
-    /// changes, so this forgets what was worked out of it.
-    pub fn note_effects_composited_around_content_of_several_spaces(&mut self, marks_by_effect_index: Vec<bool>) {
-        self.effect_is_composited_around_content_of_several_spaces_by_effect_index = marks_by_effect_index;
-        self.cached_composite_clips_of_contexts.borrow_mut().clear();
-    }
-
-    fn effect_is_composited_around_content_of_several_spaces(&self, effect: EffectNodeIndex) -> bool {
-        self.effect_is_composited_around_content_of_several_spaces_by_effect_index
-            .get(effect.0 as usize)
-            .copied()
-            .unwrap_or(false)
     }
 
     /// Notes, per effect node, the space whose anchor the compositor animates that holds every run of the list under
@@ -291,31 +274,35 @@ impl PlacementTables {
         self.spaces.moves_with(spatial, space)
     }
 
-    /// The clips that rasters of `context` in `space` leave to be applied as they are composited, in the order its
-    /// clip chain names them, or none where the context cannot be rastered in the space: it does not move with the
-    /// space, an effect of it does not, or a clip that does not cannot be applied as a rect of whole device pixels.
+    /// The clips left for the compositor to apply when `context` is rastered in `space`, in clip-chain order, or
+    /// `None` if `context` cannot be rastered in `space` (because its spatial node or an ancestor effect does not move
+    /// with `space`, or a clip that does not move with `space` cannot be applied as a whole-pixel composite clip).
+    /// Effects marked in `effect_holds_content_of_several_spaces` do not keep a context out of `space` (an empty slice
+    /// marks none).
     pub fn composite_clips_in(
         &self,
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
+        effect_holds_content_of_several_spaces: &[bool],
     ) -> Option<Rc<[CompositeClip]>> {
-        if let Some(cached) = self.cached_composite_clips_of_contexts.borrow().get(&(context, space)) {
-            return cached.clone();
-        }
-        let clips = self.compute_composite_clips_in(tree, context, space).map(Rc::from);
-        self.cached_composite_clips_of_contexts
-            .borrow_mut()
-            .insert((context, space), clips.clone());
-        clips
+        let mut cached = self.cached_contexts_in_spaces.borrow_mut();
+        let (composite_clips, effects_keeping_context_out) = cached
+            .entry((context, space))
+            .or_insert_with(|| self.context_in_space(tree, context, space))
+            .as_ref()?;
+        effects_keeping_context_out
+            .iter()
+            .all(|effect| effect_holds_content_of_several_spaces.get(effect.0 as usize) == Some(&true))
+            .then(|| composite_clips.clone())
     }
 
-    fn compute_composite_clips_in(
+    fn context_in_space(
         &self,
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
-    ) -> Option<Vec<CompositeClip>> {
+    ) -> ContextInSpace {
         if !self.moves_with(context.spatial, space) {
             return None;
         }
@@ -337,28 +324,24 @@ impl PlacementTables {
             }
             composite_clips.push(composite_clip);
         }
+        let mut effects_keeping_context_out = Vec::new();
         for effect in tree.effect_chain_from(context.effect) {
             let node = &tree.effect_nodes[effect.0 as usize];
-            if self.effect_is_composited_around_content_of_several_spaces(effect) {
-                continue;
-            }
             match self.placement_constraint_of_effects[effect.0 as usize] {
                 EffectPlacementConstraint::ConstrainsNothing => {}
                 constraint => {
                     let composited_around_animated_space = constraint == EffectPlacementConstraint::MustMoveWithSpace
                         && self.animated_space_holding_every_run_of_effect(effect) == Some(space);
-                    if !self.moves_with(node.spatial, space) && !composited_around_animated_space {
-                        return None;
-                    }
-                    if constraint == EffectPlacementConstraint::MustMoveWithSpaceAndKeepBackdropReadUncut
-                        && !self.composite_clips_cut_nothing_backdrop_filter_reads(effect, space, &composite_clips)
+                    if (!self.moves_with(node.spatial, space) && !composited_around_animated_space)
+                        || (constraint == EffectPlacementConstraint::MustMoveWithSpaceAndKeepBackdropReadUncut
+                            && !self.composite_clips_cut_nothing_backdrop_filter_reads(effect, space, &composite_clips))
                     {
-                        return None;
+                        effects_keeping_context_out.push(effect);
                     }
                 }
             }
         }
-        Some(composite_clips)
+        Some((Rc::from(composite_clips), effects_keeping_context_out))
     }
 
     fn composite_clips_cut_nothing_backdrop_filter_reads(
@@ -436,12 +419,14 @@ impl PlacementTables {
 
     /// Whether content of `context` rastered in `space` moves within it as an anchor of a space inside it scrolls, a
     /// sticky box sticks or the compositor animates a transform or a filter, so that where it lands holds at the
-    /// current values only.
+    /// current values only. Effects that hold content of several spaces are composited outside the space's tiles, so
+    /// their spatial nodes do not move content within `space`.
     pub fn context_moves_within_space(
         &self,
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
+        effect_holds_content_of_several_spaces: &[bool],
     ) -> bool {
         let moves_within_space = |spatial: SpatialNodeIndex| self.spatial_moves_within_space(spatial, space);
         if self.spaces.effect_spread_moves_on_its_own(context.effect) {
@@ -458,7 +443,7 @@ impl PlacementTables {
         }
         tree.effect_chain_from(context.effect).any(|effect| {
             tree.root_isolation_effect != Some(effect)
-                && !self.effect_is_composited_around_content_of_several_spaces(effect)
+                && effect_holds_content_of_several_spaces.get(effect.0 as usize) != Some(&true)
                 && moves_within_space(tree.effect_nodes[effect.0 as usize].spatial)
         })
     }

@@ -93,12 +93,23 @@ impl ListBeingPlaced<'_> {
                 let run_indices = first_run_index as usize..=last_run_index as usize;
                 let mut raster_space_index = run_indices
                     .clone()
-                    .map(|run_index| self.deepest_space_of_run(run_index, &animated_space_is_refused))
+                    .map(|run_index| {
+                        self.deepest_space_of_run(
+                            run_index,
+                            &animated_space_is_refused,
+                            &self.effect_holds_content_of_several_spaces_by_effect_index,
+                        )
+                    })
                     .reduce(|first, second| lowest_common_ancestor_space(spaces, first, second))
                     .unwrap_or(RasterSpaceIndex::VIEWPORT);
                 let composite_clips = loop {
                     let mut clips_of_runs = run_indices.clone().map(|run_index| {
-                        self.composite_clips_of_run_in(run_index, raster_space_index, &animated_space_is_refused)
+                        self.composite_clips_of_run_in(
+                            run_index,
+                            raster_space_index,
+                            &animated_space_is_refused,
+                            &self.effect_holds_content_of_several_spaces_by_effect_index,
+                        )
                     });
                     let first_clips = clips_of_runs.next().flatten();
                     if let Some(first_clips) = first_clips
@@ -114,14 +125,14 @@ impl ListBeingPlaced<'_> {
                 let geometry = &self.geometries[raster_space_index.0];
                 let mut moves_within_space = false;
                 for run_index in run_indices.clone() {
-                    let run_moves_within_space =
-                        tables.context_moves_within_space(tree, list.run(run_index).context, raster_space_index)
-                            || runs_reaching_outside.inline_clips_of_run_move_within_space(
-                                tree,
-                                tables,
-                                run_index,
-                                raster_space_index,
-                            );
+                    let run_moves_within_space = self
+                        .context_moves_within_space(list.run(run_index).context, raster_space_index)
+                        || runs_reaching_outside.inline_clips_of_run_move_within_space(
+                            tree,
+                            tables,
+                            run_index,
+                            raster_space_index,
+                        );
                     run_moves_within_space_by_run_index[run_index] = run_moves_within_space;
                     moves_within_space |= run_moves_within_space;
                 }
@@ -229,7 +240,7 @@ impl ListBeingPlaced<'_> {
                 return reach;
             }
             let drawn_within =
-                (!tables.context_moves_within_space(tree, run.context, space)).then(|| run.ink_bounds.to_float());
+                (!self.context_moves_within_space(run.context, space)).then(|| run.ink_bounds.to_float());
             reach.united(geometry.reach_of_content(filters_and_clips, drawn_within, run.context))
         });
         let content_rect_in_anchor_space = match content_reach_in_space {
