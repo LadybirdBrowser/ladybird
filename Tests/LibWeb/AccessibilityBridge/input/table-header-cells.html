@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 16px sans-serif; margin: 40px;">
+<table>
+  <caption>Inventory totals</caption>
+  <thead><tr><th>Item</th><th scope="col">Count</th><th scope="col">Cost</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Pens</th><td>7</td><td>13</td></tr>
+    <tr><th scope="row">Pads</th><td>9</td><td>19</td></tr>
+  </tbody>
+</table>
+<table aria-label="Named control">
+  <tr><th scope="col">Control heading</th></tr>
+  <tr><td>Control cell</td></tr>
+</table>
+<table aria-label="Grouped">
+  <tr><th scope="col" colspan="2">Group</th></tr>
+  <tr><th scope="col">First</th><th scope="col">Second</th></tr>
+  <tr><td>Grouped one</td><td>Grouped two</td></tr>
+</table>
+<table aria-label="Nested rows">
+  <tr><th scope="row">Europe</th><th scope="row">Pencils</th><td>Pencil count</td></tr>
+</table>
+<table aria-label="Hidden row">
+  <tr><th scope="row">Shown first</th><td>First value</td></tr>
+  <tr style="display: none"><th scope="row">Not shown</th><td>Hidden value</td></tr>
+  <tr><th scope="row">Shown second</th><td>Second value</td></tr>
+</table>
+<table aria-label="Carried row span">
+  <tr><th scope="col">Item</th><th scope="col">Count</th></tr>
+  <tr><th scope="row" rowspan="2">Pens</th><td>Seven</td></tr>
+  <tr><td>Thirteen</td></tr>
+</table>
+<table aria-label="Zero row span">
+  <tbody>
+    <tr><th scope="row" rowspan="0">Spanning</th><td>Top value</td></tr>
+    <tr><td>Bottom value</td></tr>
+  </tbody>
+</table>
+<table aria-label="Hidden cell">
+  <tr><th scope="col">First heading</th><th scope="col">Second heading</th></tr>
+  <tr><td aria-hidden="true">Decoration</td><td>Shown value</td></tr>
+</table>
+<div role="grid" aria-label="Wrapped rows">
+  <div>
+    <div role="row"><div role="columnheader">Wrapped heading</div></div>
+    <div role="row"><div role="gridcell">Wrapped value</div></div>
+  </div>
+</div>
+<table aria-label="Span into hidden row">
+  <tr><th scope="row" rowspan="2">Spanning into hidden</th><td>Before hidden</td></tr>
+  <tr aria-hidden="true"><td>Hidden data</td></tr>
+  <tr><th scope="row">After hidden</th><td>After value</td></tr>
+</table>
+<table aria-label="Hidden cell after a row span">
+  <tr><th scope="col">Column A</th><th scope="col">Column B</th><th scope="col">Column C</th></tr>
+  <tr><th scope="row" rowspan="2">Spanning row</th><td>Other value</td><td>Other value two</td></tr>
+  <tr><td aria-hidden="true">Hidden value</td><td>Value in C</td></tr>
+</table>
+</body>
+</html>

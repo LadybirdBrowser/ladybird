@@ -102,5 +102,58 @@ class AriaGridTests(AccessibilityBridgeTestCase):
         self.assertEqual((row, column), (1, 0), f"main.cpp is in row 1, column 0; got row={row} column={column}")
 
 
+class TableHeaderCellTests(AccessibilityBridgeTestCase):
+    """A data cell's TableCell interface returns the header cells of its column and row."""
+
+    FIXTURE = "table-header-cells.html"
+
+    def _header_names(self, cell_name):
+        cell = next((c for c in find_all_by_role(self.doc, "table cell") if c.get_name() == cell_name), None)
+        self.assertIsNotNone(cell, f"expected a table cell named {cell_name!r}")
+        column = [header.get_name() for header in Atspi.TableCell.get_column_header_cells(cell)]
+        row = [header.get_name() for header in Atspi.TableCell.get_row_header_cells(cell)]
+        return column, row
+
+    def test_scoped_headers(self):
+        self.assertEqual(self._header_names("7"), (["Count"], ["Pens"]))
+        self.assertEqual(self._header_names("13"), (["Cost"], ["Pens"]))
+        self.assertEqual(self._header_names("19"), (["Cost"], ["Pads"]))
+
+    def test_cell_without_row_header(self):
+        self.assertEqual(self._header_names("Control cell"), (["Control heading"], []))
+
+    def test_spanning_and_stacked_column_headers(self):
+        self.assertEqual(self._header_names("Grouped one"), (["Group", "First"], []))
+        self.assertEqual(self._header_names("Grouped two"), (["Group", "Second"], []))
+
+    def test_multiple_row_headers(self):
+        self.assertEqual(self._header_names("Pencil count"), ([], ["Europe", "Pencils"]))
+
+    def test_row_headers_skip_rows_that_are_not_rendered(self):
+        self.assertEqual(self._header_names("First value"), ([], ["Shown first"]))
+        self.assertEqual(self._header_names("Second value"), ([], ["Shown second"]))
+
+    def test_cells_after_a_row_span_from_an_earlier_row(self):
+        self.assertEqual(self._header_names("Seven"), (["Count"], ["Pens"]))
+        self.assertEqual(self._header_names("Thirteen"), (["Count"], ["Pens"]))
+
+    def test_zero_row_span_covers_the_rest_of_the_row_group(self):
+        self.assertEqual(self._header_names("Top value"), ([], ["Spanning"]))
+        self.assertEqual(self._header_names("Bottom value"), ([], ["Spanning"]))
+
+    def test_cells_missing_from_the_tree_keep_their_columns(self):
+        self.assertEqual(self._header_names("Shown value"), (["Second heading"], []))
+
+    def test_rows_inside_ignored_containers(self):
+        self.assertEqual(self._header_names("Wrapped value"), (["Wrapped heading"], []))
+
+    def test_row_span_ending_in_a_row_missing_from_the_tree(self):
+        self.assertEqual(self._header_names("Before hidden"), ([], ["Spanning into hidden"]))
+        self.assertEqual(self._header_names("After value"), ([], ["After hidden"]))
+
+    def test_cell_missing_from_the_tree_after_a_row_span(self):
+        self.assertEqual(self._header_names("Value in C"), (["Column C"], ["Spanning row"]))
+
+
 if __name__ == "__main__":
     unittest.main()
