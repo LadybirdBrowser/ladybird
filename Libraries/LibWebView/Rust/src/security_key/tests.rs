@@ -257,6 +257,58 @@ fn the_only_key_with_a_pin_asks_for_it_without_a_touch() {
 }
 
 #[test]
+fn beside_another_authenticator_the_only_key_asks_for_its_pin_after_a_touch() {
+    let request = Request::MakeCredential(make_credential_request());
+
+    // NB: The user can mean a phone, so a key that they did not touch does not end the session.
+    let untouched = FakeKey::shared(key_with_pin(Config::default()));
+    let mut host = FakeHost::new();
+    host.connect(7, &untouched);
+    host.cancel_at = Some(1000);
+    assert_eq!(
+        Session::new(&request, None, &mut host)
+            .beside_another_authenticator(true)
+            .run(),
+        Outcome::Cancelled
+    );
+
+    let touched = key_touched_at(400, key_with_pin(Config::default()));
+    let mut host = FakeHost::new();
+    host.connect(7, &touched);
+    assert_eq!(
+        Session::new(&request, None, &mut host)
+            .beside_another_authenticator(true)
+            .run(),
+        failed(SecurityKeyError::PinRequired, Some(7))
+    );
+    assert!(touched.borrow().record.pin_attempts.is_empty());
+}
+
+#[test]
+fn beside_another_authenticator_a_key_that_refuses_does_not_end_the_session() {
+    let request = Request::GetAssertion(get_assertion_request());
+    let empty = FakeKey::shared(Config::default());
+
+    let mut host = FakeHost::new();
+    host.connect(1, &empty);
+    assert_eq!(
+        Session::new(&request, None, &mut host).run(),
+        failed(SecurityKeyError::NoCredentials, None)
+    );
+
+    // NB: The user can still mean the phone, which the key says nothing about.
+    let mut host = FakeHost::new();
+    host.connect(1, &empty);
+    host.cancel_at = Some(1000);
+    assert_eq!(
+        Session::new(&request, None, &mut host)
+            .beside_another_authenticator(true)
+            .run(),
+        Outcome::Cancelled
+    );
+}
+
+#[test]
 fn makes_a_credential_with_the_pin_of_the_key() {
     for (protocols, pin_uv_auth_token) in [(vec![1], false), (vec![1, 2], false), (vec![2], true)] {
         let key = key_touched_at(
