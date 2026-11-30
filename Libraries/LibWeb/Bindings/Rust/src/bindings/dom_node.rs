@@ -14,13 +14,14 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod, PreInsertValidity,
+    self as dom_bindings, CollectionFilter, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod,
+    PreInsertValidity,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::qualified_name;
 
-use crate::bindings::conversions::ToJs;
+use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{web_bindings_throw_hook_exception, web_bindings_wrap_wrappable};
@@ -124,6 +125,18 @@ pub(crate) fn to_dom_node(vm: &Vm, value: Value, class: NodeClassId, name: &str)
 pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
     // SAFETY: A node is a live Bindings::Wrappable.
     unsafe { wrap_wrappable(cx, NonNull::from(node.cell()).cast()) }
+}
+
+/// The HTMLCollection rooted at `this` with the filter `filter`, which `this` keeps, and so returns each time, as the
+/// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do.
+#[inline(always)]
+pub(crate) fn kept_collection(this: &DomNode, cx: &CallContext, filter: CollectionFilter) -> CppInterface {
+    // SAFETY: The node is live, a collection with the filter is one a node of its interface keeps, and the bindings
+    //         run on the main thread.
+    let collection = unsafe { dom_bindings::kept_collection(this.cell(), filter) };
+    // SAFETY: The node keeps the collection alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of an
+    //         HTMLCollection.
+    unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, collection)) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the wrapper world of the realm of the

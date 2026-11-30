@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLMapElement.h>
 #include <LibWeb/Layout/Node.h>
@@ -13,17 +12,9 @@
 
 namespace Web::HTML {
 
-HTMLMapElement::HTMLMapElement(DOM::RustMadePrefix prefix)
-    : HTMLElement(prefix)
+HTMLMapElement::HTMLMapElement(DOM::VtableProbe probe)
+    : HTMLElement(probe)
 {
-}
-
-HTMLMapElement::~HTMLMapElement() = default;
-
-void HTMLMapElement::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_areas);
 }
 
 void HTMLMapElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
@@ -66,16 +57,6 @@ GC::Ptr<HTMLImageElement> HTMLMapElement::first_painted_image_with_focusable_sha
         auto const* layout_node = image_element.layout_node(read);
         return layout_node && Painting::has_committed_box(*layout_node) && !image_element.is_inert();
     });
-}
-
-// https://html.spec.whatwg.org/multipage/image-maps.html#dom-map-areas
-GC::Ref<DOM::HTMLCollection> HTMLMapElement::areas()
-{
-    // The areas attribute must return an HTMLCollection rooted at the map element, whose filter matches only area elements.
-    if (!m_areas) {
-        m_areas = DOM::HTMLCollection::create(*this, DOM::HTMLCollection::Scope::Descendants, GC::create_function(GC::Heap::the(), [](Element const& element) { return is<HTML::HTMLAreaElement>(element); }), DOM::HTMLCollection::AttributeInvalidationType::None);
-    }
-    return *m_areas;
 }
 
 }

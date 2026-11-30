@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -15,12 +14,9 @@ namespace Web::HTML {
 
 class HTMLMapElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLMapElement, HTMLElement);
+    friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual ~HTMLMapElement() override;
-
-    GC::Ref<DOM::HTMLCollection> areas();
-
     template<typename Callback>
     void for_each_associated_image(Callback callback) const
     {
@@ -35,7 +31,8 @@ public:
     GC::Ptr<HTMLImageElement> first_painted_image_with_focusable_shapes(Layout::BegunRead const& read) const;
 
 private:
-    explicit HTMLMapElement(DOM::RustMadePrefix);
+    explicit HTMLMapElement(DOM::VtableProbe);
+    virtual ~HTMLMapElement() override = default;
 
     // ^DOM::Node
     virtual void inserted() override;
@@ -56,10 +53,6 @@ private:
         });
         return first_image;
     }
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ptr<DOM::HTMLCollection> m_areas;
 };
 
 }

@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibWeb/DOM/HTMLCollection.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
@@ -18,13 +17,10 @@ class WEB_API HTMLDataListElement final : public HTMLElement {
 public:
     virtual ~HTMLDataListElement() override;
 
-    GC::Ref<DOM::HTMLCollection> options();
-
     void notify_inputs_using_this_as_suggestions_source();
 
 private:
     explicit HTMLDataListElement(DOM::RustMadePrefix);
-    virtual void visit_edges(Cell::Visitor&) override;
 
     virtual void inserted() override;
     virtual void children_changed(ChildrenChangedMetadata const&) override;
@@ -32,7 +28,6 @@ private:
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
     void notify_inputs_with_suggestions_sources_in(DOM::Node& root);
 
-    GC::Ptr<DOM::HTMLCollection> m_options;
     bool m_input_notification_queued { false };
 };
 

@@ -3,5 +3,5 @@
 interface HTMLDataListElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [SameObject] readonly attribute HTMLCollection options;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection options;
 };

@@ -5,6 +5,6 @@ interface HTMLMapElement : HTMLElement {
     [HTMLConstructor] constructor();
 
     [CEReactions, Reflect] attribute DOMString name;
-    [SameObject] readonly attribute HTMLCollection areas;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection areas;
 
 };

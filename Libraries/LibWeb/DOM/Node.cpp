@@ -231,9 +231,11 @@ CSS::UserSelect used_user_select_for_element(Element const& element, UsedUserSel
 Node::RareData::~RareData()
 {
     RustFFI::rust_dom_registered_observer_list_destroy(&registered_observer_list);
+    RustFFI::rust_dom_cached_collections_destroy(&cached_collections);
 }
 
-// NB: libweb_rust traces the registered observer list, see Rust/src/dom/mutation_observers.rs.
+// NB: libweb_rust traces the registered observer list and the collections the node keeps, see
+//     Rust/src/dom/mutation_observers.rs.
 void Node::RareData::visit_edges(Cell::Visitor& visitor)
 {
     visitor.visit(child_nodes);
@@ -249,6 +251,7 @@ OwnPtr<Node::RareData> Node::create_rare_data() const
 {
     // NB: libweb_rust reads the registered observer list where the rare data keeps it.
     static_assert(offsetof(RareData, registered_observer_list) == RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET);
+    static_assert(offsetof(RareData, cached_collections) == RustFFI::RARE_DATA_CACHED_COLLECTIONS_OFFSET);
     return make<RareData>();
 }
 
@@ -3318,6 +3321,12 @@ public:
         (void)node->ensure_rare_data();
     }
 
+    static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
+    {
+        auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter });
+        return collection.ptr();
+    }
+
     // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
     static bool custom_element_definition_disables_shadow(Node* node)
     {
@@ -3635,6 +3644,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
+    .create_collection = RustDOMHooks::create_collection,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .enqueue_mutation_records = RustDOMHooks::enqueue_mutation_records,
     .transient_registered_observer_added = RustDOMHooks::transient_registered_observer_added,
