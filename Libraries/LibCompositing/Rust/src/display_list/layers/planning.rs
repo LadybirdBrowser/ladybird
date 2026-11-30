@@ -7,13 +7,37 @@
 //! Plans the layers of a display list. WebContent's Paint thread plans them and sends the plan to the compositor. The
 //! compositor takes a plan as it is, once the plan passes the checks of its wire form, and never plans.
 //!
-//! A band of a nested node ends where content outside it that can show where the band can is painted, so the layers
-//! stacked in paint order of their barriers paint every pixel in the order the list does, as long as nothing within a
-//! layer reads what is below the layer. So a backdrop filter that finds all it reads in its own layer, where it is
-//! painted, reads it there, and one that does not gets a node of its own, whose layers the compositor composites inside
-//! the filter's effect as a replay of the list composites the effect, over what is composited below them. So does an
-//! effect whose opacity or filter the compositor animates, so that its samples change how its layers are composited and
-//! not their tiles.
+//! A plan is made in four steps:
+//!
+//! 1. `raster_spaces_for_placing` makes the raster spaces that the tree offers, and the geometry of each. A space is
+//!    anchored at the viewport, a scroller, a sticky box, or a node whose transform the compositor animates.
+//! 2. `placing` puts each part of the list into one of those spaces. It produces a `ListPlacement` (defined in
+//!    `list_placement`) along with per-space and per-animation reach metadata. Its modules, in the order in which
+//!    `place_list` first reaches them:
+//!    - `effects_holding_several_spaces` finds group effects that can be composited around content in multiple spaces.
+//!    - `run_groups` gives each run group its space, its composite clips and its reach.
+//!    - `media` gives canvases, videos, nested contexts, carets and scroll bars layers of their own.
+//!    - `composited_effects` computes backdrop reads and decides which effects the compositor must composite.
+//!    - `animated_content` computes the regions where each visual animation can change pixels.
+//!
+//!    `placing` then merges consecutive compatible runs into record stretches. `placement_tables` tells the steps
+//!    which spaces can raster a visual context.
+//! 3. `stack_building` makes the placement nodes, cuts the stretches of each node into bands, and cuts each band at
+//!    its barriers, producing the plan sent to the compositor.
+//! 4. `LayerStack::of_plan_passing_checks` builds and validates the `LayerStack` from the plan using the same checks
+//!    the compositor runs.
+//!
+//! A list that cannot be layered falls back to a single layer that replays the whole list, with a `WhyListIsOneLayer`
+//! giving the reason. If a plan exceeds the compositor's wire limits and has more canvas, video and nested-context
+//! layers than a single band's cut budget, planning retries once with that cap applied. `lines_of_plan` formats a plan
+//! for layer dumps and the debug overlay.
+//!
+//! A nested node's band closes whenever later content outside that node can overlap the band, so stacking layers in
+//! barrier paint order preserves the display list's pixel order as long as nothing inside a layer reads below it.
+//! Accordingly, a backdrop filter or blend that finds everything it reads within its own layer stays in tiles, while
+//! one that reads across layers gets its own composited node so the compositor applies the effect over the layers
+//! below. Effects whose opacity or filter the compositor animates also get composited nodes so animation samples
+//! update compositing rather than re-rastering tiles.
 
 use super::wire::CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR;
 use super::{LayerStack, LayeringObstacles, StackOnWire, WhyListIsOneLayer};
