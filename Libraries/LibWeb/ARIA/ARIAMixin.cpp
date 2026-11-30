@@ -309,23 +309,25 @@ Vector<Utf16String> ARIAMixin::parse_id_reference_list(Optional<Utf16String> con
 ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                     \
-    Optional<Vector<GC::Weak<DOM::Element>> const&> ARIAMixin::attribute() const                         \
-    {                                                                                                    \
-        auto const* rare_data = aria_rare_data();                                                        \
-        if (!rare_data || !rare_data->attribute)                                                         \
-            return {};                                                                                   \
-        return *rare_data->attribute;                                                                    \
-    }                                                                                                    \
-                                                                                                         \
-    void ARIAMixin::set_##attribute(Optional<Vector<GC::Weak<DOM::Element>>> value)                      \
-    {                                                                                                    \
-        if (!value.has_value()) {                                                                        \
-            if (auto* rare_data = aria_rare_data())                                                      \
-                rare_data->attribute.clear();                                                            \
-            return;                                                                                      \
-        }                                                                                                \
-        ensure_aria_rare_data().attribute = make<Vector<GC::Weak<DOM::Element>>>(value.release_value()); \
+#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                          \
+    Optional<Vector<GC::Weak<DOM::Element>> const&> ARIAMixin::attribute() const              \
+    {                                                                                         \
+        auto const* rare_data = aria_rare_data();                                             \
+        if (!rare_data || !rare_data->attribute)                                              \
+            return {};                                                                        \
+        return *rare_data->attribute;                                                         \
+    }                                                                                         \
+                                                                                              \
+    void ARIAMixin::set_##attribute(Optional<Vector<GC::Weak<DOM::Element>>> value)           \
+    {                                                                                         \
+        if (!value.has_value()) {                                                             \
+            if (auto* rare_data = aria_rare_data())                                           \
+                rare_data->attribute.clear();                                                 \
+        } else {                                                                              \
+            ensure_aria_rare_data().attribute = make<Vector<GC::Weak<DOM::Element>>>(*value); \
+        }                                                                                     \
+        /* NB: The referenced elements are cached per DOM tree version. */                    \
+        to_element().bump_dom_tree_version_for_attribute_change();                            \
     }
 ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE

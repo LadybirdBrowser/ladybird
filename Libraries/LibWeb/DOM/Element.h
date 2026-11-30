@@ -987,9 +987,11 @@ protected:
 
     struct RareData;
 
+public:
+    void bump_dom_tree_version_for_attribute_change();
+
 private:
     void publish_implicit_anchor_element();
-    void bump_dom_tree_version_for_attribute_change();
     void clear_custom_highlight_styles();
 
     void install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
