@@ -33,6 +33,7 @@ set(SOURCES
     Fetch/Infrastructure/PortBlocking.cpp
     Fetch/Infrastructure/PreflightCache.cpp
     Loader/ContentBlocker.cpp
+    Loader/GeneratedPagesLoader.cpp
     Loader/LoaderConfig.cpp
     MixedContent/AbstractOperations.cpp
     ReferrerPolicy/AbstractOperations.cpp

@@ -15,6 +15,7 @@
 #include <LibCore/Promise.h>
 #include <LibCore/Resource.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibJS/Runtime/NativeFunction.h>
@@ -42,7 +43,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Loader/GeneratedPagesLoader.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
