@@ -5538,8 +5538,16 @@ CSSPixels font_size_to_pixel_size(Utf16View const& font_size, CSSPixels medium_f
     auto keyword = CSS::keyword_from_string(font_size);
 
     // If that failed, try to interpret it as a legacy font size (e.g. 1 through 7)
-    if (!keyword.has_value())
-        keyword = HTML::HTMLFontElement::parse_legacy_font_size(font_size);
+    if (!keyword.has_value()) {
+        u16 legacy_font_size = 0;
+        CSS::ComputedValuesFFI::FfiUtf16View view {
+            .latin1 = font_size.has_latin1_storage() ? font_size.latin1_span().data() : nullptr,
+            .utf16 = font_size.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(font_size.utf16_span().data()),
+            .length = font_size.length_in_code_units(),
+        };
+        if (CSS::ComputedValuesFFI::rust_parse_legacy_font_size(view, &legacy_font_size))
+            keyword = static_cast<CSS::Keyword>(legacy_font_size);
+    }
 
     // If that also failed, give up
     auto pixel_size = medium_font_size;

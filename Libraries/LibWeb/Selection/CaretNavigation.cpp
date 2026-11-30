@@ -18,6 +18,7 @@
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Box.h>
+#include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Selection/CaretNavigation.h>
@@ -61,7 +62,14 @@ static bool is_empty_line_break(DOM::Node& node)
 {
     Layout::ForcedReadScope read { node.document() };
     auto* br = as_if<HTML::HTMLBRElement>(node);
-    return br && br->is_editable() && br->represents_empty_line(read);
+    if (!br || !br->is_editable())
+        return false;
+    // NB: Nothing else renders between the start of the line of such a <br> and the <br> itself.
+    auto const* layout_node = br->layout_node(read);
+    if (!layout_node || !layout_node->containing_block())
+        return false;
+    return Layout::RustFFI::layout_script_forced_break_ends_empty_line(layout_node->document_host(),
+        Layout::Node::slot_id(layout_node->containing_block()), Layout::Node::slot_id(layout_node));
 }
 
 static bool is_atomic_inline_caret_host(DOM::Node&);

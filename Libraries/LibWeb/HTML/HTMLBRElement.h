@@ -14,11 +14,6 @@ class HTMLBRElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLBRElement, HTMLElement);
     friend struct DOM::RustElementObjectHooks;
 
-public:
-    // Whether this <br> renders an empty line, i.e. nothing else renders between the start of its line and the <br>
-    // itself. Such a <br> hosts a caret position on its parent, at its child index.
-    bool represents_empty_line(Layout::BegunRead const& read) const;
-
 private:
     explicit HTMLBRElement(DOM::VtableProbe);
     virtual ~HTMLBRElement() override = default;

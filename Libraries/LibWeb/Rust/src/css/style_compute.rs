@@ -17,6 +17,7 @@
 
 use crate::css::computed_values::GroupValuesWriter;
 use crate::css::css_string::CssString;
+use crate::css::ffi_support::FfiUtf16View;
 use crate::css::ffi_support::OwnedBox;
 use crate::css::style_value::{
     CalculatedPayload, ColorSchemePayload, ContentPayload, CounterPayload, CounterStylePayload, FunctionPayload,
@@ -629,6 +630,20 @@ pub extern "C" fn rust_compute_font_width(absolutized_value: &StyleValueData) ->
 pub extern "C" fn rust_absolute_size_font_mapping(keyword: u16, default_font_size_raw: i32) -> i32 {
     absolute_size_font_mapping(keyword, CssPixels::from_raw(default_font_size_raw))
         .map_or(default_font_size_raw, |size| size.raw_value())
+}
+
+/// The <absolute-size> keyword that the rules for parsing a legacy font size give for `input`, which Editing reads font
+/// sizes with as the size attribute of a font element maps to a font size, in `keyword`, or false where they give none.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_parse_legacy_font_size(input: FfiUtf16View<'_>, keyword: &mut u16) -> bool {
+    let Some(font_size) = input
+        .to_utf16()
+        .and_then(|units| crate::html::presentational_hints::parse_legacy_font_size(&units))
+    else {
+        return false;
+    };
+    *keyword = font_size;
+    true
 }
 
 /// https://drafts.csswg.org/css-fonts-4/#absolute-size-mapping
