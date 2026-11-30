@@ -27,8 +27,7 @@ struct Frame {
     ReadonlyBytes i420;
     u32 width { 0 };
     u32 height { 0 };
-    // On a clock that starts wherever the camera's does: only the difference of two means anything.
-    AK::Duration timestamp;
+    MonotonicTime captured_at;
 };
 
 // Pictures from a camera, which the CameraServer opened once the Browser let it. Lives on the thread that made it, where
@@ -60,7 +59,7 @@ private:
 
     CaptureStream(ClientConnection&, u64 stream_id, u32 width, u32 height, u32 frame_rate, Vector<Core::AnonymousBuffer>, FrameCallback);
 
-    void deliver(u32 buffer_index, AK::Duration timestamp);
+    void deliver(u32 buffer_index, MonotonicTime captured_at);
     // The connection calls these once, and forgets the stream as it does.
     void connection_lost();
     void capture_ended();

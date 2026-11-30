@@ -88,13 +88,19 @@
         pictureSize = { width, height };
         listener->format_decided(width, height, frameRate);
     }
-    auto time = CMTimeConvertScale(CMSampleBufferGetPresentationTimeStamp(sample), 1'000'000, kCMTimeRoundingMethod_Default);
+    // The presentation time is on the session's clock, and its age on the host clock gives when it was captured.
+    auto host_clock = CMClockGetHostTimeClock();
+    auto presentation_time = CMSampleBufferGetPresentationTimeStamp(sample);
+    if (CMClockRef session_clock = session.synchronizationClock; session_clock && session_clock != host_clock)
+        presentation_time = CMSyncConvertTime(presentation_time, session_clock, host_clock);
+    auto age = CMTimeConvertScale(CMTimeSubtract(CMClockGetTime(host_clock), presentation_time), 1'000'000, kCMTimeRoundingMethod_Default);
+    auto captured_at = MonotonicTime::now() - AK::Duration::from_microseconds(max<i64>(age.value, 0));
     listener->frame_arrived({ .format = CameraServer::PixelFormat::BGRA,
         .width = width,
         .height = height,
         .data = { static_cast<u8 const*>(CVPixelBufferGetBaseAddress(image)), CVPixelBufferGetDataSize(image) },
         .bytes_per_row = CVPixelBufferGetBytesPerRow(image),
-        .timestamp = AK::Duration::from_microseconds(time.value) });
+        .captured_at = captured_at });
     CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
 }
 @end

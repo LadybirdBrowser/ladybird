@@ -136,6 +136,9 @@ template<>
 ErrorOr<UnixDateTime> decode(Decoder&);
 
 template<>
+ErrorOr<MonotonicTime> decode(Decoder&);
+
+template<>
 ErrorOr<IPv4Address> decode(Decoder&);
 
 template<>

@@ -34,7 +34,7 @@ CaptureStream::~CaptureStream()
         m_connection->capture_stream_destroyed({}, m_stream_id);
 }
 
-void CaptureStream::deliver(u32 buffer_index, AK::Duration timestamp)
+void CaptureStream::deliver(u32 buffer_index, MonotonicTime captured_at)
 {
     // The connection checked the index, and the buffers' sizes when the stream was made.
     auto const& buffer = m_buffers[buffer_index];
@@ -42,7 +42,7 @@ void CaptureStream::deliver(u32 buffer_index, AK::Duration timestamp)
         .i420 = { buffer.data<u8>(), i420_size(m_width, m_height) },
         .width = m_width,
         .height = m_height,
-        .timestamp = timestamp,
+        .captured_at = captured_at,
     });
 }
 

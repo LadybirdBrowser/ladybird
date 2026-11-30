@@ -59,7 +59,7 @@ TEST_CASE(bgra_converts_red_pixels_to_i420_with_padded_rows)
 {
     u8 const frame[] = { 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255 };
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(2, 2)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::BGRA, .width = 2, .height = 2, .data = frame, .bytes_per_row = 12, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::BGRA, .width = 2, .height = 2, .data = frame, .bytes_per_row = 12, .captured_at = {} }, i420));
     EXPECT_EQ(i420[0], i420[3]);
     EXPECT(i420[4] < 128);
     EXPECT(i420[5] > 220);
@@ -69,7 +69,7 @@ TEST_CASE(nv12_has_its_chroma_pulled_apart)
 {
     auto frame = make_nv12(WIDTH, HEIGHT, WIDTH);
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .captured_at = {} }, i420));
     expect_the_picture(i420);
 }
 
@@ -77,7 +77,7 @@ TEST_CASE(rows_longer_than_the_picture_is_wide_lose_their_padding)
 {
     auto frame = make_nv12(WIDTH, HEIGHT, 7);
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = 7, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = 7, .captured_at = {} }, i420));
     expect_the_picture(i420);
 }
 
@@ -85,7 +85,7 @@ TEST_CASE(a_picture_of_odd_size_has_chroma_for_its_last_row_and_column)
 {
     auto frame = make_nv12(3, 3, 4);
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(3, 3)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = 3, .height = 3, .data = frame, .bytes_per_row = 4, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::NV12, .width = 3, .height = 3, .data = frame, .bytes_per_row = 4, .captured_at = {} }, i420));
     expect_the_picture(i420, 3, 3);
 }
 
@@ -107,7 +107,7 @@ TEST_CASE(i420_is_copied_plane_by_plane)
         }
     }
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::I420, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = bytes_per_row, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::I420, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = bytes_per_row, .captured_at = {} }, i420));
     expect_the_picture(i420);
 }
 
@@ -127,7 +127,7 @@ TEST_CASE(yuy2_has_the_chroma_of_each_two_rows_made_one)
         }
     }
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT)));
-    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::YUY2, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = bytes_per_row, .timestamp = {} }, i420));
+    TRY_OR_FAIL(convert_to_i420({ .format = PixelFormat::YUY2, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = bytes_per_row, .captured_at = {} }, i420));
     expect_the_picture(i420);
 }
 
@@ -137,15 +137,15 @@ TEST_CASE(a_frame_smaller_than_its_picture_is_refused)
     for (auto format : { PixelFormat::I420, PixelFormat::NV12, PixelFormat::YUY2 }) {
         auto whole = format == PixelFormat::YUY2 ? MUST(ByteBuffer::create_zeroed(WIDTH * 2 * HEIGHT)) : make_nv12(WIDTH, HEIGHT, WIDTH);
         size_t bytes_per_row = format == PixelFormat::YUY2 ? WIDTH * 2 : WIDTH;
-        EXPECT(!convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole, .bytes_per_row = bytes_per_row, .timestamp = {} }, i420).is_error());
+        EXPECT(!convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole, .bytes_per_row = bytes_per_row, .captured_at = {} }, i420).is_error());
 
         // Short by a byte, short by its chroma, and with nothing in it at all.
         for (auto size : { whole.size() - 1, static_cast<size_t>(WIDTH * HEIGHT), static_cast<size_t>(0) }) {
             if (format == PixelFormat::YUY2 && size == WIDTH * HEIGHT)
                 continue;
-            EXPECT(convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole.bytes().slice(0, size), .bytes_per_row = bytes_per_row, .timestamp = {} }, i420).is_error());
+            EXPECT(convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole.bytes().slice(0, size), .bytes_per_row = bytes_per_row, .captured_at = {} }, i420).is_error());
         }
-        EXPECT(convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole, .bytes_per_row = WIDTH - 1, .timestamp = {} }, i420).is_error());
+        EXPECT(convert_to_i420({ .format = format, .width = WIDTH, .height = HEIGHT, .data = whole, .bytes_per_row = WIDTH - 1, .captured_at = {} }, i420).is_error());
     }
 }
 
@@ -153,9 +153,9 @@ TEST_CASE(a_picture_with_no_room_or_no_size_is_refused)
 {
     auto frame = make_nv12(WIDTH, HEIGHT, WIDTH);
     auto small = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT) - 1));
-    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .timestamp = {} }, small).is_error());
+    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = WIDTH, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .captured_at = {} }, small).is_error());
 
     auto i420 = MUST(ByteBuffer::create_zeroed(Camera::i420_size(WIDTH, HEIGHT)));
-    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = 0, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .timestamp = {} }, i420).is_error());
-    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = Camera::MAXIMUM_PICTURE_DIMENSION + 1, .height = 1, .data = frame, .bytes_per_row = WIDTH, .timestamp = {} }, i420).is_error());
+    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = 0, .height = HEIGHT, .data = frame, .bytes_per_row = WIDTH, .captured_at = {} }, i420).is_error());
+    EXPECT(convert_to_i420({ .format = PixelFormat::NV12, .width = Camera::MAXIMUM_PICTURE_DIMENSION + 1, .height = 1, .data = frame, .bytes_per_row = WIDTH, .captured_at = {} }, i420).is_error());
 }

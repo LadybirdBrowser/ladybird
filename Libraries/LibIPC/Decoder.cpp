@@ -109,6 +109,13 @@ ErrorOr<UnixDateTime> decode(Decoder& decoder)
 }
 
 template<>
+ErrorOr<MonotonicTime> decode(Decoder& decoder)
+{
+    auto nanoseconds = TRY(decoder.decode<i64>());
+    return MonotonicTime {} + AK::Duration::from_nanoseconds(nanoseconds);
+}
+
+template<>
 ErrorOr<IPv4Address> decode(Decoder& decoder)
 {
     auto ipv4 = TRY(decoder.decode<u32>());
