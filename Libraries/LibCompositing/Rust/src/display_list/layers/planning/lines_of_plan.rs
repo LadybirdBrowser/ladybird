@@ -6,7 +6,8 @@
 
 //! The lines the dump and the overlay of layers tell of a plan, and the layers the dump names for each record.
 
-use super::{AnimatedNode, PlacedEffect, PlannedLayers, WhyEffectIsComposited, for_each_layer_records_go_into};
+use super::stack_building::for_each_layer_records_go_into;
+use super::{AnimatedNode, PlacedEffect, PlannedLayers, WhyEffectIsComposited};
 use crate::display_list::commands::EffectNodeIndex;
 use crate::display_list::layers::{
     CompositedEffect, LayerContent, LayerIndex, NodeNamesFromIndices, VisualContextNodeNamer,

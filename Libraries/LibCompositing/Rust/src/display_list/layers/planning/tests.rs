@@ -7,8 +7,8 @@
 use super::*;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ContextRef, FillRoundedRectRing};
 use crate::display_list::layers::{
-    BarrierCut, BarrierIdentity, CutsOfCell, LayerIdentity, NodeNamesFromIndices, WindowServerPresentationOfMedia,
-    media_name,
+    BarrierCut, BarrierIdentity, CutsOfCell, LayerIdentity, LayerIndex, NodeNamesFromIndices,
+    WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, effects,
