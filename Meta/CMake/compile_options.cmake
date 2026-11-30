@@ -263,6 +263,7 @@ endif()
 if (NOT WIN32)
     add_cxx_link_option_if_supported(LINKER:--gdb-index)
     add_cxx_link_option_if_supported(LINKER:--build-id)
+    add_cxx_link_option_if_supported(LINKER:--gc-sections)
 
     if (NOT ENABLE_FUZZERS)
         add_cxx_link_option_if_supported(LINKER:-Bsymbolic-non-weak-functions)
