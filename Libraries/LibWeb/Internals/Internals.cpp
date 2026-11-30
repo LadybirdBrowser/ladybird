@@ -2283,6 +2283,8 @@ String Internals::dump_accessibility_node_data(GC::Ref<DOM::Node> node)
             builder.appendff(" span={}x{}", data.details->column_span, data.details->row_span);
         if (data.details->cell_column_index != -1)
             field("column_index"sv, data.details->cell_column_index);
+        if (data.details->table_row_index != -1)
+            field("row_index"sv, data.details->table_row_index);
         if (data.details->table_row_count != -1 || data.details->table_column_count != -1)
             builder.appendff(" table={}x{}", data.details->table_row_count, data.details->table_column_count);
         if (data.details->table_caption_id != -1)

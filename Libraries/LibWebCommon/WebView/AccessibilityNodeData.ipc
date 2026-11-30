@@ -42,6 +42,7 @@ struct WebView::AccessibilityNodeDetails {
     i32 column_span;
     i32 row_span;
     i32 cell_column_index;
+    i32 table_row_index;
     i32 table_row_count;
     i32 table_column_count;
     i64 table_caption_id;

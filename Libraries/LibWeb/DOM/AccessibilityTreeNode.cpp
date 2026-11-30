@@ -5,6 +5,7 @@
  */
 
 #include <AK/AnyOf.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
@@ -40,6 +41,7 @@
 #include <LibWeb/HTML/HTMLTableCellElement.h>
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTableRowElement.h>
+#include <LibWeb/HTML/HTMLTableSectionElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Numbers.h>
@@ -509,6 +511,119 @@ static Optional<u64> fill_volatile_fields(WebView::AccessibilityNodeData& node_d
     return keep_text_geometry(node_data, *text_node, document, geometry.release_value());
 }
 
+// The slots that the cells of an HTML table cover, and the index of each row in the table's rows collection. This
+// counts every cell and row of the DOM, including the ones the accessibility tree leaves out, so the bridges can place
+// the cells they see.
+// https://html.spec.whatwg.org/multipage/tables.html#forming-a-table
+struct TableModel {
+    HashMap<UniqueNodeID, i32> row_indices;
+    struct CellSlot {
+        i32 column { 0 };
+        i32 row_span { 1 };
+    };
+    HashMap<UniqueNodeID, CellSlot> cell_slots;
+    i32 column_count { 0 };
+};
+
+static TableModel const& table_model(HTML::HTMLTableElement const& table)
+{
+    // OPTIMIZATION: Every cell and row of a table asks for the model, and the rows of a table can hold tables of their
+    //               own, so keep the model of each table until the DOM tree changes.
+    struct KeptModels {
+        u64 dom_tree_version { 0 };
+        HashMap<UniqueNodeID, TableModel> models;
+    };
+    static NeverDestroyed<KeptModels> s_kept_models;
+    auto& kept = *s_kept_models;
+    auto dom_tree_version = table.dom_tree_version();
+    if (kept.dom_tree_version != dom_tree_version) {
+        kept.dom_tree_version = dom_tree_version;
+        kept.models.clear();
+    }
+    if (auto it = kept.models.find(table.unique_id()); it != kept.models.end())
+        return it->value;
+
+    TableModel model;
+
+    auto rows = static_cast<HTMLCollection*>(RustFFI::rust_dom_kept_collection(&table, RustFFI::CollectionFilter::TableRows));
+    for (u32 i = 0; i < rows->length(); ++i) {
+        if (auto const* row = rows->item(i))
+            model.row_indices.set(row->unique_id(), static_cast<i32>(i));
+    }
+
+    // The rows of a row group are the row children of a parent from first up to, but not including, end.
+    auto process_row_group = [&](Node const* first, Node const* end) {
+        i32 row_count = 0;
+        for (auto const* child = first; child != end; child = child->next_sibling()) {
+            if (is<HTML::HTMLTableRowElement>(*child))
+                ++row_count;
+        }
+        // The row of the group up to which each column is covered by a cell of an earlier row.
+        Vector<i32> column_covered_until_row;
+        i32 row_in_group = 0;
+        for (auto const* row = first; row != end; row = row->next_sibling()) {
+            if (!is<HTML::HTMLTableRowElement>(*row))
+                continue;
+            i32 column = 0;
+            for (auto const* child = row->first_child(); child; child = child->next_sibling()) {
+                auto const* cell = as_if<HTML::HTMLTableCellElement>(*child);
+                if (!cell)
+                    continue;
+                while (column < static_cast<i32>(column_covered_until_row.size()) && column_covered_until_row[column] > row_in_group)
+                    ++column;
+                auto column_span = static_cast<i32>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
+                // A rowspan of 0, or one that reaches past the last row of the row group, covers the rest of the group.
+                auto rows_left = row_count - row_in_group;
+                auto row_span = static_cast<i32>(HTML::table_cell_row_span(cell->get_attribute(HTML::AttributeNames::rowspan)));
+                if (row_span == 0 || row_span > rows_left)
+                    row_span = rows_left;
+                model.cell_slots.set(cell->unique_id(), { column, row_span });
+                if (static_cast<i32>(column_covered_until_row.size()) < column + column_span)
+                    column_covered_until_row.resize(column + column_span);
+                for (auto covered_column = column; covered_column < column + column_span; ++covered_column)
+                    column_covered_until_row[covered_column] = row_in_group + row_span;
+                column += column_span;
+                model.column_count = max(model.column_count, column);
+            }
+            ++row_in_group;
+        }
+    };
+
+    // NB: Each table section is a row group, and so is each run of rows that are children of the table.
+    Node const* first_direct_row = nullptr;
+    for (auto const* child = table.first_child(); child; child = child->next_sibling()) {
+        if (is<HTML::HTMLTableRowElement>(*child)) {
+            if (!first_direct_row)
+                first_direct_row = child;
+            continue;
+        }
+        if (!is<HTML::HTMLTableSectionElement>(*child))
+            continue;
+        if (first_direct_row) {
+            process_row_group(first_direct_row, child);
+            first_direct_row = nullptr;
+        }
+        process_row_group(child->first_child(), nullptr);
+    }
+    if (first_direct_row)
+        process_row_group(first_direct_row, nullptr);
+
+    kept.models.set(table.unique_id(), move(model));
+    return kept.models.find(table.unique_id())->value;
+}
+
+static HTML::HTMLTableElement const* table_of_row(Node const& row)
+{
+    auto const* parent = row.parent();
+    if (!parent)
+        return nullptr;
+    if (auto const* table = as_if<HTML::HTMLTableElement>(*parent))
+        return table;
+    if (is<HTML::HTMLTableSectionElement>(*parent) && parent->parent())
+        return as_if<HTML::HTMLTableElement>(*parent->parent());
+    return nullptr;
+}
+
 static bool should_skip_child_in_node_data(AccessibilityTreeNode const& child)
 {
     if (child.value()->is_uninteresting_whitespace_node())
@@ -645,17 +760,21 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                 details.column_span = static_cast<i32>(HTML::table_cell_column_span(cell->get_attribute(HTML::AttributeNames::colspan)));
                 details.row_span = static_cast<i32>(HTML::table_cell_row_span(cell->get_attribute(HTML::AttributeNames::rowspan)));
 
-                // The cell's column index: the col_span sum of the cells before it in its row. Its row index isn't
-                // serialized — both bridges derive it from the row's position in the tree.
-                auto row_result = cell->closest("tr"_utf16);
-                if (!row_result.is_exception() && row_result.value()) {
-                    auto const* row = row_result.value();
-                    i32 col_index = 0;
-                    for (auto const* prev = row->first_child(); prev && prev != cell; prev = prev->next_sibling()) {
-                        if (auto const* prev_cell = as_if<HTML::HTMLTableCellElement>(prev))
-                            col_index += static_cast<i32>(HTML::table_cell_column_span(prev_cell->get_attribute(HTML::AttributeNames::colspan)));
+                // The cell's column, and its rows, in the table's slots. The index of its row is serialized on the row.
+                auto const* row = cell->parent();
+                auto const* table = row && is<HTML::HTMLTableRowElement>(*row) ? table_of_row(*row) : nullptr;
+                if (table) {
+                    if (auto slot = table_model(*table).cell_slots.get(cell->unique_id()); slot.has_value()) {
+                        details.cell_column_index = slot->column;
+                        details.row_span = slot->row_span;
                     }
-                    details.cell_column_index = col_index;
+                }
+            }
+
+            if (is<HTML::HTMLTableRowElement>(element)) {
+                if (auto const* table = table_of_row(element)) {
+                    if (auto index = table_model(*table).row_indices.get(element.unique_id()); index.has_value())
+                        node_data.details.ensure().table_row_index = *index;
                 }
             }
 
@@ -676,7 +795,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                     }
                     max_cols = max(max_cols, cols);
                 }
-                details.table_column_count = max_cols;
+                // NB: Cells pushed right by row spans from earlier rows widen the table past the widest row.
+                details.table_column_count = max(max_cols, table_model(*table).column_count);
 
                 for (auto const* c = table->first_child(); c; c = c->next_sibling()) {
                     if (c->is_element()

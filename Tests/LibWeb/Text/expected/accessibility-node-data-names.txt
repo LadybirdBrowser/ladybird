@@ -2,7 +2,7 @@
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 72x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 68x22
-      n3 row name="cell text" bounds=10,10 68x22
+      n3 row name="cell text" bounds=10,10 68x22 row_index=0
         n4 cell name="cell text" bounds=10,10 68x22 column_index=0
           n5 text leaf name="cell text" bounds=11,13 66x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 17,0 21,0 26,0 34,0 40,0 49,0 59,0 lines=0@16
   n6 button name="hidden label" bounds=8,35 95x20
@@ -43,7 +43,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 109x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 105x22
-      n3 row name="new cell text" bounds=10,10 105x22
+      n3 row name="new cell text" bounds=10,10 105x22 row_index=0
         n4 cell name="new cell text" bounds=10,10 105x22 column_index=0
           n5 text leaf name="new cell text" bounds=11,13 103x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 18,0 29,0 37,0 46,0 55,0 59,0 63,0 71,0 78,0 87,0 96,0 lines=0@16
   n6 button name="hidden label" bounds=8,35 95x20
@@ -84,7 +84,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="hidden label" bounds=8,35 95x20
@@ -125,7 +125,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -166,7 +166,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -207,7 +207,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -248,7 +248,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -289,7 +289,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -330,7 +330,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -371,7 +371,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -410,7 +410,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -449,7 +449,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -488,7 +488,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -527,7 +527,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -566,7 +566,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -605,7 +605,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 124x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 120x22
-      n3 row name="edited cell text" bounds=10,10 120x22
+      n3 row name="edited cell text" bounds=10,10 120x22 row_index=0
         n4 cell name="edited cell text" bounds=10,10 120x22 column_index=0
           n5 text leaf name="edited cell text" bounds=11,13 118x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 8,0 16,0 21,0 28,0 36,0 44,0 52,0 61,0 70,0 74,0 78,0 86,0 93,0 102,0 111,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -644,7 +644,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 115x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 111x22
-      n3 row name="unrelated edit" bounds=10,10 111x22
+      n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -683,7 +683,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 115x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 111x22
-      n3 row name="unrelated edit" bounds=10,10 111x22
+      n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20
@@ -720,7 +720,7 @@ n0 generic bounds=8,8 784x204
 n0 generic bounds=8,8 784x204
   n1 table bounds=8,8 115x26 table=1x1 column_headers=[none] row_headers=[none]
     n2 rowgroup bounds=10,10 111x22
-      n3 row name="unrelated edit" bounds=10,10 111x22
+      n3 row name="unrelated edit" bounds=10,10 111x22 row_index=0
         n4 cell name="unrelated edit" bounds=10,10 111x22 column_index=0
           n5 text leaf name="unrelated edit" bounds=11,13 109x16 font="SerenitySans" 16 400 normal color=#000000 characters=0,0 9,0 19,0 28,0 36,0 41,0 50,0 57,0 66,0 73,0 81,0 90,0 98,0 103,0 lines=0@16
   n6 button name="new hidden label" bounds=8,35 95x20

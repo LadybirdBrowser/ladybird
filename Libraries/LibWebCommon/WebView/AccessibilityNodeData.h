@@ -89,9 +89,13 @@ struct WEBCOMMON_API AccessibilityNodeDetails {
     i32 column_span { 1 };
     i32 row_span { 1 };
 
-    // For AtkTableCell: 0-based column index of this cell within its row, col_span summed. -1 for non-cells. (The row
-    // index isn't serialized: the bridges derive it from the row's position in the tree.)
+    // For AtkTableCell: 0-based column index of this cell within its row, col_span summed. -1 for non-cells.
     i32 cell_column_index { -1 };
+
+    // For the rows of an HTML table: the row's index in the table's rows collection (HTMLTableRowElement.rowIndex),
+    // which counts the rows the accessibility tree leaves out, so the bridges can place row spans across them. -1 for
+    // other nodes.
+    i32 table_row_index { -1 };
 
     // For AtkTable: row/column counts of this table. -1 for non-tables.
     i32 table_row_count { -1 };
