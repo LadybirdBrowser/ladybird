@@ -291,6 +291,7 @@ private:
     virtual void closeEvent(QCloseEvent*) override;
 
     virtual void appearance_changed() override;
+    virtual void new_tab_page_url_changed() override;
     virtual void config_variable_changed(WebView::ConfigVariableID) override;
 
     Tab& create_restored_tab(RestoredSessionTab const&, int index, bool defer);

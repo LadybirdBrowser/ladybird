@@ -37,6 +37,7 @@ enum class ShowBookmarksBar : u8 {
     Always,
     Never,
     OnHover,
+    OnNewTabPage,
 };
 
 // Whether something follows the system's light or dark appearance, or always uses one of them.
