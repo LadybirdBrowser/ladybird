@@ -5,6 +5,7 @@
  */
 
 #include <AK/Base64.h>
+#include <AK/Memory.h>
 #include <LibCore/EventLoop.h>
 #include <LibWebView/PlatformAuthenticatorBackend.h>
 
@@ -92,7 +93,9 @@ public:
     {
         Vector<PublicKeyCredentialSource> credentials;
 
-        // NB: The keychain gives the data of one item at a time, so this lists the accounts first.
+        // NB: This reads what the keychain says about each item, and not the data of an item, which has the private
+        //     key. The keychain can ask the user before it gives the data of an item, and names the item when it
+        //     does. A ceremony for one Relying Party must not make the user answer for the passkey of another.
         NSMutableDictionary* list_query = keychain_query(nil);
         list_query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitAll;
         list_query[(__bridge id)kSecReturnAttributes] = @YES;
@@ -106,24 +109,16 @@ public:
 
         for (NSDictionary* item in items) {
             NSString* account = item[(__bridge id)kSecAttrAccount];
-            if (!account)
+            if (![account isKindOfClass:[NSString class]])
                 continue;
             auto credential_id = decode_base64url(StringView { [account UTF8String], strlen([account UTF8String]) });
             if (credential_id.is_error())
                 continue;
 
-            NSMutableDictionary* data_query = keychain_query(account);
-            data_query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
-            data_query[(__bridge id)kSecReturnData] = @YES;
-            CFTypeRef data_result = nullptr;
-            auto data_status = SecItemCopyMatching((__bridge CFDictionaryRef)data_query, &data_result);
-            // NB: An item can go away between the two queries.
-            if (data_status == errSecItemNotFound)
+            NSData* description = item[(__bridge id)kSecAttrGeneric];
+            if (![description isKindOfClass:[NSData class]])
                 continue;
-            if (data_status != errSecSuccess)
-                return {};
-            NSData* data = (__bridge_transfer NSData*)data_result;
-            if (auto credential = deserialize_credential(credential_id.release_value(), { [data bytes], [data length] }); credential.has_value())
+            if (auto credential = deserialize_credential(credential_id.release_value(), { [description bytes], [description length] }); credential.has_value())
                 credentials.append(credential.release_value());
         }
         return credentials;
@@ -131,25 +126,44 @@ public:
 
     virtual bool store_credential(PublicKeyCredentialSource const& credential) override
     {
+        // NB: A credential that was loaded has no private key here, and an item without one could never sign.
+        if (credential.private_key.is_empty())
+            return false;
         auto account = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
         auto data = serialize_credential(credential);
+        auto description = this->description(credential);
         auto label = credential.user_name.has_value() && !credential.user_name->is_empty()
             ? MUST(String::formatted("Ladybird passkey for {} ({})", credential.rp_id, credential.user_name->to_utf8()))
             : MUST(String::formatted("Ladybird passkey for {}", credential.rp_id));
 
         NSMutableDictionary* attributes = keychain_query(ns_string(account));
         attributes[(__bridge id)kSecAttrLabel] = ns_string(label);
+        attributes[(__bridge id)kSecAttrGeneric] = [NSData dataWithBytes:description.data() length:description.size()];
         attributes[(__bridge id)kSecValueData] = [NSData dataWithBytes:data.data() length:data.size()];
         return SecItemAdd((__bridge CFDictionaryRef)attributes, nullptr) == errSecSuccess;
     }
 
     virtual void update_credential(PublicKeyCredentialSource const& credential) override
     {
+        // NB: Only the description of a credential changes. Its private key stays as the keychain has it.
         auto account = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
-        auto data = serialize_credential(credential);
-        NSDictionary* changes = @ { (__bridge id)kSecValueData : [NSData dataWithBytes:data.data() length:data.size()] };
-        if (auto status = SecItemUpdate((__bridge CFDictionaryRef)keychain_query(ns_string(account)), (__bridge CFDictionaryRef)changes); status != errSecSuccess)
-            warnln("Could not update a passkey in the keychain: {}", status);
+        write_description(ns_string(account), credential);
+    }
+
+    // NB: A credential that this loads has no private key. The keychain gives the key here, for the one credential
+    //     that is about to sign.
+    virtual bool unprotect_private_key(PublicKeyCredentialSource& credential) override
+    {
+        auto account = MUST(encode_base64url(credential.id, AK::OmitPadding::Yes));
+        auto data = read_data(ns_string(account));
+        if (data.is_error())
+            return false;
+        auto stored_credential = deserialize_credential(credential.id, data.value());
+        secure_zero(data.value().data(), data.value().size());
+        if (!stored_credential.has_value() || stored_credential->private_key.is_empty())
+            return false;
+        credential.private_key = move(stored_credential->private_key);
+        return true;
     }
 
     virtual bool remove_credential(ReadonlyBytes credential_id) override
@@ -163,6 +177,40 @@ public:
     }
 
 private:
+    // What the keychain says about a credential without its data: all of the credential but its private key.
+    static ByteBuffer description(PublicKeyCredentialSource const& credential)
+    {
+        auto credential_without_private_key = credential;
+        secure_zero(credential_without_private_key.private_key.data(), credential_without_private_key.private_key.size());
+        credential_without_private_key.private_key.clear();
+        return serialize_credential(credential_without_private_key);
+    }
+
+    static void write_description(NSString* account, PublicKeyCredentialSource const& credential)
+    {
+        auto description = PlatformAuthenticatorBackendMacOS::description(credential);
+        NSDictionary* changes = @ { (__bridge id)kSecAttrGeneric : [NSData dataWithBytes:description.data() length:description.size()] };
+        if (auto status = SecItemUpdate((__bridge CFDictionaryRef)keychain_query(account), (__bridge CFDictionaryRef)changes); status != errSecSuccess)
+            warnln("Could not update a passkey in the keychain: {}", status);
+    }
+
+    // The data of an item, which has the private key of its credential.
+    // NB: The keychain can ask the user before it gives this.
+    static ErrorOr<ByteBuffer, OSStatus> read_data(NSString* account)
+    {
+        NSMutableDictionary* query = keychain_query(account);
+        query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
+        query[(__bridge id)kSecReturnData] = @YES;
+        CFTypeRef result = nullptr;
+        if (auto status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result); status != errSecSuccess)
+            return status;
+        NSData* data = (__bridge_transfer NSData*)result;
+        auto bytes = ByteBuffer::copy([data bytes], [data length]);
+        if (bytes.is_error())
+            return errSecAllocate;
+        return bytes.release_value();
+    }
+
     // The context of the user verification that is open, if any.
     LAContext* m_user_verification_context { nil };
     u64 m_user_verification_id { 0 };
