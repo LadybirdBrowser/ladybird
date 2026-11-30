@@ -218,7 +218,7 @@ static void dump_element(Web::DOM::Element const& element, size_t indent)
         auto const& template_element = as<Web::HTML::HTMLTemplateElement>(element);
         dump_line_prefix(indent + 1);
         outln("#template-content");
-        dump_children(template_element.content(), indent + 2);
+        dump_children(Web::HTML::template_contents(template_element), indent + 2);
     }
 
     dump_children(element, indent + 1);

@@ -81,7 +81,7 @@
                     "HTML::HTMLTableElement": "shell",
                     "HTML::HTMLTableRowElement": "shell",
                     "HTML::HTMLTableSectionElement": "shell",
-                    "HTML::HTMLTemplateElement": {},
+                    "HTML::HTMLTemplateElement": ["shell", "adopting steps"],
                     "HTML::HTMLTextAreaElement": {},
                     "HTML::HTMLTimeElement": "shell",
                     "HTML::HTMLTitleElement": ["shell", "insertion steps", "removing steps", "children changed steps"],

@@ -133,6 +133,7 @@ use super::strings::units_equal_ascii;
 use crate::html::legend;
 use crate::html::table;
 pub use crate::html::table::TableException;
+use crate::html::template;
 use crate::html::title;
 use crate::stage::MainThread;
 
@@ -853,6 +854,27 @@ pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
         TableIndex::SectionRowIndex => table::section_row_index(&main_thread, node),
         TableIndex::CellIndex => table::cell_index(node),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-template-content
+///
+/// # Safety
+///
+/// The node must be a live template element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn template_element_content(this: &NodeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let template = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // 1. Assert: this's template contents is not a ShadowRoot node.
+    let contents = template::template_contents(template);
+    assert!(
+        !contents.is_shadow_root(),
+        "the template contents of a template element in a tree is no shadow root"
+    );
+    // 2. Return this's template contents.
+    cell_of(this, contents)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text

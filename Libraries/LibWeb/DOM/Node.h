@@ -826,6 +826,8 @@ struct CellConstructionHook<T> {
             steps |= NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
         if (!IsOneOf<decltype(&T::children_changed), void (Node::*)(Node::ChildrenChangedMetadata const&), void (DOM::Element::*)(Node::ChildrenChangedMetadata const&)>)
             steps |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
+        if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
+            steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
         return steps;
     }
 

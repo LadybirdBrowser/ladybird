@@ -27,7 +27,7 @@ HTMLInsertionTarget target_for_html_insertion(DOM::Element& element)
 {
     // 1. If element is a template element, then return element's template contents.
     if (auto* template_element = as_if<HTMLTemplateElement>(element))
-        return GC::Ref { *template_element->content() };
+        return template_contents(*template_element);
 
     // 2. Return element.
     return GC::Ref { element };

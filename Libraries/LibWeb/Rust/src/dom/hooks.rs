@@ -465,6 +465,8 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(node: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
     /// See [`navigable_container`].
     pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
+    /// See [`appropriate_template_contents_owner_document`].
+    pub appropriate_template_contents_owner_document: unsafe extern "C" fn(document: RawNodeRef) -> RawNodeRef,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -701,6 +703,24 @@ pub(crate) fn encoding_parse_and_serialize_url(
 pub(crate) fn navigable_container(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.navigable_container)(node) }.into()
+}
+
+/// The appropriate template contents owner document of `document`, which this makes, and keeps, the first time it is
+/// asked for.
+/// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn appropriate_template_contents_owner_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> NodeRef {
+    // SAFETY: The callback is called on the main thread with a live document, and returns a live document.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .appropriate_template_contents_owner_document)(document)
+    }
 }
 
 /// The local names of the elements that the methods of tables, table sections and rows create.

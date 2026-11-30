@@ -174,6 +174,7 @@ ffi_entry!(crate::dom::node_directory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::slots::MainThreadFfiEntry);
 ffi_entry!(crate::dom::id_map::MainThreadFfiEntry);
 ffi_entry!(crate::html::summary::MainThreadFfiEntry);
+ffi_entry!(crate::html::template::MainThreadFfiEntry);
 ffi_entry!(crate::html::title::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_steps::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_kind_facts::MainThreadFfiEntry);

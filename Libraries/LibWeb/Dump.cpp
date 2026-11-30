@@ -113,7 +113,7 @@ void dump_tree(StringBuilder& builder, DOM::Node const& node)
         for (int i = 0; i < indent; ++i)
             builder.append("  "sv);
         builder.append("(template content)\n"sv);
-        dump_tree(builder, template_element->content());
+        dump_tree(builder, HTML::template_contents(*template_element));
         builder.append("(template normal subtree)\n"sv);
     }
     if (auto const* parent_node = as_if<DOM::ParentNode>(node)) {

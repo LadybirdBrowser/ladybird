@@ -38,6 +38,8 @@ use super::attr::AttrCore;
 use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
 use super::attr::NamedNodeMapCore;
 use super::element_core::ElementCore;
+use super::element_objects::HTMLElementObjectWithPayload;
+use super::element_objects::RustPayload;
 use super::event_target::EventTargetRef;
 use super::mutation_observers::RareDataField;
 use super::node::Node;
@@ -144,14 +146,14 @@ impl NodeRef {
     ///
     /// `member` must be a field of a live cell that keeps the node it names alive.
     #[inline(always)]
-    pub(super) unsafe fn from_member(member: &NodeMember) -> Option<NodeRef> {
+    pub(crate) unsafe fn from_member(member: &NodeMember) -> Option<NodeRef> {
         // SAFETY: Guaranteed by the caller.
         member.get().map(|pointer| unsafe { Self::decode(pointer) })
     }
 
     /// The compressed pointer that names the node, as links and GC::Member fields hold it.
     #[inline(always)]
-    pub(super) fn pointer(self) -> NodePointer {
+    pub(crate) fn pointer(self) -> NodePointer {
         compress(self.cell())
     }
 
@@ -451,6 +453,18 @@ impl NodeRef {
         None
     }
 
+    /// The payload of an element of a class whose payload Rust defines, read for as long as the reference is borrowed,
+    /// see element_objects.rs.
+    ///
+    /// # Safety
+    ///
+    /// The node must be an element of a class whose payload is `P`.
+    #[inline(always)]
+    pub(crate) unsafe fn payload<P: RustPayload>(&self) -> &P {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { HTMLElementObjectWithPayload::<P>::payload_at(self.pinned_cell().cast()) }
+    }
+
     /// The core of a slot, read for as long as the reference is borrowed, during which nothing may call into C++, or
     /// none for a node that is no slot.
     #[inline(always)]
@@ -477,7 +491,7 @@ impl NodeRef {
     /// The core of a DocumentFragment node, read for as long as the reference is borrowed, during which nothing may call
     /// into C++, or none for any other node.
     #[inline(always)]
-    pub(super) fn document_fragment_core(&self) -> Option<&DocumentFragmentCore> {
+    pub(crate) fn document_fragment_core(&self) -> Option<&DocumentFragmentCore> {
         if self.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE {
             return None;
         }

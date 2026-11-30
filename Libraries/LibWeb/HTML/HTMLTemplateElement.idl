@@ -4,7 +4,7 @@ interface HTMLTemplateElement : HTMLElement {
 
     [HTMLConstructor] constructor();
 
-    [ImplementedAs=content_for_bindings] readonly attribute DocumentFragment content;
+    [ImplementedIn=Rust] readonly attribute DocumentFragment content;
     [Reflect=shadowrootmode, Enumerated=ShadowRootMode, CEReactions] attribute DOMString shadowRootMode;
     [Reflect=shadowrootslotassignment, Enumerated=SlotAssignmentMode, CEReactions] attribute DOMString shadowRootSlotAssignment;
     [Reflect=shadowrootdelegatesfocus, CEReactions] attribute boolean shadowRootDelegatesFocus;

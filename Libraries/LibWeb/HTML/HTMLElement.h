@@ -272,4 +272,8 @@ private:
     bool m_popover_showing_or_hiding { false };
 };
 
+// https://html.spec.whatwg.org/multipage/scripting.html#template-contents, which libweb_rust keeps, see
+// Rust/src/html/template.rs.
+WEB_API GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const&);
+
 }
