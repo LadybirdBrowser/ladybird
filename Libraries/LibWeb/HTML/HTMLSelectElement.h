@@ -162,6 +162,7 @@ private:
     void show_the_picker_if_applicable();
 
     void create_shadow_tree_if_needed();
+    void populate_shadow_tree();
     // https://html.spec.whatwg.org/multipage/form-elements.html#send-select-update-notifications
     void send_select_update_notifications();
 

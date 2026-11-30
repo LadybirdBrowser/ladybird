@@ -671,7 +671,10 @@ void HTMLSelectElement::form_associated_element_attribute_changed(Utf16FlyString
     // NB: The size and multiple attributes decide whether the select renders as a drop-down box or a list box.
     if ((name == HTML::AttributeNames::size || name == HTML::AttributeNames::multiple) && shadow_root()
         && renders_as_list_box() != !!m_list_box_element) {
-        set_shadow_root(nullptr);
+        // The removed slot and the options manually assigned to it would otherwise keep each other alive.
+        if (m_list_box_slot)
+            m_list_box_slot->assign({});
+        shadow_root()->remove_all_children();
         m_inner_text_element = nullptr;
         m_selected_label_element = nullptr;
         m_label_sizer_element = nullptr;
@@ -686,7 +689,7 @@ void HTMLSelectElement::form_associated_element_attribute_changed(Utf16FlyString
         m_list_box_options.clear();
         m_list_box_anchor_index = {};
         m_list_box_focus_index = {};
-        create_shadow_tree_if_needed();
+        populate_shadow_tree();
     } else if (name == HTML::AttributeNames::size && m_list_box_element) {
         update_list_box();
     }
@@ -726,10 +729,21 @@ void HTMLSelectElement::create_shadow_tree_if_needed()
 
     auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
     shadow_root->set_user_agent_internal(true);
+    // The slot of a list box is assigned manually. A drop-down box has no slot.
+    shadow_root->set_slot_assignment(DOM::SlotAssignmentMode::Manual);
     set_shadow_root(shadow_root);
 
+    populate_shadow_tree();
+}
+
+void HTMLSelectElement::populate_shadow_tree()
+{
+    auto shadow_root = this->shadow_root();
+    VERIFY(shadow_root);
+    VERIFY(!shadow_root->has_children());
+
     if (renders_as_list_box()) {
-        create_list_box_shadow_tree(shadow_root);
+        create_list_box_shadow_tree(*shadow_root);
         return;
     }
 
@@ -1083,7 +1097,6 @@ void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root
 {
     m_list_box_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
     MUST(shadow_root.append_child(*m_list_box_element));
-    shadow_root.set_slot_assignment(DOM::SlotAssignmentMode::Manual);
     m_list_box_slot = as<HTMLSlotElement>(*MUST(DOM::create_element(document(), TagNames::slot, Namespace::HTML)));
     MUST(m_list_box_element->append_child(*m_list_box_slot));
 
