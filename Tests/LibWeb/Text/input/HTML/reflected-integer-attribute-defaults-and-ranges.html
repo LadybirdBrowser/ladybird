@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cases = [
+            ["ol", "start", "start"],
+            ["li", "value", "value"],
+            ["marquee", "scrollAmount", "scrollamount"],
+            ["marquee", "scrollDelay", "scrolldelay"],
+            ["col", "span", "span"],
+            ["colgroup", "span", "span"],
+            ["div", "headingOffset", "headingoffset"],
+        ];
+        const values = [null, "", "x", "0", "-0", "-1", "-05", " 7x", "+3", "8", "9", "999", "1000", "1001", "2147483647", "2147483648", "4294967296", "99999999999999999999", "-99999999999999999999"];
+        for (const [tag, property, attribute] of cases) {
+            const element = document.createElement(tag);
+            const results = [];
+            for (const value of values) {
+                if (value === null)
+                    element.removeAttribute(attribute);
+                else
+                    element.setAttribute(attribute, value);
+                results.push(`${value === null ? "(none)" : JSON.stringify(value)}=${element[property]}`);
+            }
+            println(`${tag}.${property} get: ${results.join(" ")}`);
+            const set = [];
+            for (const value of [0, 1, 5, 1001, 2147483647, 2147483648, 4294967295, -1]) {
+                element[property] = value;
+                set.push(`${value}->${JSON.stringify(element.getAttribute(attribute))}/${element[property]}`);
+            }
+            println(`${tag}.${property} set: ${set.join(" ")}`);
+        }
+    });
+</script>
