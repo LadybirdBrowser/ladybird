@@ -151,13 +151,6 @@ WebIDL::UnsignedLong HTMLTableCellElement::col_span() const
     return value;
 }
 
-void HTMLTableCellElement::set_col_span(WebIDL::UnsignedLong value)
-{
-    if (value > 2147483647)
-        value = 1;
-    set_attribute_value(HTML::AttributeNames::colspan, Utf16String::number(value));
-}
-
 // This implements step 9 in the spec here:
 // https://html.spec.whatwg.org/multipage/tables.html#algorithm-for-processing-rows
 WebIDL::UnsignedLong HTMLTableCellElement::row_span() const
@@ -180,13 +173,6 @@ WebIDL::UnsignedLong HTMLTableCellElement::row_span() const
         return 65534;
 
     return *optional_value;
-}
-
-void HTMLTableCellElement::set_row_span(WebIDL::UnsignedLong value)
-{
-    if (value > 2147483647)
-        value = 1;
-    set_attribute_value(HTML::AttributeNames::rowspan, Utf16String::number(value));
 }
 
 Optional<ARIA::Role> HTMLTableCellElement::default_role() const
