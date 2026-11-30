@@ -1,0 +1,2 @@
+after setting commandForElement: first
+after setting the commandfor attribute: first
