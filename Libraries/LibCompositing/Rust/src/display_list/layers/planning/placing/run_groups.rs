@@ -50,6 +50,7 @@ impl ListBeingPlaced<'_> {
             }
         }
         let mut animated_space_is_decided = vec![false; spaces.len()];
+        let mut animated_space_is_refused = vec![false; spaces.len()];
         let mut swept_reach_in_parent_space_by_space_index: Vec<Option<IntRect>> = vec![None; spaces.len()];
         let mut animations_without_layers: Vec<(AnimatedNode, WhyAnimationHasNoLayer)> = Vec::new();
 
@@ -83,7 +84,7 @@ impl ListBeingPlaced<'_> {
                     ) {
                         Ok(swept_reach) => swept_reach_in_parent_space_by_space_index[space.0] = Some(swept_reach),
                         Err(why_no_layer) => {
-                            tables.refuse_animated_space(space);
+                            animated_space_is_refused[space.0] = true;
                             animations_without_layers
                                 .push((AnimatedNode::Transform(spaces[space.0].anchor), why_no_layer));
                         }
@@ -95,7 +96,13 @@ impl ListBeingPlaced<'_> {
                 let mut raster_space_index = run_indices
                     .clone()
                     .map(|run_index| {
-                        runs_reaching_outside.deepest_space_of_run(tree, tables, run_index, list.run(run_index))
+                        runs_reaching_outside.deepest_space_of_run(
+                            tree,
+                            tables,
+                            run_index,
+                            list.run(run_index),
+                            &animated_space_is_refused,
+                        )
                     })
                     .reduce(|first, second| lowest_common_ancestor_space(spaces, first, second))
                     .unwrap_or(RasterSpaceIndex::VIEWPORT);
@@ -107,6 +114,7 @@ impl ListBeingPlaced<'_> {
                             run_index,
                             list.run(run_index),
                             raster_space_index,
+                            &animated_space_is_refused,
                         )
                     });
                     let first_clips = clips_of_runs.next().flatten();

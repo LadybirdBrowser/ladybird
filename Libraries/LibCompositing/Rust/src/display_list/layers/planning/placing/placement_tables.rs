@@ -122,7 +122,6 @@ pub(super) struct PlacementTables {
     placement_constraint_of_effects: Vec<EffectPlacementConstraint>,
     deepest_space_and_backdrop_filter_read_rect_by_effect: Vec<Option<(RasterSpaceIndex, IntRect)>>,
     animated_space_holding_every_run_of_effect: Vec<Option<RasterSpaceIndex>>,
-    refused_animated_spaces: RefCell<Vec<bool>>,
     /// Per effect node, whether the compositor composites it around content it keeps in several spaces, so that it
     /// neither keeps its content out of spaces deeper than its own nor moves that content within a space. Empty where
     /// no effect is.
@@ -144,7 +143,6 @@ impl PlacementTables {
         spaces: RasterSpacesForPlacing,
         geometries: &[RasterSpaceGeometryForPlacing],
     ) -> Self {
-        let spaces_len = spaces.spaces().len();
         let spatial_node_moves_with_animation_samples = spatial_nodes_under_transform_animations(tree, |node| {
             spaces.spaces().iter().skip(1).all(|space| space.anchor != node)
         });
@@ -227,7 +225,6 @@ impl PlacementTables {
             placement_constraint_of_effects,
             deepest_space_and_backdrop_filter_read_rect_by_effect,
             animated_space_holding_every_run_of_effect: Vec::new(),
-            refused_animated_spaces: RefCell::new(vec![false; spaces_len]),
             effect_is_composited_around_content_of_several_spaces_by_effect_index: Vec::new(),
             cached_composite_clips_of_contexts: RefCell::new(HashMap::new()),
         }
@@ -282,12 +279,6 @@ impl PlacementTables {
             .flatten()
     }
 
-    /// Keeps content out of a space whose anchor the compositor animates, which then goes into the space around it.
-    /// Called before anything is placed in the space.
-    pub fn refuse_animated_space(&self, space: RasterSpaceIndex) {
-        self.refused_animated_spaces.borrow_mut()[space.0] = true;
-    }
-
     pub fn spaces(&self) -> &[RasterSpace] {
         self.spaces.spaces()
     }
@@ -325,7 +316,7 @@ impl PlacementTables {
         context: ContextRef,
         space: RasterSpaceIndex,
     ) -> Option<Vec<CompositeClip>> {
-        if !self.moves_with(context.spatial, space) || self.refused_animated_spaces.borrow()[space.0] {
+        if !self.moves_with(context.spatial, space) {
             return None;
         }
         let mut composite_clips = Vec::new();
@@ -517,6 +508,7 @@ impl RunsReachingOutsideTheirContext {
     }
 
     /// The clips rasters of the run in `space` leave to be composited, or none where the run cannot be rastered there.
+    /// A space whose anchor the compositor animates rasters no run once it is refused.
     pub fn composite_clips_of_run_in(
         &self,
         tree: &VisualContextTree,
@@ -524,7 +516,11 @@ impl RunsReachingOutsideTheirContext {
         run_index: usize,
         run: &DisplayListCommandRun,
         space: RasterSpaceIndex,
+        space_is_refused_by_space_index: &[bool],
     ) -> Option<Rc<[CompositeClip]>> {
+        if space_is_refused_by_space_index[space.0] {
+            return None;
+        }
         let composite_clips = tables.composite_clips_in(tree, run.context, space)?;
         let has_inline_clip_not_moving_with_space =
             self.inline_clip_spaces_of_runs
@@ -576,11 +572,12 @@ impl RunsReachingOutsideTheirContext {
         tables: &PlacementTables,
         run_index: usize,
         run: &DisplayListCommandRun,
+        space_is_refused_by_space_index: &[bool],
     ) -> RasterSpaceIndex {
         let mut space = tables.deepest_space_of(run.context.spatial);
         while space != RasterSpaceIndex::VIEWPORT
             && self
-                .composite_clips_of_run_in(tree, tables, run_index, run, space)
+                .composite_clips_of_run_in(tree, tables, run_index, run, space, space_is_refused_by_space_index)
                 .is_none()
         {
             space = tables.spaces()[space.0].parent_index;
