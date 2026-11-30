@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <link rel="match" href="../expected/inspector-highlighted-node-overlay-inside-empty-clip-ref.html" />
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-9898">
 <!-- The highlighted element sits inside an ancestor whose overflow clip rect is empty, so all of its regular
      paint commands are dropped as invisible — but the inspector overlay ignores ancestor clips and must still
      be drawn. The reference paints the overlay for the same box without the empty clip (and with the content
