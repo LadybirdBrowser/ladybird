@@ -23,7 +23,6 @@
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/DecoderError.h>
-#include <LibMediaCodecs/DecoderLatency.h>
 
 namespace Media {
 
@@ -55,9 +54,6 @@ public:
 
     // Describes the demuxer and what it reads, for people diagnosing playback.
     virtual String name() const = 0;
-
-    // Live media needs each decoded frame before the next arrives.
-    virtual DecoderLatency decoder_latency() const { return DecoderLatency::Default; }
 
     virtual AK::Duration select_fast_seek_target_for_track(Track const&, AK::Duration target, SeekMode) = 0;
 

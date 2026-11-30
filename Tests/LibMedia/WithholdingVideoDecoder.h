@@ -232,7 +232,7 @@ private:
         return Media::DecoderCapabilities { .smooth = true, .power_efficient = false };
     }
 
-    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes)
     {
         RefPtr<WithheldOutputs> withheld_outputs;
         {

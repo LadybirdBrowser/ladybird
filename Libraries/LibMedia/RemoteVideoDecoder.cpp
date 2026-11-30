@@ -594,20 +594,19 @@ Optional<DecoderCapabilities> RemoteVideoDecoder::capabilities(ParsedCodec const
     return *capabilities;
 }
 
-DecoderErrorOr<VideoDecoderInSet> RemoteVideoDecoder::try_create(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, DecoderLatency latency, u32 first_hosted_decoder_index)
+DecoderErrorOr<VideoDecoderInSet> RemoteVideoDecoder::try_create(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, u32 first_hosted_decoder_index)
 {
     auto codec_configuration = DECODER_TRY_ALLOC(ByteBuffer::copy(codec_initialization_data));
     auto state = DECODER_TRY_ALLOC(try_make_ref_counted<State>());
-    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) RemoteVideoDecoder(codec, move(codec_configuration), latency, first_hosted_decoder_index, move(state))));
+    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) RemoteVideoDecoder(codec, move(codec_configuration), first_hosted_decoder_index, move(state))));
     TRY(decoder->start_server_decoder());
     auto hosted_decoder_index = decoder->m_hosted_decoder_index;
     return VideoDecoderInSet { move(decoder), hosted_decoder_index };
 }
 
-RemoteVideoDecoder::RemoteVideoDecoder(ParsedCodec codec, ByteBuffer codec_configuration, DecoderLatency latency, u32 first_hosted_decoder_index, NonnullRefPtr<State> state)
+RemoteVideoDecoder::RemoteVideoDecoder(ParsedCodec codec, ByteBuffer codec_configuration, u32 first_hosted_decoder_index, NonnullRefPtr<State> state)
     : m_codec(move(codec))
     , m_codec_configuration(move(codec_configuration))
-    , m_latency(latency)
     , m_hosted_decoder_index(first_hosted_decoder_index)
     , m_state(move(state))
 {
@@ -671,7 +670,7 @@ DecoderErrorOr<void> RemoteVideoDecoder::request_server_decoder()
     auto connection_is_open = false;
     connection.with_target([&](auto& connection) {
         connection.register_decoder(decoder_id, m_state);
-        connection.async_create_decoder(decoder_id, generation, m_codec, m_hosted_decoder_index, m_codec_configuration, m_latency);
+        connection.async_create_decoder(decoder_id, generation, m_codec, m_hosted_decoder_index, m_codec_configuration);
         connection_is_open = true;
     });
     if (!connection_is_open) {

@@ -43,9 +43,9 @@ struct AK::Formatter<FrameDigest> : Formatter<FormatString> {
 
 namespace {
 
-Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_software_video_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_software_video_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
 {
-    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
+    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data)) };
 }
 
 Atomic<bool> s_refusing_decoder_is_hosted { false };
@@ -57,7 +57,7 @@ class RefusingVideoDecoder final : public Media::VideoDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes)
     {
         if (!s_refusing_decoder_is_hosted.load())
             return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "No test is refusing streams"sv);

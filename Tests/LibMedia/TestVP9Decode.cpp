@@ -99,7 +99,7 @@ struct OutputDelay {
     bool every_later_frame_came_out_at_once { true };
 };
 
-static OutputDelay measure_output_delay(StringView path, Media::DecoderLatency latency)
+static OutputDelay measure_output_delay(StringView path)
 {
     auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
     auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
@@ -117,7 +117,7 @@ static OutputDelay measure_output_delay(StringView path, Media::DecoderLatency l
         if (frame.is_error())
             break;
         if (!decoder)
-            decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(frame.value().codec_id(), *frame.value().new_codec_configuration(), latency));
+            decoder = MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(frame.value().codec_id(), *frame.value().new_codec_configuration()));
         MUST(decoder->receive_coded_data(frame.value(), Media::DecodeIntent::Output));
         frames_in++;
         size_t came_out = 0;
@@ -132,9 +132,9 @@ static OutputDelay measure_output_delay(StringView path, Media::DecoderLatency l
     return delay;
 }
 
-TEST_CASE(a_low_latency_decoder_gives_each_frame_before_it_takes_the_next)
+TEST_CASE(the_decoder_gives_each_frame_before_it_takes_the_next)
 {
-    auto delay = measure_output_delay("./vp9_in_webm.webm"sv, Media::DecoderLatency::Low);
+    auto delay = measure_output_delay("./vp9_in_webm.webm"sv);
     EXPECT_EQ(delay.frames_in_before_first_out, 1u);
     EXPECT(delay.every_later_frame_came_out_at_once);
 }

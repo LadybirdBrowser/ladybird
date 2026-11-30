@@ -29,13 +29,13 @@ Optional<DecoderCapabilities> video_decoder_set_capabilities(ReadonlySpan<VideoD
     return {};
 }
 
-DecoderErrorOr<VideoDecoderInSet> create_first_video_decoder_in_set(ReadonlySpan<VideoDecoderRegistration> set, ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, DecoderLatency latency, u32 first_decoder_index)
+DecoderErrorOr<VideoDecoderInSet> create_first_video_decoder_in_set(ReadonlySpan<VideoDecoderRegistration> set, ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, u32 first_decoder_index)
 {
     for (auto decoder_index = first_decoder_index; decoder_index < set.size(); decoder_index++) {
         auto const& registration = set[decoder_index];
         if (!registration.capabilities(codec).has_value())
             continue;
-        auto decoder_or_error = registration.create(codec.codec_id(), codec_initialization_data, latency);
+        auto decoder_or_error = registration.create(codec.codec_id(), codec_initialization_data);
         if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
             continue;
         return VideoDecoderInSet { TRY(move(decoder_or_error)), decoder_index };
@@ -55,7 +55,7 @@ Optional<DecoderCapabilities> video_decoder_capabilities(ParsedCodec const& code
     return {};
 }
 
-DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, DecoderLatency latency, VideoDecoderSelection after)
+DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after)
 {
     if (track_type_from_codec_id(codec.codec_id()) != TrackType::Video)
         return DecoderError::format(DecoderErrorCategory::NotImplemented, "{} is not a video codec", codec.codec_id());
@@ -69,11 +69,11 @@ DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& code
     }
     for (; set_index < static_cast<i32>(sets.size()); set_index++, first_decoder_index = 0) {
         auto decoder_or_error = sets[set_index].visit(
-            [&](ReadonlySpan<VideoDecoderRegistration> registrations) { return create_first_video_decoder_in_set(registrations, codec, codec_initialization_data, latency, first_decoder_index); },
+            [&](ReadonlySpan<VideoDecoderRegistration> registrations) { return create_first_video_decoder_in_set(registrations, codec, codec_initialization_data, first_decoder_index); },
             [&](DelegatedVideoDecoderSet const& delegated) -> DecoderErrorOr<VideoDecoderInSet> {
                 if (!delegated.capabilities(codec).has_value())
                     return DecoderError::format(DecoderErrorCategory::NotImplemented, "No delegated decoder can decode codec {}", codec.codec_id());
-                return delegated.create(codec, codec_initialization_data, latency, first_decoder_index);
+                return delegated.create(codec, codec_initialization_data, first_decoder_index);
             });
         if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
             continue;
