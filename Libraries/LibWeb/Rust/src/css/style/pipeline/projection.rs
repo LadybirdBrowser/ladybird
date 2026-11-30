@@ -680,9 +680,25 @@ pub(in crate::css::style) struct ProjectionGeneration {
     rows: ColumnSnapshot<Row, ROWS_PER_CHUNK>,
     committed: ColumnSnapshot<Row, ROWS_PER_CHUNK>,
     shadows: ShadowSnapshot,
+    text_assigned_slots: crate::cow_map::CowMap<StyleNodeID, StyleNodeID>,
 }
 
 impl ProjectionGeneration {
+    /// The slot a text node is assigned to in this generation, as [`Projection::assigned_slot_of`] answers for one.
+    pub(in crate::css::style) fn text_assigned_slot_of(&self, node: StyleNodeID) -> Option<StyleNodeID> {
+        node.text_index()?;
+        self.text_assigned_slots.get(&node).copied()
+    }
+
+    /// The host of a shadow root in this generation, as [`Projection::host_of`] answers.
+    pub(in crate::css::style) fn host_of(&self, shadow_root: StyleNodeID) -> Option<StyleNodeID> {
+        // NB: The column only reaches as far as the last element that has a shadow root.
+        self.shadows
+            .get(shadow_root.element_slot())
+            .and_then(Option::as_deref)
+            .and_then(|shadow| shadow.host)
+    }
+
     /// The element `node` inherits from in this generation, as [`Projection::inheritance_parent`] answers for an
     /// element.
     pub(in crate::css::style) fn element_inheritance_parent(&self, node: StyleNodeID) -> Option<StyleNodeID> {
@@ -691,13 +707,7 @@ impl ProjectionGeneration {
             return Some(slot);
         }
         let parent = row.links.parent?;
-        // NB: The column only reaches as far as the last element that has a shadow root.
-        let host = self
-            .shadows
-            .get(parent.element_slot())
-            .and_then(Option::as_deref)
-            .and_then(|shadow| shadow.host);
-        Some(host.unwrap_or(parent))
+        Some(self.host_of(parent).unwrap_or(parent))
     }
 
     /// The link around `element`, walking up as `DOM::Node::enclosing_link_element()` does: no link where none is
@@ -980,6 +990,7 @@ impl Projection {
             rows: self.rows.clone(),
             committed: self.committed.clone(),
             shadows: self.shadows.clone(),
+            text_assigned_slots: self.text_assigned_slots.clone(),
         }
     }
 

@@ -4,22 +4,21 @@
 <style>
     body { margin: 0; }
     #hand { height: 40px; cursor: pointer; }
-    iframe { display: block; width: 200px; height: 100px; border: 0; margin-left: 50px; }
+    iframe { display: block; width: 200px; height: 140px; border: 0; margin-left: 50px; }
 </style>
 <div id="hand"></div>
-<iframe srcdoc="<style>body { margin: 0 } div { position: absolute; top: 0; width: 100px; height: 100px } #second { left: 100px } #second::before { content: ''; position: absolute; inset: 0 }</style><div id=first></div><div id=second></div>"></iframe>
+<iframe srcdoc="<style>body { margin: 0 } div { position: absolute; top: 0; width: 100px; height: 100px } #second { left: 100px } #second::before { content: ''; position: absolute; inset: 0 } #third { top: 100px; height: 40px; cursor: pointer } #contents { display: contents }</style><div id=first></div><div id=second></div><div id=third><span id=contents>text</span></div>"></iframe>
 <script>
     asyncTest(async done => {
         const iframe = document.querySelector("iframe");
         await srcdocLoaded(iframe);
         const innerDocument = iframe.contentDocument;
-        const first = innerDocument.getElementById("first");
         const second = innerDocument.getElementById("second");
         const targets = [];
-        first.addEventListener("mousemove", () => targets.push("first"));
-        second.addEventListener("mousemove", () => targets.push("second"));
+        innerDocument.addEventListener("mousemove", event => targets.push(event.target.id || event.target.localName));
         // The iframe has no hover rules. Its read-only hover must still report the old frame's target, including when
-        // the hit lands on a pseudo-element, and replace the cursor the parent frame showed.
+        // the hit lands on a pseudo-element or on the text of a `display: contents` element, and replace the cursor the
+        // parent frame showed.
         await whileLaneHovers(frameTime => {
             internals.injectHoverPointer(10, 20, frameTime + 16);
             println(`cursor over the parent: ${internals.currentCursor()}`);
@@ -34,6 +33,15 @@
         await twoFramesLanded();
         println(`mousemove targets: ${targets.join(", ")}`);
         println(`#second matches :hover: ${second.matches(":hover")}`);
+        targets.length = 0;
+        await whileLaneHovers(frameTime => {
+            const id = internals.queueMouseMove(55, 150);
+            internals.injectHoverPointer(55, 150, frameTime + 16, id);
+            iframe.contentWindow.internals.injectClockTick(frameTime + 32);
+            println(`cursor over the text: ${internals.currentCursor()}`);
+        }, [document, innerDocument]);
+        await twoFramesLanded();
+        println(`mousemove targets over the text: ${targets.join(", ")}`);
         done();
     });
 </script>

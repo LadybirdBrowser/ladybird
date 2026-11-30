@@ -1006,6 +1006,18 @@ impl HostTree {
         self.text.links(node.text_index()?).parent
     }
 
+    /// The DOM parents of the text nodes as they stand, sharing the rows with the tree until it writes them.
+    #[must_use]
+    pub(crate) fn text_parents(&self) -> TextParents {
+        TextParents(self.text.links.clone())
+    }
+
+    /// A version of the DOM parents of the text nodes: [`Self::text_parents`] reads the same while it stays the same.
+    #[must_use]
+    pub(crate) fn text_parents_version(&self) -> u64 {
+        self.text.links.version()
+    }
+
     #[must_use]
     pub fn next_sibling_in_dom_order(&self, node: StyleNodeID) -> Option<StyleNodeID> {
         match node.text_index() {
@@ -1207,6 +1219,19 @@ struct TextRows {
     /// arrives and wherever its data is replaced. Copied on write in chunks, as the flags are.
     data: CowColumn<ak::Utf16String, TEXT_DATA_PER_CHUNK>,
     pending_reuse: crate::cow_column::CowVec<u32, 1024>,
+}
+
+/// The DOM parents of the text nodes as a [`HostTree`] held them when it handed them out, which its later writes leave
+/// as they were.
+#[derive(Clone)]
+pub(crate) struct TextParents(CowColumn<TextLinks, TEXT_LINKS_PER_CHUNK>);
+
+impl TextParents {
+    /// The DOM parent of a text node, or none for anything else.
+    #[must_use]
+    pub(crate) fn of(&self, node: StyleNodeID) -> Option<StyleNodeID> {
+        self.0.get(node.text_index()? as usize)?.parent
+    }
 }
 
 /// How many text nodes a chunk of [`TextRows`]'s links holds.

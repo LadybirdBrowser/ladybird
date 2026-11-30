@@ -353,6 +353,15 @@ static bool parent_element_for_event_dispatch(Layout::Node& target_layout_node, 
     // NB: The document outlives every live row of its arena.
     VERIFY(arena.document());
     auto& document = *arena.document();
+
+    // NB: Text dispatches to its parent element in the flat tree, which has no box of its own when it is
+    //     `display: contents`. The walk below still finds the box the event coordinates are relative to.
+    GC::Ptr<DOM::Element> text_parent;
+    if (identity && CSS::style_node_is_text(identity.style_node())) {
+        if (auto text = identity.resolve(document))
+            text_parent = text->flat_tree_parent_element();
+    }
+
     while (layout_node && identity && !identity_names_element(identity)) {
         auto row_identity = layout_node->is_anonymous() ? DOM::NodeIdentity {} : layout_node->dom_node_identity();
         if (row_identity && row_identity != identity) {
@@ -363,7 +372,10 @@ static bool parent_element_for_event_dispatch(Layout::Node& target_layout_node, 
             break;
         layout_node = layout_node->parent();
     }
-    node = identity.resolve(document);
+    if (text_parent)
+        node = text_parent;
+    else
+        node = identity.resolve(document);
     return node && layout_node;
 }
 
@@ -750,7 +762,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     }
 
     ArmedScopeGuard clear_cursor = [&] {
-        update_cursor(read, nullptr, nullptr, nullptr);
+        update_cursor(read, nullptr, nullptr, nullptr, nullptr);
     };
 
     if (target.has_value()) {
@@ -799,7 +811,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
         bool found_parent_element = parent_element_for_event_dispatch(*target_layout_node, node, layout_node);
 
         if (found_parent_element) {
-            update_cursor(read, target_layout_node, *node, chrome_widget, hit_text_fragment);
+            update_cursor(read, target_layout_node, *node, layout_node, chrome_widget, hit_text_fragment);
             clear_cursor.disarm();
 
             auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
@@ -1420,7 +1432,7 @@ EventResult EventHandler::handle_mouseleave()
     if (!has_committed_root_box())
         return EventResult::Dropped;
 
-    update_cursor(read, nullptr, nullptr, nullptr);
+    update_cursor(read, nullptr, nullptr, nullptr, nullptr);
     m_last_known_mouse_visual_viewport_position.clear();
     update_nested_navigable_under_pointer(nullptr);
 
@@ -1606,7 +1618,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         bool const events_go_to_an_element = parent_element_for_event_dispatch(*target_layout_node, node, layout_node);
         if (hit_node_is_hovered) {
             if (events_go_to_an_element)
-                update_cursor(read, target_layout_node, *node, target->chrome_widget, target->is_text_fragment);
+                update_cursor(read, target_layout_node, *node, layout_node, target->chrome_widget, target->is_text_fragment);
             return false;
         }
         bool const full_update_would_hit_test_and_find_what_the_mouse_hovers_again = events_go_to_an_element
@@ -1617,7 +1629,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
             && !m_nested_navigable_under_pointer;
         if (full_update_would_hit_test_and_find_what_the_mouse_hovers_again) {
             if (!m_navigable->leave_hover_update_to_end_of_user_scroll()) {
-                update_cursor(read, target_layout_node, *node, target->chrome_widget, target->is_text_fragment);
+                update_cursor(read, target_layout_node, *node, layout_node, target->chrome_widget, target->is_text_fragment);
                 report_hovered_link_to_client(node);
             }
             return false;
@@ -1690,7 +1702,7 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     }
 
     ArmedScopeGuard clear_hover = [&] {
-        update_cursor(read, nullptr, nullptr, nullptr);
+        update_cursor(read, nullptr, nullptr, nullptr, nullptr);
         track_the_effective_position_of_the_legacy_mouse_pointer(nullptr);
     };
 
@@ -1731,7 +1743,7 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
     if (!parent_element_for_event_dispatch(*target_layout_node, node, layout_node))
         return;
 
-    update_cursor(read, target_layout_node, *node, chrome_widget, hit_text_fragment);
+    update_cursor(read, target_layout_node, *node, layout_node, chrome_widget, hit_text_fragment);
 
     auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
     track_the_effective_position_of_the_legacy_mouse_pointer(node, DOM::HoverEventData {
@@ -6271,7 +6283,7 @@ static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layo
 }
 
 void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node const* layout_node, GC::Ptr<DOM::Node> host_element,
-    RefPtr<Painting::ChromeWidget> chrome_widget, bool hit_text_fragment)
+    Layout::Node const* dispatch_layout_node, RefPtr<Painting::ChromeWidget> chrome_widget, bool hit_text_fragment)
 {
     // AD-HOC: Update the cursor image based on the CSS rules before the steps terminate if the target hasn't changed.
     auto cursor = [&] -> Gfx::Cursor {
@@ -6281,7 +6293,11 @@ void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node con
         }
 
         if (layout_node) {
-            auto* host_layout_node = host_element ? host_element->layout_node(read) : nullptr;
+            Layout::Node const* host_layout_node = host_element ? host_element->layout_node(read) : nullptr;
+            // NB: Text dispatches to its parent element in the flat tree, which has no box of its own when it is
+            //     `display: contents`. The cursor over the text then resolves against the box the text is in.
+            if (!host_layout_node && hit_text_fragment)
+                host_layout_node = dispatch_layout_node;
             auto const& node_with_style = as<Layout::NodeWithStyle>(*layout_node);
             auto const* cursor_values_owner = &node_with_style;
             auto cursor_data = cursor_values_owner->cursor();
