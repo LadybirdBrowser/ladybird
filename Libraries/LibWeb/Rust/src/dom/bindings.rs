@@ -48,6 +48,7 @@ use super::event_listeners::remove_matching_event_listener;
 use super::event_target::EVENT_TARGET_IS_WINDOW;
 pub use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
+use super::hooks;
 pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
 use super::id_map::get_an_element_by_id;
@@ -606,6 +607,32 @@ pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(this, &main_thread) };
     text_whole_text(&main_thread, node)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href
+///
+/// # Safety
+///
+/// The node must be a live base element, and the call must be made on the main thread.
+pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+
+    // 1. Let document be element's node document.
+    let document = element.document();
+
+    // 2. Let url be the value of the href attribute of this element, if it has one, and the empty string otherwise.
+    let href = ReflectedAttribute::short("href").expect("href is a short string");
+    let url = get_the_content_attribute(&mut main_thread, element, href)
+        .map_or_else(ak::Utf16String::default, |index| attribute_value_at(element, index));
+
+    // 3. Let urlRecord be the result of parsing url with document's fallback base URL, and document's character
+    //    encoding. (Thus, the base element isn't affected by other base elements or itself.)
+    // 4. If urlRecord is failure, return url.
+    // 5. Return the serialization of urlRecord.
+    hooks::parse_and_serialize_url_with_fallback_base_url(&mut main_thread, document, &url).unwrap_or(url)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-legend-form

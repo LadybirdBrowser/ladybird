@@ -463,6 +463,9 @@ pub struct ElementStepHooks {
     /// See [`encoding_parse_and_serialize_url`].
     pub encoding_parse_and_serialize_url:
         unsafe extern "C" fn(node: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
+    /// See [`parse_and_serialize_url_with_fallback_base_url`].
+    pub parse_and_serialize_url_with_fallback_base_url:
+        unsafe extern "C" fn(document: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
     /// See [`navigable_container`].
     pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
@@ -703,6 +706,28 @@ pub(crate) fn encoding_parse_and_serialize_url(
     unsafe {
         (hooks(main_thread).element_steps.encoding_parse_and_serialize_url)(node, url.raw_identity(), &mut serialized)
             .then(|| ak::Utf16String::from_raw_owned(serialized))
+    }
+}
+
+/// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character
+/// encoding, or none where parsing returns failure.
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn parse_and_serialize_url_with_fallback_base_url(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    url: &ak::Utf16String,
+) -> Option<ak::Utf16String> {
+    let mut serialized = 0;
+    // SAFETY: The callback is called on the main thread with a live document and a live string, and passes one
+    //         reference to the string it writes to the caller.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .parse_and_serialize_url_with_fallback_base_url)(document, url.raw_identity(), &mut serialized)
+        .then(|| ak::Utf16String::from_raw_owned(serialized))
     }
 }
 

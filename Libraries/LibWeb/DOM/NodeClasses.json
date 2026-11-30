@@ -22,7 +22,7 @@
                     "HTML::HTMLAnchorElement": {},
                     "HTML::HTMLAreaElement": {},
                     "HTML::HTMLBRElement": "shell",
-                    "HTML::HTMLBaseElement": {},
+                    "HTML::HTMLBaseElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLBodyElement": "shell",
                     "HTML::HTMLButtonElement": {},
                     "HTML::HTMLCanvasElement": {},
