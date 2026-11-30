@@ -123,13 +123,6 @@ pub(crate) fn rect_of_raster_shown_through(
     }
 }
 
-/// Whether screenshots paint through the layers and tiles that frames are presented from, so that tests that compare
-/// screenshots check that path.
-fn screenshots_paint_from_layers() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("LADYBIRD_SCREENSHOTS_FROM_LAYERS").is_some_and(|value| !value.is_empty()))
-}
-
 /// The state of a context that painting a frame through its layers reads and changes, besides the frame itself.
 struct LayeredPaintState {
     layers: ContextLayers,
@@ -138,12 +131,15 @@ struct LayeredPaintState {
     viewport_size: IntSize,
     shown_in_remote_layer: bool,
     backing_stores: BackingStores,
+    raster_scale: FloatSize,
+    raster_translation: FloatPoint,
+    raster_region: Option<IntRect>,
 }
 
 impl LayeredPaintState {
     /// The state of a first frame of the screenshot's size that the window server and the presentation do not show:
-    /// no layers, tiles or frame from before, and no overlay of the layers. Without published stores, the frame draws
-    /// no LCD text, as a replay of the list into a screenshot does not.
+    /// no layers, tiles or frame from before, no overlay of the layers, and a raster at the screenshot's own scale,
+    /// whatever scale the parent draws the context at. Without published stores, the frame draws no LCD text.
     fn of_screenshot(target_size: IntSize) -> Self {
         Self {
             layers: ContextLayers::default(),
@@ -152,6 +148,12 @@ impl LayeredPaintState {
             viewport_size: target_size,
             shown_in_remote_layer: false,
             backing_stores: BackingStores::default(),
+            raster_scale: FloatSize {
+                width: 1.0,
+                height: 1.0,
+            },
+            raster_translation: FloatPoint::default(),
+            raster_region: None,
         }
     }
 }
@@ -1079,7 +1081,9 @@ impl ContextPresenting {
         self.presents_next_frame_in_full = false;
     }
 
-    /// Paints a screenshot into the target, without the overlays of the browser and at the raster's own scale.
+    /// Paints a screenshot into the target, without the overlays of the browser and at the raster's own scale: as the
+    /// first frame of a context that only the reader of the screenshot sees, through layers and tiles of its own, so
+    /// that tests that compare screenshots check the path that frames are presented through.
     pub fn paint_screenshot(
         &mut self,
         env: &PresentingEnvironment<'_>,
@@ -1091,52 +1095,24 @@ impl ContextPresenting {
             display_list,
             frame_inputs,
         };
-        if !screenshots_paint_from_layers() || !self.paint_screenshot_from_layers(env, target, &frame) {
-            let save_count = env.raster.save(target);
-            if let Some(raster_to_frame) = frame_inputs.raster_to_frame {
-                apply_raster_to_frame(env.raster, target, raster_to_frame);
-            }
-            replay_into(env, target, &frame, ReplaySelection::default());
-            env.raster.restore_to_count(target, save_count);
-        }
-        env.raster.flush(target);
-    }
-
-    /// Paints a screenshot as the first frame of a context that only the reader of the screenshot sees, through layers
-    /// and tiles of its own. Answers false, and paints nothing, where the layers cannot paint the screenshot as a replay
-    /// of the list paints it.
-    fn paint_screenshot_from_layers(
-        &mut self,
-        env: &PresentingEnvironment<'_>,
-        target: &Rc<PaintingSurface>,
-        frame: &FrameToPaint<'_>,
-    ) -> bool {
-        // The layers are rastered under the raster transform, which a screenshot does not apply. A screenshot taken
-        // while the frame maps the raster to its pixels through a transform replays the list through it instead.
         let target_size = target.size();
-        if target_size.is_empty()
-            || self.raster_transform() != FloatMatrix4x4::identity()
-            || frame.frame_inputs.raster_to_frame.is_some()
-        {
-            return false;
-        }
         self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size), |this| {
             let live_content = this.live_content(env, frame.display_list);
             let pending_frame = PendingFrame::within(rect_of_size(target_size));
-            let mut frame_damage = this.frame_damage_for(env, &pending_frame, frame, &live_content);
+            let mut frame_damage = this.frame_damage_for(env, &pending_frame, &frame, &live_content);
             let (_, rects_painted_straight) =
-                this.raster_and_present_layers(env, target, frame, &mut frame_damage, &live_content, false, false);
+                this.raster_and_present_layers(env, target, &frame, &mut frame_damage, &live_content, false, false);
             this.composite_frame_from_layers(
                 env,
                 target,
-                frame,
+                &frame,
                 frame_damage.rect_in_raster_device_pixels,
                 &frame_damage.layers,
                 &rects_painted_straight,
                 false,
             );
         });
-        true
+        env.raster.flush(target);
     }
 
     /// Runs `paint` with the state that painting through the layers reads and changes swapped for `state`, and then
@@ -1156,6 +1132,9 @@ impl ContextPresenting {
             viewport_size,
             shown_in_remote_layer,
             backing_stores,
+            raster_scale,
+            raster_translation,
+            raster_region,
         } = state;
         std::mem::swap(&mut self.layers, layers);
         std::mem::swap(&mut self.painted_frame, painted_frame);
@@ -1163,6 +1142,9 @@ impl ContextPresenting {
         std::mem::swap(&mut self.viewport_size, viewport_size);
         std::mem::swap(&mut self.shown_in_remote_layer, shown_in_remote_layer);
         std::mem::swap(&mut self.backing_stores, backing_stores);
+        std::mem::swap(&mut self.raster_scale, raster_scale);
+        std::mem::swap(&mut self.raster_translation, raster_translation);
+        std::mem::swap(&mut self.raster_region, raster_region);
     }
 
     /// The surface that holds the frame on screen as a whole, with what the window server shows above the store
