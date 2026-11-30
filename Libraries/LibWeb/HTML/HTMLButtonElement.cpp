@@ -80,11 +80,15 @@ void HTMLButtonElement::set_type_for_bindings(Utf16View type)
     set_attribute_value(HTML::AttributeNames::type, type);
 }
 
-void HTMLButtonElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const&, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void HTMLButtonElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+
     PopoverTargetAttributes::associated_attribute_changed(name, value, namespace_);
 
-    if (name == AttributeNames::type && !namespace_.has_value()) {
+    if (name == AttributeNames::type) {
         m_type_state = parse_type_attribute(value);
         // The type decides whether the button is a candidate for constraint validation.
         CSS::Invalidation::invalidate_style_after_validity_change(*this);

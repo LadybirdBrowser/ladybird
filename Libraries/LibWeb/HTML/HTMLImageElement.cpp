@@ -281,11 +281,15 @@ static ReferrerPolicy::ReferrerPolicy referrer_policy_attribute_state(Optional<U
     return ReferrerPolicy::from_string(value.value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString);
 }
 
-void HTMLImageElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void HTMLImageElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+
     // https://html.spec.whatwg.org/multipage/embedded-content.html#attr-img-loading
     // When the loading attribute's state is changed to the Eager state, the user agent must run these steps:
-    if (!namespace_.has_value() && name == HTML::AttributeNames::loading && lazy_loading_state(old_value) == LazyLoading::Lazy && lazy_loading_state(value) == LazyLoading::Eager) {
+    if (name == HTML::AttributeNames::loading && lazy_loading_state(old_value) == LazyLoading::Lazy && lazy_loading_state(value) == LazyLoading::Eager) {
         // 1. Let resumptionSteps be the img element's lazy load resumption steps.
         // 3. Set the img's lazy load resumption steps to null.
         auto resumption_steps = take_lazy_load_resumption_steps_internal();

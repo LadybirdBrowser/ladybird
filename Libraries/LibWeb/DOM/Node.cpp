@@ -3730,7 +3730,8 @@ public:
         if (old_form)
             as<HTML::HTMLFormElement>(*old_form).remove_past_names_of_associated_element(html_element);
         html_element.document().bump_form_controls_version();
-        html_element.form_associated_element_form_owner_changed();
+        if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
+            input->form_owner_changed();
     }
 
     static void default_button_state_maybe_changed(Node* form)

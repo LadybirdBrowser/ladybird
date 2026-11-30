@@ -1872,8 +1872,12 @@ void HTMLInputElement::did_lose_focus()
         commit_pending_changes();
 }
 
-void HTMLInputElement::form_associated_element_attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
+void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
+    Base::attribute_changed(name, old_value, value, namespace_);
+    if (namespace_.has_value())
+        return;
+
     PopoverTargetAttributes::associated_attribute_changed(name, value, namespace_);
 
     if (name == HTML::AttributeNames::checked) {
@@ -2657,8 +2661,10 @@ void HTMLInputElement::update_radio_button_group_registration()
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
-void HTMLInputElement::form_associated_element_was_inserted()
+void HTMLInputElement::inserted()
 {
+    Base::inserted();
+
     // NB: The user-agent shadow tree is rendering state. It is created when a connected control first participates in
     //     a style update, before computed properties are assigned. Creating it in the insertion steps would also
     //     materialize controls in detached and short-lived trees.
@@ -2671,21 +2677,24 @@ void HTMLInputElement::form_associated_element_was_inserted()
     // NB: Registering the element with its radio button group sets the checkedness of the other elements in the
     //     group to false.
     update_radio_button_group_registration();
+
+    // NB: Whether the placeholder shows can have changed while the element was inserted.
+    CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 }
 
-void HTMLInputElement::form_associated_element_was_removed(DOM::Node* old_parent)
+void HTMLInputElement::removed_from(IsSubtreeRoot is_subtree_root, DOM::Node* old_ancestor, DOM::Node& old_root)
 {
-    FormAssociatedElement::form_associated_element_was_removed(old_parent);
+    Base::removed_from(is_subtree_root, old_ancestor, old_root);
     update_radio_button_group_registration();
 }
 
-void HTMLInputElement::form_associated_element_was_moved(GC::Ptr<DOM::Node> old_parent)
+void HTMLInputElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> old_ancestor)
 {
-    FormAssociatedElement::form_associated_element_was_moved(old_parent);
+    Base::moved_from(is_subtree_root, old_ancestor);
     update_radio_button_group_registration();
 }
 
-void HTMLInputElement::form_associated_element_form_owner_changed()
+void HTMLInputElement::form_owner_changed()
 {
     update_radio_button_group_registration();
 }

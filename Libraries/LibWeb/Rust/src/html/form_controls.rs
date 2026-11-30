@@ -8,12 +8,6 @@
 //! are disabled.
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html
 
-use super::form_owner::associated_elements;
-use super::form_owner::face_disabled_state;
-use super::form_owner::is_form_associated_custom_element;
-use super::form_owner::is_form_associated_element;
-use super::form_owner::set_face_disabled_state;
-use super::presentational_hints::has_attribute;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
@@ -23,6 +17,12 @@ use crate::dom::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::html::form_owner::associated_elements;
+use crate::html::form_owner::face_disabled_state;
+use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::form_owner::is_form_associated_element;
+use crate::html::form_owner::set_face_disabled_state;
+use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
