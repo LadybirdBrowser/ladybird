@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<p id="a">éabc</p><p id="b">def</p><p id="c">abcé</p><p id="d">éé</p>
+<script>
+    test(() => {
+        const stringify = (startNode, startOffset, endNode, endOffset) => {
+            const range = new Range();
+            range.setStart(startNode.firstChild, startOffset);
+            range.setEnd(endNode.firstChild, endOffset);
+            return String(range);
+        };
+        println(stringify(a, 1, b, 3));
+        println(stringify(a, 0, b, 3));
+        println(stringify(b, 0, c, 3));
+        println(stringify(b, 1, c, 4));
+        println(stringify(a, 1, c, 3));
+        println(stringify(a, 4, d, 0) === "defabcé");
+        println(stringify(a, 1, d, 1));
+    });
+</script>

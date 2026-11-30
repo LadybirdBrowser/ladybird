@@ -411,7 +411,9 @@ impl ConcatenatedUnits {
             Utf16StringUnits::Ascii(units) => self.latin1.extend_from_slice(units),
             Utf16StringUnits::Latin1(units) => {
                 self.latin1.extend_from_slice(units);
-                self.is_ascii = false;
+                // NB: The units are looked at rather than taken at their word: a part of a string that holds
+                //     non-ASCII code units may hold none of them.
+                self.is_ascii &= units.is_ascii();
             }
             Utf16StringUnits::Utf16(units) => {
                 let mut utf16 = Vec::with_capacity(self.latin1.len() + units.len());
