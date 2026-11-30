@@ -4209,7 +4209,7 @@ bool Element::has_hidden_ancestor(Layout::BegunRead const& read) const
 
 bool Element::is_referenced() const
 {
-    return id().has_value() && document().tree_references_id_from_aria(root(), *id());
+    return document().tree_references_element_from_aria(root(), *this);
 }
 
 bool Element::has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const

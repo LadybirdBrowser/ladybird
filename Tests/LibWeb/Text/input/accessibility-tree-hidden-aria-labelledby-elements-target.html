@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<button id="reflected">Fallback</button><span id="hiddenLabel" hidden>Hidden label</span>
+<button id="visible">Fallback</button><span id="visibleLabel">Visible label</span>
+<button id="byId" aria-labelledby="idLabel">Fallback</button><span id="idLabel" hidden>ID label</span>
+<button id="described">Described</button><span id="hiddenDescription" hidden>Hidden description</span>
+<button id="reassigned">Fallback</button><span id="firstLabel" hidden>First label</span><span id="secondLabel" hidden>Second label</span>
+<svg><g id="svgButton" role="button" tabindex="0"><text>Fallback</text></g></svg><span id="svgLabel" hidden>SVG label</span>
+<script>
+    test(() => {
+        const get = id => document.getElementById(id);
+        get("reflected").ariaLabelledByElements = [get("hiddenLabel")];
+        get("visible").ariaLabelledByElements = [get("visibleLabel")];
+        get("described").ariaDescribedByElements = [get("hiddenDescription")];
+        get("reassigned").ariaLabelledByElements = [get("firstLabel")];
+        get("svgButton").ariaLabelledByElements = [get("svgLabel")];
+        const dump = () => {
+            const walk = node => {
+                if (node.role === "button")
+                    println(`button "${node.name}"${node.description ? ` description="${node.description}"` : ""}`);
+                for (const child of node.children ?? [])
+                    walk(child);
+            };
+            walk(JSON.parse(internals.dumpAccessibilityTree()));
+        };
+        dump();
+        get("hiddenLabel").firstChild.data = "Changed hidden label";
+        get("hiddenDescription").firstChild.data = "Changed hidden description";
+        get("reassigned").ariaLabelledByElements = [get("secondLabel")];
+        dump();
+    });
+</script>

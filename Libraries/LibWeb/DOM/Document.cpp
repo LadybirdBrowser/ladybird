@@ -12401,23 +12401,42 @@ QuerySelectorResultCache& Document::query_selector_result_cache()
     return *m_query_selector_result_cache;
 }
 
-bool Document::tree_references_id_from_aria(Node const& root, Utf16FlyString const& id) const
+bool Document::tree_references_element_from_aria(Node const& root, Element const& element) const
 {
-    auto dom_tree_version = root.dom_tree_version();
-    if (auto entry = m_ids_referenced_from_aria.get(root); entry.has_value() && entry->dom_tree_version == dom_tree_version)
-        return entry->ids.contains(id);
+    auto is_referenced = [&](ElementsReferencedFromAria const& entry) {
+        if (entry.explicitly_set_elements.contains(element.unique_id()))
+            return true;
+        auto id = element.id();
+        return id.has_value() && entry.ids.contains(*id);
+    };
 
-    IdsReferencedFromAria entry { dom_tree_version, {} };
-    root.for_each_in_subtree_of_type<HTML::HTMLElement>([&](auto const& element) {
-        for (auto& reference : element.parse_id_reference_list(element.aria_labelled_by()))
+    auto dom_tree_version = root.dom_tree_version();
+    if (auto entry = m_elements_referenced_from_aria.get(root); entry.has_value() && entry->dom_tree_version == dom_tree_version)
+        return is_referenced(*entry);
+
+    ElementsReferencedFromAria entry { dom_tree_version, {}, {} };
+    root.for_each_in_subtree_of_type<Element>([&](auto const& referencing_element) {
+        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_labelled_by()))
             entry.ids.set(Utf16FlyString { move(reference) });
-        for (auto& reference : element.parse_id_reference_list(element.aria_described_by()))
+        for (auto& reference : referencing_element.parse_id_reference_list(referencing_element.aria_described_by()))
             entry.ids.set(Utf16FlyString { move(reference) });
+
+        // NB: Elements set through ariaLabelledByElements and ariaDescribedByElements are referenced too.
+        auto add_explicitly_set_elements = [&](Optional<Vector<GC::Weak<Element>> const&> elements) {
+            if (!elements.has_value())
+                return;
+            for (auto const& referenced_element : *elements) {
+                if (referenced_element)
+                    entry.explicitly_set_elements.set(referenced_element->unique_id());
+            }
+        };
+        add_explicitly_set_elements(referencing_element.aria_labelled_by_elements());
+        add_explicitly_set_elements(referencing_element.aria_described_by_elements());
         return TraversalDecision::Continue;
     });
-    auto is_referenced = entry.ids.contains(id);
-    m_ids_referenced_from_aria.set(root, move(entry));
-    return is_referenced;
+    auto result = is_referenced(entry);
+    m_elements_referenced_from_aria.set(root, move(entry));
+    return result;
 }
 
 }
