@@ -26,12 +26,7 @@ impl ListBeingPlaced<'_> {
     /// and draws that change as far past each pixel as it reads, so the reach of an animation widens by that much for
     /// each backdrop reader painted after its first run. A background color animation can show anywhere in the
     /// viewport.
-    pub(super) fn reach_of_animated_content(
-        &self,
-        runs: &RunGroupsPlaced,
-        backdrop_read_reach_by_effect_index: &[Reach<IntRect>],
-        backdrop_readers_in_paint_order: &[EffectNodeIndex],
-    ) -> Option<Vec<AnimatedContentReach>> {
+    pub(super) fn reach_of_animated_content(&self, placed: &PlacedBeforeEffects) -> Option<Vec<AnimatedContentReach>> {
         let (tree, list) = (self.tree, self.list);
         let animations = tree.visual_animations();
         if animations.is_empty() {
@@ -131,9 +126,7 @@ impl ListBeingPlaced<'_> {
             if animations_of_run.is_empty() {
                 continue;
             }
-            let Some((raster_space_index, reach)) =
-                self.where_content_of_run_can_show(runs, run_index, backdrop_read_reach_by_effect_index)
-            else {
+            let Some((raster_space_index, reach)) = self.where_content_of_run_can_show(placed, run_index) else {
                 continue;
             };
             animations_of_run.sort_unstable();
@@ -150,16 +143,12 @@ impl ListBeingPlaced<'_> {
 
         // The backdrop readers in paint order, by the first run each reads what is painted before, with how far the
         // readers from each one on read past each pixel, summed, or none where one reads farther than is known.
-        let first_run_index_of_backdrop_readers: Vec<usize> = backdrop_readers_in_paint_order
-            .iter()
-            .map(|&reader| self.facts_of(reader).first_run_index)
-            .collect();
-        let mut summed_read_spread_of_backdrop_readers_from: Vec<Option<i32>> =
-            vec![Some(0); backdrop_readers_in_paint_order.len() + 1];
-        for (position, &reader) in backdrop_readers_in_paint_order.iter().enumerate().rev() {
+        let reads = &placed.backdrop_reads.in_paint_order;
+        let mut summed_read_spread_of_backdrop_readers_from: Vec<Option<i32>> = vec![Some(0); reads.len() + 1];
+        for (position, read) in reads.iter().enumerate().rev() {
             summed_read_spread_of_backdrop_readers_from[position] = summed_read_spread_of_backdrop_readers_from
                 [position + 1]
-                .zip(self.how_far_backdrop_reader_reads_past_each_pixel(runs, reader))
+                .zip(self.how_far_backdrop_reader_reads_past_each_pixel(&placed.runs, read.effect))
                 .map(|(spread_of_later_readers, spread)| spread_of_later_readers.saturating_add(spread))
                 .filter(|&summed_spread| {
                     summed_spread <= LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS
@@ -168,8 +157,8 @@ impl ListBeingPlaced<'_> {
         let mut widened_reach_by_animation_and_space: BTreeMap<(u32, RasterSpaceIndex), IntRect> = BTreeMap::new();
         for ((animation_index, raster_space_index), reach) in reach_by_animation_and_space {
             let first_run_index = first_run_index_by_animation_index[animation_index as usize];
-            let position_of_first_reader_painted_after = first_run_index_of_backdrop_readers
-                .partition_point(|&reader_first_run| reader_first_run <= first_run_index);
+            let position_of_first_reader_painted_after =
+                reads.partition_point(|read| read.first_run_index <= first_run_index);
             let (raster_space_index, reach) =
                 match summed_read_spread_of_backdrop_readers_from[position_of_first_reader_painted_after] {
                     Some(0) => (raster_space_index, reach),
@@ -206,10 +195,10 @@ impl ListBeingPlaced<'_> {
     /// Where that is not known, it is the whole viewport.
     fn where_content_of_run_can_show(
         &self,
-        runs: &RunGroupsPlaced,
+        placed: &PlacedBeforeEffects,
         run_index: usize,
-        backdrop_read_reach_by_effect_index: &[Reach<IntRect>],
     ) -> Option<(RasterSpaceIndex, IntRect)> {
+        let runs = &placed.runs;
         let spaces = self.tables.spaces();
         let anywhere_in_viewport = Some((
             RasterSpaceIndex::VIEWPORT,
@@ -219,14 +208,12 @@ impl ListBeingPlaced<'_> {
         let space_is_animated = is_animated_space(&spaces[space.0]);
         let mut reach = self.reach_of_run_within_its_inline_clips_in_spaces_of_their_own(runs, run_index);
         for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
-            if self.facts_of(effect).backdrop_reader.is_some() {
-                match backdrop_read_reach_by_effect_index[effect.0 as usize] {
-                    Reach::Nothing => {}
-                    Reach::Within(read_reach) if !space_is_animated && self.space_of_effect(runs, effect) == space => {
-                        reach = reach.united(read_reach);
-                    }
-                    _ => return anywhere_in_viewport,
+            match placed.backdrop_reads.reach_of(effect) {
+                Reach::Nothing => {}
+                Reach::Within(read_reach) if !space_is_animated && self.space_of_effect(runs, effect) == space => {
+                    reach = reach.united(read_reach);
                 }
+                _ => return anywhere_in_viewport,
             }
         }
         if reach.is_empty() {

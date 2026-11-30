@@ -55,6 +55,8 @@ mod run_groups;
 
 pub use composited_effects::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 
+use composited_effects::BackdropReads;
+
 use effects_holding_several_spaces::NodeOfEffectHoldingContentOfSeveralSpaces;
 use placement_tables::{
     PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, lowest_common_ancestor_space,
@@ -91,22 +93,21 @@ pub(super) fn place_list(
         .with_effects_holding_content_of_several_spaces();
     let (runs, mut animations_without_layers) = placing.place_run_groups();
     let (media, media_without_layers) = placing.place_media(&runs, most_canvas_video_and_nested_context_layers);
-    let placed = PlacedBeforeEffects { runs, media };
+    let backdrop_reads = placing.backdrop_reads(&runs);
+    let placed = PlacedBeforeEffects {
+        runs,
+        media,
+        backdrop_reads,
+    };
     let mut why_composited_regardless_of_layer_content =
         placing.effects_composited_regardless_of_layer_content(&placed, &mut animations_without_layers);
-    let (backdrop_read_reach_by_effect_index, backdrop_readers_in_paint_order, reads_root_group_by_effect_index) =
-        placing.note_backdrop_readers(&placed, &mut why_composited_regardless_of_layer_content);
-    let reach_of_animated_content = placing.reach_of_animated_content(
-        &placed.runs,
-        &backdrop_read_reach_by_effect_index,
-        &backdrop_readers_in_paint_order,
-    );
-    let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) = placing.place_effects(
+    placing.composite_readers_of_what_their_own_layers_do_not_hold(
         &placed,
-        &why_composited_regardless_of_layer_content,
-        &backdrop_read_reach_by_effect_index,
-        &reads_root_group_by_effect_index,
+        &mut why_composited_regardless_of_layer_content,
     );
+    let reach_of_animated_content = placing.reach_of_animated_content(&placed);
+    let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) =
+        placing.place_effects(&placed, &why_composited_regardless_of_layer_content);
     let (record_stretches, tiles_hold_content_moving_within_space_by_space_index) = placing.place_record_stretches(
         &placed,
         &placed_effects,
@@ -119,7 +120,12 @@ pub(super) fn place_list(
         media_without_layers,
         animations_without_layers,
         placed_effects,
-        backdrop_readers_in_paint_order,
+        backdrop_readers_in_paint_order: placed
+            .backdrop_reads
+            .in_paint_order
+            .iter()
+            .map(|read| read.effect)
+            .collect(),
         why_compositor_cannot_composite_by_effect_index: placing
             .effect_facts
             .iter()
@@ -214,6 +220,7 @@ fn why_compositor_cannot_composite_effect(
 struct PlacedBeforeEffects {
     runs: RunGroupsPlaced,
     media: Vec<PlacedMedia>,
+    backdrop_reads: BackdropReads,
 }
 
 // Marks `effect` and its ancestors, stopping at the first ancestor already marked (whose own ancestors were marked
