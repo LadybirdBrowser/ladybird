@@ -14,8 +14,10 @@
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wold-style-cast"
-#pragma GCC diagnostic ignored "-Wc99-extensions"
-#pragma GCC diagnostic ignored "-Wgnu-statement-expression"
+#if defined(AK_COMPILER_CLANG)
+#    pragma GCC diagnostic ignored "-Wc99-extensions"
+#    pragma GCC diagnostic ignored "-Wgnu-statement-expression"
+#endif
 #pragma GCC diagnostic ignored "-Wextra-semi"
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #pragma GCC diagnostic ignored "-Wsign-conversion"
