@@ -126,17 +126,11 @@ impl ListBeingPlaced<'_> {
             };
         let mut animated_nodes_with_layers_count = 0;
 
-        let space_holds_placed_content_by_space_index = std::cell::OnceCell::new();
-        let space_holds_placed_content = |space: RasterSpaceIndex| {
-            space_holds_placed_content_by_space_index.get_or_init(|| {
-                let mut holds_by_space_index = vec![false; spaces.len()];
-                for run_group in &runs.groups {
-                    holds_by_space_index[run_group.raster_space_index.0] = true;
-                }
-                holds_by_space_index
-            })[space.0]
-        };
         if self.some_space_is_animated {
+            let mut space_holds_placed_content_by_space_index = vec![false; spaces.len()];
+            for run_group in &runs.groups {
+                space_holds_placed_content_by_space_index[run_group.raster_space_index.0] = true;
+            }
             for (index, effect_node) in tree.effect_nodes.iter().enumerate() {
                 let effect = EffectNodeIndex(index as u32);
                 let Some(space) = self.tables.animated_space_holding_every_run_of_effect(effect) else {
@@ -145,7 +139,7 @@ impl ListBeingPlaced<'_> {
                 let applies_over_animated_transform = runs.swept_reach_in_parent_space_by_space_index[space.0]
                     .is_some()
                     && !self.tables.moves_with(effect_node.spatial, space)
-                    && space_holds_placed_content(space);
+                    && space_holds_placed_content_by_space_index[space.0];
                 if !applies_over_animated_transform || !tree.effect_pushes_layer_at_replay(effect) {
                     continue;
                 }
@@ -161,11 +155,7 @@ impl ListBeingPlaced<'_> {
             }
         }
 
-        let reads_that_only_a_composited_effect_cuts_once_worked_out = std::cell::OnceCell::new();
-        let reads_that_only_a_composited_effect_cuts = || {
-            reads_that_only_a_composited_effect_cuts_once_worked_out
-                .get_or_init(|| self.reads_that_only_a_composited_effect_cuts(placed))
-        };
+        let reads_that_only_a_composited_effect_cuts = self.reads_that_only_a_composited_effect_cuts(placed);
         for &effect in &self.effects_in_paint_order_with_outer_before_inner {
             if !tree.effect_opacity_or_filter_is_animated(effect) {
                 continue;
@@ -207,7 +197,7 @@ impl ListBeingPlaced<'_> {
                 if self.later_effect_reads_as_backdrop(
                     placed,
                     effect,
-                    reads_that_only_a_composited_effect_cuts(),
+                    &reads_that_only_a_composited_effect_cuts,
                     &why_composited_regardless_of_layer_content.composited_effects,
                 ) {
                     return Some(WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop);
