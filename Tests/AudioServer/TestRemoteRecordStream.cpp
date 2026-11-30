@@ -25,11 +25,14 @@ struct Sink {
     Atomic<u32> sample_rate { 0 };
     Atomic<u32> channel_count { 0 };
     Atomic<bool> every_sample_matched { true };
+    Atomic<i64> first_captured_at_ns { 0 };
     float expected_value { 0 };
 
     Audio::RecordStream::RecordCallback callback()
     {
-        return [this](ReadonlyBytes bytes, Audio::SampleSpecification const& specification) {
+        return [this](ReadonlyBytes bytes, Audio::SampleSpecification const& specification, MonotonicTime captured_at) {
+            if (frames.load() == 0)
+                first_captured_at_ns = captured_at.nanoseconds();
             sample_rate = specification.sample_rate();
             channel_count = specification.channel_count();
             ReadonlySpan<float> samples { reinterpret_cast<float const*>(bytes.data()), bytes.size() / sizeof(float) };
@@ -145,9 +148,11 @@ TEST_CASE(a_record_stream_delivers_the_devices_frames_in_the_devices_format)
     EXPECT_EQ(stream->sample_specification().sample_rate(), FakeRecordStream::SAMPLE_RATE);
     EXPECT_EQ(stream->sample_specification().channel_count(), FakeRecordStream::CHANNEL_COUNT);
 
-    fixture.opened[0]->capture(480, 0.25f);
+    auto captured_at = MonotonicTime::now() - AK::Duration::from_milliseconds(30);
+    fixture.opened[0]->capture(480, 0.25f, captured_at);
     EXPECT(fixture.pump_until([&] { return sink.frames.load() >= 480; }));
     EXPECT_EQ(sink.frames.load(), 480u);
+    EXPECT_EQ(sink.first_captured_at_ns.load(), captured_at.nanoseconds());
     EXPECT_EQ(sink.sample_rate.load(), FakeRecordStream::SAMPLE_RATE);
     EXPECT_EQ(sink.channel_count.load(), FakeRecordStream::CHANNEL_COUNT);
     EXPECT(sink.every_sample_matched.load());

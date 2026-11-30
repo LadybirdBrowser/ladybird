@@ -445,24 +445,33 @@ void ClientConnection::pump_thread_main()
         for (auto& stream : streams)
             stream->fill(scratch);
         for (auto& [stream_id, ring] : capture_rings) {
-            auto frames_available = ring.frames_available();
-            if (frames_available == 0)
-                continue;
-            scratch.resize(frames_available * ring.channel_count());
-            auto frames_popped = ring.try_pop(scratch);
-            auto samples = scratch.span().trim(frames_popped * ring.channel_count());
+            // Frames captured while these are delivered wait for the next pass, so that a slow delivery can't keep the
+            // pump from the other streams.
+            auto frames_to_drain = ring.frames_available();
+            while (frames_to_drain > 0) {
+                auto frames_available = min(ring.frames_available(), frames_to_drain);
+                if (frames_available == 0)
+                    break;
+                scratch.resize(frames_available * ring.channel_count());
+                // A pop stops where the frames stop following on from each other, so there may be more after it.
+                auto popped = ring.try_pop_captured(scratch);
+                if (popped.frame_count == 0)
+                    break;
+                frames_to_drain -= popped.frame_count;
+                auto samples = scratch.span().trim(popped.frame_count * ring.channel_count());
 
-            // The streams are gathered after the pop, so every stream registered before these frames were captured
-            // receives them.
-            locker.lock();
-            for (auto* stream : m_record_streams) {
-                if (stream->stream_id() == stream_id && stream->try_ref())
-                    record_streams.append(adopt_ref(*stream));
+                // The streams are gathered after the pop, so every stream registered before these frames were captured
+                // receives them.
+                locker.lock();
+                for (auto* stream : m_record_streams) {
+                    if (stream->stream_id() == stream_id && stream->try_ref())
+                        record_streams.append(adopt_ref(*stream));
+                }
+                locker.unlock();
+                for (auto& stream : record_streams)
+                    stream->deliver(samples, popped.captured_at);
+                record_streams.clear_with_capacity();
             }
-            locker.unlock();
-            for (auto& stream : record_streams)
-                stream->deliver(samples);
-            record_streams.clear_with_capacity();
         }
         // Drop the references before sleeping, so a stream's last reference does not idle here.
         streams.clear_with_capacity();

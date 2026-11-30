@@ -13,6 +13,7 @@
 #include <AK/SourceLocation.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <AudioServer/CoreAudioHostTime.h>
 #include <AudioServer/PlatformAudio.h>
 #include <AudioServer/PlaybackStreamAudioUnit.h>
 #include <LibAudio/CoreAudioChannelLayout.h>
@@ -22,7 +23,6 @@
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/CoreAudio.h>
 #include <dispatch/dispatch.h>
-#include <mach/mach_time.h>
 
 namespace Audio {
 
@@ -380,13 +380,11 @@ private:
         output_buffer = output_buffer.trim(static_cast<size_t>(frames_to_render) * state.m_sample_specification.channel_count());
 
         if (state.m_paused == Paused::No) {
-            auto buffer_starts_playing_at = MonotonicTime::now() + state.m_hardware_latency;
-            if (time_stamp->mFlags & kAudioTimeStampHostTimeValid) {
-                // The buffer rendered here reaches the output device at the host time stamp.
-                auto host_now = mach_absolute_time();
-                if (time_stamp->mHostTime > host_now)
-                    buffer_starts_playing_at += AK::Duration::from_nanoseconds(host_ticks_to_nanoseconds(time_stamp->mHostTime - host_now));
-            }
+            auto buffer_starts_playing_at = MonotonicTime::now();
+            // The buffer rendered here reaches the output device at the host time stamp.
+            if (time_stamp->mFlags & kAudioTimeStampHostTimeValid)
+                buffer_starts_playing_at = max(buffer_starts_playing_at, monotonic_time_at_host_time(time_stamp->mHostTime));
+            buffer_starts_playing_at += state.m_hardware_latency;
             auto written_buffer = state.m_data_request_callback(output_buffer, buffer_starts_playing_at);
             output_buffer.slice(written_buffer.size()).fill(0);
 
@@ -419,16 +417,6 @@ private:
 
     PlaybackStream::AudioDataRequestCallback m_data_request_callback;
     Atomic<bool> m_data_notified { false };
-
-    static i64 host_ticks_to_nanoseconds(u64 ticks)
-    {
-        static mach_timebase_info_data_t const timebase = [] {
-            mach_timebase_info_data_t info;
-            VERIFY(mach_timebase_info(&info) == KERN_SUCCESS);
-            return info;
-        }();
-        return static_cast<i64>(ticks * timebase.numer / timebase.denom);
-    }
 };
 
 NonnullRefPtr<PlaybackStream::CreatePromise> create_platform_playback_stream(OutputState initial_output_state, u32 target_latency_ms, PlaybackStream::AudioDataRequestCallback data_request_callback)

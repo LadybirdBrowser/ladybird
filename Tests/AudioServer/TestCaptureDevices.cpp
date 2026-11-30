@@ -140,7 +140,7 @@ TEST_CASE(an_open_whose_entry_was_replaced_is_ignored)
     EXPECT_EQ(fixture.pending_opens.size(), 2u);
 
     // The first open resolves for an entry that is gone, so the second subscriber keeps waiting.
-    auto stale_stream = make_ref_counted<FakeRecordStream>(Audio::SampleSpecification(SAMPLE_RATE, Audio::ChannelMap::stereo()), [](ReadonlyBytes, Audio::SampleSpecification const&) { });
+    auto stale_stream = make_ref_counted<FakeRecordStream>(Audio::SampleSpecification(SAMPLE_RATE, Audio::ChannelMap::stereo()), [](ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime) { });
     fixture.pending_opens[0]->resolve(NonnullRefPtr<Audio::RecordStream>(stale_stream));
     EXPECT(!second_result.has_value());
     EXPECT_EQ(fixture.devices->open_device_count(), 1u);

@@ -231,6 +231,73 @@ TEST_CASE(played_frames_follow_the_consumption_anchor)
     EXPECT_EQ(late_producer.estimate_frames_played(1'000'000), 0u);
 }
 
+TEST_CASE(captured_frames_are_read_back_with_the_time_of_their_first_frame)
+{
+    auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 64));
+    auto consumer = map_consumer_side(producer);
+    auto start = MonotonicTime::now();
+    auto time_of_frame = [&](u64 frame_index) { return start + AK::Duration::from_time_units(static_cast<i64>(frame_index), 1, SAMPLE_RATE); };
+
+    // Frames that follow on from the ones before, give or take a little jitter, are one run.
+    EXPECT_EQ(producer.try_push_captured(make_frames(0, 10), start), 10u);
+    EXPECT_EQ(producer.try_push_captured(make_frames(10, 10), time_of_frame(10) + AK::Duration::from_milliseconds(1)), 10u);
+    // A gap starts another.
+    auto after_gap = time_of_frame(20) + AK::Duration::from_milliseconds(100);
+    EXPECT_EQ(producer.try_push_captured(make_frames(20, 10), after_gap), 10u);
+
+    Vector<float> output;
+    output.resize(64 * CHANNEL_COUNT);
+    auto first = consumer.try_pop_captured(output);
+    EXPECT_EQ(first.frame_count, 20u);
+    EXPECT_EQ(first.captured_at, start);
+
+    // A pop that takes only part of a run is timed from the first frame that it takes.
+    auto part = consumer.try_pop_captured(output.span().trim(4 * CHANNEL_COUNT));
+    EXPECT_EQ(part.frame_count, 4u);
+    EXPECT_EQ(part.captured_at, after_gap);
+    auto rest = consumer.try_pop_captured(output);
+    EXPECT_EQ(rest.frame_count, 6u);
+    EXPECT_EQ(rest.captured_at, after_gap + AK::Duration::from_time_units(4, 1, SAMPLE_RATE));
+    EXPECT_EQ(output[0], sample_for_frame(24, 0));
+}
+
+TEST_CASE(every_run_still_in_the_ring_keeps_its_capture_time)
+{
+    auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 64));
+    auto consumer = map_consumer_side(producer);
+    auto start = MonotonicTime::now();
+    auto run_start = [&](size_t run) { return start + AK::Duration::from_milliseconds(static_cast<i64>(run) * 100); };
+    for (size_t run = 0; run < 3; run++)
+        EXPECT_EQ(producer.try_push_captured(make_frames(run * 10, 10), run_start(run)), 10u);
+
+    Vector<float> output;
+    output.resize(64 * CHANNEL_COUNT);
+    for (size_t run = 0; run < 3; run++) {
+        auto popped = consumer.try_pop_captured(output);
+        EXPECT_EQ(popped.frame_count, 10u);
+        EXPECT_EQ(popped.captured_at, run_start(run));
+        EXPECT_EQ(output[0], sample_for_frame(run * 10, 0));
+    }
+}
+
+TEST_CASE(frames_that_did_not_fit_leave_the_next_ones_timed_anew)
+{
+    auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 8));
+    auto consumer = map_consumer_side(producer);
+    auto start = MonotonicTime::now();
+    auto time_of_frame = [&](u64 frame_index) { return start + AK::Duration::from_time_units(static_cast<i64>(frame_index), 1, SAMPLE_RATE); };
+
+    // Only 8 of these fit, so the 1000 after them are lost, and the next frames are timed from when they were captured.
+    EXPECT_EQ(producer.try_push_captured(make_frames(0, 1008), start), 8u);
+    Vector<float> output;
+    output.resize(8 * CHANNEL_COUNT);
+    EXPECT_EQ(consumer.try_pop_captured(output).frame_count, 8u);
+    EXPECT_EQ(producer.try_push_captured(make_frames(1008, 4), time_of_frame(1008)), 4u);
+    auto after_loss = consumer.try_pop_captured(output);
+    EXPECT_EQ(after_loss.frame_count, 4u);
+    EXPECT_EQ(after_loss.captured_at, time_of_frame(1008));
+}
+
 TEST_CASE(rejects_buffers_that_do_not_match_their_header)
 {
     auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 64));

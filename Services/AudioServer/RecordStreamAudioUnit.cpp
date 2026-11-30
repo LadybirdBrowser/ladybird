@@ -7,6 +7,7 @@
 #include <AK/ByteString.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
+#include <AudioServer/CoreAudioHostTime.h>
 #include <AudioServer/PlatformAudio.h>
 #include <LibAudio/RecordStream.h>
 
@@ -193,11 +194,15 @@ private:
         if (status != noErr)
             return status;
 
-        stream.deliver_frames(stream.m_capture_buffer.data(), frame_count);
+        // The time stamp is when the first of the frames was captured.
+        auto captured_at = MonotonicTime::now() - AK::Duration::from_time_units(frame_count, 1, stream.m_device_specification.sample_rate());
+        if (time_stamp->mFlags & kAudioTimeStampHostTimeValid)
+            captured_at = monotonic_time_at_host_time(time_stamp->mHostTime);
+        stream.deliver_frames(stream.m_capture_buffer.data(), frame_count, captured_at);
         return noErr;
     }
 
-    void deliver_frames(float const* samples, UInt32 frame_count)
+    void deliver_frames(float const* samples, UInt32 frame_count, MonotonicTime captured_at)
     {
         if (frame_count == 0 || !m_callback)
             return;
@@ -205,7 +210,7 @@ private:
         auto channel_count = m_device_specification.channel_count();
 
         if (m_converter == nullptr) {
-            m_callback(ReadonlyBytes { samples, static_cast<size_t>(frame_count) * channel_count * sizeof(float) }, m_output_specification);
+            m_callback(ReadonlyBytes { samples, static_cast<size_t>(frame_count) * channel_count * sizeof(float) }, m_output_specification, captured_at);
             return;
         }
 
@@ -231,8 +236,10 @@ private:
             UInt32 output_frames = output_capacity_frames;
             auto status = AudioConverterFillComplexBuffer(m_converter, &RecordStreamAudioUnit::supply_converter_input, this, &output_frames, &output_list, nullptr);
 
-            if (output_frames > 0)
-                m_callback(ReadonlyBytes { m_converted_buffer.data(), static_cast<size_t>(output_frames) * channel_count * sizeof(float) }, m_output_specification);
+            if (output_frames > 0) {
+                m_callback(ReadonlyBytes { m_converted_buffer.data(), static_cast<size_t>(output_frames) * channel_count * sizeof(float) }, m_output_specification, captured_at);
+                captured_at += AK::Duration::from_time_units(output_frames, 1, m_output_specification.sample_rate());
+            }
 
             if (status != noErr || output_frames == 0)
                 break;

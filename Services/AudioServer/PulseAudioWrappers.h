@@ -40,7 +40,7 @@ using PulseAudioDataRequestCallback = Function<ReadonlySpan<float>(PulseAudioStr
 // Receives captured audio as interleaved float32 LE samples matching the record stream's
 // sample specification. Invoked on the PulseAudio main-loop thread; implementations must
 // hand the data off to whichever thread wants to consume it without blocking.
-using PulseAudioRecordCallback = Function<void(ReadonlyBytes, SampleSpecification const&)>;
+using PulseAudioRecordCallback = Function<void(ReadonlyBytes, SampleSpecification const&, MonotonicTime captured_at)>;
 
 // A wrapper around the PulseAudio main loop and context structs.
 // Generally, only one instance of this should be needed for a single process.

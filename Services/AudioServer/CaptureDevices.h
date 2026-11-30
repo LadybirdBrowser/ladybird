@@ -43,7 +43,7 @@ private:
     // Shared with the device thread, which may still be delivering while the device closes.
     class Fanout : public AtomicRefCounted<Fanout> {
     public:
-        void deliver(ReadonlyBytes interleaved_samples);
+        void deliver(ReadonlyBytes interleaved_samples, MonotonicTime captured_at);
         void add_ring(CaptureSubscriberId, SharedAudioFrameRing);
         void remove_ring(CaptureSubscriberId);
 

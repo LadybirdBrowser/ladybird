@@ -644,10 +644,26 @@ bool PulseAudioRecordStream::connection_is_good()
 
 void PulseAudioRecordStream::on_data_available()
 {
+    auto now = MonotonicTime::now();
+    auto bytes_per_second = static_cast<u32>(m_sample_specification.sample_rate() * m_sample_specification.channel_count() * sizeof(float));
+    auto duration_of = [&](size_t byte_count) { return AK::Duration::from_time_units(static_cast<i64>(byte_count), 1, bytes_per_second); };
+
+    // A record stream's latency is how long ago the oldest audio still to be read was captured, which covers the
+    // source's and the transport's latency, such as a Bluetooth headset's, as well as what is waiting to be read.
+    // Until the server has reported its timing, only what is waiting is known.
+    auto readable_size = pa_stream_readable_size(m_stream);
+    AK::Duration latency_before_readable_audio;
+    pa_usec_t latency_usec = 0;
+    int latency_is_negative = 0;
+    if (readable_size != static_cast<size_t>(-1) && pa_stream_get_latency(m_stream, &latency_usec, &latency_is_negative) == 0 && !latency_is_negative)
+        latency_before_readable_audio = max(AK::Duration::zero(), AK::Duration::from_microseconds(static_cast<i64>(latency_usec)) - duration_of(readable_size));
+
     while (true) {
-        auto readable_size = pa_stream_readable_size(m_stream);
+        readable_size = pa_stream_readable_size(m_stream);
         if (readable_size == 0 || readable_size == static_cast<size_t>(-1))
             break;
+        // What is still to be read was captured just before now, the last of it most recently.
+        auto captured_at = now - latency_before_readable_audio - duration_of(readable_size);
 
         void const* data = nullptr;
         size_t length = 0;
@@ -660,7 +676,7 @@ void PulseAudioRecordStream::on_data_available()
         // A null data pointer with a nonzero length indicates a hole in the stream (e.g.
         // caused by an overrun); dropping the fragment skips past the missing data.
         if (data != nullptr && m_read_callback)
-            m_read_callback(ReadonlyBytes { static_cast<u8 const*>(data), length }, m_sample_specification);
+            m_read_callback(ReadonlyBytes { static_cast<u8 const*>(data), length }, m_sample_specification, captured_at);
         pa_stream_drop(m_stream);
     }
 }

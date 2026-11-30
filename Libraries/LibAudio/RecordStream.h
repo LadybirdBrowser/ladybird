@@ -11,6 +11,7 @@
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/StringView.h>
+#include <AK/Time.h>
 #include <LibAudio/Export.h>
 #include <LibAudio/PlaybackGroupId.h>
 #include <LibAudio/SampleSpecification.h>
@@ -25,7 +26,8 @@ namespace Audio {
 class AUDIO_API RecordStream : public AtomicRefCounted<RecordStream> {
 public:
     using CreatePromise = Core::Promise<NonnullRefPtr<RecordStream>>;
-    using RecordCallback = Function<void(ReadonlyBytes, SampleSpecification const&)>;
+    // The time is when the first of the frames was captured.
+    using RecordCallback = Function<void(ReadonlyBytes, SampleSpecification const&, MonotonicTime captured_at)>;
 
     // Begins creating a capture stream and returns a promise that is resolved when it is ready.
     // The device lives in the AudioServer, which delivers its own format; the specification

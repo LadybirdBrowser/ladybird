@@ -29,12 +29,12 @@ public:
     virtual Audio::SampleSpecification const& sample_specification() const override { return m_specification; }
 
     // One device callback worth of input, every sample set to `value`.
-    void capture(size_t frame_count, float value)
+    void capture(size_t frame_count, float value, MonotonicTime captured_at = MonotonicTime::now())
     {
         Vector<float> samples;
         samples.resize(frame_count * m_specification.channel_count());
         samples.fill(value);
-        m_callback(ReadonlyBytes { reinterpret_cast<u8 const*>(samples.data()), samples.size() * sizeof(float) }, m_specification);
+        m_callback(ReadonlyBytes { reinterpret_cast<u8 const*>(samples.data()), samples.size() * sizeof(float) }, m_specification, captured_at);
     }
 
 private:

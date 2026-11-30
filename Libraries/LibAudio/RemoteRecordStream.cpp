@@ -36,12 +36,12 @@ RemoteRecordStream::~RemoteRecordStream()
     m_control_loop.deferred_invoke(move(say_goodbye));
 }
 
-void RemoteRecordStream::deliver(ReadonlySpan<float> interleaved_samples)
+void RemoteRecordStream::deliver(ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at)
 {
     MutexLocker locker(m_delivery_mutex);
     if (m_delivery_stopped)
         return;
-    m_callback(ReadonlyBytes { reinterpret_cast<u8 const*>(interleaved_samples.data()), interleaved_samples.size() * sizeof(float) }, m_sample_specification);
+    m_callback(ReadonlyBytes { reinterpret_cast<u8 const*>(interleaved_samples.data()), interleaved_samples.size() * sizeof(float) }, m_sample_specification, captured_at);
 }
 
 void RemoteRecordStream::stop_delivery()
