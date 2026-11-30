@@ -28,6 +28,7 @@
 #include <LibWeb/HTML/HTMLDetailsElement.h>
 #include <LibWeb/HTML/HTMLFrameElement.h>
 #include <LibWeb/HTML/HTMLHeadElement.h>
+#include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -607,7 +608,11 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             // hierarchicalLevel()), Blink (AXNodeObject::HeadingLevel() vs. AXNodeObject::HierarchicalLevel()) and Gecko
             // (HTMLHeadingAccessible vs. GroupPosition().level) all make. On any other role aria-level is an author error
             // and is ignored. A treeitem's depth isn't computed from its nesting yet, as Blink's HierarchicalLevel() does.
-            if (auto level = element.aria_level(); level.has_value() && role.has_value()) {
+            auto level = element.aria_level();
+            // NB: A heading element without an aria-level attribute has the default level of its tag name.
+            if (!level.has_value() && is<HTML::HTMLHeadingElement>(element))
+                level = element.aria_level_or_default_semantics();
+            if (level.has_value() && role.has_value()) {
                 if (auto parsed = level->to_number<i32>(); parsed.has_value() && *parsed >= 1) {
                     if (*role == ARIA::Role::heading)
                         node_data.heading_level = *parsed;

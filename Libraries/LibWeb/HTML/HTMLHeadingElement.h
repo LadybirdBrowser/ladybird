@@ -7,33 +7,17 @@
 
 #pragma once
 
-#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
 
 class HTMLHeadingElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLHeadingElement, HTMLElement);
-
-public:
-    virtual ~HTMLHeadingElement() override;
-
-    WebIDL::UnsignedLong heading_level() const;
-
-    virtual Optional<Utf16String> aria_level() const override
-    {
-        if (auto const attr = get_attribute(ARIA::AttributeNames::aria_level); attr.has_value())
-            return attr;
-
-        // Implicit defaults to the number in the element's tag name.
-        return Utf16String::formatted("{}", local_name().code_unit_at(1) - '0');
-    }
+    friend struct DOM::RustElementObjectHooks;
 
 private:
-    explicit HTMLHeadingElement(DOM::RustMadePrefix);
-
-    mutable WebIDL::UnsignedLong m_cached_heading_level { 0 };
-    mutable Optional<u64> m_dom_tree_version_for_cached_heading_level;
+    explicit HTMLHeadingElement(DOM::VtableProbe);
+    virtual ~HTMLHeadingElement() override = default;
 };
 
 }
