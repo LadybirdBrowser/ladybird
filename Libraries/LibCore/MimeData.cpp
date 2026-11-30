@@ -22,7 +22,6 @@ static auto make_registered_mime_types()
 {
     return to_array<MimeType>({
         { .name = "application/gzip"sv, .common_extensions = { ".gz"sv, ".gzip"sv } },
-        { .name = "application/javascript"sv, .common_extensions = { ".js"sv, ".mjs"sv } },
         { .name = "application/json"sv, .common_extensions = { ".json"sv } },
         { .name = "application/pdf"sv, .common_extensions = { ".pdf"sv } },
         { .name = "application/rtf"sv, .common_extensions = { ".rtf"sv } },
@@ -31,9 +30,7 @@ static auto make_registered_mime_types()
         { .name = "application/vnd.sqlite3"sv, .common_extensions = { ".sqlite"sv } },
         { .name = "application/wasm"sv, .common_extensions = { ".wasm"sv } },
         { .name = "application/x-7z-compressed"sv, .common_extensions = { ".7z"sv } },
-        { .name = "application/x-blender"sv, .common_extensions = { ".blend"sv, ".blended"sv } },
         { .name = "application/x-bzip2"sv, .common_extensions = { ".bz2"sv } },
-        { .name = "application/x-sheets+json"sv, .common_extensions = { ".sheets"sv } },
         { .name = "application/xhtml+xml"sv, .common_extensions = { ".xhtml"sv, ".xht"sv } },
         { .name = "application/zip"sv, .common_extensions = { ".zip"sv } },
 
@@ -80,8 +77,9 @@ static auto make_registered_mime_types()
         { .name = "text/css"sv, .common_extensions = { ".css"sv } },
         { .name = "text/csv"sv, .common_extensions = { ".csv"sv } },
         { .name = "text/html"sv, .common_extensions = { ".html"sv, ".htm"sv, "/"sv } },
+        { .name = "text/javascript"sv, .common_extensions = { ".js"sv, ".mjs"sv } },
         { .name = "text/markdown"sv, .common_extensions = { ".md"sv } },
-        { .name = "text/plain"sv, .common_extensions = { ".c"sv, ".cpp"sv, ".gml"sv, ".h"sv, ".hpp"sv, ".ini"sv, ".ipc"sv, ".txt"sv, ".history"sv, ".shellrc"sv } },
+        { .name = "text/plain"sv, .common_extensions = { ".c"sv, ".cpp"sv, ".h"sv, ".hpp"sv, ".ini"sv, ".txt"sv } },
         { .name = "text/x-shellscript"sv, .common_extensions = { ".sh"sv } },
         { .name = "text/xml"sv, .common_extensions = { ".xml"sv } },
 
