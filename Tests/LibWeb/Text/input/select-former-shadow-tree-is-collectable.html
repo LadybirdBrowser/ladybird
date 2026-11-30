@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <script src="include.js"></script>
 <select id="list-box"><option>one</option><option>two</option></select>
+<select id="drop-down-box"><option>one</option><option>two</option></select>
 <script>
     function formerShadowTree(select, size) {
         const weakRef = new WeakRef(internals.getShadowRoot(select).firstElementChild);
@@ -14,5 +15,9 @@
         const formerListBox = formerShadowTree(listBox, 1);
         await collectGarbageUntilCleared([formerListBox]);
         println(`Shadow tree of a former list box was collected: ${formerListBox.deref() === undefined}`);
+
+        const formerDropDownBox = formerShadowTree(document.getElementById("drop-down-box"), 4);
+        await collectGarbageUntilCleared([formerDropDownBox]);
+        println(`Shadow tree of a former drop-down box was collected: ${formerDropDownBox.deref() === undefined}`);
     });
 </script>
