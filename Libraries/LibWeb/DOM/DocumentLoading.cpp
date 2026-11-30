@@ -491,7 +491,7 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
     auto policy_container = HTML::PolicyContainer::create();
     if (navigation_params.navigable->parent()) {
         auto container_state = navigation_params.navigable->container_state();
-        policy_container->inherit_insecure_requests_policy(container_state.document_insecure_requests_policy, container_state.document_upgrade_insecure_navigations_set);
+        policy_container->inherit_insecure_requests_policy(container_state.document_policy_container.insecure_requests_policy, container_state.document_policy_container.upgrade_insecure_navigations_set);
     }
     document->set_policy_container(policy_container);
 
