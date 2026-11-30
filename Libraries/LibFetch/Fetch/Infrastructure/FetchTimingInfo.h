@@ -17,6 +17,12 @@
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
+namespace Web::HTML {
+
+struct NavigationFetchTimingInfoDescriptor;
+
+}
+
 namespace Web::Fetch::Infrastructure {
 
 // https://fetch.spec.whatwg.org/#fetch-timing-info
@@ -137,5 +143,7 @@ private:
 };
 
 FETCH_API NonnullRefPtr<FetchTimingInfo> create_opaque_timing_info(FetchTimingInfo const& timing_info);
+
+FETCH_API HTML::NavigationFetchTimingInfoDescriptor create_navigation_fetch_timing_info_descriptor(FetchTimingInfo const&);
 
 }

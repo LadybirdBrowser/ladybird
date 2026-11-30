@@ -31,6 +31,7 @@ GENERATED_HEADERS = {
     "LibTextCodec/Export.h",
     "LibURL/RustFFI.h",
     "LibFetch/Export.h",
+    "LibWebCommon/Bindings/PerformanceNavigationTiming.h",
     "LibWebCommon/Bindings/SecurityPolicyViolationEvent.h",
     "LibWebCommon/Export.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
