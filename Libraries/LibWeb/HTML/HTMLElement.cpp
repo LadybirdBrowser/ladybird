@@ -46,10 +46,12 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLabelElement.h>
+#include <LibWeb/HTML/HTMLMeterElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLParagraphElement.h>
+#include <LibWeb/HTML/HTMLProgressElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLSummaryElement.h>
@@ -3431,6 +3433,15 @@ static GC::Ref<CSS::CSSStyleProperties> slider_track_style_without_native_appear
             )~~~"sv);
     }
     return *style;
+}
+
+void HTMLElement::computed_properties_changed()
+{
+    // NB: libweb_rust keeps the shadow trees of progress and meter elements, see Rust/src/html/gauges.rs.
+    if (!is<HTMLMeterElement>(*this) && !is<HTMLProgressElement>(*this))
+        return;
+    if (auto* slider_track = DOM::RustFFI::rust_html_slider_track(this))
+        update_slider_track_style(static_cast<DOM::Element&>(*slider_track));
 }
 
 void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const

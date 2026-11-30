@@ -21,6 +21,7 @@
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Node.h>
 #include <LibWeb/Bindings/Sanitizer.h>
+#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
@@ -3743,6 +3744,40 @@ public:
             HTML::HTMLImageElement::repaint_images_associated_with_area(area_element);
     }
 
+    static Node* create_slider_shadow_tree(Node* host)
+    {
+        auto& host_element = as<Element>(*host);
+        auto& document = host_element.document();
+        auto shadow_root = ShadowRoot::create(document, host_element, ShadowRootMode::Closed);
+        shadow_root->set_user_agent_internal(true);
+        host_element.set_shadow_root(shadow_root);
+
+        auto bar = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
+        MUST(shadow_root->append_child(*bar));
+        bar->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderTrack);
+
+        auto fill = MUST(create_element(document, HTML::TagNames::div, Namespace::HTML));
+        MUST(bar->append_child(*fill));
+        fill->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderFill);
+        return bar.ptr();
+    }
+
+    static void set_slider_fill_width(Node* fill, bool has_width, double percentage)
+    {
+        auto& fill_element = as<Element>(*fill);
+        if (!has_width) {
+            (void)MUST(fill_element.style()->remove_property(CSS::PropertyID::Width));
+            return;
+        }
+        auto width = Utf16String::formatted("{}%", percentage);
+        MUST(fill_element.style()->set_property(CSS::PropertyID::Width, width.utf16_view()));
+    }
+
+    static void meter_value_state_changed(Node* meter)
+    {
+        CSS::Invalidation::invalidate_style_after_meter_value_state_change(as<Element>(*meter));
+    }
+
     static void event_handler_content_attribute_changed(Node* element, QualifiedName::Impl* name_parts, size_t raw_value, bool has_value)
     {
         QualifiedName name { *name_parts };
@@ -4002,6 +4037,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .follow_the_hyperlink = RustDOMHooks::follow_the_hyperlink,
         .download_the_hyperlink = RustDOMHooks::download_the_hyperlink,
         .area_shape_changed = RustDOMHooks::area_shape_changed,
+        .create_slider_shadow_tree = RustDOMHooks::create_slider_shadow_tree,
+        .set_slider_fill_width = RustDOMHooks::set_slider_fill_width,
+        .meter_value_state_changed = RustDOMHooks::meter_value_state_changed,
     },
 };
 

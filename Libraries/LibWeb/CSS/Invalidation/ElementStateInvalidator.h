@@ -15,7 +15,6 @@ class Element;
 namespace Web::HTML {
 
 class HTMLMediaElement;
-class HTMLMeterElement;
 
 }
 
@@ -46,6 +45,6 @@ void invalidate_style_after_media_ready_state_change(HTML::HTMLMediaElement&, bo
 // A meter's five value pseudo-classes are worked out from its attributes rather than written, and
 // they are worked out after the element has already published the facts it arrived with, so the
 // element publishes them again whenever it recomputes them.
-void invalidate_style_after_meter_value_state_change(HTML::HTMLMeterElement&);
+void invalidate_style_after_meter_value_state_change(DOM::Element&);
 
 }

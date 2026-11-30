@@ -102,7 +102,7 @@ pub use crate::runtime::typed_array::{
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_byte_length, typed_array_length,
 };
-pub use crate::runtime::value::{number_to_string, same_value};
+pub use crate::runtime::value::{number_to_ascii_utf16_string, number_to_string, same_value};
 pub use crate::utf16::{
     Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_string_external_memory_size,
 };

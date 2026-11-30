@@ -3,11 +3,11 @@
 interface HTMLMeterElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute double value;
-    [CEReactions] attribute double min;
-    [CEReactions] attribute double max;
-    [CEReactions] attribute double low;
-    [CEReactions] attribute double high;
-    [CEReactions] attribute double optimum;
+    [CEReactions, ImplementedIn=Rust] attribute double value;
+    [CEReactions, ImplementedIn=Rust] attribute double min;
+    [CEReactions, ImplementedIn=Rust] attribute double max;
+    [CEReactions, ImplementedIn=Rust] attribute double low;
+    [CEReactions, ImplementedIn=Rust] attribute double high;
+    [CEReactions, ImplementedIn=Rust] attribute double optimum;
     readonly attribute NodeList labels;
 };

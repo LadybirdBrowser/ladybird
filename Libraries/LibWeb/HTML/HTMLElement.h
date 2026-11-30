@@ -257,10 +257,12 @@ protected:
 
     static void set_own_inline_style(DOM::Element&, CSS::CSSStyleProperties const& defaults);
 
+    virtual void computed_properties_changed() override;
+
+private:
     // Gives the slider track of a progress or meter element the style of the element's appearance.
     void update_slider_track_style(DOM::Element& slider_track) const;
 
-private:
     friend struct DOM::RustElementObjectHooks;
 
     bool has_class_category(u8 category) const { return ladybird_html_element_categories.data()[to_underlying(node_class_id())] & category; }
