@@ -41,6 +41,7 @@ use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backd
 use crate::visual_context::{EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::{FloatRect, IntRect};
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::Arc;
 
 mod animated_content;
@@ -328,6 +329,37 @@ impl<'a> ListBeingPlaced<'a> {
         };
         placing.note_effects_holding_content_of_several_spaces();
         placing
+    }
+
+    // The composite clips left when rastering the run in `space`, or `None` if `space` cannot raster the run
+    // (including when `space` is a refused animated space).
+    fn composite_clips_of_run_in(
+        &self,
+        run_index: usize,
+        space: RasterSpaceIndex,
+        animated_space_is_refused: &[bool],
+    ) -> Option<Rc<[CompositeClip]>> {
+        if animated_space_is_refused[space.0]
+            || self
+                .runs_reaching_outside
+                .records_keep_run_out_of(self.tree, &self.tables, run_index, space)
+        {
+            return None;
+        }
+        self.tables
+            .composite_clips_in(self.tree, self.list.run(run_index).context, space)
+    }
+
+    fn deepest_space_of_run(&self, run_index: usize, animated_space_is_refused: &[bool]) -> RasterSpaceIndex {
+        let mut space = self.tables.deepest_space_of(self.list.run(run_index).context.spatial);
+        while space != RasterSpaceIndex::VIEWPORT
+            && self
+                .composite_clips_of_run_in(run_index, space, animated_space_is_refused)
+                .is_none()
+        {
+            space = self.tables.spaces()[space.0].parent_index;
+        }
+        space
     }
 
     fn facts_of(&self, effect: EffectNodeIndex) -> &EffectFacts {

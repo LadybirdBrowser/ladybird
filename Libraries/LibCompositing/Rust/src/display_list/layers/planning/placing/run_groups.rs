@@ -93,27 +93,12 @@ impl ListBeingPlaced<'_> {
                 let run_indices = first_run_index as usize..=last_run_index as usize;
                 let mut raster_space_index = run_indices
                     .clone()
-                    .map(|run_index| {
-                        runs_reaching_outside.deepest_space_of_run(
-                            tree,
-                            tables,
-                            run_index,
-                            list.run(run_index),
-                            &animated_space_is_refused,
-                        )
-                    })
+                    .map(|run_index| self.deepest_space_of_run(run_index, &animated_space_is_refused))
                     .reduce(|first, second| lowest_common_ancestor_space(spaces, first, second))
                     .unwrap_or(RasterSpaceIndex::VIEWPORT);
                 let composite_clips = loop {
                     let mut clips_of_runs = run_indices.clone().map(|run_index| {
-                        runs_reaching_outside.composite_clips_of_run_in(
-                            tree,
-                            tables,
-                            run_index,
-                            list.run(run_index),
-                            raster_space_index,
-                            &animated_space_is_refused,
-                        )
+                        self.composite_clips_of_run_in(run_index, raster_space_index, &animated_space_is_refused)
                     });
                     let first_clips = clips_of_runs.next().flatten();
                     if let Some(first_clips) = first_clips
