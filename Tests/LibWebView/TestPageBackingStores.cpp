@@ -33,6 +33,19 @@ static Vector<Gfx::SharedImage> images(Vector<bool> importable)
     return images;
 }
 
+TEST_CASE(the_backup_frame_is_displayed_after_the_front_is_moved)
+{
+    WebView::PageBackingStores backing_stores;
+    TRY_OR_FAIL(backing_stores.install({ 1, 2 }, images({ true, true })));
+    EXPECT(backing_stores.present(2, { 4, 4 }, 1).did_swap);
+    auto const* front_buffer = backing_stores.displayed_frame()->shared_image_buffer;
+
+    backing_stores.keep_front_as_backup();
+    EXPECT(!backing_stores.has_usable_front_bitmap());
+    EXPECT_EQ(backing_stores.displayed_frame()->shared_image_buffer, front_buffer);
+    EXPECT(!backing_stores.displayed_frame()->bitmap_id.has_value());
+}
+
 TEST_CASE(a_refused_installation_keeps_the_backing_stores_on_display)
 {
     WebView::PageBackingStores backing_stores;
