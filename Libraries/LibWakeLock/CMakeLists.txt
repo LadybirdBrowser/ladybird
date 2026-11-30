@@ -1,10 +1,12 @@
 if (APPLE)
     set(SOURCES
         DisplaySleepInhibitorIOKit.cpp
+        SystemSleepInhibitorIOKit.cpp
     )
 else()
     set(SOURCES
         DisplaySleepInhibitorNoOp.cpp
+        SystemSleepInhibitorNoOp.cpp
     )
 endif()
 
