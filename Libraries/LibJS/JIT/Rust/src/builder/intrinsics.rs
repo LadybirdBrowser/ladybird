@@ -37,6 +37,8 @@ pub enum StringCharacter {
     CodeUnit,
     /// `String.prototype.charAt`: the string of the code unit.
     String,
+    /// `String.prototype.codePointAt`: the code point that starts at the code unit.
+    CodePoint,
 }
 
 /// How many values `try_build_array_push()` appends inline at most.
@@ -112,7 +114,8 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Builds a `Call` whose feedback saw a builtin that compiled code runs
     /// inline: a function of `Math` that computes with numbers,
-    /// `String.prototype.charAt` and `charCodeAt`, or `String.fromCharCode`.
+    /// `String.prototype.charAt`, `charCodeAt` and `codePointAt`, or
+    /// `String.fromCharCode`.
     /// Returns `None`, having built nothing, if it is no such call.
     pub(super) fn try_build_builtin_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
@@ -154,6 +157,10 @@ impl<'a> GraphBuilder<'a, '_> {
         let characters = [
             (layout.builtin_string_prototype_char_code_at, StringCharacter::CodeUnit),
             (layout.builtin_string_prototype_char_at, StringCharacter::String),
+            (
+                layout.builtin_string_prototype_code_point_at,
+                StringCharacter::CodePoint,
+            ),
         ];
         // NB: Only calls with as many arguments as the builtin reads take the inline path. The code calls the
         //     builtin directly for others, which are rare, and the slow path of the inline path would not.
@@ -459,11 +466,12 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// Builds `this_value.charCodeAt(argument)` or `.charAt(argument)`, a
-    /// `Call` of the builtin, for
+    /// Builds `this_value.charCodeAt(argument)`, `.charAt(argument)` or
+    /// `.codePointAt(argument)`, a `Call` of the builtin, for
     /// strings whose characters are readable and int32 indices in bounds,
     /// if `callee` is the builtin of any realm. `charAt` makes the strings
-    /// of ASCII code units, which the VM keeps. The instruction's slow path,
+    /// of ASCII code units, which the VM keeps, and `codePointAt` reads the
+    /// code units of a surrogate pair. The instruction's slow path,
     /// which calls the callee, handles everything else.
     pub(super) fn build_string_character(
         &mut self,
@@ -477,6 +485,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let builtin = match character {
             StringCharacter::CodeUnit => layout.builtin_string_prototype_char_code_at,
             StringCharacter::String => layout.builtin_string_prototype_char_at,
+            StringCharacter::CodePoint => layout.builtin_string_prototype_code_point_at,
         };
         let callee = self.read(callee)?;
         let string = self.read(this_value)?;
@@ -484,16 +493,79 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         let index = self.int32_or_slow_path(&mut slow_paths, index);
+        if character == StringCharacter::CodePoint {
+            let result = self.string_code_point(slow_paths, string, index);
+            self.write(dst, result)?;
+            return Ok(Flow::Continue);
+        }
         let code_unit = self.string_code_unit(&mut slow_paths, string, index);
         let result = match character {
             StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
             StringCharacter::String => self.ascii_character_string(&mut slow_paths, code_unit),
+            StringCharacter::CodePoint => unreachable!("code points are built above"),
         };
         let result = self
             .join_slow_paths(slow_paths, Some(result))
             .expect("the instruction has a value");
         self.write(dst, result)?;
         Ok(Flow::Continue)
+    }
+
+    /// The code point that starts at `index` of the tagged `string`, boxed, joined with the slow paths of `slow_paths`:
+    /// the code unit there, or the code point of the surrogate pair that starts there. A lead surrogate that no trail
+    /// surrogate follows takes a slow path, like strings whose characters cannot be read and indices out of bounds.
+    fn string_code_point(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
+        const SURROGATE_MASK: i32 = 0xFC00;
+        const LEAD_SURROGATE: i32 = 0xD800;
+        const TRAIL_SURROGATE: i32 = 0xDC00;
+        // NB: (lead - 0xD800) * 0x400 + (trail - 0xDC00) + 0x10000, with the constants folded.
+        const PAIR_BIAS: i32 = 0x10000 - (LEAD_SURROGATE << 10) - TRAIL_SURROGATE;
+
+        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
+        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+        let readable = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ResolvedString, &[address], true);
+        let length = self.emit(Op::StringLength, &[address], Some(Repr::Int32));
+        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
+        let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
+        let mask = self.int32_constant(SURROGATE_MASK);
+        let lead_surrogate = self.int32_constant(LEAD_SURROGATE);
+        let kind = self.int32_binary(BinaryOp::BitwiseAnd, code_unit, mask);
+        self.branch_to_next_case(
+            &mut slow_paths,
+            BranchCondition::Int32(Comparison::StrictlyInequals),
+            &[kind, lead_surrogate],
+            true,
+        );
+        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[result]);
+
+        let is_lead_surrogate = self.start_next_case(&mut slow_paths);
+        assert!(is_lead_surrogate, "the branch on lead surrogates has two sides");
+        let one = self.int32_constant(1);
+        let next_index = self.int32_binary(BinaryOp::Add, index, one);
+        let next_index = self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::IndexInBounds,
+            &[next_index, length],
+            true,
+        );
+        let trail = self.emit(Op::LoadStringCodeUnit, &[readable, next_index], Some(Repr::Int32));
+        let trail_kind = self.int32_binary(BinaryOp::BitwiseAnd, trail, mask);
+        let trail_surrogate = self.int32_constant(TRAIL_SURROGATE);
+        self.branch_to_slow_path(
+            &mut slow_paths,
+            BranchCondition::Int32(Comparison::StrictlyEquals),
+            &[trail_kind, trail_surrogate],
+            true,
+        );
+        let ten = self.int32_constant(10);
+        let high = self.int32_binary(BinaryOp::LeftShift, code_unit, ten);
+        let pair = self.int32_binary(BinaryOp::Add, high, trail);
+        let bias = self.int32_constant(PAIR_BIAS);
+        let code_point = self.int32_binary(BinaryOp::Add, pair, bias);
+        let result = self.emit(Op::BoxInt32, &[code_point], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[result]);
+        self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
     /// The code unit at `index`, a `Repr::Int32`, of the tagged `string`,

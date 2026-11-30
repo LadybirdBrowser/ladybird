@@ -243,6 +243,7 @@ fn runtime_layout() -> RuntimeLayout {
         function_object_builtin: offset(offset_of!(Object, class_bits)),
         builtin_string_prototype_char_code_at: Builtin::StringPrototypeCharCodeAt as u8,
         builtin_string_prototype_char_at: Builtin::StringPrototypeCharAt as u8,
+        builtin_string_prototype_code_point_at: Builtin::StringPrototypeCodePointAt as u8,
         builtin_math_abs: Builtin::MathAbs as u8,
         builtin_math_floor: Builtin::MathFloor as u8,
         builtin_math_ceil: Builtin::MathCeil as u8,
