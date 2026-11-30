@@ -792,21 +792,15 @@ struct CellConstructionHook<T> {
         using namespace Web::DOM::RustFFI;
         using DOM::Node;
         using IsSubtreeRoot = Node::IsSubtreeRoot;
-        // NB: A form-associated class has the steps of a form-associated element, which HTML::HTMLElement runs.
-        constexpr bool is_form_associated = [] {
-            if constexpr (requires { &T::is_form_associated_element; })
-                return !IsSame<decltype(&T::is_form_associated_element), bool (HTML::FormAssociatedElement::*)() const>;
-            else
-                return false;
-        }();
-
+        // NB: libweb_rust adds the steps of a form-associated element, which HTML::HTMLElement runs, to those of each
+        //     form-associated class.
         u16 steps = 0;
-        if (is_form_associated || !IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
+        if (!IsOneOf<decltype(&T::inserted), void (Node::*)(), void (DOM::Element::*)(), void (HTML::HTMLElement::*)()>)
             steps |= NODE_CLASS_HAS_INSERTION_STEPS;
-        if (is_form_associated || !IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
+        if (!IsOneOf<decltype(&T::removed_from), void (Node::*)(IsSubtreeRoot, Node*, Node&), void (DOM::Element::*)(IsSubtreeRoot, Node*, Node&), void (HTML::HTMLElement::*)(IsSubtreeRoot, Node*, Node&)>)
             steps |= NODE_CLASS_HAS_REMOVING_STEPS;
         // NB: The moving steps of DOM::Node tell the page of a body or frameset element.
-        if (is_form_associated || !IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>
+        if (!IsOneOf<decltype(&T::moved_from), void (Node::*)(IsSubtreeRoot, GC::Ptr<Node>), void (DOM::Element::*)(IsSubtreeRoot, GC::Ptr<Node>), void (HTML::HTMLElement::*)(IsSubtreeRoot, GC::Ptr<Node>)>
             || DOM::node_class_id_is_a<HTML::HTMLBodyElement>(DOM::NodeClassTraits<T>::id) || DOM::node_class_id_is_a<HTML::HTMLFrameSetElement>(DOM::NodeClassTraits<T>::id))
             steps |= NODE_CLASS_HAS_MOVING_STEPS;
         if (!IsSame<decltype(&T::post_connection), void (Node::*)()>)
@@ -814,7 +808,7 @@ struct CellConstructionHook<T> {
         if constexpr (IsBaseOf<DOM::Element, T>) {
             using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
             using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
-            if (is_form_associated || !IsOneOf<decltype(&T::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>)
+            if (!IsOneOf<decltype(&T::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>)
                 steps |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
             if (!IsSame<decltype(&T::is_presentational_hint), bool (DOM::Element::*)(Utf16FlyString const&) const>
                 || !IsSame<decltype(&T::apply_presentational_hints), void (DOM::Element::*)(Vector<CSS::StyleProperty>&) const>)

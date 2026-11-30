@@ -45,13 +45,6 @@ public:
     CSS::SizeWithAspectRatio const& natural_size_of_content_document() const { return m_natural_size_of_content_document; }
     void set_natural_size_of_content_document(CSS::SizeWithAspectRatio const&);
 
-    // ^FormAssociatedElement
-    virtual bool is_form_associated_element() const override { return true; }
-
-    // ^FormAssociatedElement
-    // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    virtual bool is_listed() const override { return true; }
-
     // ^EventTarget
     virtual bool is_focusable() const override
     {

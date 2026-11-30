@@ -41,7 +41,8 @@ public:
     // NB: FACE stands for form-associated custom element.
     using FACESubmissionValue = Variant<GC::Ref<FileAPI::File>, Utf16String, GC::RootVector<XHR::FormDataEntry>, Empty>;
 
-    virtual bool is_form_associated_element() const;
+    // https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
+    bool is_form_associated_element() const;
 
     HTMLFormElement* form();
     HTMLFormElement const* form() const;
@@ -58,16 +59,16 @@ public:
     static void reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root);
 
     // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    virtual bool is_listed() const;
+    bool is_listed() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#category-submit
-    virtual bool is_submittable() const;
+    bool is_submittable() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#category-reset
-    virtual bool is_resettable() const;
+    bool is_resettable() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    virtual bool is_autocapitalize_and_autocorrect_inheriting() const { return false; }
+    bool is_autocapitalize_and_autocorrect_inheriting() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     virtual bool is_button() const { return false; }

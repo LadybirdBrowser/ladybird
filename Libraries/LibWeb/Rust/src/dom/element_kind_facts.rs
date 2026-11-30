@@ -443,3 +443,101 @@ pub unsafe extern "C" fn rust_dom_element_kind_facts(element: &NodeCell) -> FfiE
         construction_facts: facts.construction,
     }
 }
+
+// The categories of HTML elements that the class of an element puts it in, a bit each in the class's entry of
+// ladybird_html_element_categories, which C++ reads through HTML::HTMLElement. A form-associated custom element is
+// in the categories its custom element definition puts it in, which C++ adds; its class has none of these bits.
+// https://html.spec.whatwg.org/multipage/forms.html#categories
+
+/// Whether the class is form-associated.
+/// https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
+pub const HTML_ELEMENT_IS_FORM_ASSOCIATED: u8 = 1 << 0;
+/// Whether the class is listed.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-listed
+pub const HTML_ELEMENT_IS_LISTED: u8 = 1 << 1;
+/// Whether the class is submittable.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-submit
+pub const HTML_ELEMENT_IS_SUBMITTABLE: u8 = 1 << 2;
+/// Whether the class is resettable.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-reset
+pub const HTML_ELEMENT_IS_RESETTABLE: u8 = 1 << 3;
+/// Whether the class is autocapitalize-and-autocorrect inheriting.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
+pub const HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING: u8 = 1 << 4;
+/// Whether the class is labelable.
+/// https://html.spec.whatwg.org/multipage/forms.html#category-label
+pub const HTML_ELEMENT_IS_LABELABLE: u8 = 1 << 5;
+/// Whether the class is a devolvable widget.
+/// https://drafts.csswg.org/css-ui/#devolvable
+pub const HTML_ELEMENT_IS_DEVOLVABLE_WIDGET: u8 = 1 << 6;
+/// Whether the class is that of input elements, whose type attribute decides whether they are labelable and devolvable
+/// widgets, which C++ works out from it.
+pub const HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE: u8 = 1 << 7;
+
+const FORM_ASSOCIATED: u8 = HTML_ELEMENT_IS_FORM_ASSOCIATED;
+const LISTED: u8 = FORM_ASSOCIATED | HTML_ELEMENT_IS_LISTED;
+const SUBMITTABLE: u8 = HTML_ELEMENT_IS_SUBMITTABLE;
+const RESETTABLE: u8 = HTML_ELEMENT_IS_RESETTABLE;
+const AUTOCAPITALIZE_INHERITING: u8 = HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING;
+const LABELABLE: u8 = HTML_ELEMENT_IS_LABELABLE;
+const DEVOLVABLE: u8 = HTML_ELEMENT_IS_DEVOLVABLE_WIDGET;
+
+/// The classes in categories, in the order of their ids. A class is in the categories listed for it, and those of the
+/// class it derives from are not its own.
+const CATEGORIZED_CLASSES: &[(NodeClassId, u8)] = &[
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
+    // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
+    // When an element uses button layout, it is a devolvable widget [...]
+    (
+        NodeClassId::HTMLButtonElement,
+        LISTED | SUBMITTABLE | AUTOCAPITALIZE_INHERITING | LABELABLE | DEVOLVABLE,
+    ),
+    (NodeClassId::HTMLFieldSetElement, LISTED | AUTOCAPITALIZE_INHERITING),
+    (NodeClassId::HTMLImageElement, FORM_ASSOCIATED),
+    (
+        NodeClassId::HTMLInputElement,
+        LISTED | SUBMITTABLE | RESETTABLE | AUTOCAPITALIZE_INHERITING | HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE,
+    ),
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-meter-element-2
+    // The meter element is a devolvable widget.
+    (NodeClassId::HTMLMeterElement, LABELABLE | DEVOLVABLE),
+    (
+        NodeClassId::HTMLOutputElement,
+        LISTED | RESETTABLE | AUTOCAPITALIZE_INHERITING | LABELABLE,
+    ),
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-progress-element-2
+    // The progress element is a devolvable widget.
+    (NodeClassId::HTMLProgressElement, LABELABLE | DEVOLVABLE),
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
+    // When the element renders as a list box, it is a devolvable widget [...]
+    // When the element renders as a drop-down box, it is a devolvable widget [...]
+    (
+        NodeClassId::HTMLSelectElement,
+        LISTED | SUBMITTABLE | RESETTABLE | AUTOCAPITALIZE_INHERITING | LABELABLE | DEVOLVABLE,
+    ),
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-textarea-element-2
+    // The textarea element is a devolvable widget [...]
+    (
+        NodeClassId::HTMLTextAreaElement,
+        LISTED | SUBMITTABLE | RESETTABLE | AUTOCAPITALIZE_INHERITING | LABELABLE | DEVOLVABLE,
+    ),
+    (NodeClassId::HTMLObjectElement, LISTED),
+];
+
+/// The categories of HTML elements that each class of nodes puts its elements in, by class id, see
+/// HTML_ELEMENT_IS_FORM_ASSOCIATED and the bits after it.
+#[unsafe(no_mangle)]
+pub static ladybird_html_element_categories: [u8; NODE_CLASS_ID_COUNT] = {
+    let mut table = [0; NODE_CLASS_ID_COUNT];
+    let mut listed = 0;
+    while listed < CATEGORIZED_CLASSES.len() {
+        let (class, categories) = CATEGORIZED_CLASSES[listed];
+        assert!(
+            listed == 0 || CATEGORIZED_CLASSES[listed - 1].0.index() < class.index(),
+            "CATEGORIZED_CLASSES must be in the order of the class ids"
+        );
+        table[class.index()] = categories;
+        listed += 1;
+    }
+    table
+};
