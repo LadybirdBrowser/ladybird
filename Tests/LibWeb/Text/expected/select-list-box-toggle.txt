@@ -1,0 +1,8 @@
+Option is rendered in a list box: true
+Option is rendered after the list box became a drop-down box: false
+Option is rendered after the drop-down box became a list box: true
+Option is rendered after multiple was added, removed and added: true
+Size of a select outside the document after it changed to 4, 1 and 4: 4
+Option is rendered after it moved from a former list box to another list box: true
+Path of an event dispatched at an option of a list box: OPTION SELECT BODY HTML #document Window
+Path of an event dispatched at an option of a former list box: OPTION SELECT BODY HTML #document Window
