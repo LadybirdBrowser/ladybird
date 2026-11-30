@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe name="target-frame" id="targetFrame"></iframe>
+<iframe id="linkFrame" srcdoc="<a id=link>link</a>"></iframe>
+<script>
+    asyncTest(done => {
+        window.onload = () => {
+            const linkDocument = linkFrame.contentDocument;
+            const link = linkDocument.getElementById("link");
+            link.href = new URL("../../data/base/a-element-target-sub-alt.html", location.href).href;
+
+            const base = linkDocument.createElement("base");
+            linkDocument.head.append(base);
+            base.setAttribute("target", "target-frame");
+
+            targetFrame.onload = () => {
+                println("The link followed the target of the base element");
+                done();
+            };
+            linkFrame.onload = () => {
+                println("The link ignored the target of the base element");
+                done();
+            };
+            link.click();
+        };
+    });
+</script>
