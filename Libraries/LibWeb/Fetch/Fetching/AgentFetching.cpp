@@ -350,6 +350,11 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
                 // `text/css,*/*;q=0.1`
                 value = "text/css,*/*;q=0.1"sv;
                 break;
+            // -> "text"
+            case Infrastructure::Request::Destination::Text:
+                // `text/plain,*/*;q=0.5`
+                value = "text/plain,*/*;q=0.5"sv;
+                break;
             default:
                 break;
             }
