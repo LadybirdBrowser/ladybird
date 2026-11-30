@@ -2403,10 +2403,16 @@ static AuthenticatorManager::UserInterface web_authentication_user_interface(Web
         view->on_request_passkey_choice(kind, rp_id, options, move(on_choice));
     };
     if (this_page.view().on_request_security_key_prompt) {
-        user_interface.show_security_key_prompt = [page = NonnullRefPtr { this_page }, cancellation](SecurityKeyPromptKind kind, String const& rp_id, Function<void()> on_cancel) {
+        user_interface.show_security_key_prompt = [page = NonnullRefPtr { this_page }, cancellation](SecurityKeyPromptKind kind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel) {
             if (auto* view = view_to_ask_user_in(*page, *cancellation); view && view->on_request_security_key_prompt)
-                view->on_request_security_key_prompt(kind, rp_id, move(on_cancel));
+                view->on_request_security_key_prompt(kind, rp_id, qr_code, move(on_cancel));
         };
+        if (this_page.view().on_update_phone_prompt) {
+            user_interface.show_phone_prompt_state = [page = NonnullRefPtr { this_page }, cancellation](PhonePromptState state) {
+                if (auto* view = view_to_ask_user_in(*page, *cancellation); view && view->on_update_phone_prompt)
+                    view->on_update_phone_prompt(state);
+            };
+        }
         user_interface.dismiss_passkey_prompt = [page = NonnullRefPtr { this_page }, cancellation] {
             dismiss_passkey_prompt(*page, *cancellation);
         };

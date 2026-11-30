@@ -22,7 +22,9 @@ pub struct Means {
     pub can_use_security_keys: bool,
     /// Whether the client can ask the user to choose.
     pub can_ask_user: bool,
-    pub is_security_key_connected: bool,
+    /// Whether an authenticator other than that of the platform is at hand: a security key that is connected, or a
+    /// phone, which the client can reach when the user scans a QR code with it.
+    pub is_external_authenticator_at_hand: bool,
 }
 
 /// What the user is asked. Each question but the ones about accounts has its own fixed answers.
@@ -153,7 +155,7 @@ impl Flow {
         //     one the built-in authenticator is the place, and the user can still turn to a security key when the
         //     platform did not verify them.
         flow.has_other_ways = can_use_security_key && means.can_ask_user;
-        let step = if flow.has_other_ways && means.is_security_key_connected {
+        let step = if flow.has_other_ways && means.is_external_authenticator_at_hand {
             flow.step(State::AskingForAuthenticator, Step::Ask(Question::Authenticator))
         } else {
             flow.verify_user()
@@ -193,7 +195,8 @@ impl Flow {
         flow.has_other_ways = !is_conditional && means.can_use_security_keys && means.can_ask_user;
         // NB: A security key that is connected can have a credential of its own for the Relying Party, so the user
         //     can choose it over those of the built-in authenticator.
-        flow.offers_security_key = !is_conditional && means.can_use_security_keys && means.is_security_key_connected;
+        flow.offers_security_key =
+            !is_conditional && means.can_use_security_keys && means.is_external_authenticator_at_hand;
 
         // NB: With conditional mediation the user has not asked to sign in yet, so they are always asked, also about
         //     one credential.
@@ -370,13 +373,13 @@ mod tests {
             can_verify_user_with_platform: true,
             can_use_security_keys: true,
             can_ask_user: true,
-            is_security_key_connected: false,
+            is_external_authenticator_at_hand: false,
         }
     }
 
     fn with_key_connected() -> Means {
         Means {
-            is_security_key_connected: true,
+            is_external_authenticator_at_hand: true,
             ..means()
         }
     }

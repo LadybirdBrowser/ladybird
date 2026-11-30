@@ -261,7 +261,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
             ui->async_view_request_permission(view_id(), answer_id, request);
         };
 
-        on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, Function<void()> on_cancel) {
+        on_request_security_key_prompt = [this](WebView::SecurityKeyPromptKind kind, String const& rp_id, ReadonlyBytes qr_code, Function<void()> on_cancel) {
             auto* ui = ConnectionFromUI::the();
             if (!ui) {
                 on_cancel();
@@ -274,7 +274,12 @@ void View::forward_callbacks_to_ui(bool is_tab)
             m_security_key_prompt_answer_id = answer_id;
             m_pending_answers.set(answer_id, [on_cancel = move(on_cancel)](bool) { on_cancel(); });
             push_state_to_ui();
-            ui->async_view_request_security_key_prompt(view_id(), answer_id, kind, rp_id);
+            ui->async_view_request_security_key_prompt(view_id(), answer_id, kind, rp_id, MUST(ByteBuffer::copy(qr_code)));
+        };
+
+        on_update_phone_prompt = [this](WebView::PhonePromptState state) {
+            if (auto* ui = ConnectionFromUI::the())
+                ui->async_view_update_phone_prompt(view_id(), state);
         };
 
         on_dismiss_passkey_prompt = [this] {

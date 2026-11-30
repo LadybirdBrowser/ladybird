@@ -86,6 +86,12 @@ enum class AfterAnswer : u8 {
 
 static void do_step(NonnullRefPtr<CeremonyWithUser>, FFI::FfiFlowStep, AfterAnswer = AfterAnswer::No);
 
+// What the user chooses to go on with an authenticator that is not built in.
+static Utf16String use_security_key_option()
+{
+    return HybridSession::is_supported() ? "Use a phone or security key"_utf16 : "Use a security key"_utf16;
+}
+
 static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question question)
 {
     auto kind = PasskeyChoiceKind::Account;
@@ -94,7 +100,7 @@ static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question que
     case FFI::Question::Authenticator:
         kind = PasskeyChoiceKind::Authenticator;
         options.append("This device"_utf16);
-        options.append("Security key"_utf16);
+        options.append(HybridSession::is_supported() ? "Phone or security key"_utf16 : "Security key"_utf16);
         break;
     case FFI::Question::Account:
         options = ceremony->accounts;
@@ -102,7 +108,7 @@ static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question que
     case FFI::Question::AccountOrSecurityKey:
         kind = PasskeyChoiceKind::AccountOrSecurityKey;
         options = ceremony->accounts;
-        options.append("Use a security key"_utf16);
+        options.append(use_security_key_option());
         break;
     case FFI::Question::AccountForFormControl:
         kind = PasskeyChoiceKind::AccountForFormControl;
@@ -115,7 +121,7 @@ static void ask_user(NonnullRefPtr<CeremonyWithUser> ceremony, FFI::Question que
     case FFI::Question::OtherWaysToCreate:
         kind = question == FFI::Question::OtherWaysToSignIn ? PasskeyChoiceKind::OtherWaysToSignIn : PasskeyChoiceKind::OtherWaysToCreate;
         options.append("Try again"_utf16);
-        options.append("Use a security key"_utf16);
+        options.append(use_security_key_option());
         break;
     }
 
@@ -248,7 +254,8 @@ static FFI::Means means_for(PlatformAuthenticatorBackend* backend, bool can_use_
         .can_verify_user_with_platform = backend && can_ask_user_to_verify(*backend, user_interface) && backend->can_verify_user(),
         .can_use_security_keys = can_use_security_keys,
         .can_ask_user = can_ask_user,
-        .is_security_key_connected = can_use_security_keys && can_ask_user && SecurityKeySession::is_any_key_connected(),
+        // NB: A phone needs no connection before the ceremony, so one is at hand wherever the client can reach phones.
+        .is_external_authenticator_at_hand = can_use_security_keys && can_ask_user && ((HybridSession::is_supported() && user_interface.show_phone_prompt_state) || SecurityKeySession::is_any_key_connected()),
     };
 }
 
@@ -446,7 +453,7 @@ struct AuthenticatorManager::SecurityKeyGetAssertionState : public RefCounted<Se
 };
 
 template<typename State>
-void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state, SecurityKeyError error, void (AuthenticatorManager::*run_again)(NonnullRefPtr<State>))
+void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state, SecurityKeyError error, ExternalAuthenticator authenticator, void (AuthenticatorManager::*run_again)(NonnullRefPtr<State>))
 {
     FFI::SecurityKeyError ffi_error = FFI::SecurityKeyError::Failed;
     switch (error) {
@@ -475,7 +482,7 @@ void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state,
 
     if (what_follows.asks_for_pin) {
         auto reason = what_follows.pin_prompt_reason == FFI::SecurityKeyPinPromptReason::Wrong ? PinPromptReason::SecurityKeyWrong : PinPromptReason::SecurityKeyRequired;
-        state->user_interface.request_pin(reason, state->rp_id, [this, state, run_again](Optional<String> pin) {
+        state->user_interface.request_pin(reason, state->rp_id, [this, state, authenticator, run_again](Optional<String> pin) {
             // If the user does not consent, return an error code equivalent to "NotAllowedError" and terminate the
             // operation.
             if (!pin.has_value() || pin->is_empty()) {
@@ -488,7 +495,7 @@ void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state,
             //     else as a wrong PIN, which takes away one of the few tries that the user has, so the key does not
             //     get it.
             if (normalized_pin.code_points().length() < 4 || normalized_pin.bytes().size() > 63) {
-                handle_security_key_error(state, SecurityKeyError::PinInvalid, run_again);
+                handle_security_key_error(state, SecurityKeyError::PinInvalid, authenticator, run_again);
                 return;
             }
             secure_zero(state->key_request.pin.data(), state->key_request.pin.size());
@@ -499,18 +506,21 @@ void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state,
     }
 
     if (what_follows.has_message && state->user_interface.show_message) {
-        auto message = PasskeyMessage::SecurityKeyHasNoPasskey;
+        // NB: The user is told about the authenticator that answered.
+        bool is_phone = authenticator == ExternalAuthenticator::Phone;
+        auto message = is_phone ? PasskeyMessage::PhoneHasNoPasskey : PasskeyMessage::SecurityKeyHasNoPasskey;
         switch (what_follows.message) {
         case FFI::PasskeyMessage::SecurityKeyHasNoPasskey:
             break;
         case FFI::PasskeyMessage::SecurityKeyAlreadyHasPasskey:
-            message = PasskeyMessage::SecurityKeyAlreadyHasPasskey;
+            message = is_phone ? PasskeyMessage::PhoneAlreadyHasPasskey : PasskeyMessage::SecurityKeyAlreadyHasPasskey;
             break;
         case FFI::PasskeyMessage::SecurityKeyPinBlocked:
-            message = PasskeyMessage::SecurityKeyPinBlocked;
+            // NB: A phone asks for no PIN through the client.
+            message = is_phone ? PasskeyMessage::PhoneNotSupported : PasskeyMessage::SecurityKeyPinBlocked;
             break;
         case FFI::PasskeyMessage::SecurityKeyNotSupported:
-            message = PasskeyMessage::SecurityKeyNotSupported;
+            message = is_phone ? PasskeyMessage::PhoneNotSupported : PasskeyMessage::SecurityKeyNotSupported;
             break;
         }
         state->user_interface.show_message(message, state->rp_id);
@@ -520,9 +530,25 @@ void AuthenticatorManager::handle_security_key_error(NonnullRefPtr<State> state,
 
 // Shows the prompt for a security key and keeps the session, until the key answers or the user cancels.
 template<typename State>
-static void show_security_key_prompt(NonnullRefPtr<State> const& state, Function<void()> on_cancel)
+static void show_security_key_prompt(NonnullRefPtr<State> const& state, RefPtr<HybridSession> const& hybrid_session, Function<void()> on_cancel)
 {
-    state->user_interface.show_security_key_prompt(State::prompt_kind, state->rp_id, move(on_cancel));
+    state->user_interface.show_security_key_prompt(State::prompt_kind, state->rp_id, hybrid_session ? hybrid_session->qr_code() : ReadonlyBytes {}, move(on_cancel));
+}
+
+// Starts the session that lets a phone answer the request, where the client can reach phones and can show the user a
+// QR code.
+template<typename State, typename Start>
+static RefPtr<HybridSession> start_hybrid_session(NonnullRefPtr<State> const& state, Start start)
+{
+    if (!state->user_interface.show_phone_prompt_state)
+        return {};
+    RefPtr<HybridSession> session = start();
+    if (session) {
+        session->on_state_change = [state](PhonePromptState phone_prompt_state) {
+            state->user_interface.show_phone_prompt_state(phone_prompt_state);
+        };
+    }
+    return session;
 }
 
 bool AuthenticatorManager::can_use_security_keys(UserInterface const& user_interface) const
@@ -530,10 +556,10 @@ bool AuthenticatorManager::can_use_security_keys(UserInterface const& user_inter
     // NB: A test must not reach the devices of the machine that it runs on.
     if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
         return false;
-    return SecurityKeySession::is_supported() && user_interface.show_security_key_prompt;
+    return (SecurityKeySession::is_supported() || HybridSession::is_supported()) && user_interface.show_security_key_prompt;
 }
 
-u64 AuthenticatorManager::start_security_key_ceremony(u64 view_id, NonnullRefPtr<SecurityKeySession> session, Function<void()> dismiss_prompt, Function<void()> on_cancel)
+u64 AuthenticatorManager::start_security_key_ceremony(u64 view_id, RefPtr<SecurityKeySession> session, RefPtr<HybridSession> hybrid_session, Function<void()> dismiss_prompt, Function<void()> on_cancel)
 {
     // NB: Every session talks to the same keys, and a key cannot say which request its user means to answer with a
     //     touch. The ceremony that the user began last is thus the only one that waits for a key, so that a touch
@@ -547,14 +573,21 @@ u64 AuthenticatorManager::start_security_key_ceremony(u64 view_id, NonnullRefPtr
         cancel_security_key_ceremony(other_view_id);
 
     auto ceremony_id = m_next_security_key_ceremony_id++;
-    m_security_key_ceremonies.set(view_id, SecurityKeyCeremony { ceremony_id, move(session), move(dismiss_prompt), move(on_cancel) });
+    m_security_key_ceremonies.set(view_id, SecurityKeyCeremony { ceremony_id, move(session), move(hybrid_session), move(dismiss_prompt), move(on_cancel) });
     return ceremony_id;
 }
 
 void AuthenticatorManager::finish_security_key_ceremony(u64 view_id)
 {
     auto ceremony = m_security_key_ceremonies.take(view_id);
-    if (ceremony.has_value() && ceremony->dismiss_prompt)
+    if (!ceremony.has_value())
+        return;
+    // NB: One authenticator answered. The others no longer wait for the user.
+    if (ceremony->session)
+        ceremony->session->cancel();
+    if (ceremony->hybrid_session)
+        ceremony->hybrid_session->cancel();
+    if (ceremony->dismiss_prompt)
         ceremony->dismiss_prompt();
 }
 
@@ -571,7 +604,10 @@ void AuthenticatorManager::cancel_security_key_ceremony(u64 view_id, u64 ceremon
     if (!current.has_value() || current->id != ceremony_id)
         return;
     auto ceremony = m_security_key_ceremonies.take(view_id).release_value();
-    ceremony.session->cancel();
+    if (ceremony.session)
+        ceremony.session->cancel();
+    if (ceremony.hybrid_session)
+        ceremony.hybrid_session->cancel();
     if (ceremony.dismiss_prompt)
         ceremony.dismiss_prompt();
     ceremony.on_cancel();
@@ -808,19 +844,23 @@ void AuthenticatorManager::run_security_key_make_credential(NonnullRefPtr<Securi
     auto view_id = state->view_id;
     cancel_security_key_ceremony(view_id);
 
-    auto session = SecurityKeySession::make_credential(state->key_request, [this, state](ErrorOr<SecurityKeyAttestation, SecurityKeyError> result) {
+    auto on_result = [this, state](ErrorOr<SecurityKeyAttestation, SecurityKeyError> result, ExternalAuthenticator authenticator) {
         // NB: A PIN that the user then gives is for the key that the user chose, and for no other key.
-        if (auto ceremony = m_security_key_ceremonies.get(state->view_id); ceremony.has_value())
+        if (auto ceremony = m_security_key_ceremonies.get(state->view_id); ceremony.has_value() && ceremony->session)
             state->key_request.pin_device_id = ceremony->session->device_that_wants_pin();
         finish_security_key_ceremony(state->view_id);
         if (result.is_error()) {
-            handle_security_key_error(state, result.error(), &AuthenticatorManager::run_security_key_make_credential);
+            handle_security_key_error(state, result.error(), authenticator, &AuthenticatorManager::run_security_key_make_credential);
             return;
         }
         // -> If any authenticator indicates success,
         auto attestation = result.release_value();
+        // NB: A phone is reached over the hybrid transport, and is the platform authenticator of itself.
         Vector<String> transports;
-        transports.append("usb"_string);
+        if (authenticator == ExternalAuthenticator::Phone)
+            transports = { "hybrid"_string, "internal"_string };
+        else
+            transports = { "usb"_string };
         state->on_complete(Web::WebAuthentication::MakeCredentialResponse {
             .client_data_json = move(state->client_data_json),
             .credential_id = move(attestation.credential_id),
@@ -832,12 +872,21 @@ void AuthenticatorManager::run_security_key_make_credential(NonnullRefPtr<Securi
             .authenticator_attachment = Web::WebAuthentication::AuthenticatorAttachment::CrossPlatform,
             .is_resident_key = attestation.is_resident_key,
         });
+    };
+    auto hybrid_session = start_hybrid_session(state, [&] {
+        return HybridSession::make_credential(state->key_request, [on_result](auto result) { on_result(move(result), ExternalAuthenticator::Phone); });
     });
+    // NB: With a phone to scan the QR code with, the user may not mean the security key that is connected. Only a
+    //     key that the user touches then ends the wait for the phone.
+    state->key_request.is_beside_another_authenticator = !!hybrid_session;
+    RefPtr<SecurityKeySession> session;
+    if (SecurityKeySession::is_supported())
+        session = SecurityKeySession::make_credential(state->key_request, [on_result](auto result) { on_result(move(result), ExternalAuthenticator::SecurityKey); });
     auto dismiss_prompt = [state] {
         if (state->user_interface.dismiss_passkey_prompt)
             state->user_interface.dismiss_passkey_prompt();
     };
-    auto ceremony_id = start_security_key_ceremony(view_id, move(session), move(dismiss_prompt), [state] {
+    auto ceremony_id = start_security_key_ceremony(view_id, move(session), hybrid_session, move(dismiss_prompt), [state] {
         // If the user does not consent, return an error code equivalent to "NotAllowedError" and terminate the
         // operation.
         state->on_complete(AuthenticatorError::NotAllowed);
@@ -845,7 +894,7 @@ void AuthenticatorManager::run_security_key_make_credential(NonnullRefPtr<Securi
     state->cancellation->on_cancel = [this, view_id, ceremony_id] {
         cancel_security_key_ceremony(view_id, ceremony_id);
     };
-    show_security_key_prompt(state, [this, view_id, ceremony_id] {
+    show_security_key_prompt(state, hybrid_session, [this, view_id, ceremony_id] {
         cancel_security_key_ceremony(view_id, ceremony_id);
     });
 }
@@ -1040,7 +1089,7 @@ void AuthenticatorManager::ask_about_passkeys_not_read(Caller caller, Web::WebAu
     options.append("Try again"_utf16);
     bool offers_security_key = can_use_security_keys(pending->user_interface);
     if (offers_security_key)
-        options.append("Use a security key"_utf16);
+        options.append(use_security_key_option());
 
     pending->user_interface.choose(PasskeyChoiceKind::PasskeysNotRead, pending->request.rp_id, options, [this, pending, offers_security_key](Optional<u32> answer) {
         // NB: The answer is a call from the user interface that the next step takes, so that step starts after the call.
@@ -1105,13 +1154,13 @@ void AuthenticatorManager::run_security_key_get_assertion(NonnullRefPtr<Security
     auto view_id = state->view_id;
     cancel_security_key_ceremony(view_id);
 
-    auto session = SecurityKeySession::get_assertion(state->key_request, [this, state](ErrorOr<Vector<SecurityKeyAssertion>, SecurityKeyError> result) {
+    auto on_result = [this, state](ErrorOr<Vector<SecurityKeyAssertion>, SecurityKeyError> result, ExternalAuthenticator authenticator) {
         // NB: A PIN that the user then gives is for the key that the user chose, and for no other key.
-        if (auto ceremony = m_security_key_ceremonies.get(state->view_id); ceremony.has_value())
+        if (auto ceremony = m_security_key_ceremonies.get(state->view_id); ceremony.has_value() && ceremony->session)
             state->key_request.pin_device_id = ceremony->session->device_that_wants_pin();
         finish_security_key_ceremony(state->view_id);
         if (result.is_error()) {
-            handle_security_key_error(state, result.error(), &AuthenticatorManager::run_security_key_get_assertion);
+            handle_security_key_error(state, result.error(), authenticator, &AuthenticatorManager::run_security_key_get_assertion);
             return;
         }
         auto assertions = result.release_value();
@@ -1152,12 +1201,20 @@ void AuthenticatorManager::run_security_key_get_assertion(NonnullRefPtr<Security
             }
             complete_with(move(assertions[*index]));
         });
+    };
+    auto hybrid_session = start_hybrid_session(state, [&] {
+        return HybridSession::get_assertion(state->key_request, [on_result](auto result) { on_result(move(result), ExternalAuthenticator::Phone); });
     });
+    // NB: See run_security_key_make_credential().
+    state->key_request.is_beside_another_authenticator = !!hybrid_session;
+    RefPtr<SecurityKeySession> session;
+    if (SecurityKeySession::is_supported())
+        session = SecurityKeySession::get_assertion(state->key_request, [on_result](auto result) { on_result(move(result), ExternalAuthenticator::SecurityKey); });
     auto dismiss_prompt = [state] {
         if (state->user_interface.dismiss_passkey_prompt)
             state->user_interface.dismiss_passkey_prompt();
     };
-    auto ceremony_id = start_security_key_ceremony(view_id, move(session), move(dismiss_prompt), [state] {
+    auto ceremony_id = start_security_key_ceremony(view_id, move(session), hybrid_session, move(dismiss_prompt), [state] {
         // If the user does not consent, return an error code equivalent to "NotAllowedError" and terminate the
         // operation.
         state->on_complete(AuthenticatorError::NotAllowed);
@@ -1165,7 +1222,7 @@ void AuthenticatorManager::run_security_key_get_assertion(NonnullRefPtr<Security
     state->cancellation->on_cancel = [this, view_id, ceremony_id] {
         cancel_security_key_ceremony(view_id, ceremony_id);
     };
-    show_security_key_prompt(state, [this, view_id, ceremony_id] {
+    show_security_key_prompt(state, hybrid_session, [this, view_id, ceremony_id] {
         cancel_security_key_ceremony(view_id, ceremony_id);
     });
 }

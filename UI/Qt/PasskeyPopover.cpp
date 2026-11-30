@@ -114,6 +114,61 @@ private:
     qreal m_progress { 0 };
 };
 
+// The QR code that a phone scans to be the authenticator of the ceremony. It is dark on white in every theme, with the
+// light modules around it that a reader needs.
+class QRCodeView final : public QWidget {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    QRCodeView(ReadonlyBytes modules, int size, QWidget* parent)
+        : QWidget(parent)
+        , m_modules(MUST(ByteBuffer::copy(modules)))
+        , m_size(size)
+    {
+        setFixedSize(SIDE, SIDE);
+        setAccessibleName(QStringLiteral("QR code to scan with your phone"));
+    }
+
+private:
+    static constexpr int SIDE = 208;
+    static constexpr int QUIET_ZONE = 4;
+
+    virtual void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.drawRoundedRect(rect(), 8, 8);
+
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.setBrush(Qt::black);
+        // NB: Each module ends where the next one starts, so that no light line shows between two dark modules.
+        auto module_size = static_cast<qreal>(SIDE) / (m_size + 2 * QUIET_ZONE);
+        auto edge = [&](int index) { return qRound((index + QUIET_ZONE) * module_size * devicePixelRatioF()) / devicePixelRatioF(); };
+        for (int y = 0; y < m_size; ++y) {
+            for (int x = 0; x < m_size; ++x) {
+                if (m_modules[static_cast<size_t>(y) * m_size + x])
+                    painter.drawRect(QRectF(QPointF(edge(x), edge(y)), QPointF(edge(x + 1), edge(y + 1))));
+            }
+        }
+    }
+
+    ByteBuffer m_modules;
+    int m_size { 0 };
+};
+
+// The side of the square that the modules make, or nothing when they make none that a QR code can be.
+static Optional<int> qr_code_size(ReadonlyBytes modules)
+{
+    // NB: A QR code has from 21 to 177 modules on a side.
+    for (int size = 21; size <= 177; size += 4) {
+        if (modules.size() == static_cast<size_t>(size) * size)
+            return size;
+    }
+    return {};
+}
+
 PasskeyPopover::PasskeyPopover(QWidget* parent)
     : Popover(parent)
 {
@@ -153,6 +208,8 @@ QVBoxLayout& PasskeyPopover::begin_step(Step step, ChromeIcon icon, QString cons
     m_step = step;
     m_icon = icon;
     m_icon_updaters.clear();
+    m_qr_code = nullptr;
+    m_phone_status = nullptr;
     m_pin_field = nullptr;
     m_pin_confirmation_field = nullptr;
     m_pin_submit_button = nullptr;
@@ -209,15 +266,22 @@ QPushButton& PasskeyPopover::add_button(QVBoxLayout& layout, char const* object_
     return *button;
 }
 
+void PasskeyPopover::fit_to_content()
+{
+    card().layout()->activate();
+    // NB: The size hint of a label that wraps its text does not know how wide the label is, and is too short for a
+    //     text of more than two lines. The card has a fixed width, so its height comes from that.
+    card().setFixedHeight(card().heightForWidth(card().width()));
+    adjustSize();
+    if (on_layout_change)
+        on_layout_change();
+}
+
 void PasskeyPopover::present(QWidget* widget_to_focus, TakeFocus take_focus)
 {
     update_icons();
     m_content->show();
-    card().layout()->activate();
-    card().adjustSize();
-    adjustSize();
-    if (on_layout_change)
-        on_layout_change();
+    fit_to_content();
     set_leaves_keyboard_to_page(take_focus == TakeFocus::No);
     if (m_suspended)
         return;
@@ -332,18 +396,67 @@ void PasskeyPopover::show_choice(WebView::PasskeyChoiceKind kind, QString const&
         present(first_option);
 }
 
-void PasskeyPopover::show_security_key_prompt(WebView::SecurityKeyPromptKind kind, QString const& site, Function<void()> on_cancel)
+void PasskeyPopover::show_security_key_prompt(WebView::SecurityKeyPromptKind kind, QString const& site, ReadonlyBytes qr_code, Function<void()> on_cancel)
 {
+    auto qr_code_size = Ladybird::qr_code_size(qr_code);
     auto& layout = begin_step(Step::SecurityKey, ChromeIcon::Passkey,
         kind == WebView::SecurityKeyPromptKind::SignIn ? QStringLiteral("Sign in to %1").arg(site) : QStringLiteral("Create a passkey for %1").arg(site),
-        QStringLiteral("Connect your security key and touch it."));
+        qr_code_size.has_value()
+            ? QStringLiteral("Scan this code with the camera of your phone, or connect your security key and touch it.")
+            : QStringLiteral("Connect your security key and touch it."));
     m_on_cancel = AK::move(on_cancel);
 
-    layout.addWidget(new TouchIndicator(m_content));
+    if (qr_code_size.has_value()) {
+        layout.addSpacing(8);
+        m_qr_code = new QRCodeView(qr_code, *qr_code_size, m_content);
+        layout.addWidget(m_qr_code, 0, Qt::AlignHCenter);
+        m_phone_status = new QLabel(m_content);
+        m_phone_status->setObjectName("LadybirdPasskeyPromptBody");
+        m_phone_status->setTextFormat(Qt::PlainText);
+        m_phone_status->setWordWrap(true);
+        m_phone_status->setAlignment(Qt::AlignHCenter);
+        m_phone_status->hide();
+        layout.addWidget(m_phone_status);
+    } else {
+        layout.addWidget(new TouchIndicator(m_content));
+    }
     layout.addSpacing(8);
     auto& cancel = add_button(layout, "LadybirdPasskeyPromptCancel", QStringLiteral("Cancel"));
     QObject::connect(&cancel, &QPushButton::clicked, this, [this] { leave(); });
     present(nullptr);
+}
+
+void PasskeyPopover::show_phone_state(WebView::PhonePromptState state)
+{
+    if (m_step != Step::SecurityKey || !m_qr_code || !m_phone_status)
+        return;
+
+    QString status;
+    switch (state) {
+    case WebView::PhonePromptState::ShowsQRCode:
+        break;
+    case WebView::PhonePromptState::BluetoothIsOff:
+        status = QStringLiteral("Turn on Bluetooth on this computer to use your phone.");
+        break;
+    case WebView::PhonePromptState::BluetoothIsNotAllowed:
+        status = QStringLiteral("Allow Ladybird to use Bluetooth in the settings of this computer to use your phone.");
+        break;
+    case WebView::PhonePromptState::NoBluetooth:
+        status = QStringLiteral("This computer has no Bluetooth, so it cannot use your phone.");
+        break;
+    case WebView::PhonePromptState::Connecting:
+        status = QStringLiteral("Connecting to your phone…");
+        break;
+    case WebView::PhonePromptState::WaitingForUser:
+        status = QStringLiteral("Continue on your phone.");
+        break;
+    }
+    // NB: A phone that scanned the QR code has no more use for it, and no other phone can use it.
+    m_qr_code->setVisible(status.isEmpty());
+    m_phone_status->setText(status);
+    m_phone_status->setVisible(!status.isEmpty());
+
+    fit_to_content();
 }
 
 void PasskeyPopover::show_pin_prompt(WebView::PinPromptReason reason, QString const& site, Function<void(Optional<String>)> on_pin)
@@ -480,6 +593,17 @@ void PasskeyPopover::show_message(WebView::PasskeyMessage message, QString const
         break;
     case WebView::PasskeyMessage::SecurityKeyNotSupported:
         title = QStringLiteral("This security key cannot do what %1 asks for").arg(site);
+        break;
+    case WebView::PasskeyMessage::PhoneHasNoPasskey:
+        title = QStringLiteral("No passkey for %1 on this phone").arg(site);
+        body = QStringLiteral("Sign in another way, or use the device that has your passkey for this site.");
+        break;
+    case WebView::PasskeyMessage::PhoneAlreadyHasPasskey:
+        title = QStringLiteral("This phone already has your passkey");
+        body = QStringLiteral("It has a passkey for your account on %1, so it needs no other.").arg(site);
+        break;
+    case WebView::PasskeyMessage::PhoneNotSupported:
+        title = QStringLiteral("This phone cannot do what %1 asks for").arg(site);
         break;
     }
 
