@@ -26,7 +26,6 @@ use std::sync::Arc;
 
 mod lines_of_plan;
 mod list_placement;
-mod placement_tables;
 mod placing;
 mod raster_spaces_for_placing;
 mod stack_building;
