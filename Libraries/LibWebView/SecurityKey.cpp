@@ -11,12 +11,9 @@
 #include <LibThreading/Thread.h>
 #include <LibWebView/FidoHIDDevice.h>
 #include <LibWebView/SecurityKey.h>
-#include <RustFFI.h>
+#include <LibWebView/SecurityKeyFFI.h>
 
 namespace WebView {
-
-using Web::WebAuthentication::ResidentKeyRequirement;
-using Web::WebAuthentication::UserVerificationRequirement;
 
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX)
 // FIXME: Reach the security keys through the platform of the other systems.
@@ -46,78 +43,12 @@ struct SecurityKeyOutcome {
 // NB: The session itself is in Rust (Libraries/LibWebView/Rust/src/security_key). What follows gives it the devices of
 //     the machine, and takes its result.
 
-static FFI::FfiBytes ffi_bytes(ReadonlyBytes bytes)
-{
-    return { bytes.data(), bytes.size() };
-}
-
-static ByteBuffer byte_buffer(FFI::FfiBytes bytes)
-{
-    return MUST(ByteBuffer::copy(bytes.data, bytes.length));
-}
-
-static Vector<FFI::FfiBytes> ffi_byte_strings(Vector<ByteBuffer> const& buffers)
-{
-    Vector<FFI::FfiBytes> byte_strings;
-    byte_strings.ensure_capacity(buffers.size());
-    for (auto const& buffer : buffers)
-        byte_strings.unchecked_append(ffi_bytes(buffer));
-    return byte_strings;
-}
-
 static FFI::FfiPin ffi_pin(ReadonlyBytes pin, Optional<u64> pin_device_id)
 {
     // NB: A PIN that is for no key goes to no key.
     if (!pin_device_id.has_value())
         return { ffi_bytes({}), 0 };
     return { ffi_bytes(pin), *pin_device_id };
-}
-
-static FFI::ResidentKeyRequirement ffi_resident_key_requirement(ResidentKeyRequirement requirement)
-{
-    switch (requirement) {
-    case ResidentKeyRequirement::Discouraged:
-        return FFI::ResidentKeyRequirement::Discouraged;
-    case ResidentKeyRequirement::Preferred:
-        return FFI::ResidentKeyRequirement::Preferred;
-    case ResidentKeyRequirement::Required:
-        return FFI::ResidentKeyRequirement::Required;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static FFI::UserVerificationRequirement ffi_user_verification_requirement(UserVerificationRequirement requirement)
-{
-    switch (requirement) {
-    case UserVerificationRequirement::Required:
-        return FFI::UserVerificationRequirement::Required;
-    case UserVerificationRequirement::Preferred:
-        return FFI::UserVerificationRequirement::Preferred;
-    case UserVerificationRequirement::Discouraged:
-        return FFI::UserVerificationRequirement::Discouraged;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static SecurityKeyError security_key_error(FFI::SecurityKeyError error)
-{
-    switch (error) {
-    case FFI::SecurityKeyError::CredentialExcluded:
-        return SecurityKeyError::CredentialExcluded;
-    case FFI::SecurityKeyError::NoCredentials:
-        return SecurityKeyError::NoCredentials;
-    case FFI::SecurityKeyError::PinRequired:
-        return SecurityKeyError::PinRequired;
-    case FFI::SecurityKeyError::PinInvalid:
-        return SecurityKeyError::PinInvalid;
-    case FFI::SecurityKeyError::PinBlocked:
-        return SecurityKeyError::PinBlocked;
-    case FFI::SecurityKeyError::NotSupported:
-        return SecurityKeyError::NotSupported;
-    case FFI::SecurityKeyError::Failed:
-        return SecurityKeyError::Failed;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static FFI::FfiHost ffi_host(Atomic<bool> const& is_cancelled)
@@ -169,33 +100,12 @@ static void take_result(SecurityKeyOutcome& outcome, FFI::FfiOutcome const& resu
 static SecurityKeyOutcome run_request(SecurityKeyMakeCredentialRequest const& request, Atomic<bool> const& is_cancelled)
 {
     auto host = ffi_host(is_cancelled);
-    auto exclude_credential_ids = ffi_byte_strings(request.exclude_credential_ids);
-    FFI::FfiMakeCredentialRequest ffi_request {
-        .client_data_hash = ffi_bytes(request.client_data_hash),
-        .rp_id = ffi_bytes(request.rp_id),
-        .rp_name = ffi_bytes(request.rp_name),
-        .user_id = ffi_bytes(request.user_id),
-        .user_name = ffi_bytes(request.user_name),
-        .user_display_name = ffi_bytes(request.user_display_name),
-        .public_key_algorithms = request.public_key_algorithms.data(),
-        .public_key_algorithm_count = request.public_key_algorithms.size(),
-        .exclude_credential_ids = exclude_credential_ids.data(),
-        .exclude_credential_id_count = exclude_credential_ids.size(),
-        .resident_key = ffi_resident_key_requirement(request.resident_key),
-        .user_verification = ffi_user_verification_requirement(request.user_verification),
-    };
+    FfiRequest ffi_request { request };
     auto pin = ffi_pin(request.pin, request.pin_device_id);
 
     SecurityKeyOutcome outcome;
-    auto result = FFI::webview_security_key_make_credential(&host, &ffi_request, &pin, &outcome, [](void* context, FFI::FfiAttestation const* attestation) {
-        static_cast<SecurityKeyOutcome*>(context)->attestation = SecurityKeyAttestation {
-            .credential_id = byte_buffer(attestation->credential_id),
-            .authenticator_data = byte_buffer(attestation->authenticator_data),
-            .attestation_object = byte_buffer(attestation->attestation_object),
-            .public_key = attestation->has_public_key ? Optional<ByteBuffer> { byte_buffer(attestation->public_key) } : Optional<ByteBuffer> {},
-            .public_key_algorithm = attestation->public_key_algorithm,
-            .is_resident_key = attestation->is_resident_key,
-        };
+    auto result = FFI::webview_security_key_make_credential(&host, &ffi_request.request, &pin, &outcome, [](void* context, FFI::FfiAttestation const* attestation) {
+        static_cast<SecurityKeyOutcome*>(context)->attestation = security_key_attestation(*attestation);
     });
     take_result(outcome, result);
     return outcome;
@@ -204,26 +114,12 @@ static SecurityKeyOutcome run_request(SecurityKeyMakeCredentialRequest const& re
 static SecurityKeyOutcome run_request(SecurityKeyGetAssertionRequest const& request, Atomic<bool> const& is_cancelled)
 {
     auto host = ffi_host(is_cancelled);
-    auto allow_credential_ids = ffi_byte_strings(request.allow_credential_ids);
-    FFI::FfiGetAssertionRequest ffi_request {
-        .client_data_hash = ffi_bytes(request.client_data_hash),
-        .rp_id = ffi_bytes(request.rp_id),
-        .allow_credential_ids = allow_credential_ids.data(),
-        .allow_credential_id_count = allow_credential_ids.size(),
-        .user_verification = ffi_user_verification_requirement(request.user_verification),
-    };
+    FfiRequest ffi_request { request };
     auto pin = ffi_pin(request.pin, request.pin_device_id);
 
     SecurityKeyOutcome outcome;
-    auto result = FFI::webview_security_key_get_assertion(&host, &ffi_request, &pin, &outcome, [](void* context, FFI::FfiAssertion const* assertion) {
-        static_cast<SecurityKeyOutcome*>(context)->assertions.append(SecurityKeyAssertion {
-            .credential_id = byte_buffer(assertion->credential_id),
-            .authenticator_data = byte_buffer(assertion->authenticator_data),
-            .signature = byte_buffer(assertion->signature),
-            .user_handle = assertion->has_user_handle ? Optional<ByteBuffer> { byte_buffer(assertion->user_handle) } : Optional<ByteBuffer> {},
-            .user_name = byte_buffer(assertion->user_name),
-            .user_display_name = byte_buffer(assertion->user_display_name),
-        });
+    auto result = FFI::webview_security_key_get_assertion(&host, &ffi_request.request, &pin, &outcome, [](void* context, FFI::FfiAssertion const* assertion) {
+        static_cast<SecurityKeyOutcome*>(context)->assertions.append(security_key_assertion(*assertion));
     });
     take_result(outcome, result);
     return outcome;

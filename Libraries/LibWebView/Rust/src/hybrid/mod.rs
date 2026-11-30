@@ -15,6 +15,7 @@
 //! Nothing from the phone, the advert or the tunnel service is trusted before the handshake is done.
 
 pub mod advert;
+pub mod ffi;
 pub mod handshake;
 pub mod qr;
 pub mod session;

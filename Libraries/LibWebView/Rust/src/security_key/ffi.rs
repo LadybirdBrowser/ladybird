@@ -221,6 +221,78 @@ pub struct FfiAssertion {
     pub user_display_name: FfiBytes,
 }
 
+impl FfiMakeCredentialRequest {
+    /// # Safety
+    /// Every pointer of the request points to as many items as the count or length beside it says.
+    pub(crate) unsafe fn to_request(&self) -> Request {
+        // SAFETY: The caller says so.
+        unsafe {
+            let public_key_algorithms =
+                ak::slice_from_raw_parts(self.public_key_algorithms, self.public_key_algorithm_count).to_vec();
+            Request::MakeCredential(MakeCredentialRequest {
+                client_data_hash: self.client_data_hash.as_slice().to_vec(),
+                rp_id: self.rp_id.to_string_lossy(),
+                rp_name: self.rp_name.to_string_lossy(),
+                user_id: self.user_id.as_slice().to_vec(),
+                user_name: self.user_name.to_string_lossy(),
+                user_display_name: self.user_display_name.to_string_lossy(),
+                public_key_algorithms,
+                exclude_credential_ids: byte_strings(self.exclude_credential_ids, self.exclude_credential_id_count),
+                resident_key: self.resident_key,
+                user_verification: self.user_verification,
+            })
+        }
+    }
+}
+
+impl FfiGetAssertionRequest {
+    /// # Safety
+    /// Every pointer of the request points to as many items as the count or length beside it says.
+    pub(crate) unsafe fn to_request(&self) -> Request {
+        // SAFETY: The caller says so.
+        unsafe {
+            Request::GetAssertion(GetAssertionRequest {
+                client_data_hash: self.client_data_hash.as_slice().to_vec(),
+                rp_id: self.rp_id.to_string_lossy(),
+                allow_credential_ids: byte_strings(self.allow_credential_ids, self.allow_credential_id_count),
+                user_verification: self.user_verification,
+            })
+        }
+    }
+}
+
+impl FfiAttestation {
+    /// NB: The bytes are those of the attestation, and live as long as it does.
+    pub(crate) fn of(attestation: &Attestation) -> Self {
+        let public_key = attestation.public_key.as_deref().unwrap_or_default();
+        Self {
+            credential_id: FfiBytes::from_slice(&attestation.credential_id),
+            authenticator_data: FfiBytes::from_slice(&attestation.authenticator_data),
+            attestation_object: FfiBytes::from_slice(&attestation.attestation_object),
+            has_public_key: attestation.public_key.is_some(),
+            public_key: FfiBytes::from_slice(public_key),
+            public_key_algorithm: attestation.public_key_algorithm,
+            is_resident_key: attestation.is_resident_key,
+        }
+    }
+}
+
+impl FfiAssertion {
+    /// NB: The bytes are those of the assertion, and live as long as it does.
+    pub(crate) fn of(assertion: &Assertion) -> Self {
+        let user_handle = assertion.user_handle.as_deref().unwrap_or_default();
+        Self {
+            credential_id: FfiBytes::from_slice(&assertion.credential_id),
+            authenticator_data: FfiBytes::from_slice(&assertion.authenticator_data),
+            signature: FfiBytes::from_slice(&assertion.signature),
+            has_user_handle: assertion.user_handle.is_some(),
+            user_handle: FfiBytes::from_slice(user_handle),
+            user_name: FfiBytes::from_slice(assertion.user_name.as_bytes()),
+            user_display_name: FfiBytes::from_slice(assertion.user_display_name.as_bytes()),
+        }
+    }
+}
+
 #[repr(u8)]
 pub enum FfiOutcomeKind {
     /// The attestation, or each assertion, went to the callback.
@@ -298,41 +370,13 @@ pub unsafe extern "C" fn webview_security_key_make_credential(
 ) -> FfiOutcome {
     abort_on_panic(|| {
         // SAFETY: The caller says so.
-        let (request, pin) = unsafe {
-            let public_key_algorithms =
-                ak::slice_from_raw_parts(request.public_key_algorithms, request.public_key_algorithm_count).to_vec();
-            let request = Request::MakeCredential(MakeCredentialRequest {
-                client_data_hash: request.client_data_hash.as_slice().to_vec(),
-                rp_id: request.rp_id.to_string_lossy(),
-                rp_name: request.rp_name.to_string_lossy(),
-                user_id: request.user_id.as_slice().to_vec(),
-                user_name: request.user_name.to_string_lossy(),
-                user_display_name: request.user_display_name.to_string_lossy(),
-                public_key_algorithms,
-                exclude_credential_ids: byte_strings(
-                    request.exclude_credential_ids,
-                    request.exclude_credential_id_count,
-                ),
-                resident_key: request.resident_key,
-                user_verification: request.user_verification,
-            });
-            (request, pin.to_pin())
-        };
+        let (request, pin) = unsafe { (request.to_request(), pin.to_pin()) };
         run_session(
             host,
             &request,
             pin.as_ref(),
             |attestation| {
-                let public_key = attestation.public_key.as_deref().unwrap_or_default();
-                let attestation = FfiAttestation {
-                    credential_id: FfiBytes::from_slice(&attestation.credential_id),
-                    authenticator_data: FfiBytes::from_slice(&attestation.authenticator_data),
-                    attestation_object: FfiBytes::from_slice(&attestation.attestation_object),
-                    has_public_key: attestation.public_key.is_some(),
-                    public_key: FfiBytes::from_slice(public_key),
-                    public_key_algorithm: attestation.public_key_algorithm,
-                    is_resident_key: attestation.is_resident_key,
-                };
+                let attestation = FfiAttestation::of(attestation);
                 // SAFETY: The callback takes the context, and the bytes live for the call.
                 unsafe { on_attestation(context, &attestation) };
             },
@@ -356,31 +400,14 @@ pub unsafe extern "C" fn webview_security_key_get_assertion(
 ) -> FfiOutcome {
     abort_on_panic(|| {
         // SAFETY: The caller says so.
-        let (request, pin) = unsafe {
-            let request = Request::GetAssertion(GetAssertionRequest {
-                client_data_hash: request.client_data_hash.as_slice().to_vec(),
-                rp_id: request.rp_id.to_string_lossy(),
-                allow_credential_ids: byte_strings(request.allow_credential_ids, request.allow_credential_id_count),
-                user_verification: request.user_verification,
-            });
-            (request, pin.to_pin())
-        };
+        let (request, pin) = unsafe { (request.to_request(), pin.to_pin()) };
         run_session(
             host,
             &request,
             pin.as_ref(),
             |_| {},
             |assertion| {
-                let user_handle = assertion.user_handle.as_deref().unwrap_or_default();
-                let assertion = FfiAssertion {
-                    credential_id: FfiBytes::from_slice(&assertion.credential_id),
-                    authenticator_data: FfiBytes::from_slice(&assertion.authenticator_data),
-                    signature: FfiBytes::from_slice(&assertion.signature),
-                    has_user_handle: assertion.user_handle.is_some(),
-                    user_handle: FfiBytes::from_slice(user_handle),
-                    user_name: FfiBytes::from_slice(assertion.user_name.as_bytes()),
-                    user_display_name: FfiBytes::from_slice(assertion.user_display_name.as_bytes()),
-                };
+                let assertion = FfiAssertion::of(assertion);
                 // SAFETY: The callback takes the context, and the bytes live for the call.
                 unsafe { on_assertion(context, &assertion) };
             },
