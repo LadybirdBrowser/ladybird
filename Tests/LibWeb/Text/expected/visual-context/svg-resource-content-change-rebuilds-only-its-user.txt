@@ -1,0 +1,4 @@
+PASS: the content of the clip path grows (work)
+PASS: the content of the mask moves (work)
+PASS: the content of the pattern grows (work)
+PASS: the content of the clip path leaves (work)
