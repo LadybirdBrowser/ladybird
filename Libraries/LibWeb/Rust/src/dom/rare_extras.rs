@@ -6,8 +6,9 @@
 
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
-//! keeps (see collection.rs) and the state of forms and form-associated elements (see html/form_owner.rs), none of
-//! which most nodes have, so a node spends no more than the one pointer of its rare data on them.
+//! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs) and the url of
+//! the SVG and MathML a elements (see html/hyperlink.rs), none of which most nodes have, so a node spends no more than
+//! the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -22,6 +23,7 @@ use super::hooks;
 use super::node_ref::NodeRef;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
+use crate::html::hyperlink::HyperlinkUrlField;
 use crate::stage::MainThread;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
@@ -45,6 +47,8 @@ pub(crate) struct RareExtras {
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.
     pub(crate) form_lists: FormListsField,
+    /// The url of an SVG or MathML a element.
+    pub(crate) hyperlink_url: HyperlinkUrlField,
 }
 
 // SAFETY: Visits the collections and the lists in place, in the allocation the node owns, which nothing frees or moves

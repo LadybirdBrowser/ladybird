@@ -108,7 +108,7 @@ bool command_create_link_action(DOM::Document& document, Utf16View value)
                 return IterationDecision::Break;
             if (auto* anchor = as_if<HTML::HTMLAnchorElement>(*ancestor); anchor && anchor->is_editable()
                 && anchor->has_attribute(HTML::AttributeNames::href))
-                anchor->set_href(value);
+                anchor->set_attribute_value(HTML::AttributeNames::href, value);
             visited_ancestors.set(ancestor.ptr());
             return IterationDecision::Continue;
         });

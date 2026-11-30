@@ -2,7 +2,7 @@
 // The implementation is wrapped lazily like other DOM-backed MathML objects.
 [Exposed=Window]
 interface MathMLAnchorElement : MathMLElement {
-    [ReflectSetter] attribute USVString href;
+    [ImplementedIn=Rust] attribute USVString href;
     [Reflect] attribute DOMString target;
 };
 

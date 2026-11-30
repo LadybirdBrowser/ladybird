@@ -54,6 +54,7 @@ use crate::html::field_set;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
+use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::map;
@@ -103,9 +104,11 @@ pub(crate) type ChildrenChangedStep = fn(&mut MainThread<'_>, NodeRef, Option<No
 
 /// The activation behavior of a class, with the element, the event, and whether the target of the event was an
 /// interactive content descendant of the element as a label element, before listeners ran. Every element of a class
-/// that has activation behavior in Rust has it.
+/// that has activation behavior in Rust has it, unless the class says which have it, see HasActivationBehaviorStep.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
 pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, bool);
+/// Whether an element of a class with activation behavior in Rust has it.
+pub(crate) type HasActivationBehaviorStep = fn(&MainThread<'_>, NodeRef) -> bool;
 
 /// The creation steps of a class, which run for a new element of the class once Rust made it, before anything else can
 /// reach it.
@@ -157,6 +160,8 @@ pub(crate) struct ElementSteps {
     /// The activation behavior of a class, which the dispatch runs itself, and whose C++ class says it has some, see
     /// RUST_FORWARDED_STEPS. That of a class that Rust has none for is that of its C++ class.
     pub(crate) activation_behavior: Option<ActivationBehaviorStep>,
+    /// Which elements of a class with activation behavior in Rust have it, or none where all of them do.
+    pub(crate) has_activation_behavior: Option<HasActivationBehaviorStep>,
     /// The adopting steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class that
     /// Rust has none for are those of its C++ class.
     pub(crate) adopting_steps: Option<AdoptingStep>,
@@ -190,6 +195,7 @@ impl ElementSteps {
         moving_steps: None,
         children_changed_steps: None,
         activation_behavior: None,
+        has_activation_behavior: None,
         adopting_steps: None,
         cloning_steps: None,
         creation_steps: None,
@@ -247,6 +253,20 @@ impl ElementSteps {
     const fn with_activation_behavior(self, activation_behavior: ActivationBehaviorStep) -> Self {
         Self {
             activation_behavior: Some(activation_behavior),
+            ..self
+        }
+    }
+
+    /// These steps, with `activation_behavior` as the activation behavior of the elements for which
+    /// `has_activation_behavior` holds.
+    const fn with_activation_behavior_where(
+        self,
+        activation_behavior: ActivationBehaviorStep,
+        has_activation_behavior: HasActivationBehaviorStep,
+    ) -> Self {
+        Self {
+            activation_behavior: Some(activation_behavior),
+            has_activation_behavior: Some(has_activation_behavior),
             ..self
         }
     }
@@ -317,6 +337,22 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLElement,
         ElementSteps::NONE.with_box_kind(BoxKindStep::Of(box_kinds::html_element)),
+    ),
+    (
+        NodeClassId::HTMLAnchorElement,
+        ElementSteps::NONE
+            .with_payload(&hyperlink::ANCHOR_PAYLOAD)
+            .with_attribute_change_steps(hyperlink::attribute_change_steps)
+            .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
+    ),
+    (
+        NodeClassId::HTMLAreaElement,
+        ElementSteps::NONE
+            .with_payload(&hyperlink::AREA_PAYLOAD)
+            .with_attribute_change_steps(hyperlink::attribute_change_steps)
+            .with_insertion_steps(map::insertion_steps)
+            .with_removing_steps(map::removing_steps)
+            .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
     ),
     (
         NodeClassId::HTMLBRElement,
@@ -456,10 +492,18 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (NodeClassId::HTMLObjectElement, html::OBJECT),
     (NodeClassId::MathMLElement, mathml::MATHML_ELEMENT),
+    (
+        NodeClassId::MathMLAnchorElement,
+        mathml::MATHML_ELEMENT
+            .with_activation_behavior_where(hyperlink::activation_behavior, hyperlink::has_activation_behavior),
+    ),
     (NodeClassId::MathMLMiElement, mathml::MI),
     (NodeClassId::MathMLMspaceElement, mathml::MSPACE),
     (NodeClassId::SVGElement, ElementSteps::box_kind(ElementBoxKind::NoBox)),
-    (NodeClassId::SVGAElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGAElement,
+        ElementSteps::NONE.with_activation_behavior(hyperlink::activation_behavior),
+    ),
     (NodeClassId::SVGForeignObjectElement, ElementSteps::NONE),
     (
         NodeClassId::SVGGElement,
@@ -644,6 +688,33 @@ pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
 #[inline(always)]
 pub(super) fn activation_behavior(class: NodeClassId) -> Option<ActivationBehaviorStep> {
     element_steps(class).activation_behavior
+}
+
+/// The activation behavior that Rust has for `element`, if it has any: that of its class, where the class says the
+/// element has it.
+#[inline(always)]
+pub(super) fn activation_behavior_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<ActivationBehaviorStep> {
+    let steps = element_steps(element.class_id());
+    let activation_behavior = steps.activation_behavior?;
+    steps
+        .has_activation_behavior
+        .is_none_or(|has_activation_behavior| has_activation_behavior(main_thread, element))
+        .then_some(activation_behavior)
+}
+
+/// Whether `element`, of a class with activation behavior in Rust, has it, for the override of
+/// DOM::EventTarget::has_activation_behavior() in its C++ class.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_has_activation_behavior(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    activation_behavior_of(&main_thread, element).is_some()
 }
 
 /// Runs the attribute change steps of the class of `element` that Rust has, then those of a form-associated element

@@ -266,10 +266,16 @@ fn as_activation_target_of_class_with_activation_behavior(
     main_thread: &mut MainThread<'_>,
     target: EventTargetRef,
 ) -> Option<ActivationTarget> {
-    let rust_activation_behavior = element_steps::activation_behavior(target.class_id());
-    (rust_activation_behavior.is_some() || has_activation_behavior(main_thread, target)).then_some(ActivationTarget {
+    if element_steps::activation_behavior(target.class_id()).is_none() {
+        return has_activation_behavior(main_thread, target).then_some(ActivationTarget {
+            target,
+            rust_activation_behavior: None,
+        });
+    }
+    let node = target.as_node().expect("only a node has activation behavior in Rust");
+    element_steps::activation_behavior_of(main_thread, node).map(|activation_behavior| ActivationTarget {
         target,
-        rust_activation_behavior,
+        rust_activation_behavior: Some(activation_behavior),
     })
 }
 
@@ -311,11 +317,15 @@ fn activation_target_after_listeners(
     if activation_target.rust_activation_behavior.is_some() {
         return activation_target;
     }
-    // NB: The activation target that C++ answers with is one of a class whose activation behavior is in C++.
+    // SAFETY: The callback is called on the main thread with a live event and target.
+    let target = unsafe { (hooks(main_thread).activation_target_after_listeners)(event, activation_target.target) };
+    // NB: The activation target that C++ answers with is the one it was asked about, or a link, which has activation
+    //     behavior in Rust.
     ActivationTarget {
-        // SAFETY: The callback is called on the main thread with a live event and target.
-        target: unsafe { (hooks(main_thread).activation_target_after_listeners)(event, activation_target.target) },
-        rust_activation_behavior: None,
+        target,
+        rust_activation_behavior: target
+            .as_node()
+            .and_then(|node| element_steps::activation_behavior_of(main_thread, node)),
     }
 }
 

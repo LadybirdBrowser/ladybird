@@ -242,12 +242,33 @@ void HTMLElement::set_dir(Utf16View dir)
 
 bool HTMLElement::is_focusable() const
 {
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    if (is_html_area_element()) {
+        // NB: Platform conventions decide whether an area element without a tabindex attribute is a focusable area.
+        //     Like other engines, only area elements that create a hyperlink are considered focusable areas.
+        if (!creates_a_hyperlink() && !HTML::parse_integer(attribute(HTML::AttributeNames::tabindex).value_or({})).has_value())
+            return false;
+
+        // The shapes of area elements in an image map associated with an img element that is being rendered and is
+        // not inert.
+        // NB: Area elements are never rendered themselves, so the rendering and inertness requirements apply to an
+        //     associated image element instead.
+        return HTMLImageElement::first_associated_with_area(*this, [](HTMLImageElement& image_element) {
+            return image_element.meets_focusable_area_rendering_requirements() && !image_element.is_inert();
+        }) != nullptr;
+    }
+
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
+    // a elements that have an href attribute
+    auto is_anchor_with_href = [this] {
+        return is_html_anchor_element() && has_attribute(HTML::AttributeNames::href);
+    };
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
     // summary elements that are the first summary element child of a details element
     auto is_summary_for_its_parent_details = [this] {
         return is<HTMLSummaryElement>(*this) && DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(this);
     };
-    return (Base::is_focusable() || is_editing_host() || is_summary_for_its_parent_details())
+    return (Base::is_focusable() || is_editing_host() || is_anchor_with_href() || is_summary_for_its_parent_details())
         && meets_focusable_area_rendering_requirements();
 }
 
@@ -1681,6 +1702,16 @@ Optional<ARIA::Role> HTMLElement::default_role() const
     if (auto role = default_role_of_class(node_class_id()); role.has_value())
         return role;
 
+    if (is_html_anchor_element() || is_html_area_element()) {
+        // https://www.w3.org/TR/html-aria/#el-a-no-href
+        // https://www.w3.org/TR/html-aria/#el-area-no-href
+        if (!hyperlink_href().is_empty())
+            return ARIA::Role::link;
+        // https://www.w3.org/TR/html-aria/#el-a
+        // https://www.w3.org/TR/html-aria/#el-area
+        return ARIA::Role::generic;
+    }
+
     // https://www.w3.org/TR/html-aria/#el-li
     if (is_html_li_element()) {
         for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
@@ -2836,6 +2867,12 @@ GC::Ptr<HTMLElement> HTMLElement::topmost_clicked_popover(GC::Ptr<DOM::Node> nod
 
 void HTMLElement::did_receive_focus()
 {
+    // NB: The images that use the image map of a focused area element paint its focus outline.
+    if (is_html_area_element()) {
+        HTMLImageElement::repaint_images_associated_with_area(*this);
+        return;
+    }
+
     if (!first_is_one_of(m_content_editable_state, ContentEditableState::True, ContentEditableState::PlaintextOnly))
         return;
 
@@ -2879,6 +2916,11 @@ void HTMLElement::did_receive_focus()
 
 void HTMLElement::did_lose_focus()
 {
+    if (is_html_area_element()) {
+        HTMLImageElement::repaint_images_associated_with_area(*this);
+        return;
+    }
+
     if (!first_is_one_of(m_content_editable_state, ContentEditableState::True, ContentEditableState::PlaintextOnly))
         return;
 

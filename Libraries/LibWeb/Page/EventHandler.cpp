@@ -374,7 +374,7 @@ static GC::Ptr<DOM::Element const> link_reached_by_click(DOM::Node const& click_
     auto const* link = click_target.enclosing_link_element();
     if (!link)
         return nullptr;
-    auto const& link_element = link->hyperlink_element_utils_element();
+    auto const& link_element = *link;
     for (DOM::Node const* ancestor = &click_target; ancestor; ancestor = ancestor->flat_tree_parent()) {
         if (ancestor == &link_element)
             return link_element;
@@ -3227,7 +3227,7 @@ static GC::Ptr<DOM::Element> keyboard_activation_target(DOM::Node& target, UIEve
     if (is<HTML::HTMLSummaryElement>(*element))
         return DOM::RustFFI::rust_html_summary_is_summary_for_its_parent_details(element) ? element : nullptr;
 
-    if (key == UIEvents::Key_Return && element->created_hyperlink())
+    if (key == UIEvents::Key_Return && element->creates_a_hyperlink())
         return element;
 
     return nullptr;
@@ -3291,7 +3291,7 @@ EventResult EventHandler::handle_keyboard_activation(Utf16FlyString const& event
     // INTEROP: Like Blink and WebKit, hyperlinks activate on Enter keydown. Other controls activate on keypress,
     //          allowing either keydown or keypress to cancel their click.
     if (key == UIEvents::Key_Return) {
-        auto const& activation_event_name = activation_target->created_hyperlink() ? UIEvents::EventNames::keydown : UIEvents::EventNames::keypress;
+        auto const& activation_event_name = activation_target->creates_a_hyperlink() ? UIEvents::EventNames::keydown : UIEvents::EventNames::keypress;
         if (event_name != activation_event_name)
             return EventResult::Accepted;
         HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, *activation_target, HTML::HTMLElement::NotTrusted::No, modifiers);
@@ -4120,19 +4120,19 @@ void EventHandler::run_activation_behavior(DOM::Node const& node, unsigned butto
 {
     if (auto const* link = node.enclosing_link_element()) {
         GC::Ref<DOM::Document> document = *m_navigable->active_document();
-        auto href = link->href();
+        auto href = link->hyperlink_href();
 
         if (auto url = document->encoding_parse_url(href); url.has_value()) {
             // The UI process opens the link in a new tab, but navigates to it from this document — as following it
             // would, so the request carries the page's origin and referrer.
-            auto const& element = link->hyperlink_element_utils_element();
+            auto const& element = *link;
             auto navigation = [&] {
                 return HTML::prepare_navigation_from_document(*document, url.release_value(), element.hyperlink_referrer_policy());
             };
             if (button == UIEvents::MouseButton::Primary && (modifiers & UIEvents::Mod_PlatformCtrl) != 0) {
-                m_navigable->page().client().page_did_click_link(navigation(), link->target().to_byte_string(), modifiers);
+                m_navigable->page().client().page_did_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
             } else if (button == UIEvents::MouseButton::Middle) {
-                m_navigable->page().client().page_did_middle_click_link(navigation(), link->target().to_byte_string(), modifiers);
+                m_navigable->page().client().page_did_middle_click_link(navigation(), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers);
             }
         }
     }
@@ -4280,7 +4280,7 @@ void EventHandler::maybe_show_context_menu(GC::Ref<DOM::Node> node, MouseEventCo
     auto const* link = node_under_pointer->enclosing_link_element();
     Optional<URL::URL> link_url;
     if (link)
-        link_url = document->encoding_parse_url(link->href());
+        link_url = document->encoding_parse_url(link->hyperlink_href());
 
     // NB: An image without a source has nothing for the image menu to act on.
     auto* image_element = as_if<HTML::HTMLImageElement>(*context_menu_node);
@@ -4305,7 +4305,7 @@ void EventHandler::maybe_show_context_menu(GC::Ref<DOM::Node> node, MouseEventCo
         // NB: An image inside a link, or under an image map's link, offers both the image and the link.
         Optional<HTML::PreparedNavigationDescriptor> link_navigation;
         if (link_url.has_value())
-            link_navigation = HTML::prepare_navigation_from_document(*document, *link_url, link->hyperlink_element_utils_element().hyperlink_referrer_policy());
+            link_navigation = HTML::prepare_navigation_from_document(*document, *link_url, link->hyperlink_referrer_policy());
 
         Optional<String> image_mime_type;
         if (auto request = image_element->current_request().shared_resource_request())
@@ -4318,10 +4318,10 @@ void EventHandler::maybe_show_context_menu(GC::Ref<DOM::Node> node, MouseEventCo
         // A selected range is only offered when the click lands within it.
         (void)select_context_menu_text(read, document, coordinates, link);
         if (link_url.has_value()) {
-            auto const& element = link->hyperlink_element_utils_element();
+            auto const& element = *link;
             auto navigation = HTML::prepare_navigation_from_document(*document, link_url.release_value(), element.hyperlink_referrer_policy());
             m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = const_cast<DOM::Element&>(element), .position = page_viewport_position });
-            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, page_viewport_position, move(navigation), link->target().to_byte_string(), modifiers, selected_text_range_at_context_menu_position());
+            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, selected_text_range_at_context_menu_position());
         }
     } else if (is<HTML::HTMLMediaElement>(*context_menu_node)) {
         auto& media_element = as<HTML::HTMLMediaElement>(*context_menu_node);
@@ -4750,7 +4750,7 @@ static constexpr bool context_menu_press_selects_text()
 #endif
 }
 
-bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::Document& document, MouseEventCoordinates const& coordinates, HTML::HTMLHyperlinkElementUtils const* link)
+bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::Document& document, MouseEventCoordinates const& coordinates, DOM::Element const* link)
 {
     if (!context_menu_press_selects_text())
         return false;
@@ -4767,7 +4767,7 @@ bool EventHandler::select_context_menu_text(Layout::BegunRead const& read, DOM::
 
     // A link's text selects the whole link, unless the link is editable. Text that reaches the link through a shadow tree
     // is not among the link's descendants, so it selects as a word.
-    GC::Ptr<DOM::Element> link_element = link ? const_cast<DOM::Element*>(&link->hyperlink_element_utils_element()) : nullptr;
+    GC::Ptr<DOM::Element> link_element = const_cast<DOM::Element*>(link);
     if (link_element && hit_node->is_descendant_of(*link_element) && !hit_node->is_editable_or_editing_host()) {
         if (!range_contains_viewport_position(DOM::Range::create(*hit_node, 0, *hit_node, hit_node->length()), coordinates.viewport_position))
             return false;
@@ -6125,8 +6125,8 @@ void EventHandler::report_hovered_link_to_client(GC::Ptr<DOM::Node> target)
     Optional<URL::URL> hovered_link_url;
     // NB: A link in editable content is text to edit, which clicking does not follow.
     auto const* hovered_link_element = target->enclosing_link_element();
-    if (hovered_link_element && !hovered_link_element->hyperlink_element_utils_element().is_editable_or_editing_host())
-        hovered_link_url = target->document().encoding_parse_url(hovered_link_element->href());
+    if (hovered_link_element && !hovered_link_element->is_editable_or_editing_host())
+        hovered_link_url = target->document().encoding_parse_url(hovered_link_element->hyperlink_href());
     page.hover_link().request(move(hovered_link_url), target->document().unique_id());
 
     // Whatever the client shows now, this handler reported — so the hover is this handler's to end.

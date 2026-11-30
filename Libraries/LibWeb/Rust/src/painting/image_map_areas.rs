@@ -20,7 +20,7 @@ pub enum AreaShape {
 }
 
 impl AreaShape {
-    /// The shape state `HTMLAreaElement::ShapeState` names, whose values the document asserts.
+    /// The state of the shape attribute of an area element that `ShapeState` in html/hyperlink.rs names.
     pub fn from_raw(value: u8) -> Self {
         match value {
             0 => Self::Circle,

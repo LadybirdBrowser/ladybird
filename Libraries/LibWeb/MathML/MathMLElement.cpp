@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/MathML/AttributeNames.h>
@@ -50,6 +51,10 @@ void MathMLElement::attribute_changed(Utf16FlyString const& local_name, Optional
         Layout::publish_math_attribute_facts(*this);
         set_needs_layout_update(DOM::SetNeedsLayoutReason::MathMLAttributeChange);
     }
+
+    // NB: libweb_rust keeps the url of a MathML a element, see Rust/src/html/hyperlink.rs.
+    if (is_mathml_anchor_element() && local_name == AttributeNames::href && !namespace_.has_value())
+        DOM::RustFFI::rust_html_hyperlink_href_attribute_changed(this);
 }
 
 WebIDL::ExceptionOr<void> MathMLElement::cloned(DOM::Node& node, bool clone_children) const
@@ -71,6 +76,15 @@ Optional<ARIA::Role> MathMLElement::default_role() const
     if (local_name() == TagNames::math)
         return ARIA::Role::math;
     return {};
+}
+
+bool MathMLElement::is_focusable() const
+{
+    // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute
+    // NB: A MathML a element with an href attribute is focusable, as an HTML a element with one is.
+    if (is_mathml_anchor_element())
+        return (Base::is_focusable() || has_attribute(AttributeNames::href)) && meets_focusable_area_rendering_requirements();
+    return Base::is_focusable();
 }
 
 }

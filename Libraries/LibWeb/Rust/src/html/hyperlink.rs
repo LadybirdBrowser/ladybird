@@ -1,0 +1,1032 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The elements that create hyperlinks: the a and area elements, which include HTMLHyperlinkElementUtils, and the SVG
+//! and MathML a elements, which include HyperlinkElementUtils. Each has a url, which the members of the mixins read and
+//! write, and activation behavior that follows or downloads the hyperlink.
+//! https://html.spec.whatwg.org/multipage/links.html#api-for-a-and-area-elements
+//!
+//! The a and area elements keep their url and their relList DOMTokenList in a payload. The SVG and MathML a elements,
+//! which are rare, keep their url in the rare extras of the node, as their classes have no payload that Rust defines.
+
+use core::cell::Cell;
+use core::cell::OnceCell;
+use core::cell::UnsafeCell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use ak::Utf16StringUnits;
+use libgc_api::Trace;
+use liburl_rust::State;
+use liburl_rust::Url;
+use liburl_rust::url::ExcludeFragment;
+use liburl_rust::url::UrlInput;
+use smallvec::SmallVec;
+
+use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::Element;
+use crate::dom::element_objects::PayloadClass;
+use crate::dom::element_objects::RustPayload;
+use crate::dom::element_objects::payload_class;
+use crate::dom::event::EventRef;
+use crate::dom::hooks;
+use crate::dom::hooks::TokenListAttribute;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_interface::string_replace_all;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::queries::descendant_text_content;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::rare_extras;
+use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
+use crate::dom::strings::units_equal_ascii;
+use crate::dom::trace::WrappableMember;
+use crate::html::microsyntaxes::code_units;
+use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
+use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::presentational_hints::equals_ignoring_case;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The href attribute, a short string, which is its own interned string.
+const HREF: usize = ak::utf16_short_string_raw("href").expect("href is a short string");
+/// The xlink prefix, a short string, which is its own interned string.
+const XLINK: usize = ak::utf16_short_string_raw("xlink").expect("xlink is a short string");
+/// https://infra.spec.whatwg.org/#xlink-namespace
+const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
+
+/// The url of an element that creates hyperlinks, and whether setting it invalidates style.
+pub(crate) struct HyperlinkUrl {
+    /// https://html.spec.whatwg.org/multipage/links.html#concept-hyperlink-url
+    url: UnsafeCell<Option<Url>>,
+    /// Whether setting the url invalidates the style of the element where the url changes, which it does but for the
+    /// first time after the href content attribute changed, as that change invalidated it already.
+    invalidates_style_after_url_change: Cell<bool>,
+}
+
+impl Default for HyperlinkUrl {
+    fn default() -> Self {
+        Self {
+            url: UnsafeCell::new(None),
+            invalidates_style_after_url_change: Cell::new(true),
+        }
+    }
+}
+
+impl HyperlinkUrl {
+    /// The url, read until the next change to it.
+    fn get(&self) -> Option<&Url> {
+        // SAFETY: Nothing writes the url while a reference to it is held, see set() and with_url().
+        unsafe { (*self.url.get()).as_ref() }
+    }
+
+    /// Sets the url to `url`, and returns what it was.
+    fn replace(&self, url: Option<Url>) -> Option<Url> {
+        // SAFETY: No reference from get() lives across a change to the url.
+        unsafe { core::ptr::replace(self.url.get(), url) }
+    }
+
+    /// Runs `steps` with the url, which they can change, unless it is null.
+    fn with_url<R>(&self, steps: impl FnOnce(&mut Url) -> R) -> Option<R> {
+        // SAFETY: No reference from get() lives across a change to the url, and the steps run no script.
+        unsafe { (*self.url.get()).as_mut() }.map(steps)
+    }
+}
+
+/// The url of an SVG or MathML a element, which its node keeps in its rare extras from the first time it sets it.
+pub(crate) type HyperlinkUrlField = OnceCell<Box<HyperlinkUrl>>;
+
+/// The state of an a or area element.
+#[derive(Trace)]
+#[repr(C)]
+pub struct HyperlinkCore {
+    /// The DOMTokenList that the relList IDL attribute returns, which reflects the rel content attribute, from the
+    /// first time it is asked for.
+    rel_list: WrappableMember,
+    #[gc(untraced = "a URL holds no cells")]
+    url: HyperlinkUrl,
+}
+
+impl HyperlinkCore {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            rel_list: WrappableMember::null(),
+            url: HyperlinkUrl::default(),
+        }
+    }
+}
+
+/// The state of an a element.
+#[derive(Trace)]
+#[repr(C)]
+pub struct AnchorCore {
+    hyperlink: HyperlinkCore,
+}
+
+impl RustPayload for AnchorCore {
+    const NAME: &'static str = "HTMLAnchorElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            hyperlink: HyperlinkCore::new(),
+        }
+    }
+
+    /// Frees the url, as LibGC destroys the element.
+    fn release(&self) {
+        drop(self.hyperlink.url.replace(None));
+    }
+}
+
+/// The state of an area element.
+#[derive(Trace)]
+#[repr(C)]
+pub struct AreaCore {
+    hyperlink: HyperlinkCore,
+}
+
+impl RustPayload for AreaCore {
+    const NAME: &'static str = "HTMLAreaElement";
+
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            hyperlink: HyperlinkCore::new(),
+        }
+    }
+
+    /// Frees the url, as LibGC destroys the element.
+    fn release(&self) {
+        drop(self.hyperlink.url.replace(None));
+    }
+}
+
+/// The class of the a elements, whose state is an AnchorCore.
+pub(crate) static ANCHOR_PAYLOAD: PayloadClass = payload_class::<AnchorCore>();
+
+/// The class of the area elements, whose state is an AreaCore.
+pub(crate) static AREA_PAYLOAD: PayloadClass = payload_class::<AreaCore>();
+
+/// The state of `element`, an a or area element.
+#[inline(always)]
+fn hyperlink_core<'a>(element: NodeRef) -> &'a HyperlinkCore {
+    let core: *const HyperlinkCore = match element.class_id() {
+        // SAFETY: The payload of an a element is an AnchorCore.
+        NodeClassId::HTMLAnchorElement => unsafe { &raw const element.payload::<AnchorCore>().hyperlink },
+        // SAFETY: The payload of an area element is an AreaCore.
+        NodeClassId::HTMLAreaElement => unsafe { &raw const element.payload::<AreaCore>().hyperlink },
+        _ => unreachable!("only a and area elements keep a HyperlinkCore"),
+    };
+    // SAFETY: The payload lives as long as the element, which the caller keeps alive while it reads the state.
+    unsafe { &*core }
+}
+
+/// The url state of `element`, an element that creates hyperlinks, if it has any yet.
+fn hyperlink_url<'a>(element: NodeRef) -> Option<&'a HyperlinkUrl> {
+    match element.class_id() {
+        NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement => Some(&hyperlink_core(element).url),
+        _ => rare_extras(element)?.hyperlink_url.get().map(|url| &**url),
+    }
+}
+
+/// The url state of `element`, an element that creates hyperlinks, which an SVG or MathML a element is given here if it
+/// has none yet.
+fn ensure_hyperlink_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a HyperlinkUrl {
+    match element.class_id() {
+        NodeClassId::HTMLAnchorElement | NodeClassId::HTMLAreaElement => &hyperlink_core(element).url,
+        _ => ensure_rare_extras(main_thread, element)
+            .hyperlink_url
+            .get_or_init(Box::default),
+    }
+}
+
+/// The units of `string` as the URL parser takes them.
+fn url_input(units: Utf16StringUnits<'_>) -> UrlInput<'_> {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => UrlInput::Latin1(units),
+        Utf16StringUnits::Utf16(units) => UrlInput::Utf16(units),
+    }
+}
+
+/// `string`, a serialization of a URL or a part of one, which is ASCII, as a string of the DOM.
+fn dom_string(string: &str) -> ak::Utf16String {
+    ak::Utf16String::from_ascii(string.as_bytes())
+}
+
+/// `prefix` followed by `string`, a part of the serialization of a URL, which is ASCII.
+fn dom_string_with_prefix(prefix: u8, string: &str) -> ak::Utf16String {
+    ak::Utf16String::from_ascii_with(string.len() + 1, |units| {
+        units[0] = prefix;
+        units[1..].copy_from_slice(string.as_bytes());
+    })
+}
+
+/// The element of `element`, a node that is an element.
+fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
+    element
+        .read(main_thread)
+        .as_element()
+        .expect("an element that creates hyperlinks is an element")
+}
+
+/// The value of the xlink:href attribute of `element`, its href attribute in the XLink namespace.
+fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
+    element
+        .attributes()
+        .iter()
+        .find(|attribute| {
+            attribute
+                .name()
+                .namespace()
+                .is_some_and(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
+                && units_equal_ascii(attribute.name().local_name().units(), "href")
+        })
+        .map(|attribute| attribute.value())
+}
+
+/// The value of the attribute of `element` that its url comes from: its href attribute, or for an SVG a element without
+/// one, its xlink:href attribute.
+fn href_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+    let element_view = as_element(main_thread, element);
+    if element.class_id() != NodeClassId::SVGAElement {
+        return attribute(element_view, "href");
+    }
+    // AD-HOC: The URL of an SVG a element comes from its href attribute, or from the deprecated xlink:href attribute if
+    //         href is absent, so that the HyperlinkElementUtils members agree with the link the element follows.
+    attribute_in_no_namespace(element_view, "href").or_else(|| xlink_href_value(element_view))
+}
+
+/// Whether `element` has an href attribute, which an a or area element needs to create a hyperlink.
+fn has_href_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    attribute(as_element(main_thread, element), "href").is_some()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#concept-hyperlink-url-set
+fn set_the_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let state = ensure_hyperlink_url(main_thread, element);
+    let invalidates_style = state.invalidates_style_after_url_change.replace(true);
+
+    // 1. Set this element's url to null.
+    let old_url = state.replace(None);
+
+    // 2. If this element's href content attribute is absent, then return.
+    // 3. Let url be the result of encoding-parsing a URL given this element's href content attribute's value, relative
+    //    to this element's node document.
+    let url = href_value(main_thread, element)
+        .map(|href| href.to_utf16_string())
+        .and_then(|href| hooks::encoding_parse_url(main_thread, element, &href));
+
+    // 4. If url is not failure, then set this element's url to url.
+    if let Some(url) = url {
+        state.replace(Some(url));
+    }
+
+    // NB: Whether the element matches :local-link can follow its url.
+    if invalidates_style && state.get() != old_url.as_ref() {
+        hooks::hyperlink_state_changed(main_thread, element, false);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#reinitialise-url
+fn reinitialize_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. If the element's url is non-null, its scheme is "blob", and it has an opaque path, then terminate these steps.
+    if hyperlink_url(element)
+        .and_then(HyperlinkUrl::get)
+        .is_some_and(|url| url.scheme() == "blob" && url.has_opaque_path())
+    {
+        return;
+    }
+
+    // 2. Set the url.
+    set_the_url(main_thread, element);
+}
+
+/// The url of `element`, an element that creates hyperlinks, once it is reinitialized, which is read until the next
+/// change to it.
+fn reinitialized_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<&'a Url> {
+    reinitialize_url(main_thread, element);
+    hyperlink_url(element)?.get()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#update-href
+fn update_href(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let serialized = dom_string(
+        hyperlink_url(element)
+            .and_then(HyperlinkUrl::get)
+            .expect("only an element with a url updates its href")
+            .serialize(ExcludeFragment::No),
+    );
+    // AD-HOC: Updating the href of an SVG a element writes to the href attribute, unless only the deprecated xlink:href
+    //         attribute is present, in which case that attribute is written instead.
+    if element.class_id() == NodeClassId::SVGAElement {
+        let element_view = as_element(main_thread, element);
+        if attribute(element_view, "href").is_none() && xlink_href_value(element_view).is_some() {
+            let namespace =
+                ak::Utf16FlyString::from_utf16_string(&ak::Utf16String::from_ascii(XLINK_NAMESPACE.as_bytes()));
+            set_an_attribute_value(main_thread, element, HREF, serialized, XLINK, namespace.raw_identity());
+            return;
+        }
+    }
+    // To update href for an HTMLAnchorElement or HTMLAreaElement element, set the element's href content attribute's
+    // value to the element's url, serialized.
+    set_an_attribute_value(main_thread, element, HREF, serialized, 0, 0);
+}
+
+/// The steps for a change to the attribute of `element` that its url comes from: its url is null until it is set again,
+/// and its style and the link the page reports while it is hovered follow the attribute.
+pub(crate) fn href_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // NB: An SVG or MathML a element without url state has a null url, and invalidating style as its url is next set
+    //     only repeats what this does.
+    if let Some(state) = hyperlink_url(element) {
+        drop(state.replace(None));
+        state.invalidates_style_after_url_change.set(false);
+    }
+    hooks::hyperlink_state_changed(main_thread, element, true);
+}
+
+/// Runs `steps` with the url of `element`, an element that creates hyperlinks, once it is reinitialized, unless it is
+/// null, then updates its href where they say so.
+fn change_url(main_thread: &mut MainThread<'_>, element: NodeRef, steps: impl FnOnce(&mut Url) -> bool) {
+    // 1. Reinitialize url.
+    reinitialize_url(main_thread, element);
+
+    // 2. Let url be this element's url.
+    // 3. If url is null, ..., then return.
+    let Some(update) = hyperlink_url(element).and_then(|state| state.with_url(steps)) else {
+        return;
+    };
+
+    // N. Update href.
+    if update {
+        update_href(main_thread, element);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
+pub(crate) fn href(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    if let Some(url) = reinitialized_url(main_thread, element) {
+        // 5. Return url, serialized.
+        return dom_string(url.serialize(ExcludeFragment::No));
+    }
+
+    // 3. If url is null and this element has no href content attribute, return the empty string.
+    // 4. Otherwise, if url is null, return this element's href content attribute's value.
+    attribute(as_element(main_thread, element), "href")
+        .map(StringField::to_utf16_string)
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
+pub(crate) fn set_href(main_thread: &mut MainThread<'_>, element: NodeRef, value: ak::Utf16String) {
+    // The href attribute's setter must set this element's href content attribute's value to the given value.
+    set_an_attribute_value(main_thread, element, HREF, value, 0, 0);
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-origin
+pub(crate) fn origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. If this element's url is null, return the empty string.
+    // 3. Return the serialization of this element's url's origin.
+    let Some(url) = reinitialized_url(main_thread, element) else {
+        return ak::Utf16String::default();
+    };
+    hooks::serialize_origin_of_url(main_thread, url)
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
+pub(crate) fn protocol(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. If this element's url is null, return ":".
+    // 3. Return this element's url's scheme, followed by ":".
+    let scheme = reinitialized_url(main_thread, element).map_or("", Url::scheme);
+    ak::Utf16String::from_ascii_with(scheme.len() + 1, |units| {
+        units[..scheme.len()].copy_from_slice(scheme.as_bytes());
+        units[scheme.len()] = b':';
+    })
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
+pub(crate) fn set_protocol(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. If this element's url is null, terminate these steps.
+    change_url(main_thread, element, |url| {
+        // 3. Basic URL parse the given value, followed by ":", with this element's url as url and scheme start state as
+        //    state override.
+        let mut input: SmallVec<[u16; 32]> = SmallVec::new();
+        match value.as_units() {
+            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+                input.extend(units.iter().map(|&unit| u16::from(unit)));
+            }
+            Utf16StringUnits::Utf16(units) => input.extend_from_slice(units),
+        }
+        input.push(u16::from(b':'));
+        liburl_rust::basic_parse_with_state_override(UrlInput::Utf16(&input), url, State::SchemeStart, None);
+
+        // 4. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-username
+pub(crate) fn username(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. If this element's url is null, return the empty string.
+    // 3. Return this element's url's username.
+    reinitialized_url(main_thread, element)
+        .map(|url| dom_string(url.username()))
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-username
+pub(crate) fn set_username(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url cannot have a username/password/port, then return.
+        if url.cannot_have_a_username_or_password_or_port() {
+            return false;
+        }
+
+        // 4. Set the username given this’s URL and the given value.
+        url.set_username(url_input(value.as_units()));
+
+        // 5. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-password
+pub(crate) fn password(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, then return the empty string.
+    // 4. Return url's password.
+    reinitialized_url(main_thread, element)
+        .map(|url| dom_string(url.password()))
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-password
+pub(crate) fn set_password(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url cannot have a username/password/port, then return.
+        if url.cannot_have_a_username_or_password_or_port() {
+            return false;
+        }
+
+        // 4. Set the password, given url and the given value.
+        url.set_password(url_input(value.as_units()));
+
+        // 5. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-host
+pub(crate) fn host(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url or url's host is null, return the empty string.
+    let Some(url) = reinitialized_url(main_thread, element) else {
+        return ak::Utf16String::default();
+    };
+    let Some(host) = url.serialized_host() else {
+        return ak::Utf16String::default();
+    };
+
+    // 4. If url's port is null, return url's host, serialized.
+    let Some(port) = url.port() else {
+        return dom_string(host);
+    };
+
+    // 5. Return url's host, serialized, followed by ":" and url's port, serialized.
+    let mut host_and_port: SmallVec<[u8; 64]> = SmallVec::new();
+    host_and_port.extend_from_slice(host.as_bytes());
+    host_and_port.push(b':');
+    host_and_port.extend_from_slice(port.to_string().as_bytes());
+    ak::Utf16String::from_ascii(&host_and_port)
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-host
+pub(crate) fn set_host(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url has an opaque path, then return.
+        if url.has_opaque_path() {
+            return false;
+        }
+
+        // 4. Basic URL parse the given value, with url as url and host state as state override.
+        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Host, None);
+
+        // 5. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-hostname
+pub(crate) fn hostname(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url or url's host is null, return the empty string.
+    // 4. Return url's host, serialized.
+    reinitialized_url(main_thread, element)
+        .and_then(Url::serialized_host)
+        .map(dom_string)
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-hostname
+pub(crate) fn set_hostname(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url has an opaque path, then return.
+        if url.has_opaque_path() {
+            return false;
+        }
+
+        // 4. Basic URL parse the given value, with url as url and hostname state as state override.
+        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Hostname, None);
+
+        // 5. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-port
+pub(crate) fn port(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url or url's port is null, return the empty string.
+    // 4. Return url's port, serialized.
+    reinitialized_url(main_thread, element)
+        .and_then(Url::port)
+        .map(|port| dom_string(&port.to_string()))
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-port
+pub(crate) fn set_port(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url cannot have a username/password/port, then return.
+        if url.cannot_have_a_username_or_password_or_port() {
+            return false;
+        }
+
+        // 4. If the given value is the empty string, then set url's port to null.
+        if value.is_empty() {
+            url.set_port(None);
+        }
+        // 5. Otherwise, basic URL parse the given value, with url as url and port state as state override.
+        else {
+            liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::Port, None);
+        }
+
+        // 6. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-pathname
+pub(crate) fn pathname(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, return the empty string.
+    // 4. Return the result of URL path serializing url.
+    reinitialized_url(main_thread, element)
+        .map(|url| dom_string(url.serialize_path()))
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-pathname
+pub(crate) fn set_pathname(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    change_url(main_thread, element, |url| {
+        // 3. If url is null or url has an opaque path, then return.
+        if url.has_opaque_path() {
+            return false;
+        }
+
+        // 4. Set url's path to the empty list.
+        url.set_path(core::iter::empty());
+
+        // 5. Basic URL parse the given value, with url as url and path start state as state override.
+        liburl_rust::basic_parse_with_state_override(url_input(value.as_units()), url, State::PathStart, None);
+
+        // 6. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-search
+pub(crate) fn search(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, or url's query is either null or the empty string, return the empty string.
+    // 4. Return "?", followed by url's query.
+    reinitialized_url(main_thread, element)
+        .and_then(Url::query)
+        .filter(|query| !query.is_empty())
+        .map(|query| dom_string_with_prefix(b'?', query))
+        .unwrap_or_default()
+}
+
+/// The given value with a single leading `prefix` removed, if any.
+fn without_leading(units: Utf16StringUnits<'_>, prefix: u8) -> Utf16StringUnits<'_> {
+    match units {
+        Utf16StringUnits::Ascii(units) if units.first() == Some(&prefix) => Utf16StringUnits::Ascii(&units[1..]),
+        Utf16StringUnits::Latin1(units) if units.first() == Some(&prefix) => Utf16StringUnits::Latin1(&units[1..]),
+        Utf16StringUnits::Utf16(units) if units.first() == Some(&u16::from(prefix)) => {
+            Utf16StringUnits::Utf16(&units[1..])
+        }
+        units => units,
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-search
+pub(crate) fn set_search(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, terminate these steps.
+    change_url(main_thread, element, |url| {
+        // 4. If the given value is the empty string, set url's query to null.
+        if value.is_empty() {
+            url.set_query(None);
+        }
+        // 5. Otherwise:
+        else {
+            // 1. Let input be the given value with a single leading "?" removed, if any.
+            let input = without_leading(value.as_units(), b'?');
+
+            // 2. Set url's query to the empty string.
+            url.set_query(Some(""));
+
+            // 3. Basic URL parse input, with null, this element's node document's document's character encoding, url
+            //    as url, and query state as state override.
+            // FIXME: Pass the character encoding of the element's node document.
+            liburl_rust::basic_parse_with_state_override(url_input(input), url, State::Query, None);
+        }
+
+        // 6. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-hash
+pub(crate) fn hash(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, or url's fragment is either null or the empty string, return the empty string.
+    // 4. Return "#", followed by url's fragment.
+    reinitialized_url(main_thread, element)
+        .and_then(Url::fragment)
+        .filter(|fragment| !fragment.is_empty())
+        .map(|fragment| dom_string_with_prefix(b'#', fragment))
+        .unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-hash
+pub(crate) fn set_hash(main_thread: &mut MainThread<'_>, element: NodeRef, value: &ak::Utf16String) {
+    // 1. Reinitialize url.
+    // 2. Let url be this element's url.
+    // 3. If url is null, then return.
+    change_url(main_thread, element, |url| {
+        // 4. If the given value is the empty string, set url's fragment to null.
+        if value.is_empty() {
+            url.set_fragment(None);
+        }
+        // 5. Otherwise:
+        else {
+            // 1. Let input be the given value with a single leading "#" removed, if any.
+            let input = without_leading(value.as_units(), b'#');
+
+            // 2. Set url's fragment to the empty string.
+            url.set_fragment(Some(""));
+
+            // 3. Basic URL parse input, with url as url and fragment state as state override.
+            liburl_rust::basic_parse_with_state_override(url_input(input), url, State::Fragment, None);
+        }
+
+        // 6. Update href.
+        true
+    });
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
+/// https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rellist
+pub(crate) fn rel_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+    // The IDL attribute relList must reflect the rel content attribute.
+    let core = hyperlink_core(element);
+    if let Some(list) = core.rel_list.get() {
+        return list;
+    }
+    let list = hooks::create_dom_token_list(main_thread, element, TokenListAttribute::Rel);
+    hyperlink_core(element).rel_list.set(list);
+    list
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
+pub(crate) fn text(main_thread: &MainThread<'_>, anchor: NodeRef) -> ak::Utf16String {
+    // The text attribute's getter must return this element's descendant text content.
+    descendant_text_content(main_thread, anchor)
+}
+
+/// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
+pub(crate) fn set_text(main_thread: &mut MainThread<'_>, anchor: NodeRef, value: &ak::Utf16String) {
+    // The text attribute's setter must string replace all with the given value within this element.
+    // SAFETY: The string lives for the call.
+    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    // SAFETY: The list lives for the call.
+    unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, anchor, value, list)) };
+}
+
+/// The attribute change steps of an a or area element.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
+    _value_changed: bool,
+) {
+    let local_name = name.local_name().units();
+    if units_equal_ascii(local_name, "href") {
+        href_attribute_changed(main_thread, element);
+    } else if name.namespace().is_none()
+        && units_equal_ascii(local_name, "rel")
+        && let Some(list) = hyperlink_core(element).rel_list.get()
+    {
+        let value =
+            attribute_in_no_namespace(as_element(main_thread, element), "rel").map(StringField::to_utf16_string);
+        hooks::dom_token_list_attribute_changed(main_thread, list, value.as_ref());
+    }
+    if element.class_id() == NodeClassId::HTMLAreaElement
+        && (units_equal_ascii(local_name, "coords") || units_equal_ascii(local_name, "shape"))
+    {
+        hooks::area_shape_changed(main_thread, element);
+        hooks::image_map_areas_need_publication(main_thread, element.document());
+    }
+}
+
+/// Whether `element`, an element that creates hyperlinks, has activation behavior: an a, area or MathML a element has
+/// it where it creates a hyperlink, and an SVG a element always has it.
+pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    element.class_id() == NodeClassId::SVGAElement || has_href_attribute(main_thread, element)
+}
+
+/// The activation behavior of an a, area, SVG a or MathML a element.
+pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef, _: bool) {
+    let facts = hooks::hyperlink_activation_facts(main_thread, element, event);
+
+    // INTEROP: Browsers do not follow a hyperlink that the user activates while it is being edited.
+    if matches!(
+        element.class_id(),
+        NodeClassId::HTMLAnchorElement | NodeClassId::MathMLAnchorElement
+    ) && event.is_trusted()
+        && facts.is_editable_or_editing_host
+    {
+        return;
+    }
+
+    activate_the_hyperlink(main_thread, element, event, facts);
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
+fn activate_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event: EventRef,
+    facts: hooks::HyperlinkActivationFacts,
+) {
+    // The activation behavior of an a or area element element given an event event is:
+
+    // 1. If element has no href attribute, then return.
+    // NB: SVG a elements may create a hyperlink using the deprecated xlink:href attribute.
+    if href_value(main_thread, element).is_none() {
+        return;
+    }
+
+    // AD-HOC: Do not activate the element for clicks with the ctrl/cmd modifier present. This lets the browser process
+    //         open the link in a new tab.
+    if facts.is_mouse_event && facts.platform_ctrl_key {
+        return;
+    }
+
+    // 2. Let hyperlinkSuffix be null.
+    let mut hyperlink_suffix = None;
+
+    // 3. If element is an a element, and event's target is an img with an ismap attribute specified:
+    if element.class_id() == NodeClassId::HTMLAnchorElement
+        && event
+            .target_node()
+            .filter(|target| target.class_id() == NodeClassId::HTMLImageElement)
+            .is_some_and(|target| attribute(as_element(main_thread, target), "ismap").is_some())
+    {
+        // 1. Let x and y be 0.
+        // 2. If event's isTrusted attribute is initialized to true, then set x to the distance in CSS pixels from the
+        //    left edge of the image to the location of the click, and set y to the distance in CSS pixels from the top
+        //    edge of the image to the location of the click.
+        let (x, y) = match event.is_trusted() && facts.is_mouse_event {
+            true => (facts.offset_x, facts.offset_y),
+            false => (0, 0),
+        };
+
+        // 3. If x is negative, set x to 0.
+        // 4. If y is negative, set y to 0.
+        // NB: The offsets are CSS pixels in fixed point, which are clamped before they are truncated to integers.
+        let (x, y) = (x.max(0) >> 6, y.max(0) >> 6);
+
+        // 5. Set hyperlinkSuffix to the concatenation of U+003F (?), the value of x expressed as a base-ten integer using
+        //    ASCII digits, U+002C (,), and the value of y expressed as a base-ten integer using ASCII digits.
+        hyperlink_suffix = Some(dom_string(&format!("?{x},{y}")));
+    }
+
+    // 4. Let userInvolvement be event's user navigation involvement.
+    let user_involvement = facts.user_involvement;
+
+    // 5. If the user has expressed a preference to download the hyperlink, then set userInvolvement to "browser UI".
+    // NOTE: That is, if the user has expressed a specific preference for downloading, this no longer counts as merely
+    //       "activation".
+    // NB: There is currently no way for the user to express a preference to download a hyperlink at activation time.
+
+    // 6. If element has a download attribute, or if the user has expressed a preference to download the hyperlink,
+    //    then download the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
+    //    userInvolvement set to userInvolvement.
+    if attribute(as_element(main_thread, element), "download").is_some() {
+        hooks::download_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
+        return;
+    }
+
+    // 7. Otherwise, follow the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
+    //    userInvolvement set to userInvolvement.
+    hooks::follow_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
+}
+
+/// The states of the shape attribute of an area element, in the order painting::image_map_areas::AreaShape::from_raw()
+/// reads them.
+/// https://html.spec.whatwg.org/multipage/image-maps.html#attr-area-shape
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum ShapeState {
+    Circle,
+    Default,
+    Polygon,
+    Rectangle,
+}
+
+/// The state of the shape attribute of `area`, an area element.
+/// https://html.spec.whatwg.org/multipage/image-maps.html#attr-area-shape
+fn shape_state(area: Element<'_>) -> ShapeState {
+    // The shape attribute is an enumerated attribute with the following keywords and states:
+    // circle, circ: Circle state
+    // default: Default state
+    // poly, polygon: Polygon state
+    // rect, rectangle: Rectangle state
+    if let Some(shape) = attribute(area, "shape") {
+        let shape = shape.units();
+        if equals_ignoring_case(shape, "circle") || equals_ignoring_case(shape, "circ") {
+            return ShapeState::Circle;
+        }
+        if equals_ignoring_case(shape, "default") {
+            return ShapeState::Default;
+        }
+        if equals_ignoring_case(shape, "poly") || equals_ignoring_case(shape, "polygon") {
+            return ShapeState::Polygon;
+        }
+    }
+
+    // The attribute's missing value default and invalid value default are both the rectangle state.
+    ShapeState::Rectangle
+}
+
+/// Hands the area elements of the image map `map` to `on_area`, with `context`, in tree order: each with its style node,
+/// the state of its shape attribute, and its coords. The image whose map lists an area carries its shape, as an area is
+/// never rendered.
+/// https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
+///
+/// # Safety
+///
+/// The map must be live, the areas of the map must have style nodes, `on_area` must leave the tree as it is, and the
+/// call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_for_each_image_map_area(
+    map: &NodeCell,
+    context: *mut c_void,
+    on_area: unsafe extern "C" fn(
+        context: *mut c_void,
+        style_node: u32,
+        shape: u8,
+        coords: *const f64,
+        coords_count: usize,
+    ),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The map is live.
+    let map = unsafe { NodeRef::from_cell(map, &main_thread) };
+    // 3. Otherwise, the user agent must collect all the area elements that are descendants of the map. Let areas be that
+    //    list.
+    let mut current = map.next_in_subtree(map);
+    while let Some(node) = current {
+        current = node.next_in_subtree(map);
+        if node.class_id() != NodeClassId::HTMLAreaElement {
+            continue;
+        }
+        let area = as_element(&main_thread, node);
+        // 2. Use the rules for parsing a list of floating-point numbers to parse the element's coords attribute, if it
+        //    is present, and let the coords list be the result. If the attribute is absent, let the coords list be the
+        //    empty list.
+        let coords = attribute(area, "coords")
+            .map(|value| parse_list_of_floating_point_numbers(&code_units(value.units())))
+            .unwrap_or_default();
+        let style_node = node
+            .read(&main_thread)
+            .core()
+            .style_node_id()
+            .expect("the areas of the map of an image with a box have style nodes")
+            .raw();
+        // SAFETY: The coords live for the call, which leaves the tree as it is.
+        unsafe {
+            on_area(
+                context,
+                style_node,
+                shape_state(area) as u8,
+                coords.as_ptr(),
+                coords.len(),
+            );
+        }
+    }
+}
+
+/// The href of `element`, an element that creates hyperlinks, as the href IDL attribute returns it, as a reference to
+/// the string that passes to the caller.
+/// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_hyperlink_href(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    href(&mut main_thread, element).into_raw()
+}
+
+/// Lends the url of `element`, an element that creates hyperlinks, once it is reinitialized, to `on_url`, with `context`,
+/// unless it is null. C++ extracts the origin of the element from it.
+/// https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
+///
+/// # Safety
+///
+/// The element must be live, `on_url` must not change the element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_hyperlink_lend_url(
+    element: &NodeCell,
+    context: *mut c_void,
+    on_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    if let Some(url) = reinitialized_url(&mut main_thread, element) {
+        let url = liburl_rust::RustUrl::from_url(url);
+        // SAFETY: The URL lives for the call, and the callback leaves the element as it is.
+        unsafe { on_url(context, (&raw const url).cast()) };
+    }
+}
+
+/// Runs the steps for a change to the href attribute of `element`, an SVG a or MathML a element, whose C++ classes have
+/// attribute change steps of their own.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_hyperlink_href_attribute_changed(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    href_attribute_changed(&mut main_thread, element);
+}

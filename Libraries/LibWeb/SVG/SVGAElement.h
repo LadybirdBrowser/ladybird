@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibWeb/HTML/HyperlinkElementUtils.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGURIReference.h>
 
@@ -15,8 +14,7 @@ namespace Web::SVG {
 
 class SVGAElement final
     : public SVGGraphicsElement
-    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes>
-    , public HTML::HyperlinkElementUtils {
+    , public SVGURIReferenceMixin<SupportsXLinkHref::Yes> {
     WEB_WRAPPABLE(SVGAElement, SVGGraphicsElement);
 
 public:
@@ -25,8 +23,6 @@ public:
     GC::Ref<SVGAnimatedString> target();
 
     GC::Ref<DOM::DOMTokenList> rel_list();
-
-    virtual Optional<URL::Origin> extract_an_origin() const override { return hyperlink_element_utils_extract_an_origin(); }
 
     virtual CSS::ElementBoxKind box_kind() const override;
 
@@ -39,14 +35,8 @@ private:
     virtual i32 default_tab_index_value() const override;
     virtual bool is_focusable() const override;
 
+    // NB: libweb_rust runs the activation behavior, see Rust/src/html/hyperlink.rs.
     virtual bool has_activation_behavior() const override { return true; }
-    virtual void activation_behavior(DOM::Event const&) override;
-
-    // ^HTML::HyperlinkElementUtils
-    virtual DOM::Element& hyperlink_element_utils_element() override { return *this; }
-    virtual DOM::Element const& hyperlink_element_utils_element() const override { return *this; }
-    virtual void update_href() override;
-    virtual void set_the_url() override;
 
     GC::Ptr<DOM::DOMTokenList> m_rel_list;
 

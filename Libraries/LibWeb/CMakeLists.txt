@@ -366,8 +366,6 @@ set(SOURCES
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
     HTML/HTMLAllCollection.cpp
-    HTML/HTMLAnchorElement.cpp
-    HTML/HTMLAreaElement.cpp
     HTML/HTMLButtonElement.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLDataListElement.cpp
@@ -380,7 +378,6 @@ set(SOURCES
     HTML/HTMLFormElement.cpp
     HTML/HTMLFrameElement.cpp
     HTML/HTMLHtmlElement.cpp
-    HTML/HTMLHyperlinkElementUtils.cpp
     HTML/HTMLIFrameElement.cpp
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
@@ -404,7 +401,6 @@ set(SOURCES
     HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
-    HTML/HyperlinkElementUtils.cpp
     HTML/ImageBitmap.cpp
     HTML/ImageBitmapRenderingContext.cpp
     HTML/ImageData.cpp
@@ -565,7 +561,6 @@ set(SOURCES
     Loader/ResourceLoader.cpp
     Loader/SourceHighlighter.cpp
     MathML/AttributeNames.cpp
-    MathML/MathMLAnchorElement.cpp
     MathML/MathMLElement.cpp
     MathML/TagNames.cpp
     MediaCapabilitiesAPI/MediaCapabilities.cpp
@@ -948,6 +943,8 @@ sync_rust_crate_ffi_headers(
         DOM/RustFFI.h
         DOM/NodeClassHeadersGenerated.h
         DOM/NodeClassesGenerated.h
+        HTML/HTMLAnchorElement.h
+        HTML/HTMLAreaElement.h
         HTML/HTMLAudioElement.h
         HTML/HTMLBRElement.h
         HTML/HTMLBaseElement.h
@@ -992,6 +989,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLTitleElement.h
         HTML/HTMLUListElement.h
         HTML/HTMLUnknownElement.h
+        MathML/MathMLAnchorElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
         SVG/SVGDefsElement.h
