@@ -19,6 +19,7 @@ pub(crate) mod dates;
 pub(crate) mod details;
 pub(crate) mod dialog;
 pub(crate) mod field_set;
+pub(crate) mod focus;
 pub(crate) mod form;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;

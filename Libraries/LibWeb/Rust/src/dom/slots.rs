@@ -429,6 +429,26 @@ fn slot_core(slot: &NodeRef) -> &SlotCore {
     slot.slot_core().expect("a slot has a slot core")
 }
 
+/// Whether `shadow_root`, a shadow root, delegates focus.
+/// https://dom.spec.whatwg.org/#shadowroot-delegates-focus
+#[inline(always)]
+pub(crate) fn delegates_focus(shadow_root: NodeRef) -> bool {
+    shadow_root_core(&shadow_root).flags() & SHADOW_ROOT_DELEGATES_FOCUS != 0
+}
+
+/// The number of assigned nodes of `slot`, as they are, without bringing them up to date.
+/// https://dom.spec.whatwg.org/#slot-assigned-nodes
+#[inline(always)]
+pub(crate) fn assigned_node_count(slot: NodeRef) -> usize {
+    slot_core(&slot).assigned_nodes().len()
+}
+
+/// The assigned node of `slot` at `index`, which must be less than their number.
+#[inline(always)]
+pub(crate) fn assigned_node(slot: NodeRef, index: usize) -> NodeRef {
+    slot_core(&slot).assigned_nodes().get(index)
+}
+
 fn shadow_root_core(shadow_root: &NodeRef) -> &ShadowRootCore {
     shadow_root
         .shadow_root_core()

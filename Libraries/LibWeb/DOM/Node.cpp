@@ -3985,9 +3985,6 @@ public:
         case RustFFI::PopoverStep::SetImplicitAnchorElement:
             as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
             return nullptr;
-        case RustFFI::PopoverStep::RunPopoverFocusingSteps:
-            HTML::run_popover_focusing_steps(as<HTML::HTMLElement>(*node));
-            return nullptr;
         case RustFFI::PopoverStep::FocusedArea:
             return as<Document>(*node).focused_area().ptr();
         case RustFFI::PopoverStep::RunFocusingStepsWithoutScrolling:
@@ -4077,6 +4074,14 @@ public:
         return as<Element>(*element).is_editable_or_editing_host();
     }
 
+    static bool focus_step(Node* node, RustFFI::FocusStep step, Node** result)
+    {
+        GC::Ptr<Node> node_result;
+        auto answer = HTML::run_focus_step(*node, step, node_result);
+        *result = node_result.ptr();
+        return answer;
+    }
+
     static bool fullscreen_step(Node* node, RustFFI::FullscreenStep step, bool flag)
     {
         switch (step) {
@@ -4155,9 +4160,6 @@ public:
             return;
         case RustFFI::DialogStep::OpenStateChanged:
             CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);
-            return;
-        case RustFFI::DialogStep::RunDialogFocusingSteps:
-            HTML::run_dialog_focusing_steps(element);
             return;
         case RustFFI::DialogStep::QueueCloseEventTask:
             element.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
@@ -4590,6 +4592,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .is_editable_or_editing_host = RustDOMHooks::is_editable_or_editing_host,
+        .focus_step = RustDOMHooks::focus_step,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
