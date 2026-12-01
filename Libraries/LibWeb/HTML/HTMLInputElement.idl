@@ -21,7 +21,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect] attribute boolean disabled;
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     attribute FileList? files;
-    [CEReactions] attribute USVString formAction;
+    [CEReactions, ImplementedIn=Rust] attribute USVString formAction;
     [CEReactions, Reflect=formenctype, Enumerated=FormEnctypeAttribute] attribute DOMString formEnctype;
     [CEReactions, Reflect=formmethod, Enumerated=FormMethodAttribute] attribute DOMString formMethod;
     [CEReactions, Reflect=formnovalidate] attribute boolean formNoValidate;
