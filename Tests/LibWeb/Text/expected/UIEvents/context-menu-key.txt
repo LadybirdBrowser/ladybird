@@ -1,0 +1,15 @@
+contextmenu: target=input, trusted=true, pointerId=-1
+input menu: page, focused=input, selection=1-5
+anchored to input: true
+events including repeats: 1
+contextmenu: target=link, trusted=true, pointerId=-1
+link menu: link, target=link
+contextmenu: target=input, trusted=true, pointerId=-1
+focus changed during keydown: menu=page, target=input
+canceled keydown: menu=false
+contextmenu: target=link, trusted=true, pointerId=-1
+canceled contextmenu: menu=false
+contextmenu: target=page, trusted=true, pointerId=-1
+page menu: page, target=page
+contextmenu: target=link, trusted=true, pointerId=-1
+target adopted during contextmenu: adopted=true, connected=true, menu=false
