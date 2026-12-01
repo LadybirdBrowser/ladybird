@@ -14,6 +14,7 @@
 #include <LibSandbox/Seccomp.h>
 #include <RequestServer/ResourceSubstitutionMap.h>
 #include <RequestServer/Sandbox.h>
+#include <RequestServer/SandboxPolicy.h>
 #include <curl/curl.h>
 #include <openssl/conf.h>
 #include <openssl/crypto.h>
@@ -120,18 +121,11 @@ ErrorOr<void> apply_sandbox(StringView, Vector<ByteString> const& certificates, 
     // The process that launched RequestServer resolves names with the system resolver for it, so none of the files that
     // the system resolver reads, like /etc/resolv.conf, are needed here.
 
-    for (auto const& certificate : certificates)
-        TRY(Sandbox::add_path_if_exists(paths, certificate, Sandbox::PathRule::Access::ReadOnly));
-
-    if (g_resource_substitution_map) {
-        TRY(g_resource_substitution_map->for_each_substitution([&](auto const& substitution) -> ErrorOr<void> {
-            TRY(Sandbox::add_path_if_exists(paths, substitution.file_path, Sandbox::PathRule::Access::ReadOnly));
-            return {};
-        }));
-    }
-
-    if (disk_cache_directory.has_value())
-        TRY(Sandbox::add_path_if_exists(paths, *disk_cache_directory, Sandbox::PathRule::Access::ReadWrite));
+    // The certificates that this process was told of, the files that it answers requests from, and its disk cache.
+    auto substituted_files = g_resource_substitution_map ? g_resource_substitution_map->file_paths() : Vector<ByteString> {};
+    auto shared_policy = sandbox_policy(certificates, substituted_files, disk_cache_directory);
+    for (auto const& path : shared_policy.paths)
+        TRY(Sandbox::add_path_if_exists(paths, path.path, path.access));
 
     TRY(Sandbox::restrict_filesystem(paths.span()));
 

@@ -6,6 +6,7 @@
 
 #include <AK/String.h>
 #include <Compositor/Sandbox.h>
+#include <Compositor/SandboxPolicy.h>
 #include <LibSandbox/Sandbox.h>
 #include <LibSandbox/Seccomp.h>
 
@@ -27,7 +28,9 @@ ErrorOr<void> restrict_filesystem(StringView resource_root)
 #endif
 
     Vector<Sandbox::PathRule> paths;
-    TRY(Sandbox::add_path_if_exists(paths, TRY(String::formatted("{}/fonts", resource_root)), Sandbox::PathRule::Access::ReadOnly));
+    auto shared_policy = sandbox_policy(resource_root);
+    for (auto const& path : shared_policy.paths)
+        TRY(Sandbox::add_path_if_exists(paths, path.path, path.access));
     TRY(Sandbox::add_gpu_driver_paths(paths));
 
     TRY(Sandbox::restrict_filesystem(paths.span()));

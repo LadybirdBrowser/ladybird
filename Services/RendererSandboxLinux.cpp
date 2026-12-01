@@ -22,7 +22,9 @@ ErrorOr<void> apply_sandbox(StringView)
     auto build_root = LexicalPath::dirname(LexicalPath::dirname(executable_path));
 
     Vector<Sandbox::PathRule> paths;
-    TRY(Sandbox::add_path_if_exists(paths, WebView::s_ladybird_resource_root, Sandbox::PathRule::Access::ReadOnly));
+    auto shared_policy = sandbox_policy(WebView::s_ladybird_resource_root);
+    for (auto const& path : shared_policy.paths)
+        TRY(Sandbox::add_path_if_exists(paths, path.path, path.access));
     // cpptrace opens loaded ELF objects when symbolizing in-process stack traces.
     TRY(Sandbox::add_path_if_exists(paths, executable_path, Sandbox::PathRule::Access::ReadOnly));
     TRY(Sandbox::add_path_if_exists(paths, LexicalPath::join(build_root, "lib"sv).string(), Sandbox::PathRule::Access::ReadOnly));
