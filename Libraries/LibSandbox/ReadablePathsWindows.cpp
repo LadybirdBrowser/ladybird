@@ -175,8 +175,13 @@ ErrorOr<NonnullRefPtr<ReadablePaths>> ReadablePaths::create(Policy const& policy
         if (path.path.is_empty())
             continue;
 
+        // NB: A path that the system does not take for one of a file, such as the name of a device, allows nothing.
+        auto as_written = absolute_path(path.path);
+        if (as_written.is_error())
+            continue;
+
         AllowedPath allowed_path;
-        allowed_path.as_written = TRY(absolute_path(path.path));
+        allowed_path.as_written = as_written.release_value();
 
         // NB: What is not there yet is not opened for the helper either, as it could not be told from what a link
         //     leads to.

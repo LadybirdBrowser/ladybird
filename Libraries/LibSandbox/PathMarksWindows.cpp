@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Format.h>
 #include <AK/LexicalPath.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
@@ -107,9 +108,19 @@ static ErrorOr<void> open_to(wchar_t const* path, Sid const& sid, DWORD rights, 
     return {};
 }
 
+// Whether a path is on another machine. That machine decides who may open what is there, by who it takes the user
+// for, which this machine can neither tell from a token nor change.
+static bool is_on_another_machine(Vector<wchar_t> const& path)
+{
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\')
+        return true;
+    wchar_t const drive[] = { path[0], L':', L'\\', L'\0' };
+    return GetDriveTypeW(drive) == DRIVE_REMOTE;
+}
+
 // The system does not let a process write to what asks for more integrity than the process has, whoever it is open to,
 // and what says nothing asks for medium. A helper has low integrity.
-static ErrorOr<void> open_to_writers_of_low_integrity(wchar_t const* path)
+static ErrorOr<void> open_to_writers_of_low_integrity(wchar_t const* path, Sid const& user_sid)
 {
     PACL labels = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -131,7 +142,18 @@ static ErrorOr<void> open_to_writers_of_low_integrity(wchar_t const* path)
     BOOL label_is_defaulted = FALSE;
     if (!GetSecurityDescriptorSacl(low_label_descriptor, &has_label, &low_label, &label_is_defaulted))
         return Error::from_windows_error();
-    error = SetNamedSecurityInfoW(const_cast<LPWSTR>(path), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, low_label);
+    auto write_label = [&] {
+        return SetNamedSecurityInfoW(const_cast<LPWSTR>(path), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, low_label);
+    };
+    error = write_label();
+    if (error == ERROR_ACCESS_DENIED) {
+        // The label is only changed by who may change the owner. Owning a directory does not come with that, and a
+        // drive for data does not give it to its users either. An owner may change who is allowed what, though, so
+        // the user can give it to themselves. The helper is not given it: both the user and the identifier of its
+        // policy would have to be.
+        TRY(open_to(path, user_sid, WRITE_OWNER, false));
+        error = write_label();
+    }
     if (error != ERROR_SUCCESS)
         return Error::from_windows_error(error);
     return {};
@@ -152,10 +174,13 @@ ErrorOr<void> mark_paths_for_helper(Policy const& policy, HelperTokens const& to
         TRY(set_integrity_level_of_token(token, final_integrity_level));
 
     auto policy_sid = Sid::of_policy_named(policy.name);
+    auto user_sid = TRY(Sid::of_this_user());
 
-    auto mark = [&](StringView path, Access access) -> ErrorOr<void> {
+    auto try_to_mark = [&](StringView path, Access access) -> ErrorOr<void> {
         auto wide_path = TRY(absolute_path(path));
         TRY(wide_path.try_append(L'\0'));
+        if (is_on_another_machine(wide_path))
+            return {};
 
         // NB: What a helper writes to is a directory of its own, which it may be the first to use.
         if (access == Access::ReadWrite)
@@ -163,24 +188,41 @@ ErrorOr<void> mark_paths_for_helper(Policy const& policy, HelperTokens const& to
         auto attributes = GetFileAttributesW(wide_path.data());
         if (attributes == INVALID_FILE_ATTRIBUTES)
             return {};
+        auto is_directory = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
         // NB: The system refuses a writer with too little integrity whoever the path is open to, so this comes before
         //     the token is asked about.
         if (access == Access::ReadWrite)
-            TRY(open_to_writers_of_low_integrity(wide_path.data()));
-        if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access))))
-            TRY(open_to(wide_path.data(), policy_sid, rights_of(access), attributes & FILE_ATTRIBUTE_DIRECTORY));
+            TRY(open_to_writers_of_low_integrity(wide_path.data(), user_sid));
+
+        // The system holds the token of a helper against who a path is open to twice, and the token has to be allowed
+        // both times. Once it counts for what the policy of the helper is allowed. The other time it counts for the
+        // user, and for little else that the user is: not for a group that the user may only be allowed through, as
+        // on a drive for data, which is open to whoever is logged on.
+        if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access)))) {
+            TRY(open_to(wide_path.data(), policy_sid, rights_of(access), is_directory));
+            if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access))))
+                TRY(open_to(wide_path.data(), user_sid, rights_of(access), is_directory));
+            if (!TRY(token_is_allowed(token, wide_path.data(), rights_of(access))))
+                return Error::from_string_literal("The path is still not open to the helper");
+        }
         return {};
+    };
+
+    // NB: A mark only ever gives the helper more than its token allows. A helper that goes without one is no less
+    //     confined, so it is launched without what the path would have given it.
+    auto mark = [&](StringView path, Access access) {
+        if (auto result = try_to_mark(path, access); result.is_error())
+            warnln("Could not open '{}' to the '{}' helper, which goes without it: {}", path, policy.name, result.error());
     };
 
     // A helper loads libraries after it has started as well, from where its own executable is. That is where the
     // executable of this process is.
-    auto directory_of_executables = LexicalPath::dirname(TRY(Core::System::current_executable_path()));
-    TRY(mark(directory_of_executables, Access::ReadAndExecute));
+    mark(LexicalPath::dirname(TRY(Core::System::current_executable_path())), Access::ReadAndExecute);
 
     for (auto const& path : policy.paths) {
         if (!path.path.is_empty())
-            TRY(mark(path.path, path.access));
+            mark(path.path, path.access);
     }
     return {};
 }

@@ -102,6 +102,8 @@ public:
     // The identifier that the token of every helper holds, and no other token. Nothing is ever opened to it: it is
     // there to close things to helpers.
     static Sid of_every_helper();
+    // The identifier of the user that this process runs as.
+    static ErrorOr<Sid> of_this_user();
 
     void* get() { return m_bytes.data(); }
     void const* get() const { return m_bytes.data(); }
@@ -148,7 +150,8 @@ Optional<u32> integrity_level_in_labels(void const* labels);
 // Marks what the policy of a helper lets it reach on disk, where the token that the helper runs on is not allowed it
 // already: the files and directories of the policy are opened to the identifier of the policy, and what the helper
 // may write to is opened to writers of low integrity. Both stay on disk. A directory to write to is made if it is
-// not there.
+// not there. A path that cannot be marked is said so and left as it is: a mark only ever gives the helper more than
+// its token allows, so the helper is no less confined for going without one.
 ErrorOr<void> mark_paths_for_helper(Policy const&, HelperTokens const&);
 
 }
