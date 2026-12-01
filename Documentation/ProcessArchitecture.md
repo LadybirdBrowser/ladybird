@@ -115,11 +115,23 @@ A renderer that needs a helper it does not have yet asks **Hub** for a connectio
 
 ## Sandboxing
 
-Every process in the table above except **UI** and **Hub** applies a sandbox to itself early in its startup, unless **Hub** was started with `--disable-sandbox`. Each one's sandbox allows only what that process needs, and can be found in the `Sandbox` files in its directory under `Services`. The one of **WebContent** is in `Services/RendererSandbox.h`.
+Every process in the table above except **UI** and **Hub** runs in a sandbox, unless **Hub** was started with `--disable-sandbox`. Each one's sandbox allows only what that process needs.
+
+What a helper needs is its policy: a `Sandbox::Policy` that names the paths, the network access and the system services of the helper, and says the same on every system. It is in the `SandboxPolicy.h` in the helper's directory under `Services`, and the one of **WebContent** is in `Services/RendererSandboxPolicy.h`.
+
+A policy is enforced at two points, because systems differ in who confines a process. **Hub** reads the policy before it launches the helper and calls `Sandbox::prepare_launch()`, which returns what to launch the helper in on a system that confines a process from outside. The helper reads the same policy early in its startup, in the `apply_sandbox()` of the `Sandbox` files in its directory, which is where a system that has a process confine itself does so. The one of **WebContent** is in `Services/RendererSandbox.h`.
 
 On Linux, sandboxes are built from seccomp and Landlock. On kernels without Landlock, a broker process forked from the helper carries out path-based filesystem calls permitted by the helper's path rules. Helpers with an allowed path on eCryptfs also use the broker and keep Landlock active. The seccomp filter installed in a brokered helper returns `EACCES` for `execve()` and `execveat()`, even when Landlock allows executing the file.
 
-On macOS, sandboxes use Seatbelt. Windows has no sandbox yet.
+On macOS, sandboxes use Seatbelt.
+
+On Windows, most of a sandbox is in how **Hub** creates the helper: on a token that the system takes for less than the user, in a job, and with mitigations that the system holds the helper to from its first instruction. How much less the token is follows from the policy:
+
+- In lockdown, the token is refused whatever is opened by name, and the helper has untrusted integrity. **WebContent** and **ImageDecoder** run this way, and so does a **WebRTCClient** that is given no network. Such a helper works with what it is handed. The handle broker in **Hub** opens the files that its policy allows, to be read, and makes its pipes.
+- A limited token is allowed what every user of the machine is, and not what belongs to the user, and the helper has low integrity. **Hub** marks the paths of the policy for the token where the token is not allowed them already: with an access entry for an identifier that stands for the helpers of that policy, and, on a directory that the helper writes to, with a label that admits writers of low integrity. Both stay on disk.
+- **AudioServer** keeps the identity of the user, because the audio service of the system only serves a client that it can take for the user. Its low integrity keeps it from writing to anything of the user, but its token does not keep it from reading.
+
+Such a token is too little for a process to start on, so the first thread of a helper starts on a second token, which is allowed what **Hub** is, and gives it up in `Sandbox::enter()`, before anything from the network has reached the helper. Every helper is closed to every other helper, and **Hub** is closed to all of them. The job ends a helper once **Hub** is gone, lets it start no process, and keeps a helper in lockdown from the clipboard and the windows of other programs, unless **Hub** is itself in a job, which the system does not allow such a job to be inside of.
 
 A system call that a Linux sandbox kills the process for is always logged. Most refusals only make the call fail, though, and the process may never say so. To see those too, start Ladybird with `LADYBIRD_SANDBOX_DEBUG=1`. Every helper then logs each system call that its seccomp policy refuses without killing it, and confines its files with the broker even where Landlock exists, so that it can log each path that it refuses. The broker decides by path where Landlock decides by file, and it does not scope signals or abstract sockets, so a refusal that only Landlock causes does not happen in this mode.
 
