@@ -1243,13 +1243,6 @@ fn new_function_object(vm: &Vm, shared_function_data_index: u32, home_object: Op
     let shared_data = vm.current_executable().shared_function_data(shared_function_data_index);
     let realm = vm.current_realm().expect("there is a current realm");
 
-    let prototype = match shared_data.kind() {
-        FunctionKind::Normal => realm.function_prototype(),
-        FunctionKind::Generator => realm.generator_function_prototype(),
-        FunctionKind::Async => realm.async_function_prototype(),
-        FunctionKind::AsyncGenerator => realm.async_generator_function_prototype(),
-    };
-
     let function = if let Some(home_object) = home_object {
         EcmascriptFunctionObject::create_method(
             vm,
@@ -1258,16 +1251,14 @@ fn new_function_object(vm: &Vm, shared_function_data_index: u32, home_object: Op
             vm.lexical_environment(),
             running_execution_context(vm).private_environment(),
             home_object.as_object(),
-            prototype,
         )
     } else {
-        EcmascriptFunctionObject::create_from_function_data_with_prototype(
+        EcmascriptFunctionObject::create_from_function_data(
             vm,
             realm,
             shared_data,
             vm.lexical_environment(),
             running_execution_context(vm).private_environment(),
-            prototype,
         )
     };
 
