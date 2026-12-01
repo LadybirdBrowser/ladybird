@@ -2001,6 +2001,7 @@ dependencies = [
  "libc",
  "libipc_rust_macros",
  "rustc-demangle",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
