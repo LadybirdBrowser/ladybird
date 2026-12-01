@@ -71,6 +71,7 @@ void web_css_media_list_changed(void* style_sheet_cell, void* rule_cell)
 
 void invalidate_style_sheet_for_media_change(StyleSheetState& sheet)
 {
+    NonnullRefPtr protector { sheet };
     sheet.invalidate_owners();
     sheet.synchronize_fonts_after_rule_change();
 

@@ -7755,8 +7755,14 @@ void Document::unregister_viewport_client(ViewportClient& client)
 
 void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
 {
+    Vector<ViewportClient*, 8> clients;
+    clients.ensure_capacity(m_viewport_clients.size());
     for (auto* client : m_viewport_clients)
-        client->did_set_viewport_rect(viewport_rect());
+        clients.unchecked_append(client);
+    for (auto* client : clients) {
+        if (m_viewport_clients.contains(client))
+            client->did_set_viewport_rect(viewport_rect());
+    }
 }
 
 bool Document::has_intersection_observation_targets() const

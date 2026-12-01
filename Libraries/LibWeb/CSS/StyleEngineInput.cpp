@@ -1840,16 +1840,19 @@ void record_top_layer_changed(DOM::Document& document)
     Vector<StyleNodeID, 8> identities;
     identities.ensure_capacity(members.size());
     auto& style_engine = document.style_computer().style_engine();
+    GC::RootVector<GC::Ref<DOM::Element>> members_waiting_to_arrive;
     for (auto const& node : members) {
         auto& member = as<DOM::Element>(*node);
         if (member.style_node_id() != no_style_node) {
             identities.unchecked_append(member.style_node_id());
             continue;
         }
-        // A member is rendered whatever display:none subtree it is in, so the children it waits with arrive.
         if (member.is_connected())
-            release_waiting_children_holding(member, style_engine);
+            members_waiting_to_arrive.append(member);
     }
+    // A member is rendered whatever display:none subtree it is in, so the children it waits with arrive.
+    for (auto const& member : members_waiting_to_arrive)
+        release_waiting_children_holding(member, style_engine);
     StyleEngineFFI::style_engine_set_top_layer_elements(document.style_computer().style_engine().host(), identities.span());
 }
 
@@ -2570,10 +2573,13 @@ static void detach_shared_compiled_style_sheet(SharedCompiledStyleSheet& sheet, 
 
 bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
 {
-    auto* shared_compiled_style_sheet = sheet.shared_compiled_style_sheet();
-    if (!shared_compiled_style_sheet)
+    if (!sheet.shared_compiled_style_sheet())
         return false;
     flush_deferred_style_change_events_for_sheet(sheet);
+    RefPtr shared_compiled_style_sheet = sheet.shared_compiled_style_sheet();
+    // The flush stopped sharing the sheet already.
+    if (!shared_compiled_style_sheet)
+        return true;
     sheet.mark_compiled_style_sheet_unshareable();
     GC::RootVector<GC::Ref<DOM::Node>> owners;
     for (auto const& owner : sheet.owning_documents_or_shadow_roots())
