@@ -1,0 +1,3 @@
+before zoom: page 3000, compositor 3000
+after zoom: page 3000, compositor 3000
+after fractional zoom: page 3000, compositor 3000

@@ -260,6 +260,15 @@ impl SmoothScrollAnimation {
         self.kind
     }
 
+    /// Takes the scroll to another scale of device pixels per CSS pixel, as a zoom does, with `to_scale` taking an
+    /// offset there. It keeps its pace, which is in CSS pixels.
+    pub fn take_to_scale(&mut self, pixels_per_css_pixel: f64, to_scale: impl Fn(FloatPoint) -> FloatPoint) {
+        assert!(pixels_per_css_pixel > 0.0);
+        self.start_offset = to_scale(self.start_offset);
+        self.destination_offset = to_scale(self.destination_offset);
+        self.pixels_per_css_pixel = pixels_per_css_pixel;
+    }
+
     /// Moves where the scroll comes from and goes to by the same distance, which keeps its pace.
     pub fn shift_by(&mut self, delta: FloatPoint) {
         self.start_offset.translate_by(delta);
