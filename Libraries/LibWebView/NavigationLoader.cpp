@@ -402,7 +402,7 @@ void NavigationLoader::move_response_body_to(RequestServerSiteBindings const& ho
     m_response_body_transfer_lease = Requests::RequestTransferLeaseKey { body_handle->request_server_client_id, body_handle->request_server_request_id };
 }
 
-void NavigationLoader::let_host_adopt_response_body(WebContentPage const& host, Function<void()> steps)
+void NavigationLoader::let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps)
 {
     VERIFY(m_result.has_value());
     VERIFY(!m_steps_after_adopter_designation);
@@ -415,7 +415,7 @@ void NavigationLoader::let_host_adopt_response_body(WebContentPage const& host, 
     if (auto const* body_handle = response_body_handle(*m_result); body_handle && host_process)
         host_client_id = host_process->request_server_site_bindings().client_id_for(body_handle->request_server_top_level_site);
     if (!m_response_body_request || !m_response_body_request_server || m_response_body_request_server->is_retired() || !host_client_id.has_value()) {
-        steps();
+        steps(true);
         return;
     }
 
@@ -425,18 +425,18 @@ void NavigationLoader::let_host_adopt_response_body(WebContentPage const& host, 
     auto weak_this = make_weak_ptr();
     designation->when_resolved([weak_this](Empty) {
         if (auto* loader = weak_this.ptr())
-            loader->did_designate_response_body_adopter();
+            loader->did_designate_response_body_adopter(true);
     });
     designation->when_rejected([weak_this](Error&) {
         if (auto* loader = weak_this.ptr())
-            loader->did_designate_response_body_adopter();
+            loader->did_designate_response_body_adopter(false);
     });
 }
 
-void NavigationLoader::did_designate_response_body_adopter()
+void NavigationLoader::did_designate_response_body_adopter(bool designated)
 {
     if (auto steps = move(m_steps_after_adopter_designation))
-        steps();
+        steps(designated);
 }
 
 Web::HTML::NavigationPopulationResult NavigationLoader::take_result()

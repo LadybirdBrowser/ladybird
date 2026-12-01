@@ -106,8 +106,8 @@ public:
     bool response_body_matches(int request_server_client_id, u64 request_server_request_id) const;
     Optional<Requests::RequestTransferLeaseKey> const& response_body_transfer_lease() const { return m_response_body_transfer_lease; }
     // The host may adopt the response body once. The steps run once RequestServer has answered, or at once if there is
-    // nothing to designate.
-    void let_host_adopt_response_body(WebContentPage const& host, Function<void()> steps);
+    // nothing to designate, and get false if RequestServer refused the host.
+    void let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps);
     bool response_body_was_handed_to_another_process(WebContentClient const&) const;
     // The host's client that RequestServer was told may adopt the response body.
     Optional<int> response_body_adopter_client_id() const { return m_response_body_adopter_client_id; }
@@ -125,7 +125,7 @@ private:
     bool response_may_be_shown_in_the_pdf_viewer() const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
-    void did_designate_response_body_adopter();
+    void did_designate_response_body_adopter(bool designated);
     void release_response_body();
     void report_webdriver_bidi_response_end(StringView error);
 
@@ -143,7 +143,7 @@ private:
     WeakPtr<WebContentClient> m_response_body_host;
     Optional<int> m_response_body_adopter_client_id;
     Function<void(bool)> m_completion_steps;
-    Function<void()> m_steps_after_adopter_designation;
+    Function<void(bool)> m_steps_after_adopter_designation;
 };
 
 // Reports a violation of a navigation response's policy in the process hosting the navigable's active document.

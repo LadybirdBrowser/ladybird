@@ -305,9 +305,10 @@ public:
     {
         m_view.traversable().navigation_with_id(m_navigation_id)->page = &host_view.page();
 
-        bool may_adopt = false;
-        m_loader->let_host_adopt_response_body(host_view.page(), [&] { may_adopt = true; });
-        Core::EventLoop::current().spin_until([&] { return may_adopt; });
+        Optional<bool> may_adopt;
+        m_loader->let_host_adopt_response_body(host_view.page(), [&](bool designated) { may_adopt = designated; });
+        Core::EventLoop::current().spin_until([&] { return may_adopt.has_value(); });
+        VERIFY(*may_adopt);
         (void)m_loader->take_result();
     }
 
