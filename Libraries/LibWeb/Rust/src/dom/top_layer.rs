@@ -128,8 +128,15 @@ pub(crate) fn is_contained_in_top_layer(element: NodeRef) -> bool {
 
 /// Whether `element` is contained in its node document's pending top layer removals.
 /// https://drafts.csswg.org/css-position-4/#pending-top-layer-removals
+/// NB: The pending top layer removals only ever hold elements that the top layer contains, and those are exactly the
+///     elements the top layer contains that are not in the top layer.
+#[inline(always)]
 pub(crate) fn is_contained_in_pending_top_layer_removals(element: NodeRef) -> bool {
-    top_layer_lists(element.document()).is_some_and(|lists| lists.pending_top_layer_removals.contains(element))
+    let core = element
+        .element_core()
+        .expect("only an element is added to the top layer");
+    core.extra_flags() & (ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER | ELEMENT_EXTRA_IN_TOP_LAYER)
+        == ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER
 }
 
 /// An element el is in the top layer if el is contained in its node document's top layer but not contained in its node
@@ -159,7 +166,7 @@ pub(crate) fn add_an_element_to_the_top_layer(main_thread: &mut MainThread<'_>, 
     // 2. If el is already contained in doc's top layer:
     if is_contained_in_top_layer(element) {
         // Assert: el is also in doc's pending top layer removals. (Otherwise, this is a spec error.)
-        assert!(lists.pending_top_layer_removals.contains(element));
+        assert!(is_contained_in_pending_top_layer_removals(element));
 
         // Remove el from both doc's top layer and pending top layer removals.
         remove_from_list(&lists.top_layer, element);
@@ -208,6 +215,7 @@ pub(crate) fn remove_an_element_from_the_top_layer_immediately(main_thread: &mut
     // 2. Remove el from doc's top layer and pending top layer removals.
     if let Some(lists) = top_layer_lists(document) {
         remove_from_list(&lists.top_layer, element);
+        remove_from_list(&lists.pending_top_layer_removals, element);
         top_layer_membership_changed(document, lists);
     }
     set_flag(
