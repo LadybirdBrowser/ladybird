@@ -8,9 +8,8 @@
 //!
 //! A form element keeps its relList, its elements collection, the registry of the radio button groups of its
 //! controls, its past names map and its planned navigation in its payload, and the flags of form submission and
-//! resetting in its class state. The steps here run form submission up to the point where the entry list goes to a
-//! navigable: C++ constructs the entry list, from the values of the controls that C++ keeps, serializes it and plans
-//! the navigation, all of which the steps reach through hooks.
+//! resetting in its class state. The steps here run form submission up to working out the action, and
+//! form_submission.rs constructs the entry list and takes the remaining steps.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -69,6 +68,7 @@ use crate::html::form_owner::default_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_listed;
+use crate::html::form_submission;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -210,19 +210,31 @@ fn form_core<'a>(form: NodeRef) -> &'a FormCore {
 }
 
 #[inline(always)]
-fn has_flag(form: NodeRef, flag: u8) -> bool {
+pub(super) fn has_flag(form: NodeRef, flag: u8) -> bool {
     form.element_core().is_some_and(|core| core.class_state() & flag != 0)
 }
 
 #[inline(always)]
-fn set_flag(form: NodeRef, flag: u8, value: bool) {
+pub(super) fn set_flag(form: NodeRef, flag: u8, value: bool) {
     let core = form.element_core().expect("a form element is an element");
     let state = core.class_state();
     core.set_class_state(if value { state | flag } else { state & !flag });
 }
 
+/// The id of the task of the planned navigation of `form`, or 0 where it is null.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
+pub(super) fn planned_navigation(form: NodeRef) -> u64 {
+    form_core(form).planned_navigation.get()
+}
+
+/// Sets the planned navigation of `form` to the task whose id is `task_id`, or to null where it is 0.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
+pub(super) fn set_planned_navigation(form: NodeRef, task_id: u64) {
+    form_core(form).planned_navigation.set(task_id);
+}
+
 /// `element` as an element, to read its attributes, for as long as `main_thread` is borrowed.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
+pub(super) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
     element.read(main_thread).as_element().expect("the node is an element")
 }
 
@@ -251,7 +263,7 @@ fn cannot_navigate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
 }
 
 /// Pushes the submittable elements whose form owner is `form`, in tree order, to `list`.
-fn collect_submittable_elements(form: NodeRef, list: &mut RootedNodes<'_>) {
+pub(super) fn collect_submittable_elements(form: NodeRef, list: &mut RootedNodes<'_>) {
     let Some(elements) = associated_elements(form) else {
         return;
     };
@@ -573,18 +585,17 @@ pub(crate) fn submit_form(
     }
 
     // 6. Let encoding be the result of picking an encoding for the form.
-    let encoding = hooks::form_string(main_thread, form, FormString::PickAnEncoding).unwrap_or_default();
+    let encoding = form_submission::pick_an_encoding(main_thread, form);
 
     // 7. Let entry list be the result of constructing the entry list with form, submitter, and encoding.
     // 8. Assert: entry list is not null.
-    let entry_list = hooks::construct_entry_list(main_thread, form, submitter, &encoding)
+    let entry_list = form_submission::construct_entry_list(main_thread, form, Some(submitter), Some(&encoding))
         .expect("the form is not constructing an entry list");
 
     // 9. If form cannot navigate, then return.
     // NOTE: Cannot navigate is run again as dispatching the formdata event in constructing the entry list could have
     //       changed the outcome.
     if cannot_navigate(main_thread, form) {
-        hooks::discard_entry_list(main_thread, entry_list);
         return;
     }
 
@@ -593,7 +604,7 @@ pub(crate) fn submit_form(
 
     // 11. If method is dialog, then:
     if method == FORM_METHOD_DIALOG {
-        hooks::discard_entry_list(main_thread, entry_list);
+        drop(entry_list);
 
         // 1. If form does not have an ancestor dialog element, then return.
         // 2. Let subject be form's nearest ancestor dialog element.
@@ -629,10 +640,8 @@ pub(crate) fn submit_form(
         action = hooks::form_string(main_thread, form_document, FormString::DocumentUrl).unwrap_or_default();
     }
 
-    // NB: C++ takes the remaining steps, which parse the action, choose the target navigable, serialize the entry list
-    //     and plan to navigate.
     let encoding_type = encoding_type_of(main_thread, form, submitter);
-    hooks::submit_entry_list(
+    form_submission::submit_entry_list(
         main_thread,
         form,
         form_document,
@@ -901,7 +910,7 @@ pub(crate) fn set_action(main_thread: &mut MainThread<'_>, form: NodeRef, value:
 }
 
 /// The value of the name attribute of `element`, which Element::name() caches in C++.
-fn name_attribute<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+pub(super) fn name_attribute<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     attribute_in_no_namespace(as_element(main_thread, element), "name")
 }
 
@@ -1333,21 +1342,6 @@ pub unsafe extern "C" fn rust_html_form_set_radio_button_group_registry(form: &N
     form_core(form).radio_button_group_registry.set(registry);
 }
 
-/// The id of the task of the planned navigation of `form`, or 0 where it is null, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_planned_navigation(form: &NodeCell) -> u64 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    form_core(form).planned_navigation.get()
-}
-
 /// Sets the planned navigation of `form` to the task whose id is `task_id`, or to null where it is 0, for C++.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
 ///
@@ -1360,7 +1354,7 @@ pub unsafe extern "C" fn rust_html_form_set_planned_navigation(form: &NodeCell, 
     let main_thread = unsafe { main_thread() };
     // SAFETY: The form is live.
     let form = unsafe { form_ref(form, &main_thread) };
-    form_core(form).planned_navigation.set(task_id);
+    set_planned_navigation(form, task_id);
 }
 
 /// Whether `element` is in the elements collection of `form`, for the filter of that collection in C++.
@@ -1487,19 +1481,4 @@ pub unsafe extern "C" fn rust_dom_supported_property_names(
         // SAFETY: Guaranteed by the caller, and the string lives for the call.
         unsafe { append(names, name.raw_identity()) };
     }
-}
-
-/// Sets the constructing entry list flag of `form` to `value`, for C++, which constructs entry lists.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_set_constructing_entry_list(form: &NodeCell, value: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    set_flag(form, FORM_CONSTRUCTING_ENTRY_LIST, value);
 }

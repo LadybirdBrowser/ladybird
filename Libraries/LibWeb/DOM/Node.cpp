@@ -73,6 +73,7 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -3863,6 +3864,12 @@ public:
         case RustFFI::FormStep::InvalidateStyleAfterDefaultStateChange:
             CSS::Invalidation::invalidate_style_after_default_state_change(as<Element>(*target), flag);
             return false;
+        case RustFFI::FormStep::Checkedness:
+            return as<HTML::HTMLInputElement>(*target).checked();
+        case RustFFI::FormStep::HasLtrDirectionality:
+            return as<Element>(*target).directionality() == Element::Directionality::Ltr;
+        case RustFFI::FormStep::IsCompletelyLoaded:
+            return as<Document>(*target).is_completely_loaded();
         }
         VERIFY_NOT_REACHED();
     }
@@ -3870,8 +3877,8 @@ public:
     static size_t form_string(Node* target, RustFFI::FormString string)
     {
         switch (string) {
-        case RustFFI::FormString::PickAnEncoding:
-            return HTML::pick_an_encoding_for_the_form(as<HTML::HTMLFormElement>(*target)).into_raw();
+        case RustFFI::FormString::DocumentEncoding:
+            return as<Document>(*target).encoding_or_default().into_raw();
         case RustFFI::FormString::DocumentUrl:
             return as<Document>(*target).url_string_for_bindings().into_raw();
         case RustFFI::FormString::SelectedCoordinate: {
@@ -3882,23 +3889,37 @@ public:
             if (auto value = as<HTML::HTMLElement>(*target).optional_value(); value.has_value())
                 return move(*value).into_raw();
             return 0;
+        case RustFFI::FormString::Value:
+            return as<HTML::FormAssociatedElement>(*target).form_value().into_raw();
         }
         VERIFY_NOT_REACHED();
     }
 
-    static void* construct_entry_list(Node* form, Node* submitter, size_t encoding)
+    static void fire_formdata_event(Node* form, void* form_data)
     {
-        return HTML::construct_entry_list_for_submission(*form, *submitter, encoding);
+        HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
     }
 
-    static void submit_entry_list(Node* form, Node* form_document, Node* submitter, void* entry_list, size_t action, u8 method, u8 encoding_type, size_t encoding, u8 user_involvement)
+    static void selected_files(Node* input, void* context, void (*on_file)(void*, void*))
     {
-        HTML::submit_entry_list(*form, *form_document, *submitter, entry_list, action, method, encoding_type, encoding, user_involvement);
+        auto const& files = *as<HTML::HTMLInputElement>(*input).files();
+        for (size_t index = 0; index < files.length(); ++index)
+            on_file(context, files.item(index).ptr());
     }
 
-    static void discard_entry_list(void* entry_list)
+    static RustFFI::FaceSubmissionValue face_submission_value(Node* element, void* entry_list)
     {
-        HTML::discard_entry_list(entry_list);
+        return HTML::face_submission_value(as<HTML::HTMLElement>(*element), entry_list);
+    }
+
+    static RustFFI::ChosenNavigable choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
+    {
+        return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url);
+    }
+
+    static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
+    {
+        return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
     }
 
     static void close_the_dialog(Node* dialog, size_t result)
@@ -4353,9 +4374,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
-        .construct_entry_list = RustDOMHooks::construct_entry_list,
-        .submit_entry_list = RustDOMHooks::submit_entry_list,
-        .discard_entry_list = RustDOMHooks::discard_entry_list,
+        .fire_formdata_event = RustDOMHooks::fire_formdata_event,
+        .selected_files = RustDOMHooks::selected_files,
+        .face_submission_value = RustDOMHooks::face_submission_value,
+        .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
+        .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .close_the_dialog = RustDOMHooks::close_the_dialog,
         .create_form_controls_collection = RustDOMHooks::create_form_controls_collection,
         .form_controls_collection_length = RustDOMHooks::form_controls_collection_length,
@@ -4372,7 +4395,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
 };
 
 static struct RustDOMHooksRegistration {
-    RustDOMHooksRegistration() { RustFFI::rust_dom_register_hooks(&s_rust_dom_hooks); }
+    RustDOMHooksRegistration()
+    {
+        RustFFI::rust_dom_register_hooks(&s_rust_dom_hooks);
+        HTML::web_html_register_entry_list_ops();
+    }
 } s_rust_dom_hooks_registration;
 
 }

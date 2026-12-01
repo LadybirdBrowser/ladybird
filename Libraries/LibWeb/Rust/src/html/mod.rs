@@ -18,6 +18,7 @@ pub(crate) mod field_set;
 pub(crate) mod form;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;
+pub(crate) mod form_submission;
 pub(crate) mod frameset;
 pub(crate) mod gauges;
 pub(crate) mod hyperlink;

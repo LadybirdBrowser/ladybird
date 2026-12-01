@@ -141,8 +141,8 @@ ALLOWED_REALM_MENTIONS = {
         "frames are constructed and deserialized in the worker's realm, and the stats report's maplike glue",
     ),
     "XHR": (
-        3,
-        7,
+        2,
+        6,
         "XHR/FormData/FileReader-style paths still materialize JS values and events; the Rust XMLHttpRequest creates "
         "its request, its body and its fetch in its relevant realm",
     ),

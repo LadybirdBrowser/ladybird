@@ -66,6 +66,20 @@ pub fn parse_host<'a>(input: impl Into<UrlInput<'a>>) -> Option<Host> {
     Some(Host { kind, serialization })
 }
 
+// https://url.spec.whatwg.org/#string-utf-8-percent-encode
+// To UTF-8 percent-encode a scalar value string input using a percentEncodeSet, return the result of running percent-encode after encoding with UTF-8, input, and percentEncodeSet.
+// NB: This is that, with the path percent-encode set.
+pub fn utf8_percent_encode_path<'a>(input: impl Into<UrlInput<'a>>) -> String {
+    let mut output = String::new();
+    percent_encoding::percent_encode_input_into(
+        input.into(),
+        percent_encoding::PercentEncodeSet::Path,
+        false,
+        &mut output,
+    );
+    output
+}
+
 pub fn create_with_data(mime_type: &str, payload: &str, is_base64: bool) -> Url {
     let mut builder = String::from(mime_type);
     if is_base64 {

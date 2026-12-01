@@ -122,6 +122,9 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     static_assert(to_underlying(TypeAttributeState::Time) == DOM::RustFFI::INPUT_TYPE_STATE_TIME);
     static_assert(to_underlying(TypeAttributeState::LocalDateAndTime) == DOM::RustFFI::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME);
     static_assert(to_underlying(TypeAttributeState::Number) == DOM::RustFFI::INPUT_TYPE_STATE_NUMBER);
+    static_assert(to_underlying(TypeAttributeState::Checkbox) == DOM::RustFFI::INPUT_TYPE_STATE_CHECKBOX);
+    static_assert(to_underlying(TypeAttributeState::RadioButton) == DOM::RustFFI::INPUT_TYPE_STATE_RADIO_BUTTON);
+    static_assert(to_underlying(TypeAttributeState::FileUpload) == DOM::RustFFI::INPUT_TYPE_STATE_FILE_UPLOAD);
     static_assert(to_underlying(TypeAttributeState::SubmitButton) == DOM::RustFFI::INPUT_TYPE_STATE_SUBMIT_BUTTON);
     static_assert(to_underlying(TypeAttributeState::ImageButton) == DOM::RustFFI::INPUT_TYPE_STATE_IMAGE_BUTTON);
     static_assert(to_underlying(TypeAttributeState::ResetButton) == DOM::RustFFI::INPUT_TYPE_STATE_RESET_BUTTON);

@@ -86,6 +86,8 @@ pub(crate) mod form_associated_element;
 #[cfg(not(test))]
 pub(crate) mod form_data_event;
 #[cfg(not(test))]
+pub(crate) mod form_submission;
+#[cfg(not(test))]
 pub(crate) mod global_event_handlers;
 #[cfg(not(test))]
 pub(crate) mod hash_change_event;
