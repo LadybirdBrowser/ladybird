@@ -1,0 +1,3 @@
+structuredClone of an element's style: DataCloneError
+structuredClone of a computed style: DataCloneError
+postMessage of an element's style: DataCloneError

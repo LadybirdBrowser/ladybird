@@ -141,7 +141,8 @@ bool web_structured_serialize_realm_agent_cluster(void* realm, u64* agent_cluste
 bool web_structured_serialize_cpp_interface_name(JSObject* object, u16* interface_name)
 {
     auto* wrappable = Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(object));
-    if (!wrappable)
+    // NB: The interface of an object owned by a Rust interface object is the Rust object's, which has already been asked.
+    if (!wrappable || wrappable->is_owned_by_rust_interface_object())
         return false;
     *interface_name = to_underlying(wrappable->interface_name());
     return true;
