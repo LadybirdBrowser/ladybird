@@ -1,0 +1,2 @@
+Checked checkbox with an empty value attribute submits: ''
+Checked radio button with an empty value attribute submits: ''
