@@ -310,7 +310,8 @@ static void apply_helper_spawn_options([[maybe_unused]] ProcessType type, Core::
 // Gives a helper the standard streams that its launcher has not given it already. A helper has no console, so it can
 // only print to a console of the Browser through the Browser.
 // NB: Where the Browser has no standard streams of its own, a spawn tells them apart by the order they are given in:
-//     output, error, input. So this goes after whatever else redirects them, and gives them in that order.
+//     output, error, input. So this goes after whatever else redirects them, gives them in that order, and gives
+//     every one of them: a stream that was left out would have the next one take its place.
 static void give_helper_its_other_standard_streams(Core::ProcessSpawnOptions& spawn_options)
 {
     auto is_given = [&](int fd) {
@@ -323,13 +324,18 @@ static void give_helper_its_other_standard_streams(Core::ProcessSpawnOptions& sp
 
     auto output_is_given = is_given(STDOUT_FILENO);
     auto error_is_given = is_given(STDERR_FILENO);
+    // What a helper prints goes nowhere if the Browser has nowhere for it to go.
     if (!output_is_given) {
         if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Output); stream.has_value())
             spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDOUT_FILENO });
+        else
+            spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDOUT_FILENO });
     }
     if (!error_is_given) {
         if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Error); stream.has_value())
             spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDERR_FILENO });
+        else
+            spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDERR_FILENO });
     }
 
     // Helpers must not read the pipe that the Browser was started from.
