@@ -24,7 +24,11 @@ struct ReadNotificationPipe {
 //     it.
 static ErrorOr<ReadNotificationPipe> create_read_notification_pipe()
 {
+#if defined(AK_OS_WINDOWS)
+    auto fds = TRY(Core::System::pipe2(O_CLOEXEC));
+#else
     auto fds = TRY(Core::System::pipe2(O_CLOEXEC | O_NONBLOCK));
+#endif
     return ReadNotificationPipe { File::adopt_fd(fds[0]), fds[1] };
 }
 
@@ -77,9 +81,13 @@ ErrorOr<TransportHandle> Transport::release_for_transfer()
 
 ErrorOr<Transport::Paired> Transport::create_paired()
 {
+#    if defined(AK_OS_WINDOWS)
+    auto fds = TRY(Core::System::duplex_pipe());
+#    else
     int fds[2] {};
     // NB: Close-on-exec from the start. Another thread could spawn a process between creating the pair and marking it.
     TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, fds));
+#    endif
     auto remote_handle = TransportHandle { File::adopt_fd(fds[1]) };
     return Paired {
         TRY(adopt_fd(fds[0])),
@@ -105,14 +113,45 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_fd(int fd, ByteBuffer unproce
     auto socket = File::adopt_fd(fd);
     if (socket.fd() < 0 || !all_descriptors_are_valid(unprocessed_attachments))
         return Error::from_errno(EBADF);
+#    if defined(AK_OS_WINDOWS)
+    if (!unprocessed_attachments.is_empty())
+        return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
+    auto pipe = TRY(create_read_notification_pipe());
+    auto* transport = FFI::ipc_transport_create_from_handle(socket.take_fd(), pipe.write_end, unprocessed_bytes.bytes());
+#    else
     // NB: The Rust transport takes over the socket and the unprocessed attachments even when it can't start.
     auto pipe = TRY(create_read_notification_pipe());
     auto raw_attachments = release_raw_attachments(move(unprocessed_attachments));
     auto* transport = FFI::ipc_transport_create_from_socket(socket.take_fd(), pipe.write_end, unprocessed_bytes.bytes(), raw_attachments.span());
+#    endif
     if (!transport)
         return Error::from_string_literal("Transport: Unable to take over the socket");
     return adopt_own(*new Transport(transport, move(pipe.read_end)));
 }
+
+#    if defined(AK_OS_WINDOWS)
+
+ErrorOr<TransportHandle> Transport::release_for_transfer()
+{
+    Optional<TransportHandle> handle;
+    auto take_handle = [](void* handle, int descriptor, ReadonlyBytes unprocessed_bytes) {
+        *static_cast<Optional<TransportHandle>*>(handle) = TransportHandle {
+            File::adopt_fd(descriptor),
+            MUST(ByteBuffer::copy(unprocessed_bytes)),
+            {},
+        };
+    };
+    if (!FFI::ipc_transport_release_handle_for_transfer(m_transport, &handle, take_handle))
+        return Error::from_string_literal("Transport: The transport was already handed over");
+    return handle.release_value();
+}
+
+void Transport::set_disconnects_when_peer_stops_reading(bool value)
+{
+    FFI::ipc_transport_set_disconnects_when_peer_stops_reading(m_transport, value);
+}
+
+#    else
 
 ErrorOr<TransportHandle> Transport::release_for_transfer()
 {
@@ -128,6 +167,8 @@ ErrorOr<TransportHandle> Transport::release_for_transfer()
         return Error::from_string_literal("Transport: The transport was already handed over");
     return handle.release_value();
 }
+
+#    endif
 
 #endif
 
@@ -149,8 +190,12 @@ void Transport::set_up_read_hook(Function<void()> hook)
     m_on_read_hook = move(hook);
     m_read_hook_notifier = Core::Notifier::construct(m_notify_hook_read_fd.fd(), Core::NotificationType::Read);
     m_read_hook_notifier->on_activation = [this] {
+#if defined(AK_OS_WINDOWS)
+        FFI::ipc_drain_read_notification_pipe(m_notify_hook_read_fd.fd());
+#else
         char buf[64];
         (void)Core::System::read(m_notify_hook_read_fd.fd(), { buf, sizeof(buf) });
+#endif
         FFI::ipc_transport_acknowledge_read_notification(m_transport);
         if (m_on_read_hook)
             m_on_read_hook();

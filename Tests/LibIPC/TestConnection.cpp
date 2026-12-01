@@ -563,9 +563,7 @@ TEST_CASE(sync_request_to_a_closed_peer_that_owns_this_process_shuts_down)
         ;
 }
 
-// A wait that finds the transport closed still takes the response that the peer sent before it went. The transport on
-// Windows only finds the peer gone as it reads, so it never counts as closed before the wait.
-#if !defined(AK_OS_WINDOWS)
+// A wait that finds the transport closed still takes the response that the peer sent before it went.
 TEST_CASE(sync_wait_takes_a_response_that_arrived_before_the_peer_closed)
 {
     Core::EventLoop loop;
@@ -597,7 +595,6 @@ TEST_CASE(sync_wait_takes_a_response_that_arrived_before_the_peer_closed)
     while (loop.pump(Core::EventLoop::WaitMode::PollForEvents) != 0)
         ;
 }
-#endif
 
 // The caller of a request that failed may still use the connection, which dying could let go of.
 TEST_CASE(sync_request_to_a_closed_peer_dies_from_the_event_loop)

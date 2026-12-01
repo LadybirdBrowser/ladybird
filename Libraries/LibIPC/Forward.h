@@ -31,12 +31,7 @@ class TransportHandle;
 class MachBootstrapListener;
 #endif
 
-#if defined(AK_OS_WINDOWS)
-class TransportWindows;
-using Transport = TransportWindows;
-#else
 class Transport;
-#endif
 
 template<typename T>
 ErrorOr<void> encode(Encoder&, T const&);
