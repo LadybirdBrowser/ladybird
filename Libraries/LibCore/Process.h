@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/ByteString.h>
+#include <AK/Error.h>
 #include <AK/Forward.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
@@ -46,6 +48,26 @@ struct DupFd {
 class ProcessLaunchSandbox : public RefCounted<ProcessLaunchSandbox> {
 public:
     virtual ~ProcessLaunchSandbox() = default;
+
+#if defined(AK_OS_WINDOWS)
+    // What the system is told about the process as it creates it. The handles belong to the sandbox, which outlives the
+    // spawn.
+    struct WindowsAttributes {
+        // The token that the process runs on, or null for it to run on the token of this process.
+        void* primary_token { nullptr };
+        // A job that the process is in from the start, or null for none.
+        void* job { nullptr };
+        // The mitigations that the process is created with, as PROCESS_CREATION_MITIGATION_POLICY flags.
+        Array<u64, 2> mitigation_policy {};
+        // Whether the process is kept from creating processes of its own.
+        bool forbids_child_processes { false };
+    };
+    virtual WindowsAttributes const& windows_attributes() const = 0;
+
+    // Called once the process exists, and before its first thread has run, with handles to the two that the spawn
+    // closes afterwards. A failure ends the process.
+    virtual ErrorOr<void> did_create_suspended_process(void* process, void* first_thread) = 0;
+#endif
 };
 
 struct ProcessSpawnOptions {

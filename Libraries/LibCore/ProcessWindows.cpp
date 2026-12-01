@@ -119,11 +119,27 @@ static ErrorOr<Vector<wchar_t>> environment_block_for(Vector<ByteString> const& 
     return block;
 }
 
+// A job that this process holds for as long as it lives. The system ends the processes of a job once nothing holds the
+// job anymore, so a child in this one does not outlive this process, however this process ends.
+static HANDLE job_that_ends_with_this_process()
+{
+    static HANDLE s_job = []() -> HANDLE {
+        auto* job = CreateJobObjectW(nullptr, nullptr);
+        if (!job)
+            return nullptr;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+            CloseHandle(job);
+            return nullptr;
+        }
+        return job;
+    }();
+    return s_job;
+}
+
 ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 {
-    // FIXME: Start the process in the sandbox it is given.
-    VERIFY(!options.sandbox);
-
     // The child inherits only the handles listed for it, as posix_spawn's file actions give a child only the
     // descriptors they name, so a handle passed to one child never reaches another spawned meanwhile.
     Vector<HANDLE> inherited_handles;
@@ -217,23 +233,60 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         startup_info.StartupInfo.hStdError = standard_handles[2];
     }
 
+    // What the system is told about the child as it creates it: the handles it inherits, and what a sandbox has it
+    // start in. The system reads each of these where it is, so they stay in place until the child exists.
+    ProcessLaunchSandbox::WindowsAttributes sandbox_attributes;
+    if (options.sandbox)
+        sandbox_attributes = options.sandbox->windows_attributes();
+
+    Vector<HANDLE, 1> jobs;
+    if (sandbox_attributes.job) {
+        jobs.append(static_cast<HANDLE>(sandbox_attributes.job));
+    } else if (options.die_with_parent) {
+        // NB: The job of a sandbox ends the child with the one that holds the sandbox, so the child needs no other.
+        if (auto* job = job_that_ends_with_this_process())
+            jobs.append(job);
+    }
+    Array<DWORD64, 2> mitigation_policy { sandbox_attributes.mitigation_policy[0], sandbox_attributes.mitigation_policy[1] };
+    auto has_mitigation_policy = mitigation_policy[0] != 0 || mitigation_policy[1] != 0;
+    DWORD child_process_policy = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
+
+    DWORD attribute_count = 0;
+    if (!inherited_handles.is_empty())
+        ++attribute_count;
+    if (!jobs.is_empty())
+        ++attribute_count;
+    if (has_mitigation_policy)
+        ++attribute_count;
+    if (sandbox_attributes.forbids_child_processes)
+        ++attribute_count;
+
     ByteBuffer attribute_list_storage;
-    if (!inherited_handles.is_empty()) {
+    if (attribute_count > 0) {
         SIZE_T attribute_list_size = 0;
-        InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_list_size);
+        InitializeProcThreadAttributeList(nullptr, attribute_count, 0, &attribute_list_size);
         attribute_list_storage = TRY(ByteBuffer::create_zeroed(attribute_list_size));
         startup_info.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_list_storage.data());
-        if (!InitializeProcThreadAttributeList(startup_info.lpAttributeList, 1, 0, &attribute_list_size))
+        if (!InitializeProcThreadAttributeList(startup_info.lpAttributeList, attribute_count, 0, &attribute_list_size))
             return Error::from_windows_error();
     }
     ScopeGuard delete_attribute_list = [&] {
         if (startup_info.lpAttributeList)
             DeleteProcThreadAttributeList(startup_info.lpAttributeList);
     };
-    if (startup_info.lpAttributeList) {
-        if (!UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, static_cast<void*>(inherited_handles.data()), inherited_handles.size() * sizeof(HANDLE), nullptr, nullptr))
+    auto set_attribute = [&](DWORD_PTR attribute, void* value, size_t size) -> ErrorOr<void> {
+        if (!UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, attribute, value, size, nullptr, nullptr))
             return Error::from_windows_error();
-    }
+        return {};
+    };
+    if (!inherited_handles.is_empty())
+        TRY(set_attribute(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited_handles.data(), inherited_handles.size() * sizeof(HANDLE)));
+    if (!jobs.is_empty())
+        TRY(set_attribute(PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs.data(), jobs.size() * sizeof(HANDLE)));
+    if (has_mitigation_policy)
+        TRY(set_attribute(PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, mitigation_policy.data(), sizeof(mitigation_policy)));
+    if (sandbox_attributes.forbids_child_processes)
+        TRY(set_attribute(PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &child_process_policy, sizeof(child_process_policy)));
 
     PROCESS_INFORMATION process_info = {};
 
@@ -242,23 +295,55 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         creation_flags |= CREATE_NEW_PROCESS_GROUP;
     if (options.without_console)
         creation_flags |= DETACHED_PROCESS;
+    // A sandbox finishes what it has the child start in before the child runs anything.
+    if (options.sandbox)
+        creation_flags |= CREATE_SUSPENDED;
 
-    BOOL result = CreateProcessW(
-        NULL,
-        command_line.data(),
-        NULL, // process security attributes
-        NULL, // primary thread security attributes
-        !inherited_handles.is_empty(),
-        creation_flags,
-        options.environment.has_value() ? environment.data() : nullptr,
-        NULL, // working directory
-        &startup_info.StartupInfo,
-        &process_info);
+    auto* environment_block = options.environment.has_value() ? environment.data() : nullptr;
+    BOOL result = FALSE;
+    if (sandbox_attributes.primary_token) {
+        result = CreateProcessAsUserW(
+            static_cast<HANDLE>(sandbox_attributes.primary_token),
+            NULL,
+            command_line.data(),
+            NULL, // process security attributes
+            NULL, // primary thread security attributes
+            !inherited_handles.is_empty(),
+            creation_flags,
+            environment_block,
+            NULL, // working directory
+            &startup_info.StartupInfo,
+            &process_info);
+    } else {
+        result = CreateProcessW(
+            NULL,
+            command_line.data(),
+            NULL, // process security attributes
+            NULL, // primary thread security attributes
+            !inherited_handles.is_empty(),
+            creation_flags,
+            environment_block,
+            NULL, // working directory
+            &startup_info.StartupInfo,
+            &process_info);
+    }
 
     if (!result)
         return Error::from_windows_error();
 
-    CloseHandle(process_info.hThread);
+    ScopeGuard close_thread = [&] { CloseHandle(process_info.hThread); };
+
+    if (options.sandbox) {
+        // NB: A child that could not be put in its sandbox is ended rather than left to run without it.
+        ArmedScopeGuard end_child = [&] {
+            TerminateProcess(process_info.hProcess, 1);
+            CloseHandle(process_info.hProcess);
+        };
+        TRY(options.sandbox->did_create_suspended_process(process_info.hProcess, process_info.hThread));
+        if (ResumeThread(process_info.hThread) == static_cast<DWORD>(-1))
+            return Error::from_windows_error();
+        end_child.disarm();
+    }
 
     return Process(process_info.hProcess);
 }
