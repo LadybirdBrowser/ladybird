@@ -13,6 +13,7 @@ pub(crate) mod body;
 pub(crate) mod box_kinds;
 pub(crate) mod button;
 pub(crate) mod close_watcher;
+pub(crate) mod constraint_validation;
 pub(crate) mod data_list;
 pub(crate) mod details;
 pub(crate) mod dialog;

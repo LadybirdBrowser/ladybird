@@ -34,8 +34,6 @@ enum class SelectionDirection : u8 {
 
 using SelectionMode = Bindings::SelectionMode;
 
-using ValidityStateFlags = Bindings::ValidityStateFlags;
-
 class WEB_API FormAssociatedElement {
 public:
     // NB: FACE stands for form-associated custom element.
@@ -71,6 +69,7 @@ public:
     // NB: libweb_rust works out whether an element is a submit button, see Rust/src/html/form_controls.rs.
     bool is_submit_button() const;
 
+    // NB: libweb_rust runs the constraint validation of submittable elements, see Rust/src/html/constraint_validation.rs.
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
     bool check_validity_steps();
 
@@ -82,21 +81,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
     bool satisfies_its_constraints() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fs-novalidate
-    bool novalidate_state() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure/#definitions
-    virtual bool suffering_from_being_missing() const;
-    virtual bool suffering_from_a_type_mismatch() const;
-    virtual bool suffering_from_a_pattern_mismatch() const;
-    virtual bool suffering_from_being_too_long() const;
-    virtual bool suffering_from_being_too_short() const;
-    virtual bool suffering_from_an_underflow() const;
-    virtual bool suffering_from_an_overflow() const;
-    virtual bool suffering_from_a_step_mismatch() const;
-    virtual bool suffering_from_bad_input() const;
-    bool suffering_from_a_custom_error() const;
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
@@ -120,34 +104,12 @@ public:
     Utf16String form_action() const;
     void set_form_action(Utf16View);
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-reportvalidity
-    bool report_validity();
-
     bool show_validation_message();
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-checkvalidity
-    bool check_validity();
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
-    bool will_validate() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
-    Utf16String validation_message() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validity
-    GC::Ref<ValidityState const> validity() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
-    void set_custom_validity(Utf16String error);
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
 
-    ValidityStateFlags const& face_validity_flags() const;
-    void set_face_validity_flags(Badge<ElementInternals>, ValidityStateFlags const& value);
-
-    Utf16String const& face_validation_message() const;
-    void set_face_validation_message(Badge<ElementInternals>, Utf16View value);
+    Utf16String face_validation_message() const;
 
     void set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value);
 
@@ -155,8 +117,6 @@ public:
     void set_face_submission_value(Badge<ElementInternals>, FACESubmissionValue const& value);
 
     void set_face_state(Badge<ElementInternals>, FACESubmissionValue const& value);
-
-    void set_custom_validity_error_message(Badge<ElementInternals>, Utf16View value);
 
 protected:
     FormAssociatedElement() = default;
@@ -167,11 +127,8 @@ protected:
     struct FACERareData {
         AK_ALLOC_WITH_KMALLOC;
 
-        ValidityStateFlags validity_flags {};
-
-        // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
-        // Each form-associated custom element has a validation message string. It is the empty string initially.
-        Utf16String validation_message;
+        // NB: libweb_rust keeps the validity flags and the validation message, see
+        //     Rust/src/html/constraint_validation.rs.
 
         // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
         // Each form-associated custom element has a validation anchor element. It is null initially.
@@ -188,15 +145,13 @@ protected:
         FACESubmissionValue state;
     };
 
-    // NB: libweb_rust keeps the form owner and the parser inserted flag, see Rust/src/html/form_owner.rs.
+    // NB: libweb_rust keeps the form owner, the parser inserted flag and the custom validity error message, see
+    //     Rust/src/html/form_owner.rs and Rust/src/html/constraint_validation.rs.
     struct RareData {
         void visit_edges(JS::Cell::Visitor&);
 
         // State used only by form-associated custom elements.
         OwnPtr<FACERareData> face_rare_data;
-
-        // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#custom-validity-error-message
-        Utf16String custom_validity_error_message;
     };
 
     virtual RareData* form_associated_rare_data() = 0;

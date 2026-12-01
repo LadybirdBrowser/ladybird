@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#validitystate
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface ValidityState {
     readonly attribute boolean valueMissing;
     readonly attribute boolean typeMismatch;

@@ -26,12 +26,12 @@ interface HTMLSelectElement : HTMLElement {
     [ImplementedIn=Rust] attribute long selectedIndex;
     [ImplementedIn=Rust] attribute DOMString value;
 
-    readonly attribute boolean willValidate;
-    readonly attribute ValidityState validity;
-    readonly attribute DOMString validationMessage;
-    boolean checkValidity();
-    boolean reportValidity();
-    undefined setCustomValidity(DOMString error);
+    [ImplementedIn=Rust] readonly attribute boolean willValidate;
+    [ImplementedIn=Rust] readonly attribute ValidityState validity;
+    [ImplementedIn=Rust] readonly attribute DOMString validationMessage;
+    [ImplementedIn=Rust] boolean checkValidity();
+    [ImplementedIn=Rust] boolean reportValidity();
+    [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
 
     undefined showPicker();
 

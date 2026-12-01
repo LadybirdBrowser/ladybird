@@ -1,0 +1,488 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The constraint validation of submittable elements,
+//! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constraints
+//!
+//! An element keeps its custom validity error message, and a form-associated custom element its validity flags and its
+//! validation message, in its rarer extras. Input and textarea elements work out what they are suffering from in C++,
+//! which the steps here reach through hooks::constraint_flags().
+
+use core::cell::Cell;
+
+use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
+use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
+use crate::dom::element_kind_facts::HTML_ELEMENT_IS_SUBMITTABLE;
+use crate::dom::element_kind_facts::ladybird_html_element_categories;
+use crate::dom::hooks;
+use crate::dom::hooks::FormStep;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::rare_extras;
+use crate::html::form_controls::is_disabled_form_control;
+use crate::html::form_controls::is_submit_button;
+use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::select;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
+pub const VALIDITY_VALUE_MISSING: u16 = 1 << 0;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-type-mismatch
+pub const VALIDITY_TYPE_MISMATCH: u16 = 1 << 1;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-pattern-mismatch
+pub const VALIDITY_PATTERN_MISMATCH: u16 = 1 << 2;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-too-long
+pub const VALIDITY_TOO_LONG: u16 = 1 << 3;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-too-short
+pub const VALIDITY_TOO_SHORT: u16 = 1 << 4;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-underflow
+pub const VALIDITY_RANGE_UNDERFLOW: u16 = 1 << 5;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-overflow
+pub const VALIDITY_RANGE_OVERFLOW: u16 = 1 << 6;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-step-mismatch
+pub const VALIDITY_STEP_MISMATCH: u16 = 1 << 7;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-bad-input
+pub const VALIDITY_BAD_INPUT: u16 = 1 << 8;
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-custom-error
+pub const VALIDITY_CUSTOM_ERROR: u16 = 1 << 9;
+
+/// The constraint validation state of an element, in its rarer extras.
+#[derive(Default)]
+pub(crate) struct ConstraintValidationState {
+    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#custom-validity-error-message
+    custom_validity_error_message: Cell<Option<ak::Utf16String>>,
+    /// The validity flags of a form-associated custom element, as VALIDITY_* bits.
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validity-flags
+    face_validity_flags: Cell<u16>,
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
+    face_validation_message: Cell<Option<ak::Utf16String>>,
+}
+
+/// A copy of the string in `cell`, which stays there.
+fn peek_string(cell: &Cell<Option<ak::Utf16String>>) -> Option<ak::Utf16String> {
+    let string = cell.take();
+    let copy = string.clone();
+    cell.set(string);
+    copy
+}
+
+/// The constraint validation state of `element`, if it keeps any.
+#[inline(always)]
+fn state<'a>(element: NodeRef) -> Option<&'a ConstraintValidationState> {
+    Some(&rare_extras(element)?.rarer()?.constraint_validation)
+}
+
+/// The constraint validation state of `element`, which it is given if it keeps none yet.
+fn ensure_state<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a ConstraintValidationState {
+    &ensure_rare_extras(main_thread, element)
+        .ensure_rarer()
+        .constraint_validation
+}
+
+/// The custom validity error message of `element`, which is empty unless it was set.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#custom-validity-error-message
+fn custom_validity_error_message(element: NodeRef) -> Option<ak::Utf16String> {
+    peek_string(&state(element)?.custom_validity_error_message)
+}
+
+/// Sets the custom validity error message of `element` to `message`.
+pub(crate) fn set_custom_validity_error_message(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    message: ak::Utf16String,
+) {
+    if message.is_empty() {
+        if let Some(state) = state(element) {
+            drop(state.custom_validity_error_message.take());
+        }
+        return;
+    }
+    ensure_state(main_thread, element)
+        .custom_validity_error_message
+        .set(Some(message));
+}
+
+/// The validation message of `element`, a form-associated custom element.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
+pub(crate) fn face_validation_message(element: NodeRef) -> ak::Utf16String {
+    state(element)
+        .and_then(|state| peek_string(&state.face_validation_message))
+        .unwrap_or_else(|| ak::Utf16String::from_ascii(b""))
+}
+
+/// Sets the validity flags of `element`, a form-associated custom element, to `flags`, VALIDITY_* bits.
+pub(crate) fn set_face_validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, flags: u16) {
+    if flags == 0 && state(element).is_none() {
+        return;
+    }
+    ensure_state(main_thread, element).face_validity_flags.set(flags);
+}
+
+/// Sets the validation message of `element`, a form-associated custom element, to `message`.
+pub(crate) fn set_face_validation_message(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    message: ak::Utf16String,
+) {
+    if message.is_empty() {
+        if let Some(state) = state(element) {
+            drop(state.face_validation_message.take());
+        }
+        return;
+    }
+    ensure_state(main_thread, element)
+        .face_validation_message
+        .set(Some(message));
+}
+
+/// What `element`, a submittable element, is suffering from, as VALIDITY_* bits.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
+pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef) -> u16 {
+    let state = state(element);
+    let mut flags = match element.class_id() {
+        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement => {
+            hooks::constraint_flags(main_thread, element)
+        }
+        NodeClassId::HTMLSelectElement if select::suffering_from_being_missing(main_thread, element) => {
+            VALIDITY_VALUE_MISSING
+        }
+        // NB: Only the setValidity() method of ElementInternals sets the validity flags of an element, which is then a
+        //     form-associated custom element.
+        _ => state.map_or(0, |state| state.face_validity_flags.get() & !VALIDITY_CUSTOM_ERROR),
+    };
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-custom-error
+    // When a control's custom validity error message (as set by the element's setCustomValidity() method or
+    // ElementInternals's setValidity() method) is not the empty string.
+    if state.is_some_and(|state| peek_string(&state.custom_validity_error_message).is_some()) {
+        flags |= VALIDITY_CUSTOM_ERROR;
+    }
+    flags
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#candidate-for-constraint-validation
+pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    // A submittable element is a candidate for constraint validation except when a condition has barred the element
+    // from constraint validation.
+    if ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_SUBMITTABLE == 0
+        && !is_form_associated_custom_element(element)
+    {
+        return false;
+    }
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls%3A-the-disabled-attribute%3Abarred-from-constraint-validation
+    // If an element is disabled, it is barred from constraint validation.
+    if is_disabled_form_control(main_thread, element) {
+        return false;
+    }
+
+    // https://html.spec.whatwg.org/multipage/form-elements.html#the-datalist-element%3Abarred-from-constraint-validation
+    // If an element has a datalist element ancestor, it is barred from constraint validation.
+    let mut ancestor = element.parent();
+    while let Some(node) = ancestor {
+        if node.class_id() == NodeClassId::HTMLDataListElement {
+            return false;
+        }
+        ancestor = node.parent();
+    }
+
+    let read = element
+        .read(main_thread)
+        .as_element()
+        .expect("a submittable element is an element");
+    match element.class_id() {
+        NodeClassId::HTMLInputElement => {
+            let type_state = element
+                .element_core()
+                .expect("an input element is an element")
+                .class_state();
+            // https://html.spec.whatwg.org/multipage/input.html#hidden-state-(type%3Dhidden)%3Abarred-from-constraint-validation
+            // If an input element's type attribute is in the Hidden state, it is barred from constraint validation.
+            // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type%3Dreset)%3Abarred-from-constraint-validation
+            // When an input element's type attribute is in the Reset Button state, the rules in this section apply.
+            // The element is barred from constraint validation.
+            // https://html.spec.whatwg.org/multipage/input.html#button-state-(type%3Dbutton)%3Abarred-from-constraint-validation
+            // When an input element's type attribute is in the Button state, the rules in this section apply.
+            // The element is barred from constraint validation.
+            if matches!(
+                type_state,
+                INPUT_TYPE_STATE_HIDDEN | INPUT_TYPE_STATE_RESET_BUTTON | INPUT_TYPE_STATE_BUTTON
+            ) {
+                return false;
+            }
+
+            // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute%3Abarred-from-constraint-validation
+            // If the readonly attribute is specified on an input element, the element is barred from constraint
+            // validation.
+            if has_attribute(read, "readonly") {
+                return false;
+            }
+        }
+        // https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element%3Abarred-from-constraint-validation
+        // If the element is not a submit button, the element is barred from constraint validation.
+        NodeClassId::HTMLButtonElement if !is_submit_button(main_thread, element) => return false,
+        // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Abarred-from-constraint-validation
+        // If the readonly attribute is specified on a textarea element, the element is barred from constraint
+        // validation.
+        NodeClassId::HTMLTextAreaElement if has_attribute(read, "readonly") => return false,
+        _ => {}
+    }
+
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts:barred-from-constraint-validation-2
+    // If the readonly attribute is specified on a form-associated custom element, the element is barred from constraint
+    // validation.
+    if is_form_associated_custom_element(element) && has_attribute(read, "readonly") {
+        return false;
+    }
+
+    true
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
+pub(crate) fn satisfies_its_constraints(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    validity_flags(main_thread, element) == 0
+}
+
+/// Whether `element` is a candidate for constraint validation that does not satisfy its constraints.
+fn is_invalid_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    is_candidate_for_constraint_validation(main_thread, element) && !satisfies_its_constraints(main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
+pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. If this element is not a candidate for constraint validation or if this element satisfies its constraints,
+    //    then return the empty string.
+    if !is_candidate_for_constraint_validation(main_thread, element) {
+        return ak::Utf16String::from_ascii(b"");
+    }
+    let flags = validity_flags(main_thread, element);
+    if flags == 0 {
+        return ak::Utf16String::from_ascii(b"");
+    }
+
+    // 2. Return a suitably localized message that the user agent would show the user if this were the only form
+    //    control with a validity constraint problem. If the user agent would not actually show a textual message in
+    //    such a situation (e.g., it would show a graphical cue instead), then return a suitably localized message that
+    //    expresses (one or more of) the validity constraint(s) that the control does not satisfy.
+
+    // If the element is a candidate for constraint validation and is suffering from a custom error, then
+    // the custom validity error message should be present in the return value.
+    if flags & VALIDITY_CUSTOM_ERROR != 0 {
+        return custom_validity_error_message(element).expect("an element suffering from a custom error has a message");
+    }
+
+    if flags & VALIDITY_VALUE_MISSING != 0 {
+        return ak::Utf16String::from_ascii(b"Complete this required field.");
+    }
+
+    // FIXME: Return more specific localized messages
+    ak::Utf16String::from_ascii(b"Invalid form")
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
+pub(crate) fn check_validity_steps(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // 1. If element is a candidate for constraint validation and does not satisfy its constraints
+    if is_invalid_candidate(main_thread, element) {
+        // 1. Fire an event named invalid at element, with the cancelable attribute initialized to true
+        hooks::form_step(main_thread, element, FormStep::FireInvalidEvent, None, false);
+        // 2. Return false.
+        return false;
+    }
+    true
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#report-validity-steps
+pub(crate) fn report_validity_steps(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // 1. If element is a candidate for constraint validation and does not satisfy its constraints, then:
+    if is_invalid_candidate(main_thread, element) {
+        // 1. Let report be the result of firing an event named invalid at element, with the cancelable attribute
+        //    initialized to true.
+        let report = hooks::form_step(main_thread, element, FormStep::FireInvalidEvent, None, false);
+
+        // 2. If report is true, then report the problems with the constraints of this element to the user. When
+        //    reporting the problem with the constraints to the user, the user agent may run the focusing steps for
+        //    element, and may change the scrolling position of the document, or perform some other action that brings
+        //    element to the user's attention. User agents may report more than one constraint violation, if element
+        //    suffers from multiple problems at once.
+        if report {
+            hooks::form_step(main_thread, element, FormStep::ShowValidationMessage, None, false);
+        }
+
+        // 3. Return false.
+        return false;
+    }
+
+    // 2. Return true.
+    true
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
+pub(crate) fn set_custom_validity(main_thread: &mut MainThread<'_>, element: NodeRef, error: &[u16]) {
+    // The setCustomValidity(error) method steps are:
+
+    // 1. Set error to the result of normalizing newlines given error.
+    let error = normalize_newlines(error);
+
+    // 2. Set the custom validity error message to error.
+    set_custom_validity_error_message(main_thread, element, error);
+
+    // AD-HOC: Setting a custom validity error changes which validity pseudo-classes match.
+    hooks::invalidate_style_after_validity_change(main_thread, element);
+}
+
+/// https://infra.spec.whatwg.org/#normalize-newlines
+pub(crate) fn normalize_newlines(input: &[u16]) -> ak::Utf16String {
+    const CR: u16 = b'\r' as u16;
+    const LF: u16 = b'\n' as u16;
+    if !input.contains(&CR) {
+        return ak::Utf16String::from_utf16(input);
+    }
+    // To normalize newlines in a string, replace every U+000D CR U+000A LF code point pair with a single U+000A LF code
+    // point, and then replace every remaining U+000D CR code point with a U+000A LF code point.
+    let mut output = Vec::with_capacity(input.len());
+    let mut units = input.iter().copied().peekable();
+    while let Some(unit) = units.next() {
+        if unit == CR {
+            if units.peek() == Some(&LF) {
+                units.next();
+            }
+            output.push(LF);
+        } else {
+            output.push(unit);
+        }
+    }
+    ak::Utf16String::from_utf16(&output)
+}
+
+/// Whether `element`, a form-associated element, is a candidate for constraint validation, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_candidate_for_constraint_validation(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    is_candidate_for_constraint_validation(&main_thread, element)
+}
+
+/// Whether `element`, a form-associated element, satisfies its constraints, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_satisfies_its_constraints(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    satisfies_its_constraints(&mut main_thread, element)
+}
+
+/// The validation message that C++ shows the user for `element`, which passes to the caller as a raw reference.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_validation_message_to_show(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    if is_form_associated_custom_element(element) {
+        return face_validation_message(element).into_raw();
+    }
+    validation_message(&mut main_thread, element).into_raw()
+}
+
+/// Runs the check validity steps on `element`, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_check_validity_steps(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    check_validity_steps(&mut main_thread, element)
+}
+
+/// Runs the report validity steps on `element`, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_report_validity_steps(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    report_validity_steps(&mut main_thread, element)
+}
+
+/// Sets the validity flags of `element`, a form-associated custom element, to `flags`, its validation message to the
+/// string whose raw reference `message` passes in, and its custom validity error message to that string where `flags`
+/// has VALIDITY_CUSTOM_ERROR and to the empty string otherwise, for steps 4 to 6 of the setValidity() method of
+/// ElementInternals.
+///
+/// # Safety
+///
+/// The element must be live, `message` must be a raw reference to a string, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_set_face_validity(element: &NodeCell, flags: u16, message: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // SAFETY: The caller passes one reference to the string.
+    let message = unsafe { ak::Utf16String::from_raw_owned(message) };
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+    // 4. For each entry flag → value of flags, set element's validity flag with the name flag to value.
+    set_face_validity_flags(&mut main_thread, element, flags);
+
+    // 5. Set element's validation message to the empty string if message is not given or all of element's validity
+    //    flags are false, or to message otherwise.
+    // NB: C++ passes the empty string in those cases.
+    set_face_validation_message(&mut main_thread, element, message.clone());
+
+    // 6. If element's customError validity flag is true, then set element's custom validity error message to element's
+    //    validation message. Otherwise, set element's custom validity error message to the empty string.
+    let custom_validity_error_message = if flags & VALIDITY_CUSTOM_ERROR != 0 {
+        message
+    } else {
+        ak::Utf16String::from_ascii(b"")
+    };
+    set_custom_validity_error_message(&mut main_thread, element, custom_validity_error_message);
+}
+
+/// The validation message of `element`, a form-associated custom element, which passes to the caller as a raw
+/// reference.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_face_validation_message(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    face_validation_message(element).into_raw()
+}
