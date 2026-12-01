@@ -450,9 +450,6 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
 /// resource fetch algorithm runs in its remote mode.
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
 fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is_remote: bool) {
-    // FIXME: Move this to setup_playback_manager()
-    step(main_thread, element, MediaStep::UpdateVolume);
-
     // AD-HOC: After selecting a track, the resource selection algorithm in its children mode needs to go on no more.
     let core = media_core(&element);
     core.set(MEDIA_HAS_SOURCE_SELECTION, false);

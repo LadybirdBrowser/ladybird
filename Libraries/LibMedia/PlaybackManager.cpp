@@ -165,6 +165,7 @@ DecoderErrorOr<void> PlaybackManager::prepare_playback_from_demuxer(WeakPlayback
             MUST(self->m_audio_time_stretch_processor->connect_input(*self->m_audio_mixer));
             MUST(self->m_audio_sink->connect_input(*self->m_audio_time_stretch_processor));
             self->set_clock(*self->m_audio_sink);
+            self->m_audio_sink->set_volume(self->m_volume);
             self->m_audio_sink->on_audio_output_error = [self](Error&& error) {
                 if (!self)
                     return;
@@ -1132,6 +1133,7 @@ bool PlaybackManager::source_has_enabled_track(Demuxer const& demuxer) const
 
 void PlaybackManager::set_volume(double volume)
 {
+    m_volume = volume;
     if (m_audio_sink)
         m_audio_sink->set_volume(volume);
 }
