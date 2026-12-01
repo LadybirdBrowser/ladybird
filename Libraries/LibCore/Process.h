@@ -21,6 +21,12 @@
 #include <LibCore/Export.h>
 #include <LibCore/File.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/AtomicRefCounted.h>
+#    include <AK/NonnullRefPtr.h>
+#    include <LibCore/AccessBroker.h>
+#endif
+
 namespace Core {
 
 namespace FileAction {
@@ -42,6 +48,19 @@ struct DupFd {
 };
 
 }
+
+#if defined(AK_OS_WINDOWS)
+// The files that a sandbox lets a process read. The sandbox may keep the process from opening anything by name, and
+// then the process that launched it opens these for it, on whichever thread it serves the process.
+class ProcessFileAccess : public AtomicRefCounted<ProcessFileAccess> {
+public:
+    virtual ~ProcessFileAccess() = default;
+
+    // Opens the file or directory at the path, if the process may read it. The handle belongs to this process, and
+    // allows what was asked for and nothing else.
+    virtual ErrorOr<int> open(StringView path, AccessBroker::File) const = 0;
+};
+#endif
 
 // What confines a new process from outside, on a system that has the process that starts another decide what the other
 // may do. LibSandbox makes these from a helper's policy, and a spawn that is given one starts the process within it.
@@ -67,6 +86,10 @@ public:
     // Called once the process exists, and before its first thread has run, with handles to the two that the spawn
     // closes afterwards. A failure ends the process.
     virtual ErrorOr<void> did_create_suspended_process(void* process, void* first_thread) = 0;
+
+    // The files that the process may have opened for it. This is apart from the sandbox, so that what serves the
+    // process can hold on to it without also keeping the process running.
+    virtual NonnullRefPtr<ProcessFileAccess const> file_access() const = 0;
 #endif
 };
 

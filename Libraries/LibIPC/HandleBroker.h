@@ -15,6 +15,7 @@
 #include <AK/Types.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <LibCore/AccessBroker.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Forward.h>
 
@@ -93,7 +94,11 @@ private:
 };
 
 // Asks the Browser's broker over a transport that carries nothing else. Any thread may ask; the requests take turns.
-class HandleBrokerClient final : public HandleBroker {
+// A helper in a sandbox may be kept from opening anything by name, so it also has the Browser open the files that its
+// sandbox still lets it have, and the device that it polls the sockets it is handed through.
+class HandleBrokerClient final
+    : public HandleBroker
+    , public Core::AccessBroker {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
@@ -106,10 +111,14 @@ public:
     virtual void discard(HandleBrokerToken) override;
     virtual ErrorOr<Array<int, 2>> make_pipe(Pipe) override;
 
+    virtual ErrorOr<int> open_file(StringView path, Core::AccessBroker::File) override;
+    virtual ErrorOr<int> open_socket_poller() override;
+
 private:
     explicit HandleBrokerClient(FFI::RustBlockingChannel*);
 
     ErrorOr<HandleBrokerResponse> exchange(HandleBrokerRequest const&);
+    static ErrorOr<int> take_the_one_handle(HandleBrokerResponse const&);
 
     FFI::RustBlockingChannel* m_channel { nullptr };
 };

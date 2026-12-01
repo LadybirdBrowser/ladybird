@@ -167,6 +167,9 @@ CORE_API ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd = PipeReadEnd::Read
 #if defined(AK_OS_WINDOWS)
 // Two connected ends of a named pipe, each read and written, as socketpair() gives elsewhere.
 CORE_API ErrorOr<Array<int, 2>> duplex_pipe();
+// A handle to the device that an event loop polls its sockets through. Polls are issued through it, and that is all it
+// is good for: it is not a socket. The device is opened by name, which a process in a sandbox may not be allowed to do.
+CORE_API ErrorOr<int> open_socket_poller();
 #endif
 CORE_API ErrorOr<void> set_close_on_exec(int fd, bool enabled);
 CORE_API bool is_socket(int fd);

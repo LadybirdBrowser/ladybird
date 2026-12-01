@@ -41,6 +41,7 @@ endif()
 
 if (WIN32)
     list(APPEND SOURCES
+        AccessBroker.cpp
         AnonymousBufferWindows.cpp
         EventLoopImplementationWindows.cpp
         FileWindows.cpp

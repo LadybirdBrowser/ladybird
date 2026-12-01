@@ -7,6 +7,7 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Vector.h>
 #include <LibCore/Process.h>
+#include <LibSandbox/ReadablePathsWindows.h>
 #include <LibSandbox/Sandbox.h>
 
 #include <AK/Windows.h>
@@ -25,11 +26,16 @@ public:
 
     virtual WindowsAttributes const& windows_attributes() const override { return m_attributes; }
     virtual ErrorOr<void> did_create_suspended_process(void*, void*) override { return {}; }
+    virtual NonnullRefPtr<Core::ProcessFileAccess const> file_access() const override { return m_readable_paths; }
 
 private:
-    WindowsLaunchSandbox() = default;
+    explicit WindowsLaunchSandbox(NonnullRefPtr<Core::ProcessFileAccess const> readable_paths)
+        : m_readable_paths(move(readable_paths))
+    {
+    }
 
     WindowsAttributes m_attributes;
+    NonnullRefPtr<Core::ProcessFileAccess const> m_readable_paths;
 };
 
 }
@@ -100,7 +106,8 @@ static u64 mitigations_at_creation()
 
 ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy const& policy)
 {
-    auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox));
+    auto readable_paths = TRY(readable_paths_of(policy));
+    auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox(move(readable_paths))));
     sandbox->m_attributes.job = TRY(create_job(policy));
     sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation();
     sandbox->m_attributes.forbids_child_processes = policy.child_executables.is_empty();

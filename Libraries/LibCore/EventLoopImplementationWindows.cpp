@@ -20,6 +20,7 @@
 #include <AK/Time.h>
 #include <AK/Windows.h>
 #include <AK/kmalloc.h>
+#include <LibCore/AccessBroker.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/EventLoopImplementationWindows.h>
 #include <LibCore/Notifier.h>
@@ -489,19 +490,15 @@ static NotificationType afd_poll_events_to_notification_type(ULONG events)
 
 static void open_afd(ThreadData& thread_data)
 {
-    // Any name under \Device\Afd opens a handle that polls can be issued through.
-    static constexpr wchar_t device_name[] = L"\\Device\\Afd\\Ladybird";
-    UNICODE_STRING name {
-        .Length = sizeof(device_name) - sizeof(wchar_t),
-        .MaximumLength = sizeof(device_name),
-        .Buffer = const_cast<PWSTR>(device_name),
-    };
-    OBJECT_ATTRIBUTES attributes {};
-    attributes.Length = sizeof(attributes);
-    attributes.ObjectName = &name;
-    IO_STATUS_BLOCK io_status {};
-    NTSTATUS status = g_system.NtCreateFile(&thread_data.afd.handle, SYNCHRONIZE, &attributes, &io_status, NULL, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, 0, NULL, 0);
-    VERIFY(NT_SUCCESS(status));
+    auto poller = System::open_socket_poller();
+    if (poller.is_error()) {
+        // A process in a sandbox may be kept from opening anything by name, the device included, though it is still
+        // handed sockets to watch. It has the process that launched it open the device.
+        auto* broker = AccessBroker::the();
+        VERIFY(broker);
+        poller = broker->open_socket_poller();
+    }
+    thread_data.afd.handle = to_handle(MUST(poller));
     VERIFY(CreateIoCompletionPort(thread_data.afd.handle, thread_data.iocp.handle, reinterpret_cast<ULONG_PTR>(&thread_data.socket_poll_packet), 0));
 }
 
