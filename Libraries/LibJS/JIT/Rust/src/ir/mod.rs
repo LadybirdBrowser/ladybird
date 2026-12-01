@@ -1884,7 +1884,7 @@ impl<'z> Graph<'z> {
                     seen.push(node);
                     pending.extend(data.inputs.iter().copied());
                 }
-                op if op.info().never_empty => {}
+                op if op.never_empty() => {}
                 _ => return false,
             }
         }
