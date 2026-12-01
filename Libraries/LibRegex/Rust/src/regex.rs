@@ -335,7 +335,51 @@ impl Regex {
             return Self::literal_alt_search_ascii_ignore_case(input, start, alts, out);
         }
 
-        for pos in start..input.len() {
+        let min_alt_len = alts.iter().map(|alt| alt.len()).min().unwrap_or(0);
+        if min_alt_len == 0 || start > input.len() || min_alt_len > input.len() - start {
+            return false;
+        }
+        let end = input.len() - min_alt_len + 1;
+
+        let mut ascii_mask: u128 = 0;
+        let mut all_ascii = true;
+        for alt in alts {
+            let ch = alt[0];
+            if ch < 128 {
+                ascii_mask |= 1u128 << ch;
+            } else {
+                all_ascii = false;
+                break;
+            }
+        }
+
+        if all_ascii {
+            for pos in start..end {
+                let first_ch = input.code_unit(pos);
+                if first_ch >= 128 || ((ascii_mask >> first_ch) & 1) == 0 {
+                    continue;
+                }
+                for alt in alts {
+                    if alt[0] != first_ch {
+                        continue;
+                    }
+                    let alt_len = alt.len();
+                    if pos + alt_len > input.len() {
+                        continue;
+                    }
+                    if input.matches_u16_at(pos, alt) {
+                        if out.len() >= 2 {
+                            out[0] = pos as i32;
+                            out[1] = (pos + alt_len) as i32;
+                        }
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        for pos in start..end {
             let first_ch = input.code_unit(pos);
             for alt in alts {
                 if alt[0] != first_ch {
@@ -364,7 +408,7 @@ impl Regex {
         out: &mut [i32],
     ) -> bool {
         let min_alt_len = alts.iter().map(|alt| alt.len()).min().unwrap_or(0);
-        if min_alt_len == 0 || start + min_alt_len > input.len() {
+        if min_alt_len == 0 || start > input.len() || min_alt_len > input.len() - start {
             return false;
         }
 
@@ -626,4 +670,36 @@ fn has_ascii_word_boundaries_at<I: vm::Input>(input: I, match_start: usize, matc
     let left_is_word = match_start > 0 && is_ascii_word_code_unit(input.code_unit(match_start - 1));
     let right_is_word = match_end < input.len() && is_ascii_word_code_unit(input.code_unit(match_end));
     !left_is_word && !right_is_word
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn search(ignore_case: bool, input: &str, start: usize) -> Option<[i32; 2]> {
+        let alts: Vec<Vec<u16>> = ["cat", "dog"].iter().map(|alt| alt.encode_utf16().collect()).collect();
+        let flags = Flags {
+            ignore_case,
+            ..Flags::default()
+        };
+        let input: Vec<u16> = input.encode_utf16().collect();
+        let mut out = [-1i32; 2];
+        Regex::literal_alt_search(input.as_slice(), start, &alts, &flags, &mut out).then_some(out)
+    }
+
+    #[test]
+    fn literal_alternation_rejects_out_of_range_start() {
+        for ignore_case in [false, true] {
+            assert_eq!(search(ignore_case, "a dog", usize::MAX), None);
+            assert_eq!(search(ignore_case, "a dog", 6), None);
+        }
+    }
+
+    #[test]
+    fn literal_alternation_matches_at_last_valid_position() {
+        for ignore_case in [false, true] {
+            assert_eq!(search(ignore_case, "a dog", 2), Some([2, 5]));
+            assert_eq!(search(ignore_case, "a dog", 3), None);
+        }
+    }
 }
