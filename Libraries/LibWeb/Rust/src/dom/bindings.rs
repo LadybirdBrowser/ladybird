@@ -135,6 +135,8 @@ use super::strings::units_equal_ascii;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::button;
+use crate::html::form;
+pub use crate::html::form::RequestSubmitError;
 use crate::html::form_owner;
 use crate::html::gauges;
 use crate::html::hyperlink;
@@ -3273,4 +3275,133 @@ pub unsafe fn shadow_root_host(this: &NodeCell) -> &NodeCell {
     // The host getter steps are to return this’s host.
     let host = shadow_root.host().expect("a shadow root has a host");
     cell_of(this, host)
+}
+
+/// The form element `this` and the main thread, for the members of HTMLFormElement below.
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn form_element(this: &NodeCell) -> (MainThread<'static>, NodeRef) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let form = unsafe { NodeRef::from_cell(this, &main_thread) };
+    (main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_action(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::action(&mut main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn set_form_element_action(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::set_action(&mut main_thread, form, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-rellist
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::rel_list(&mut main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_elements(this: &NodeCell) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::elements(&mut main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-length
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_length(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::length(&mut main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_submit(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::submit(&mut main_thread, form);
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-requestsubmit
+///
+/// # Safety
+///
+/// The node must be a live form element, the submitter a live node, and the call must be made on the main thread.
+pub unsafe fn form_element_request_submit(
+    this: &NodeCell,
+    submitter: Option<&NodeCell>,
+) -> Result<(), RequestSubmitError> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    // SAFETY: The submitter is live.
+    let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
+    form::request_submit(&mut main_thread, form, submitter)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reset
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_reset(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::reset(&mut main_thread, form);
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-checkvalidity
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_check_validity(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::check_validity(&mut main_thread, form)
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reportvalidity
+///
+/// # Safety
+///
+/// The node must be a live form element, and the call must be made on the main thread.
+pub unsafe fn form_element_report_validity(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(this) };
+    form::report_validity(&mut main_thread, form)
 }

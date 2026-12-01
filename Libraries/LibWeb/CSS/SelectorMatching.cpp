@@ -123,7 +123,7 @@ static HTML::FormAssociatedElement const* as_form_associated_element(DOM::Elemen
 static bool element_is_default(DOM::Element const& element)
 {
     auto const* form_associated_element = as_form_associated_element(element);
-    if (form_associated_element && form_associated_element->is_submit_button() && form_associated_element->form() && form_associated_element->form()->default_button() == form_associated_element)
+    if (form_associated_element && form_associated_element->is_submit_button() && form_associated_element->form() && HTML::form_default_button(*form_associated_element->form()) == &form_associated_element->form_associated_element_to_html_element())
         return true;
     if (auto const* input_element = as_if<HTML::HTMLInputElement>(element))
         return input_element->checked_applies() && input_element->has_attribute(HTML::AttributeNames::checked);
@@ -401,7 +401,7 @@ ValidityState element_validity_state(DOM::Element const& target)
         return ValidityState::NotApplicable;
 
     if (form_element)
-        return form_element->has_invalid_associated_element() ? ValidityState::Invalid : ValidityState::Valid;
+        return HTML::form_has_invalid_associated_element(*form_element) ? ValidityState::Invalid : ValidityState::Valid;
 
     bool has_invalid_elements = false;
     target.for_each_in_subtree([&](auto& node) {

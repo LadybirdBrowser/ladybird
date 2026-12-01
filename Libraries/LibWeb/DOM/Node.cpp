@@ -82,12 +82,15 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/FormControlInfrastructure.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
+#include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
+#include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -112,6 +115,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/SubmitEvent.h>
 #include <LibWeb/HTML/ToggleEvent.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/HTML/Window.h>
@@ -3807,14 +3811,107 @@ public:
         return true;
     }
 
-    static void submit_form(Node* form, Node* submitter, Event* event)
+    static bool form_step(Node* target, RustFFI::FormStep step, Node* other, bool flag)
     {
-        as<HTML::HTMLFormElement>(*form).submit_form(as<HTML::HTMLElement>(*submitter), { .user_involvement = HTML::user_navigation_involvement(*event) }).release_value_but_fixme_should_propagate_errors();
+        switch (step) {
+        case RustFFI::FormStep::FireSubmitEvent: {
+            auto& form = as<HTML::HTMLFormElement>(*target);
+            auto submit_event = HTML::create_submit_event(HTML::relevant_realm(form), HTML::EventNames::submit, { .bubbles = true, .cancelable = true }, other ? &as<HTML::HTMLElement>(*other) : nullptr);
+            return form.dispatch_event(*submit_event);
+        }
+        case RustFFI::FormStep::FireResetEvent: {
+            auto reset_event = Event::create(HTML::EventNames::reset, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*target)));
+            reset_event->set_bubbles(true);
+            reset_event->set_cancelable(true);
+            return target->dispatch_event(reset_event);
+        }
+        case RustFFI::FormStep::FireInvalidEvent:
+            return target->dispatch_event(Event::create(HTML::EventNames::invalid, { .cancelable = true }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*target))));
+        case RustFFI::FormStep::IsCandidateForConstraintValidation:
+            return as<HTML::HTMLElement>(*target).is_candidate_for_constraint_validation();
+        case RustFFI::FormStep::SatisfiesItsConstraints:
+            return as<HTML::HTMLElement>(*target).satisfies_its_constraints();
+        case RustFFI::FormStep::ShowValidationMessage:
+            return as<HTML::HTMLElement>(*target).show_validation_message();
+        case RustFFI::FormStep::SetUserValidity:
+            // NB: Only input, select and textarea elements have a user validity flag.
+            //     See https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
+            if (auto* input = as_if<HTML::HTMLInputElement>(*target))
+                input->set_user_validity(flag);
+            else if (auto* select = as_if<HTML::HTMLSelectElement>(*target))
+                select->set_user_validity(flag);
+            else if (auto* text_area = as_if<HTML::HTMLTextAreaElement>(*target))
+                text_area->set_user_validity(flag);
+            return false;
+        case RustFFI::FormStep::IsSandboxedForms:
+            return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
+        case RustFFI::FormStep::HasActivationBehavior:
+            return target->has_activation_behavior();
+        case RustFFI::FormStep::Click:
+            as<HTML::HTMLElement>(*target).click();
+            return false;
+        case RustFFI::FormStep::InvalidateStyleAfterDefaultStateChange:
+            CSS::Invalidation::invalidate_style_after_default_state_change(as<Element>(*target), flag);
+            return false;
+        }
+        VERIFY_NOT_REACHED();
     }
 
-    static void reset_form(Node* form)
+    static size_t form_string(Node* target, RustFFI::FormString string)
     {
-        as<HTML::HTMLFormElement>(*form).reset_form();
+        switch (string) {
+        case RustFFI::FormString::PickAnEncoding:
+            return HTML::pick_an_encoding_for_the_form(as<HTML::HTMLFormElement>(*target)).into_raw();
+        case RustFFI::FormString::DocumentUrl:
+            return as<Document>(*target).url_string_for_bindings().into_raw();
+        case RustFFI::FormString::SelectedCoordinate: {
+            auto [x, y] = as<HTML::HTMLInputElement>(*target).selected_coordinate();
+            return Utf16String::formatted("{},{}", x, y).into_raw();
+        }
+        case RustFFI::FormString::OptionalValue:
+            if (auto value = as<HTML::HTMLElement>(*target).optional_value(); value.has_value())
+                return move(*value).into_raw();
+            return 0;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static void* construct_entry_list(Node* form, Node* submitter, size_t encoding)
+    {
+        return HTML::construct_entry_list_for_submission(*form, *submitter, encoding);
+    }
+
+    static void submit_entry_list(Node* form, Node* form_document, Node* submitter, void* entry_list, size_t action, u8 method, u8 encoding_type, size_t encoding, u8 user_involvement)
+    {
+        HTML::submit_entry_list(*form, *form_document, *submitter, entry_list, action, method, encoding_type, encoding, user_involvement);
+    }
+
+    static void discard_entry_list(void* entry_list)
+    {
+        HTML::discard_entry_list(entry_list);
+    }
+
+    static void close_the_dialog(Node* dialog, size_t result)
+    {
+        Optional<Utf16String> result_string;
+        if (result)
+            result_string = Utf16String::from_raw(result);
+        as<HTML::HTMLDialogElement>(*dialog).close_the_dialog(move(result_string), nullptr);
+    }
+
+    static void* create_form_controls_collection(Node* form)
+    {
+        return HTML::create_form_controls_collection(as<HTML::HTMLFormElement>(*form)).ptr();
+    }
+
+    static u32 form_controls_collection_length(void* collection)
+    {
+        return static_cast<HTML::HTMLFormControlsCollection*>(collection)->length();
+    }
+
+    static Node* form_controls_collection_item(void* collection, u32 index)
+    {
+        return static_cast<HTML::HTMLFormControlsCollection*>(collection)->item(index);
     }
 
     static bool command_step(Node* target, Node* source, size_t raw_command, RustFFI::CommandStep step)
@@ -4033,21 +4130,12 @@ public:
             node->document().invalidate_cached_accessibility_data(*node);
     }
 
-    static void form_owner_changed(Node* element, Node* old_form)
+    static void form_owner_changed(Node* element, Node*)
     {
         auto& html_element = as<HTML::HTMLElement>(*element);
-        // If an element listed in a form element's past names map changes form owner, then its entries must be removed
-        // from that map.
-        if (old_form)
-            as<HTML::HTMLFormElement>(*old_form).remove_past_names_of_associated_element(html_element);
         html_element.document().bump_form_controls_version();
         if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
             input->form_owner_changed();
-    }
-
-    static void default_button_state_maybe_changed(Node* form)
-    {
-        as<HTML::HTMLFormElement>(*form).default_button_state_maybe_changed();
     }
 
     static void enqueue_form_associated_callback_reaction(Node* element, Node* form)
@@ -4212,7 +4300,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_map_areas_need_publication = RustDOMHooks::image_map_areas_need_publication,
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
         .form_owner_changed = RustDOMHooks::form_owner_changed,
-        .default_button_state_maybe_changed = RustDOMHooks::default_button_state_maybe_changed,
         .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
         .set_has_form_or_fieldset_element = RustDOMHooks::set_has_form_or_fieldset_element,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
@@ -4253,8 +4340,15 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .is_fully_active = RustDOMHooks::is_fully_active,
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
-        .submit_form = RustDOMHooks::submit_form,
-        .reset_form = RustDOMHooks::reset_form,
+        .form_step = RustDOMHooks::form_step,
+        .form_string = RustDOMHooks::form_string,
+        .construct_entry_list = RustDOMHooks::construct_entry_list,
+        .submit_entry_list = RustDOMHooks::submit_entry_list,
+        .discard_entry_list = RustDOMHooks::discard_entry_list,
+        .close_the_dialog = RustDOMHooks::close_the_dialog,
+        .create_form_controls_collection = RustDOMHooks::create_form_controls_collection,
+        .form_controls_collection_length = RustDOMHooks::form_controls_collection_length,
+        .form_controls_collection_item = RustDOMHooks::form_controls_collection_item,
         .command_step = RustDOMHooks::command_step,
         .popover_step = RustDOMHooks::popover_step,
         .details_step = RustDOMHooks::details_step,

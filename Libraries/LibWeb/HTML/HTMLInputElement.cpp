@@ -110,6 +110,18 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     // NB: The element keeps its type attribute state in its core, which libweb_rust reads, see
     //     Rust/src/dom/element_core.rs.
     static_assert(to_underlying(TypeAttributeState::Hidden) == DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN);
+    static_assert(to_underlying(TypeAttributeState::Text) == DOM::RustFFI::INPUT_TYPE_STATE_TEXT);
+    static_assert(to_underlying(TypeAttributeState::Search) == DOM::RustFFI::INPUT_TYPE_STATE_SEARCH);
+    static_assert(to_underlying(TypeAttributeState::Telephone) == DOM::RustFFI::INPUT_TYPE_STATE_TELEPHONE);
+    static_assert(to_underlying(TypeAttributeState::URL) == DOM::RustFFI::INPUT_TYPE_STATE_URL);
+    static_assert(to_underlying(TypeAttributeState::Email) == DOM::RustFFI::INPUT_TYPE_STATE_EMAIL);
+    static_assert(to_underlying(TypeAttributeState::Password) == DOM::RustFFI::INPUT_TYPE_STATE_PASSWORD);
+    static_assert(to_underlying(TypeAttributeState::Date) == DOM::RustFFI::INPUT_TYPE_STATE_DATE);
+    static_assert(to_underlying(TypeAttributeState::Month) == DOM::RustFFI::INPUT_TYPE_STATE_MONTH);
+    static_assert(to_underlying(TypeAttributeState::Week) == DOM::RustFFI::INPUT_TYPE_STATE_WEEK);
+    static_assert(to_underlying(TypeAttributeState::Time) == DOM::RustFFI::INPUT_TYPE_STATE_TIME);
+    static_assert(to_underlying(TypeAttributeState::LocalDateAndTime) == DOM::RustFFI::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME);
+    static_assert(to_underlying(TypeAttributeState::Number) == DOM::RustFFI::INPUT_TYPE_STATE_NUMBER);
     static_assert(to_underlying(TypeAttributeState::SubmitButton) == DOM::RustFFI::INPUT_TYPE_STATE_SUBMIT_BUTTON);
     static_assert(to_underlying(TypeAttributeState::ImageButton) == DOM::RustFFI::INPUT_TYPE_STATE_IMAGE_BUTTON);
     static_assert(to_underlying(TypeAttributeState::ResetButton) == DOM::RustFFI::INPUT_TYPE_STATE_RESET_BUTTON);
@@ -556,7 +568,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
             return {};
 
         // 3. Submit the element's form owner from the element with userInvolvement set to event's user navigation involvement.
-        TRY(form->submit_form(*this, { .user_involvement = user_navigation_involvement(event) }));
+        submit_form(*form, *this, user_navigation_involvement(event));
     } else if (type_state() == TypeAttributeState::FileUpload || type_state() == TypeAttributeState::Color) {
         show_the_picker_if_applicable();
     }
@@ -581,7 +593,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
         }
 
         // 4. Submit the element's form owner from the element with userInvolvement set to event's user navigation involvement.
-        TRY(form->submit_form(*this, { .user_involvement = user_navigation_involvement(event) }));
+        submit_form(*form, *this, user_navigation_involvement(event));
     }
     // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type=reset)
     else if (type_state() == TypeAttributeState::ResetButton) {
@@ -599,7 +611,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
             return {};
 
         // 3. Reset the form owner from the element.
-        form->reset_form();
+        reset_form(*form);
     }
 
     return {};
@@ -2076,7 +2088,7 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     update_radio_button_group_registration();
     if (auto* form = this->form(); form && (is_submit_button(old_state) || is_submit_button(new_state))) {
         submit_button_state_changed();
-        form->default_button_state_maybe_changed(*this, was_default);
+        form_default_button_state_maybe_changed(*form, *this, was_default);
     } else {
         CSS::Invalidation::invalidate_style_after_default_state_change(*this, was_default);
     }
@@ -2662,7 +2674,7 @@ RadioButtonGroupRegistry* HTMLInputElement::radio_button_group_registry()
     if (auto* form = this->form()) {
         if (&form->root() != &root)
             return nullptr;
-        return &form->ensure_radio_button_group_registry();
+        return &HTML::ensure_radio_button_group_registry(*form);
     }
     if (auto* shadow_root = as_if<DOM::ShadowRoot>(root))
         return &shadow_root->ensure_radio_button_group_registry();
@@ -2729,7 +2741,7 @@ void HTMLInputElement::form_owner_changed()
 EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
 {
     if (auto* form = this->form())
-        form->implicitly_submit_form().release_value_but_fixme_should_propagate_errors();
+        implicitly_submit_form(*form);
     else
         commit_pending_changes();
     return EventResult::Handled;

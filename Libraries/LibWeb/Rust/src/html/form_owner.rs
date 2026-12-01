@@ -207,7 +207,7 @@ pub(crate) fn associated_elements<'a>(form: NodeRef) -> Option<&'a NodeListField
 
 /// The default button of `form`.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#default-button
-fn default_button(form: NodeRef) -> Option<NodeRef> {
+pub(crate) fn default_button(form: NodeRef) -> Option<NodeRef> {
     // SAFETY: The form keeps its default button alive.
     form_lists(form).and_then(|lists| unsafe { NodeRef::from_member(&lists.default_button) })
 }
@@ -442,6 +442,11 @@ fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -
 fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, form: Option<NodeRef>) {
     let old_form = form_owner(element);
     if set_form_owner(main_thread, element, form) {
+        // If an element listed in a form element's past names map changes form owner, then its entries must be removed
+        // from that map.
+        if let Some(old_form) = old_form {
+            crate::html::form::remove_past_names_of_associated_element(old_form, element);
+        }
         hooks::form_owner_changed(main_thread, element, old_form);
     }
 }
@@ -491,7 +496,7 @@ pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRe
         if let Some(form) = old_form
             && is_submit_button(main_thread, element)
         {
-            hooks::default_button_state_maybe_changed(main_thread, form);
+            crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
         }
         return;
     }
@@ -512,7 +517,7 @@ pub(crate) fn reset_form_owner(main_thread: &mut MainThread<'_>, element: NodeRe
     // NB: The element may have been the default button of its old form, and may be that of its new one.
     if is_submit_button(main_thread, element) {
         for form in [old_form, new_form].into_iter().flatten() {
-            hooks::default_button_state_maybe_changed(main_thread, form);
+            crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
         }
     }
 }
@@ -537,7 +542,7 @@ fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
                 association.set_flag(FORM_ASSOCIATION_IN_ASSOCIATED_ELEMENTS_LIST, true);
             }
             if is_submit_button(main_thread, element) {
-                hooks::default_button_state_maybe_changed(main_thread, form);
+                crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
             }
         }
         return;
@@ -564,7 +569,7 @@ fn moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     } else if let Some(form) = form_owner(element)
         && is_submit_button(main_thread, element)
     {
-        hooks::default_button_state_maybe_changed(main_thread, form);
+        crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
     }
 }
 

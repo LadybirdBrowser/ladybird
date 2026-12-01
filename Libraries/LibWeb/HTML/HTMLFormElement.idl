@@ -52,7 +52,7 @@ interface HTMLFormElement : HTMLElement {
     [HTMLConstructor] constructor();
 
     [CEReactions, Reflect=accept-charset] attribute DOMString acceptCharset;
-    [CEReactions] attribute USVString action;
+    [CEReactions, ImplementedIn=Rust] attribute USVString action;
     [CEReactions, Enumerated=Autocomplete, Reflect] attribute DOMString autocomplete;
     [CEReactions, Enumerated=EnctypeAttribute, Reflect] attribute DOMString enctype;
     [CEReactions, Enumerated=EnctypeAttribute, Reflect=enctype] attribute DOMString encoding;
@@ -61,17 +61,17 @@ interface HTMLFormElement : HTMLElement {
     [CEReactions, Reflect=novalidate] attribute boolean noValidate;
     [CEReactions, Reflect] attribute DOMString target;
     [CEReactions, Reflect] attribute DOMString rel;
-    [SameObject, PutForwards=value] readonly attribute DOMTokenList relList;
+    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList relList;
 
-    [SameObject] readonly attribute HTMLFormControlsCollection elements;
-    readonly attribute unsigned long length;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLFormControlsCollection elements;
+    [ImplementedIn=Rust] readonly attribute unsigned long length;
     getter Element (unsigned long index);
     getter (RadioNodeList or Element) (DOMString name);
 
-    undefined submit();
-    undefined requestSubmit(optional HTMLElement? submitter = null);
-    [CEReactions] undefined reset();
-    boolean checkValidity();
-    boolean reportValidity();
+    [ImplementedIn=Rust] undefined submit();
+    [ImplementedIn=Rust] undefined requestSubmit(optional HTMLElement? submitter = null);
+    [CEReactions, ImplementedIn=Rust] undefined reset();
+    [ImplementedIn=Rust] boolean checkValidity();
+    [ImplementedIn=Rust] boolean reportValidity();
 
 };

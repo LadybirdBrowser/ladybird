@@ -2573,6 +2573,8 @@ struct NodeClass {
     shell: Option<ShellInterface>,
     /// The steps that Rust has for the class, which its shell forwards to.
     forwarded_steps: Vec<ForwardedStep>,
+    /// Whether the shell has named properties, whose supported property names Rust works out.
+    has_named_properties: bool,
     /// Whether the shell of the class ends by including the handwritten {name}Inlines.h next to it, which holds the
     /// inline functions that need the class to be complete, which DOM/NodeClasses.json says with "inlines".
     has_inlines: bool,
@@ -2677,6 +2679,20 @@ impl ForwardedStep {
     }
 }
 
+/// The overrides of the Bindings::Wrappable functions of a shell with named properties, which forward to Rust.
+const NAMED_PROPERTY_FORWARDERS: &str = "    virtual bool is_supported_property_name(Utf16FlyString const& name) const override\n    \
+     {\n        \
+     return DOM::RustFFI::rust_dom_is_supported_property_name(this, name.raw_identity());\n    \
+     }\n\n    \
+     virtual Vector<Utf16FlyString> supported_property_names() const override\n    \
+     {\n        \
+     Vector<Utf16FlyString> names;\n        \
+     DOM::RustFFI::rust_dom_supported_property_names(this, &names, [](void* names, size_t name) {\n            \
+     static_cast<Vector<Utf16FlyString>*>(names)->append(Utf16FlyString::from_raw(name));\n        \
+     });\n        \
+     return names;\n    \
+     }\n";
+
 /// Whether the shell of a class of elements has an IDL interface of its own, which DOM/NodeClasses.json says by listing
 /// the class as "shell" or as "non-IDL shell" rather than with its subclasses.
 #[derive(Clone, Copy, PartialEq)]
@@ -2710,6 +2726,7 @@ fn collect_node_classes(
             _ => None,
         };
         let mut has_inlines = false;
+        let mut has_named_properties = false;
         let (subclasses, shell, forwarded_steps) = match subclasses {
             serde_json::Value::Object(subclasses) => (subclasses, None, Vec::new()),
             serde_json::Value::String(kind) if shell_kind(kind).is_some() => (&empty, shell_kind(kind), Vec::new()),
@@ -2721,9 +2738,12 @@ fn collect_node_classes(
                     .is_some() =>
             {
                 has_inlines = entries[1..].iter().any(|entry| entry.as_str() == Some("inlines"));
+                has_named_properties = entries[1..]
+                    .iter()
+                    .any(|entry| entry.as_str() == Some("named properties"));
                 let steps = entries[1..]
                     .iter()
-                    .filter(|entry| entry.as_str() != Some("inlines"))
+                    .filter(|entry| !matches!(entry.as_str(), Some("inlines" | "named properties")))
                     .map(|step| step.as_str().and_then(ForwardedStep::from_name))
                     .collect::<Option<Vec<_>>>()
                     .ok_or_else(|| {
@@ -2748,6 +2768,7 @@ fn collect_node_classes(
             rust_owned,
             shell,
             forwarded_steps,
+            has_named_properties,
             has_inlines,
         });
         collect_node_classes(subclasses, Some(index), list)?;
@@ -2969,6 +2990,11 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
                 .forwarded_steps
                 .iter()
                 .map(|step| format!("\n{}", step.forwarder()))
+                .chain(
+                    class
+                        .has_named_properties
+                        .then(|| format!("\n{NAMED_PROPERTY_FORWARDERS}"))
+                )
                 .collect::<String>(),
             inlines = if class.has_inlines {
                 format!("\n#include <LibWeb/{}/{name}Inlines.h>\n", class.namespace)
@@ -3298,6 +3324,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/data_list.rs"),
             manifest_dir.join("src/html/details.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
+            manifest_dir.join("src/html/form.rs"),
             manifest_dir.join("src/html/form_owner.rs"),
             manifest_dir.join("src/html/frameset.rs"),
             manifest_dir.join("src/html/gauges.rs"),

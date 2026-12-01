@@ -55,6 +55,7 @@ use crate::html::button;
 use crate::html::data_list;
 use crate::html::details;
 use crate::html::field_set;
+use crate::html::form;
 use crate::html::form_controls;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
@@ -446,6 +447,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_children_changed_steps(field_set::children_changed_steps),
     ),
     (NodeClassId::HTMLFontElement, html::FONT),
+    (
+        NodeClassId::HTMLFormElement,
+        ElementSteps::NONE
+            .with_payload(&form::PAYLOAD)
+            .with_attribute_change_steps(form::attribute_change_steps)
+            .with_insertion_steps(form::insertion_steps),
+    ),
     (
         NodeClassId::HTMLFrameSetElement,
         ElementSteps::box_kind(ElementBoxKind::FrameSet)
