@@ -1316,7 +1316,7 @@ void WebContentPage::did_take_screenshot(Gfx::ShareableBitmap screenshot)
         view().did_receive_screenshot({}, screenshot);
 }
 
-void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info)
+void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<IPC::BufferCopiedOnReceipt> info)
 {
     if (displays_tab())
         view().did_receive_internal_page_info({}, type, info);
