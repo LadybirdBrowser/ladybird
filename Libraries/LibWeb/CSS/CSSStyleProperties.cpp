@@ -403,7 +403,7 @@ WebIDL::ExceptionOr<void> CSSStyleProperties::set_property_style_value(PropertyN
         return {};
     }
 
-    // FIXME: This should have been rejected earlier, but property_accepts_type() is too basic for what we need.
+    // FIXME: This should have been rejected earlier, but the types a property accepts are too basic for what we need.
     if (property_is_positional_value_list_shorthand(property.id())
         && !style_value->is_shorthand()
         && !style_value->is_unresolved()
