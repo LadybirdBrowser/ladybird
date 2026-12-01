@@ -95,6 +95,11 @@ struct NavigationResponseDescriptor {
 
     NavigationResponseBody body;
 
+    // https://fetch.spec.whatwg.org/#concept-response-body-info
+    // The sizes of a body held here, which the process creating the document cannot count itself.
+    u64 encoded_body_size { 0 };
+    u64 decoded_body_size { 0 };
+
     JsonValue webdriver_bidi_network_response;
 };
 

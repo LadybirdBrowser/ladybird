@@ -88,6 +88,8 @@ static NavigationResponseDescriptor create_navigation_response_descriptor(Fetch:
         .navigation_timing_allow_values_list = response.navigation_timing_allow_values_list(),
         .redirect_taint = response.redirect_taint(),
         .body = move(body),
+        .encoded_body_size = response.body_info().encoded_size,
+        .decoded_body_size = response.body_info().decoded_size,
         .webdriver_bidi_network_response = network_response.has_value() ? JsonValue(network_response.release_value()) : JsonValue {},
     };
 }
@@ -202,8 +204,10 @@ void create_navigation_params_descriptor(JS::Realm& realm, NavigationParamsVaria
 
     body->fully_read(
         realm,
-        GC::create_function(realm.heap(), GC::captures(move(descriptor), completion_steps), [](auto& descriptor, auto& completion_steps, ByteBuffer bytes) {
+        GC::create_function(realm.heap(), GC::captures(move(descriptor), completion_steps, navigation_params->response), [](auto& descriptor, auto& completion_steps, auto& response, ByteBuffer bytes) {
             descriptor.response.body = move(bytes);
+            descriptor.response.encoded_body_size = response->body_info().encoded_size;
+            descriptor.response.decoded_body_size = response->body_info().decoded_size;
             completion_steps->function()(move(descriptor));
         }),
         GC::create_function(realm.heap(), GC::captures(completion_steps), [](auto& completion_steps, JS::Value) {
@@ -274,6 +278,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
     if (descriptor.body.has<ByteBuffer>()) {
         auto bytes = Core::ImmutableBytes::adopt(move(descriptor.body.get<ByteBuffer>()));
         response->set_body(Fetch::Infrastructure::ResponseBody::from_bytes(move(bytes)));
+        response->set_body_sizes(descriptor.encoded_body_size, descriptor.decoded_body_size);
     }
     return Fetch::Infrastructure::ResponseView::create(realm, response);
 }
