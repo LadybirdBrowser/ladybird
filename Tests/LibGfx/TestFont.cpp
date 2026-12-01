@@ -7,7 +7,13 @@
 #include <AK/ConditionVariable.h>
 #include <AK/MemoryStream.h>
 #include <AK/Queue.h>
+#include <AK/Random.h>
+#include <AK/ScopeGuard.h>
+#include <LibCore/AnonymousBuffer.h>
+#include <LibCore/File.h>
 #include <LibCore/MappedFile.h>
+#include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/PathFontProvider.h>
@@ -235,20 +241,52 @@ TEST_CASE(failed_font_allows_loading_the_next_face)
     EXPECT(cascade->font_for_code_point('a').is_invisible());
 }
 
-#ifdef AK_OS_MACOS
 static NonnullRefPtr<Gfx::Typeface const> round_trip_typeface_through_ipc(Gfx::Typeface const& typeface)
 {
     IPC::MessageBuffer message_buffer;
     IPC::Encoder encoder { message_buffer };
     MUST(encoder.encode(typeface));
 
+    Queue<IPC::Attachment> attachments;
+    for (auto& attachment : message_buffer.take_attachments())
+        attachments.enqueue(move(attachment));
     auto data = message_buffer.take_data();
     FixedMemoryStream stream { data.span() };
-    Queue<IPC::Attachment> attachments;
     IPC::Decoder decoder { stream, attachments };
     return MUST(IPC::decode<NonnullRefPtr<Gfx::Typeface const>>(decoder));
 }
 
+TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_shared_buffer)
+{
+    auto font_file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/colrv1-noname.ttf"sv)));
+    auto shared_font_data = MUST(Core::AnonymousBuffer::create_with_size(font_file->bytes().size()));
+    font_file->bytes().copy_to({ shared_font_data.data<u8>(), shared_font_data.size() });
+    auto typeface = MUST(Gfx::Typeface::try_load_from_anonymous_buffer(shared_font_data, 0));
+
+    auto decoded = round_trip_typeface_through_ipc(*typeface);
+    Bytes { shared_font_data.data<u8>(), shared_font_data.size() }.fill(0);
+    EXPECT(decoded->font_data() == font_file->bytes());
+}
+
+#ifndef AK_OS_WINDOWS
+TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_named_file)
+{
+    auto font_file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/colrv1-noname.ttf"sv)));
+    auto path = MUST(String::formatted("{}/ladybird-typeface-{:016x}", Core::StandardPaths::tempfile_directory(), get_random<u64>()));
+    MUST(MUST(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted(font_file->bytes()));
+    ScopeGuard remove_file = [&] { MUST(Core::System::unlink(path)); };
+
+    auto typeface = MUST(Gfx::Typeface::try_load_from_mapped_file(MUST(Core::MappedFile::map(path)), 0));
+    typeface->set_file_path(path);
+
+    auto decoded = round_trip_typeface_through_ipc(*typeface);
+    auto zeros = MUST(ByteBuffer::create_zeroed(font_file->bytes().size()));
+    MUST(MUST(Core::File::open(path, Core::File::OpenMode::ReadWrite))->write_until_depleted(zeros));
+    EXPECT(decoded->font_data() == font_file->bytes());
+}
+#endif
+
+#ifdef AK_OS_MACOS
 TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
 {
     // A system UI font is one variable face for every style, so its typeface and its fonts answer with the style
