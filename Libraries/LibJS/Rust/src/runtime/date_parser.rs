@@ -103,6 +103,8 @@ impl DateParser {
         let input = string
             .code_units()
             .map(|code_unit| match code_unit {
+                // NB: Locale-formatted times separate the time from AM or PM with a narrow no-break space.
+                0x202F => b' ',
                 0x00..0x80 => code_unit as u8,
                 _ => NON_ASCII,
             })
