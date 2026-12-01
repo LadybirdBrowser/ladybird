@@ -44,6 +44,7 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
+use crate::html::data_list;
 use crate::html::form_owner::form_owner;
 use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -538,15 +539,6 @@ pub(crate) fn set_member(
     set_an_attribute_value(main_thread, option, local_name.raw_identity(), value, 0, 0);
 }
 
-/// Tells the inputs that show the suggestions of the datalist element that `option` is in, if any, that its options
-/// changed.
-fn notify_data_list_ancestor(main_thread: &mut MainThread<'_>, option: NodeRef) {
-    // NB: The inputs that show this option's datalist as ticks read its value and whether it is disabled.
-    if let Some(data_list) = first_ancestor_of_class(option, NodeClassId::HTMLDataListElement) {
-        hooks::data_list_options_changed(main_thread, data_list);
-    }
-}
-
 /// Has the rendering of the select elements of `option` show its new label, where they render it.
 fn update_selection_label(main_thread: &mut MainThread<'_>, option: NodeRef) {
     // NB: C++ updates the row of the option in the list box or the label sizer of its select element, and the button
@@ -578,7 +570,7 @@ pub(crate) fn attribute_change_steps(
     };
 
     if local_name == b"value" || local_name == b"disabled" {
-        notify_data_list_ancestor(main_thread, option);
+        data_list::notify_data_list_ancestor(main_thread, option);
     }
 
     match local_name {
@@ -676,7 +668,7 @@ pub(crate) fn children_changed_steps(main_thread: &mut MainThread<'_>, option: N
 
     // NB: Without a value attribute, the text of the option is its value.
     if !has_attribute(as_element(main_thread, option), "value") {
-        notify_data_list_ancestor(main_thread, option);
+        data_list::notify_data_list_ancestor(main_thread, option);
     }
 }
 

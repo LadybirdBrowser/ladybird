@@ -28,7 +28,7 @@
                     "HTML::HTMLCanvasElement": {},
                     "HTML::HTMLDListElement": "shell",
                     "HTML::HTMLDataElement": "shell",
-                    "HTML::HTMLDataListElement": {},
+                    "HTML::HTMLDataListElement": ["shell", "insertion steps", "removing steps", "children changed steps"],
                     "HTML::HTMLDetailsElement": ["shell", "insertion steps", "children changed steps"],
                     "HTML::HTMLDialogElement": {},
                     "HTML::HTMLDirectoryElement": "shell",
