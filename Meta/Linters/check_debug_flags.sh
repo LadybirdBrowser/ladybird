@@ -18,6 +18,10 @@ find_all_source_files () {
     # pulled out into separate function is, Bash 3.2 apparently has a parser bug which
     # makes it choke on the above comment if it's in the process substitution below.
     for file in "$@"; do
+      # The vcpkg overlay ports are other projects' build files, whose names are not ours to enable.
+      if [[ "${file}" == Meta/CMake/vcpkg/overlay-ports/* ]]; then
+        continue
+      fi
       if [[ ("${file}" =~ \.cpp || "${file}" =~ \.h || "${file}" =~ \.in) ]]; then
         echo "$file"
       fi
@@ -37,7 +41,8 @@ done < <(
         git ls-files -- \
             '*.cpp' \
             '*.h' \
-            '*.in'
+            '*.in' \
+            ':!:Meta/CMake/vcpkg/overlay-ports'
     else
         find_all_source_files "$@"
     fi \
