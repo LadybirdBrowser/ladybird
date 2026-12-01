@@ -383,6 +383,8 @@ void SVGElement::update_presentation_attribute_style(Utf16FlyString const& name,
     });
     if (style_value) {
         if (existing_index.has_value()) {
+            if (*(*m_presentation_attribute_style)[*existing_index].value == *style_value)
+                return;
             (*m_presentation_attribute_style)[*existing_index].value = style_value.release_nonnull();
         } else {
             m_presentation_attribute_style->append({ .property_id = *property_id, .value = style_value.release_nonnull() });
@@ -393,7 +395,8 @@ void SVGElement::update_presentation_attribute_style(Utf16FlyString const& name,
         return;
     }
 
-    publish_presentation_attribute_style();
+    if (is_connected())
+        publish_presentation_attribute_style();
 }
 
 void SVGElement::publish_presentation_attribute_style()

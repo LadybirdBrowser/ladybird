@@ -156,9 +156,14 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGAElement.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
+#include <LibWeb/SVG/SVGMaskElement.h>
+#include <LibWeb/SVG/SVGPatternElement.h>
+#include <LibWeb/SVG/SVGSVGElement.h>
+#include <LibWeb/SVG/SVGTextPositioningElement.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
@@ -1102,9 +1107,39 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
     if (value_changed == AttributeValueChanged::Yes) {
         // An SVG element's parsed attributes are layout input, published under its style node. Published here,
         // after the change steps, rather than from SVGElement's: each SVG element runs its base class's steps before it
-        // parses the new value itself.
-        if (auto* svg_element = as_if<SVG::SVGElement>(*this))
-            svg_element->publish_svg_attribute_facts();
+        // parses the new value itself. Only attributes read by Layout::publish_svg_attribute_facts() need republication.
+        if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
+            auto affects_svg_attribute_facts = [&]() {
+                if (local_name.is_one_of(
+                        SVG::AttributeNames::viewBox,
+                        SVG::AttributeNames::preserveAspectRatio,
+                        SVG::AttributeNames::clipPathUnits,
+                        SVG::AttributeNames::maskUnits,
+                        SVG::AttributeNames::maskContentUnits,
+                        SVG::AttributeNames::patternUnits,
+                        SVG::AttributeNames::patternContentUnits,
+                        SVG::AttributeNames::x1,
+                        SVG::AttributeNames::y1,
+                        SVG::AttributeNames::x2,
+                        SVG::AttributeNames::y2,
+                        SVG::AttributeNames::points,
+                        SVG::AttributeNames::pathLength,
+                        SVG::AttributeNames::dx,
+                        SVG::AttributeNames::dy,
+                        SVG::AttributeNames::textLength,
+                        SVG::AttributeNames::lengthAdjust,
+                        SVG::AttributeNames::href,
+                        SVG::AttributeNames::startOffset))
+                    return true;
+                if (local_name.is_one_of(SVG::AttributeNames::x, SVG::AttributeNames::y))
+                    return is<SVG::SVGTextPositioningElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element);
+                if (local_name.is_one_of(SVG::AttributeNames::width, SVG::AttributeNames::height))
+                    return is<SVG::SVGSVGElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element) || is<SVG::SVGPatternElement>(*svg_element);
+                return false;
+            };
+            if (affects_svg_attribute_facts())
+                svg_element->publish_svg_attribute_facts();
+        }
         if (local_name.is_one_of(HTML::AttributeNames::colspan, HTML::AttributeNames::rowspan, HTML::AttributeNames::span)) {
             Layout::publish_table_spans(*this);
             Layout::ForcedReadScope read { document() };
