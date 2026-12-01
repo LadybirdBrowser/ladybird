@@ -2444,19 +2444,18 @@ void HTMLMediaElement::set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML:
 void HTMLMediaElement::add_video_track(VideoTrack& video_track)
 {
     m_video_tracks->add_track(video_track);
-    if (video_track.selected())
-        select_video_track(video_track);
+    if (!video_track.selected())
+        return;
+    // A SourceBuffer selects its first video track before the track is in this list, so another SourceBuffer's track
+    // may be selected here already.
+    video_track.unselect_the_other_tracks_in_the_media_element({});
+    select_video_track(video_track);
 }
 
 void HTMLMediaElement::remove_video_track(VideoTrack& video_track)
 {
-    if (!m_video_tracks->remove_track(video_track) || m_selected_video_track.ptr() != &video_track)
-        return;
-    // Each SourceBuffer selects its own first video track, so another track in the list may still be selected.
-    GC::Ptr<VideoTrack> still_selected_track;
-    if (auto index = m_video_tracks->selected_index(); index != -1)
-        still_selected_track = m_video_tracks->item(index);
-    select_video_track(still_selected_track);
+    if (m_video_tracks->remove_track(video_track) && m_selected_video_track.ptr() == &video_track)
+        select_video_track(nullptr);
 }
 
 void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
