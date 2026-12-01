@@ -13,6 +13,7 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/File.h>
 #include <LibURL/Parser.h>
@@ -209,6 +210,21 @@ ErrorOr<Core::AnonymousBuffer> decode(Decoder& decoder)
     auto buffer = TRY(Core::AnonymousBuffer::create_from_handle(anon_file.take_handle(), size));
     TRY(buffer.validate_backing_size());
     return buffer;
+}
+
+template<>
+ErrorOr<BufferCopiedOnReceipt> decode(Decoder& decoder)
+{
+    auto shared_buffer = TRY(decoder.decode<Core::AnonymousBuffer>());
+    if (!shared_buffer.is_valid())
+        return BufferCopiedOnReceipt {};
+    // A buffer the receiver cannot copy fails its one request, not the whole connection.
+    if (shared_buffer.size() > BufferCopiedOnReceipt::MAX_SIZE)
+        return BufferCopiedOnReceipt {};
+    auto copy = shared_buffer.snapshot();
+    if (copy.is_error())
+        return BufferCopiedOnReceipt {};
+    return BufferCopiedOnReceipt { copy.release_value() };
 }
 
 }
