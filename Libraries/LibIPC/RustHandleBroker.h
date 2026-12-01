@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Types.h>
+
+extern "C" {
+bool ipc_handle_broker_park(u64 channel, int const* descriptors, size_t count, u64* token);
+bool ipc_handle_broker_redeem(u64 token, size_t expected_count, int* descriptors);
+void ipc_handle_broker_forget_channel(u64 channel);
+void ipc_handle_broker_discard(u64 token);
+}

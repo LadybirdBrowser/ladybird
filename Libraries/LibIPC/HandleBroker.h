@@ -44,6 +44,7 @@ public:
     virtual ErrorOr<HandleBrokerToken> park(HandleBrokerChannel, Vector<Attachment>) = 0;
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) = 0;
     virtual void forget_channel(HandleBrokerChannel) = 0;
+    virtual void discard(HandleBrokerToken) = 0;
 };
 
 class LocalHandleBroker final : public HandleBroker {
@@ -55,9 +56,11 @@ public:
     virtual ErrorOr<HandleBrokerToken> park(HandleBrokerChannel, Vector<Attachment>) override;
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) override;
     virtual void forget_channel(HandleBrokerChannel) override;
+    virtual void discard(HandleBrokerToken) override;
 
     ErrorOr<HandleBrokerToken> park_on_behalf_of(pid_t owner, HandleBrokerChannel, Vector<Attachment>);
     void forget_channel_of(pid_t owner, HandleBrokerChannel);
+    void discard_of(pid_t owner, HandleBrokerToken);
 
 private:
     struct ParkedAttachments {
@@ -81,6 +84,7 @@ public:
     virtual ErrorOr<HandleBrokerToken> park(HandleBrokerChannel, Vector<Attachment>) override;
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) override;
     virtual void forget_channel(HandleBrokerChannel) override;
+    virtual void discard(HandleBrokerToken) override;
 
 private:
     ErrorOr<HandleBrokerResponse> exchange(HandleBrokerRequest const&);

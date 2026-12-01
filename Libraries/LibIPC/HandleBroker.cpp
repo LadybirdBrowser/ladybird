@@ -63,7 +63,7 @@ static ErrorOr<Vector<u64>> decode_handle_values(Decoder& decoder)
 static ErrorOr<HandleBrokerOperation> decode_operation(Decoder& decoder)
 {
     auto operation = TRY(decoder.decode<u8>());
-    if (operation > to_underlying(HandleBrokerOperation::ForgetChannel))
+    if (operation > to_underlying(HandleBrokerOperation::Discard))
         return Error::from_string_literal("Unknown handle broker operation");
     return static_cast<HandleBrokerOperation>(operation);
 }
@@ -148,6 +148,19 @@ void LocalHandleBroker::forget_channel_of(pid_t owner, HandleBrokerChannel chann
     });
 }
 
+void LocalHandleBroker::discard(HandleBrokerToken token)
+{
+    discard_of(Core::System::getpid(), token);
+}
+
+void LocalHandleBroker::discard_of(pid_t owner, HandleBrokerToken token)
+{
+    MutexLocker locker(m_mutex);
+    auto parked_attachments = m_parked_attachments.find(token);
+    if (parked_attachments != m_parked_attachments.end() && parked_attachments->value.owner == owner)
+        m_parked_attachments.remove(parked_attachments);
+}
+
 HandleBrokerClient::HandleBrokerClient(NonnullOwnPtr<Transport> transport)
     : m_transport(move(transport))
 {
@@ -190,6 +203,15 @@ void HandleBrokerClient::forget_channel(HandleBrokerChannel channel)
     request.channel = channel;
     if (auto result = exchange(request); result.is_error())
         dbgln("HandleBrokerClient: Could not forget channel {}: {}", channel, result.error());
+}
+
+void HandleBrokerClient::discard(HandleBrokerToken token)
+{
+    HandleBrokerRequest request;
+    request.operation = HandleBrokerOperation::Discard;
+    request.token = token;
+    if (auto result = exchange(request); result.is_error())
+        dbgln("HandleBrokerClient: Could not discard token: {}", result.error());
 }
 
 ErrorOr<HandleBrokerResponse> HandleBrokerClient::exchange(HandleBrokerRequest const& request)

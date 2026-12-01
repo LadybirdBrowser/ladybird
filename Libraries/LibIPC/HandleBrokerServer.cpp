@@ -104,6 +104,9 @@ private:
             case HandleBrokerOperation::ForgetChannel:
                 m_server.m_broker.forget_channel_of(m_pid, request.channel);
                 return {};
+            case HandleBrokerOperation::Discard:
+                m_server.m_broker.discard_of(m_pid, request.token);
+                return {};
             }
             VERIFY_NOT_REACHED();
         }();
