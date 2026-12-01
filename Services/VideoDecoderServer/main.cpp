@@ -129,6 +129,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         hosted_decoders.append(software_decoders.data(), software_decoders.size());
     }
 
+    Core::CrashHandler::refresh_loaded_images();
+
     if (!disable_sandbox)
         TRY(VideoDecoderServer::apply_sandbox(mach_server_name));
 
