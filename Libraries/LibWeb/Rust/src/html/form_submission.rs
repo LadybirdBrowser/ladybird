@@ -422,8 +422,8 @@ fn append_entries_of_field(
     ) {
         // 1. If the field element has a value attribute specified, then let value be the value of that attribute;
         //    otherwise, let value be the string "on".
-        // NB: An empty value attribute gives "on" as well, as it always has here.
-        let value = non_empty_attribute(main_thread, field, "value").unwrap_or_else(|| Utf16String::from_ascii(b"on"));
+        let value = attribute(as_element(main_thread, field), "value")
+            .map_or_else(|| Utf16String::from_ascii(b"on"), StringField::to_utf16_string);
 
         // 2. Create an entry with name and value, and append it to entry list.
         entry_list.append_string(&name, &value);
