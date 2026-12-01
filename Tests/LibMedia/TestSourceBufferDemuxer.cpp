@@ -289,6 +289,47 @@ TEST_CASE(evictable_bytes_never_shrink_as_the_position_advances)
     EXPECT(previous_evictable_bytes > 0);
 }
 
+TEST_CASE(a_reader_seeking_to_the_position_leaves_the_evictable_bytes_unchanged)
+{
+    Media::Track track { Media::TrackType::Video, 1, Media::Track::Kind::Main, {}, {} };
+    auto demuxer = make_ref_counted<Media::MediaSourceExtensions::SourceBufferDemuxer>(Vector { track });
+    for (u64 seconds = 0; seconds <= 3; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+    for (u64 seconds = 5; seconds <= 7; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+
+    // The position lies in a hole narrow enough that a seek to it plays from the frame at 3 seconds, before the hole.
+    auto current_time = AK::Duration::from_milliseconds(4'500);
+    auto evictable_bytes_without_a_reader = demuxer->evictable_bytes_when_taking_all_earliest_frames(track, current_time);
+    EXPECT_EQ(evictable_bytes_without_a_reader, 3 * (frame_storage + 1));
+
+    MUST(demuxer->seek_to_most_recent_keyframe(track, current_time, Media::DemuxerSeekOptions::None));
+    EXPECT_EQ(demuxer->evictable_bytes_when_taking_all_earliest_frames(track, current_time), evictable_bytes_without_a_reader);
+}
+
+TEST_CASE(a_forward_seek_within_a_hole_leaves_the_evictable_bytes_unchanged)
+{
+    Media::Track track { Media::TrackType::Video, 1, Media::Track::Kind::Main, {}, {} };
+    auto demuxer = make_ref_counted<Media::MediaSourceExtensions::SourceBufferDemuxer>(Vector { track });
+    for (u64 seconds = 0; seconds <= 3; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+    for (u64 seconds = 5; seconds <= 7; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+
+    // The reader has already crossed the hole, so its cursor lies ahead of the position within the hole.
+    seek_to_start(demuxer, track);
+    for (u64 seconds : { 0u, 1u, 2u, 3u, 5u })
+        EXPECT_EQ(MUST(demuxer->get_next_sample_for_track(track)).presentation_timestamp(), AK::Duration::from_seconds(seconds));
+
+    auto evictable_bytes_before_the_seek = demuxer->evictable_bytes_when_taking_all_earliest_frames(track, AK::Duration::from_milliseconds(4'200));
+    EXPECT_EQ(evictable_bytes_before_the_seek, 3 * (frame_storage + 1));
+
+    // A seek further into the hole plays from the frame at 3 seconds again, which eviction must not have counted.
+    auto seek_target = AK::Duration::from_milliseconds(4'500);
+    MUST(demuxer->seek_to_most_recent_keyframe(track, seek_target, Media::DemuxerSeekOptions::None));
+    EXPECT_EQ(demuxer->evictable_bytes_when_taking_all_earliest_frames(track, seek_target), evictable_bytes_before_the_seek);
+}
+
 // Removing the run that the cursor sits in leaves it with no position to jump from, so a later removal that
 // would otherwise displace it must not discard that.
 TEST_CASE(a_pending_reanchor_outranks_a_later_jump)

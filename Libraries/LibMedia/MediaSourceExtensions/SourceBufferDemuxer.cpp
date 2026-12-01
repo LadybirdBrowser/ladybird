@@ -568,10 +568,20 @@ size_t SourceBufferDemuxer::total_bytes(Media::Track const& track) const
 
 SourceBufferDemuxer::ProtectedPresentationRange SourceBufferDemuxer::protected_presentation_range_while_locked(TrackData const& data, AK::Duration current_time) const
 {
-    auto cursor_timestamp = data.cursor.presentation_timestamp;
-    if (!cursor_timestamp.has_value())
-        return { current_time, current_time };
-    return { min(current_time, cursor_timestamp.value()), max(current_time, cursor_timestamp.value()) };
+    ProtectedPresentationRange range { current_time, current_time };
+    auto include = [&](AK::Duration timestamp) {
+        range.start = min(range.start, timestamp);
+        range.end = max(range.end, timestamp);
+    };
+    if (data.cursor.presentation_timestamp.has_value())
+        include(data.cursor.presentation_timestamp.value());
+    // A reader's first read follows a seek to the playback position, and a later seek can move its cursor back to a
+    // keyframe before the position, so the frame that a seek to the position would land on is always protected.
+    // Neither a reader arriving nor a seek moving forward can then make frames unevictable after they were counted.
+    Cursor cursor_of_a_reader_seeking_now;
+    if (move_cursor_to_presentation_time_while_locked(data, cursor_of_a_reader_seeking_now, current_time))
+        include(cursor_of_a_reader_seeking_now.presentation_timestamp.value());
+    return range;
 }
 
 bool SourceBufferDemuxer::run_ends_at_last_appended_frame(TrackData const& data, size_t run_index)
@@ -995,7 +1005,7 @@ AK::Duration SourceBufferDemuxer::select_fast_seek_target_for_track(Media::Track
     return best_timestamp.value_or(target);
 }
 
-bool SourceBufferDemuxer::move_cursor_to_presentation_time_while_locked(TrackData const& data, Cursor& cursor, AK::Duration timestamp)
+bool SourceBufferDemuxer::move_cursor_to_presentation_time_while_locked(TrackData const& data, Cursor& cursor, AK::Duration timestamp) const
 {
     auto run_index = find_run_to_play_from_while_locked(data, timestamp);
     if (!run_index.has_value())
