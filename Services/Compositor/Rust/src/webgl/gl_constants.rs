@@ -5,6 +5,7 @@
  */
 
 pub const GL_NO_ERROR: u32 = 0;
+pub const GL_OUT_OF_MEMORY: u32 = 0x0505;
 pub const GL_COLOR: u32 = 0x1800;
 pub const GL_EXTENSIONS: u32 = 0x1F03;
 pub const GL_REQUESTABLE_EXTENSIONS_ANGLE: u32 = 0x93A8;

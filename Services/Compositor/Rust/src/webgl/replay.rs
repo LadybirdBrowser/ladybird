@@ -36,14 +36,14 @@ pub struct PayloadInSharedMemory {
     pub size: usize,
 }
 
-/// Data that only GL reads, which can be in memory that WebContent writes.
+/// The values of pixels, which can be in memory that WebContent writes.
 #[derive(Clone, Copy)]
-pub(super) struct OpaqueData {
+pub(super) struct PixelData {
     pub pointer: *const u8,
     pub size: usize,
 }
 
-impl OpaqueData {
+impl PixelData {
     pub const EMPTY: Self = Self {
         pointer: core::ptr::null(),
         size: 0,
@@ -102,10 +102,10 @@ impl<H: WebGLHost> Replayer<'_, H> {
         }
     }
 
-    pub(super) fn opaque_data(&self, payload: &[u8], span: DataSpan) -> Result<OpaqueData, ReplayError> {
+    pub(super) fn pixel_data(&self, payload: &[u8], span: DataSpan) -> Result<PixelData, ReplayError> {
         let Some(payload_in_shared_memory) = self.payload_in_shared_memory else {
             let bytes = data_span(payload, span)?;
-            return Ok(OpaqueData {
+            return Ok(PixelData {
                 pointer: bytes.as_ptr(),
                 size: bytes.len(),
             });
@@ -115,7 +115,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
             .checked_add(span.size as usize)
             .filter(|&end| end <= payload_in_shared_memory.size)
             .ok_or(ReplayError("WebGL data span lies outside its payload"))?;
-        Ok(OpaqueData {
+        Ok(PixelData {
             // SAFETY: The span lies inside the payload, which stays mapped while the record is replayed.
             pointer: unsafe { payload_in_shared_memory.start.add(start) },
             size: span.size as usize,
@@ -147,17 +147,10 @@ pub(super) fn data_span(payload: &[u8], span: DataSpan) -> Result<&[u8], ReplayE
 }
 
 pub(super) fn typed_data<T>(bytes: &[u8]) -> Result<*const T, ReplayError> {
-    typed_opaque_data(OpaqueData {
-        pointer: bytes.as_ptr(),
-        size: bytes.len(),
-    })
-}
-
-pub(super) fn typed_opaque_data<T>(data: OpaqueData) -> Result<*const T, ReplayError> {
-    if !data.pointer.cast::<T>().is_aligned() || !data.size.is_multiple_of(size_of::<T>()) {
+    if !bytes.as_ptr().cast::<T>().is_aligned() || !bytes.len().is_multiple_of(size_of::<T>()) {
         return Err(ReplayError("WebGL data does not hold whole values"));
     }
-    Ok(data.pointer.cast())
+    Ok(bytes.as_ptr().cast())
 }
 
 /// A string that ends at the last byte of its span.
