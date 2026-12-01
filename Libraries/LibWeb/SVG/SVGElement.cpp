@@ -477,8 +477,9 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
         update_presentation_attribute_style(local_name, value, namespace_);
         invalidate_element_instances(ElementInstancesToInvalidate::All);
         update_use_elements_that_reference_this();
+        if (is_connected())
+            note_svg_paint_resource_description_may_have_changed();
     }
-    note_svg_paint_resource_description_may_have_changed();
 }
 
 bool SVGElement::describes_svg_paint_resource() const
