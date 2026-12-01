@@ -1308,17 +1308,21 @@ pub(crate) fn has_deferred_element_style_input(host: &DocumentHost, read: &Begun
 
 /// Whether a size container waits for layout to be evaluated, which the host knows without asking where it wrote
 /// nothing since its last job.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layout(
-    host: &DocumentHost,
-    read: &BegunRead,
-) -> bool {
+pub(crate) fn has_size_containers_needing_evaluation_after_layout(host: &DocumentHost, read: &BegunRead) -> bool {
     match host.known_engine_facts() {
         Some(facts) => facts.has_size_containers_needing_evaluation_after_layout,
         None => with_engine(read, host, |engine| {
             engine.has_size_containers_needing_evaluation_after_layout()
         }),
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layout(
+    host: &DocumentHost,
+    read: &BegunRead,
+) -> bool {
+    has_size_containers_needing_evaluation_after_layout(host, read)
 }
 
 type MemoSlot<T> = std::cell::Cell<(u64, T)>;
