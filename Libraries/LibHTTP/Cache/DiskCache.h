@@ -34,6 +34,10 @@ public:
     static ErrorOr<Optional<DiskCache>> create(Mode, LexicalPath const& cache_root);
     static void remove(Mode, LexicalPath const& cache_root);
 
+    // The directory below the cache root that a cache of this mode keeps everything in. The process that launches the
+    // one with the cache needs it to say what that one may write to.
+    static LexicalPath directory_for(Mode, LexicalPath const& cache_root);
+
     DiskCache(DiskCache&&);
     DiskCache& operator=(DiskCache&&);
 
