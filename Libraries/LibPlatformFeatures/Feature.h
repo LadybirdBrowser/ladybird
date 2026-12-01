@@ -33,6 +33,13 @@ enum class Feature : u8 {
     VulkanVideoSystemFFmpegDirectExport,
     VulkanVideoSystemFFmpegH264,
     VulkanVideoSystemFFmpegH265,
+    VAAPIVideo,
+    VAAPIVideoBundledFFmpeg,
+    VAAPIVideoBundledFFmpegVP9,
+    VAAPIVideoBundledFFmpegAV1,
+    VAAPIVideoSystemFFmpeg,
+    VAAPIVideoSystemFFmpegH264,
+    VAAPIVideoSystemFFmpegH265,
 };
 
 constexpr Array all_features {
@@ -48,6 +55,13 @@ constexpr Array all_features {
     Feature::VulkanVideoSystemFFmpegDirectExport,
     Feature::VulkanVideoSystemFFmpegH264,
     Feature::VulkanVideoSystemFFmpegH265,
+    Feature::VAAPIVideo,
+    Feature::VAAPIVideoBundledFFmpeg,
+    Feature::VAAPIVideoBundledFFmpegVP9,
+    Feature::VAAPIVideoBundledFFmpegAV1,
+    Feature::VAAPIVideoSystemFFmpeg,
+    Feature::VAAPIVideoSystemFFmpegH264,
+    Feature::VAAPIVideoSystemFFmpegH265,
 };
 
 StringView feature_id(Feature);

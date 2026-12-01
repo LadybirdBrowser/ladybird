@@ -9,6 +9,7 @@
 #include <AK/Function.h>
 #include <Compositor/CompositorControlClientEndpoint.h>
 #include <Compositor/CompositorControlServerEndpoint.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibWebView/Forward.h>
@@ -24,12 +25,12 @@ public:
     explicit CompositorClient(NonnullOwnPtr<IPC::Transport>);
 
     Function<void()> on_death;
-    Function<void(Optional<Gfx::GpuDeviceIdentity>)> on_gpu_device_identity_reported;
+    Function<void(Optional<Gfx::GpuDeviceIdentity>, Optional<Gfx::DrmRenderNode>)> on_gpu_device_reported;
 
 private:
     virtual void die() override;
 
-    virtual void gpu_device_identity_reported(Optional<Gfx::GpuDeviceIdentity>) override;
+    virtual void gpu_device_reported(Optional<Gfx::GpuDeviceIdentity>, Optional<Gfx::DrmRenderNode>) override;
 };
 
 }

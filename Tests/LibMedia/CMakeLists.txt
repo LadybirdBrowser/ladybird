@@ -73,6 +73,9 @@ if (LINUX)
     if (USE_VULKAN_DMABUF_IMAGES)
         list(APPEND TEST_SOURCES TestFFmpegVulkanDecode.cpp)
     endif()
+    if (USE_VAAPI)
+        list(APPEND TEST_SOURCES TestFFmpegVAAPIDecode.cpp)
+    endif()
 
     # Loads the bundled libavcodec in place of a system one, which needs it to be a shared library.
     find_library(LADYBIRD_BUNDLED_LIBAVCODEC NAMES ${AVCODEC_LIBRARIES} PATHS ${AVCODEC_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED)

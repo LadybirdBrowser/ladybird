@@ -14,7 +14,7 @@ static String string_from_driver(char const* characters, size_t capacity)
     return String::from_utf8_with_replacement_character({ characters, strnlen(characters, capacity) });
 }
 
-Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::GpuDeviceIdentity> const& preferred_device)
+Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::GpuDeviceIdentity> const& preferred_device, Optional<Gfx::DrmRenderNode>& render_node)
 {
     VkApplicationInfo application_info {};
     application_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -33,6 +33,11 @@ Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::G
     auto physical_device = Gfx::pick_physical_device(instance, preferred_device);
     if (physical_device.is_error())
         return {};
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    render_node = Gfx::render_node_of(physical_device.value());
+#else
+    (void)render_node;
+#endif
 
     VkPhysicalDeviceProperties basic_properties;
     vkGetPhysicalDeviceProperties(physical_device.value(), &basic_properties);

@@ -51,6 +51,10 @@
         "zlib",
         "ladybird-components",
         {
+          "name": "vaapi",
+          "platform": "linux"
+        },
+        {
           "name": "vulkan",
           "platform": "linux"
         }

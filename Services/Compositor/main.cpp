@@ -133,15 +133,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         TRY(Compositor::apply_sandbox(mach_server_name, cache_path, resource_root));
 
     Optional<Gfx::GpuDeviceIdentity> gpu_device_identity;
+    Optional<Gfx::DrmRenderNode> gpu_render_node;
 #ifdef USE_VULKAN_DMABUF_IMAGES
     // Hardware decoding only starts once the GPU it decodes on is named, which is only done when its frames can be imported.
-    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion)
+    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
         gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
+        gpu_render_node = skia_backend_context->vulkan_context().render_node;
+    }
 #endif
 
     auto client = TRY(IPC::take_over_accepted_client_from_system_server<Compositor::ConnectionFromClient>(
         mach_server_name, move(skia_backend_context), enable_test_mode));
-    client->async_gpu_device_identity_reported(move(gpu_device_identity));
+    client->async_gpu_device_reported(move(gpu_device_identity), gpu_render_node);
 
     if (stats_log)
         stats_log->start_sampling([](JsonObject& values) {
