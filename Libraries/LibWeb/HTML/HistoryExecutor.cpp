@@ -333,35 +333,9 @@ GC::Ref<GC::Function<void(HistoryNavigationPopulation)>> HistoryExecutor::popula
             return;
         }
         auto& request = population.request;
-        auto& result = population.result;
-        auto& realm = navigable->active_window()->principal_realm();
-        TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-        auto params = create_navigation_params_from_descriptor(realm, *navigable, move(result.navigation_params));
-        if (params.is_error()) {
-            after_document_populated->function()(nullptr);
-            return;
-        }
-        auto output = GC::Heap::the().allocate<PopulateSessionHistoryEntryDocumentOutput>();
-        output->redirected_url = move(result.redirected_url);
-        output->redirect_replaced_fragment = result.redirect_replaced_fragment;
-        output->classic_history_api_state = move(result.classic_history_api_state);
-        output->resource_cleared = result.resource_cleared;
-        output->navigation_same_site_status = result.navigation_same_site_status;
-        output->inline_content_origin = move(result.inline_content_origin);
-        output->pdf_viewer_origin = move(result.pdf_viewer_origin);
-        output->document_id = result.document_id;
-        if (result.replacement_document_state.has_value()) {
-            output->replacement_document_state = DocumentState::create(result.replacement_document_state->id);
-            apply_session_history_document_state_descriptor_from_ui_process(*output->replacement_document_state, *result.replacement_document_state);
-        }
-        auto fetch_client_origin = request.source_snapshot_params.fetch_client.has_value()
-            ? Optional<URL::Origin> { request.source_snapshot_params.fetch_client->origin }
-            : Optional<URL::Origin> {};
-        navigable->queue_navigation_and_traversal_task_for_session_history_entry_population(
-            request.history_entry.url, request.source_snapshot_params.allows_downloading, move(fetch_client_origin),
-            request.user_involvement, request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id }, params.release_value(), request.csp_navigation_type,
-            request.navigation_timing_type,
-            output, GC::create_function(GC::Heap::the(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
+        auto queued = navigable->queue_navigation_and_traversal_task_for_session_history_entry_population(
+            request.history_entry.url, request, move(population.result),
+            GC::create_function(GC::Heap::the(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
                 // NB: Nothing else holds the populated document if this task is dropped.
                 auto discard_populated_document = GC::create_function(navigable->heap(), GC::captures(output), [](auto& output) {
                     if (output && output->document_to_create)
@@ -372,6 +346,8 @@ GC::Ref<GC::Function<void(HistoryNavigationPopulation)>> HistoryExecutor::popula
                 }),
                     discard_populated_document);
             }));
+        if (queued.is_error())
+            after_document_populated->function()(nullptr);
     });
 }
 
