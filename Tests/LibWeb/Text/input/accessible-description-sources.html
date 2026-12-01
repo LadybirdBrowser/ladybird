@@ -1,0 +1,16 @@
+<!doctype html>
+<script src="include.js"></script>
+<span id="empty"></span><span id="help">Current help</span>
+<button aria-describedby="missing empty" aria-description="Fallback">Send</button>
+<button aria-describedby="empty help" aria-description="Fallback">Save</button>
+<button aria-describedby="missing" aria-description="Direct help">Cancel</button>
+<script>
+    test(() => {
+        for (const button of document.querySelectorAll("button")) {
+            const record = internals.dumpAccessibilityNodeData(button).split("\n")[0];
+            const name = record.match(/ name="([^"]*)"/)?.[1];
+            const description = record.match(/ description="([^"]*)"/)?.[1] ?? "";
+            println(name + ": " + JSON.stringify(description));
+        }
+    });
+</script>

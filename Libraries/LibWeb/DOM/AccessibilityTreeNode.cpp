@@ -262,10 +262,6 @@ Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(El
     if (auto trimmed = text.name.bytes_as_string_view().trim_whitespace(); trimmed != text.name.bytes_as_string_view())
         text.name = MUST(String::from_utf8(trimmed));
     text.description = MUST(element.accessible_description(document)).to_utf8();
-    if (text.description.is_empty()) {
-        if (auto desc = element.get_attribute(ARIA::AttributeNames::aria_description); desc.has_value())
-            text.description = desc.release_value().to_utf8();
-    }
     return text;
 }
 
