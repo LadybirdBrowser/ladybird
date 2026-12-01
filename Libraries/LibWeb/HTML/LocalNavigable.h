@@ -210,17 +210,9 @@ public:
 
     void populate_session_history_entry_document(NavigationPopulationRequest const&, GC::Ref<SourceSnapshotParams>, bool allow_POST, GC::Ref<GC::Function<void(NavigationPopulationResult)>> response_steps);
 
-    void queue_navigation_and_traversal_task_for_session_history_entry_population(
-        URL::URL url,
-        bool source_allows_downloading,
-        Optional<URL::Origin> source_interface_origin,
-        UserNavigationInvolvement user_involvement,
-        Optional<Utf16String> navigation_id,
-        NavigationParamsVariant navigation_params,
-        ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type,
-        Bindings::NavigationTimingType navigation_timing_type,
-        GC::Ref<PopulateSessionHistoryEntryDocumentOutput> output,
-        GC::Ptr<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps);
+    // Steps 5 on of attempt to populate the history entry's document, for the navigation params the UI process created
+    // for the request. Runs no completion steps if this process cannot take the navigation params.
+    ErrorOr<void> queue_navigation_and_traversal_task_for_session_history_entry_population(URL::URL url, NavigationPopulationRequest const&, NavigationPopulationResult, GC::Ref<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps);
 
     void create_navigation_params_for_navigation(NavigationPopulationRequest, GC::Ref<SourceSnapshotParams>, NavigationParamsVariant, Bindings::NavigationTimingType);
 
