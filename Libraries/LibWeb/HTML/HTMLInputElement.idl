@@ -47,12 +47,12 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions] attribute DOMString type;
     [CEReactions, Reflect=value] attribute DOMString defaultValue;
     [CEReactions, LegacyNullToEmptyString, ImplementedAs=value_binding] attribute DOMString value;
-    [ImplementedAs=value_as_date_object] attribute object? valueAsDate;
-    attribute unrestricted double valueAsNumber;
+    [ImplementedIn=Rust] attribute object? valueAsDate;
+    [ImplementedIn=Rust] attribute unrestricted double valueAsNumber;
     [CEReactions] attribute unsigned long width;
 
-    undefined stepUp(optional long n = 1);
-    undefined stepDown(optional long n = 1);
+    [ImplementedIn=Rust] undefined stepUp(optional long n = 1);
+    [ImplementedIn=Rust] undefined stepDown(optional long n = 1);
 
     [ImplementedIn=Rust] readonly attribute boolean willValidate;
     [ImplementedIn=Rust] readonly attribute ValidityState validity;

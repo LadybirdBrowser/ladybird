@@ -389,6 +389,62 @@ fn digits_value(digits: &[u16]) -> f64 {
         .expect("a sequence of ASCII digits is a number")
 }
 
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-floating-point-number
+pub(crate) fn is_valid_floating_point_number(string: &[u16]) -> bool {
+    let at = |position: usize| string.get(position).copied();
+    let skip_digits = |mut position: usize| {
+        while at(position).is_some_and(is_ascii_digit) {
+            position += 1;
+        }
+        position
+    };
+    let mut position = 0;
+
+    // 1. Optionally, a U+002D HYPHEN-MINUS character (-).
+    if at(position) == Some(u16::from(b'-')) {
+        position += 1;
+    }
+
+    // 2. One or both of the following, in the given order:
+    // 2.1. A series of one or more ASCII digits.
+    let leading_digits_start = position;
+    position = skip_digits(position);
+    let has_leading_digits = position != leading_digits_start;
+
+    // 2.2. Both of the following, in the given order:
+    // 2.2.1. A single U+002E FULL STOP character (.).
+    if at(position) == Some(u16::from(b'.')) {
+        position += 1;
+        // 2.2.2. A series of one or more ASCII digits.
+        let fraction_digits_start = position;
+        position = skip_digits(position);
+        if position == fraction_digits_start {
+            return false;
+        }
+    } else if !has_leading_digits {
+        // NB: Doesn't begin with digits, doesn't begin with a full stop followed by digits.
+        return false;
+    }
+
+    // 3. Optionally:
+    // 3.1. Either a U+0065 LATIN SMALL LETTER E character (e) or a U+0045 LATIN CAPITAL LETTER E character (E).
+    if matches!(at(position), Some(unit) if unit == u16::from(b'e') || unit == u16::from(b'E')) {
+        position += 1;
+        // 3.2. Optionally, a U+002D HYPHEN-MINUS character (-) or U+002B PLUS SIGN character (+).
+        if matches!(at(position), Some(unit) if unit == u16::from(b'-') || unit == u16::from(b'+')) {
+            position += 1;
+        }
+
+        // 3.3. A series of one or more ASCII digits.
+        let exponent_digits_start = position;
+        position = skip_digits(position);
+        if position == exponent_digits_start {
+            return false;
+        }
+    }
+    position == string.len()
+}
+
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
 pub(crate) fn parse_floating_point_number(input: &[u16]) -> Option<f64> {
     let is_e = |unit: u16| unit == u16::from(b'e') || unit == u16::from(b'E');
