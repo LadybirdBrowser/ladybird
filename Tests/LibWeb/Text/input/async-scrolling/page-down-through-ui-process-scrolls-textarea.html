@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<textarea id="textarea" rows="6" cols="30"></textarea>
+<script>
+    // A key from the UI process reaches the textarea with no script running, and Page Down then scrolls it.
+    promiseTest(async () => {
+        const textarea = document.getElementById("textarea");
+        textarea.value = Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join("\n");
+        textarea.focus();
+        textarea.setSelectionRange(0, 0);
+        await animationFrame();
+
+        internals.sendKeyThroughUIProcess("PageDown");
+
+        // NB: This only gives up on what never comes, so the time limit can't fail a slow machine's run of a fixed engine.
+        const giveUpAt = performance.now() + 2000;
+        while (textarea.scrollTop === 0 && performance.now() < giveUpAt) await animationFrame();
+        println(`Page Down scrolled the textarea: ${textarea.scrollTop > 0}`);
+        // A plain Page Down moves the caret everywhere but macOS, where it only scrolls.
+        const isMacOS = navigator.platform.indexOf("Mac") === 0;
+        println(`Page Down moved the caret as the platform does: ${textarea.selectionStart > 0 !== isMacOS}`);
+    });
+</script>
