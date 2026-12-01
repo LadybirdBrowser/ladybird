@@ -21,7 +21,7 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
 use crate::dom::hooks::DetailsStep;
-use crate::dom::node::NodeCell;
+use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
@@ -33,8 +33,6 @@ use crate::dom::strings::units_equal;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The open attribute of details elements, a short string, which is its own interned string.
 const OPEN: usize = ak::utf16_short_string_raw("open").expect("open is a short string");
@@ -213,8 +211,15 @@ fn queue_a_details_toggle_event_task(
     //     1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
     //        oldState and the newState attribute initialized to newState.
     //     2. Set element's details toggle task tracker to null.
-    // NB: C++ runs the task, whose second step calls rust_html_details_toggle_task_ran().
-    let task_id = hooks::queue_details_toggle_event_task(main_thread, element, old_state_is_open, new_state_is_open);
+    // NB: C++ runs the task, whose second step calls rust_html_toggle_task_ran().
+    let task_id = hooks::queue_toggle_event_task(
+        main_thread,
+        element,
+        ToggleTaskTracker::Details,
+        old_state_is_open,
+        new_state_is_open,
+        None,
+    );
 
     // 3. Set element's details toggle task tracker to a struct with task set to the just-queued task and old state set
     //    to oldState.
@@ -354,18 +359,9 @@ fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) 
 }
 
 /// The second step of the task that a details toggle event task queued, which sets the details toggle task tracker of
-/// `details` to null, for C++.
+/// `details` to null.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
-///
-/// # Safety
-///
-/// The element must be a live details element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_details_toggle_task_ran(details: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let details = unsafe { NodeRef::from_cell(details, &main_thread) };
+pub(crate) fn toggle_task_ran(details: NodeRef) {
     // 2. Set element's details toggle task tracker to null.
     details_core(&details).toggle_task_id.set(0);
 }

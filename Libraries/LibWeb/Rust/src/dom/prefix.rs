@@ -43,8 +43,6 @@
 //! | HTMLElementPrefix | form_associated_element_vtable | the vtable pointer of HTML::HTMLElement's HTML::FormAssociatedElement base | FormAssociatedElement without virtual functions |
 //! | HTMLElementPrefix | content_editable_state | HTML::HTMLElement::m_content_editable_state, a ContentEditableState | the editing state in Rust |
 //! | HTMLElementPrefix | click_in_progress | HTML::HTMLElement::m_click_in_progress, a bool | HTMLElement's state in Rust |
-//! | HTMLElementPrefix | popover_visibility_state | HTML::HTMLElement::m_popover_visibility_state, a PopoverVisibilityState | the popover state in Rust |
-//! | HTMLElementPrefix | popover_showing_or_hiding | HTML::HTMLElement::m_popover_showing_or_hiding, a bool | the popover state in Rust |
 //! | MathMLElementPrefix | global_event_handlers_vtable | the vtable pointer of MathML::MathMLElement's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //! | DocumentPrefix | global_event_handlers_vtable | the vtable pointer of DOM::Document's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //!
@@ -310,7 +308,7 @@ pub struct ElementPrefix {
     lang_value: OpaqueCxx<u64, 1>,
 }
 
-/// The start of every HTML::HTMLElement. Rust reads none of it.
+/// The start of every HTML::HTMLElement.
 #[derive(Trace)]
 #[repr(C)]
 pub struct HTMLElementPrefix {
@@ -319,9 +317,18 @@ pub struct HTMLElementPrefix {
     form_associated_element_vtable: OpaqueCxx<u64, 1>,
     content_editable_state: OpaqueCxx<u8, 1>,
     click_in_progress: OpaqueCxx<u8, 1>,
-    popover_visibility_state: OpaqueCxx<u8, 1>,
-    popover_showing_or_hiding: OpaqueCxx<u8, 1>,
+    /// HTML::HTMLElement::m_popover_visibility_state, POPOVER_VISIBILITY_STATE_HIDDEN or
+    /// POPOVER_VISIBILITY_STATE_SHOWING, which Rust writes and the style engine reads in C++, see html/popover.rs.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
+    pub(crate) popover_visibility_state: Cell<u8>,
+    /// HTML::HTMLElement::m_popover_showing_or_hiding, which only Rust reads and writes.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-showing-or-hiding
+    pub(crate) popover_showing_or_hiding: Cell<bool>,
 }
+
+/// The popover visibility states, as HTML::HTMLElement::PopoverVisibilityState numbers them.
+pub(crate) const POPOVER_VISIBILITY_STATE_HIDDEN: u8 = 0;
+pub(crate) const POPOVER_VISIBILITY_STATE_SHOWING: u8 = 1;
 
 /// The start of every MathML::MathMLElement.
 #[derive(Trace)]
@@ -573,8 +580,8 @@ impl HTMLElementPrefix {
             form_associated_element_vtable: OpaqueCxx::new([form_associated_element_vtable]),
             content_editable_state: OpaqueCxx::new([CONTENT_EDITABLE_STATE_INHERIT]),
             click_in_progress: OpaqueCxx::new([0]),
-            popover_visibility_state: OpaqueCxx::new([0]),
-            popover_showing_or_hiding: OpaqueCxx::new([0]),
+            popover_visibility_state: Cell::new(POPOVER_VISIBILITY_STATE_HIDDEN),
+            popover_showing_or_hiding: Cell::new(false),
         }
     }
 
@@ -597,8 +604,8 @@ impl HTMLElementPrefix {
                     .holds([form_associated_element_vtable])
                 && self.content_editable_state.holds([CONTENT_EDITABLE_STATE_INHERIT])
                 && self.click_in_progress.holds([0])
-                && self.popover_visibility_state.holds([0])
-                && self.popover_showing_or_hiding.holds([0])
+                && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
+                && !self.popover_showing_or_hiding.get()
         }
     }
 }

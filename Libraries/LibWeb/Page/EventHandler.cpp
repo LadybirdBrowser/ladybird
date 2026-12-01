@@ -5924,7 +5924,15 @@ static void light_dismiss_activities(UIEvents::PointerEvent const& event, GC::Re
     // To run light dismiss activities, given a PointerEvent event:
 
     // 1. Run light dismiss open popovers with event.
-    HTML::HTMLElement::light_dismiss_open_popovers(event, target);
+    // NB: libweb_rust runs it, see Rust/src/html/popover.rs. The event's target is not set yet, so it is passed
+    //     instead.
+    VERIFY(event.is_trusted());
+    auto event_type = DOM::RustFFI::LightDismissEventType::Other;
+    if (event.type() == UIEvents::EventNames::pointerdown)
+        event_type = DOM::RustFFI::LightDismissEventType::PointerDown;
+    else if (event.type() == UIEvents::EventNames::pointerup)
+        event_type = DOM::RustFFI::LightDismissEventType::PointerUp;
+    DOM::RustFFI::rust_html_light_dismiss_open_popovers(target.ptr(), event_type);
 
     // 2. Run light dismiss open dialogs with event.
     HTML::HTMLDialogElement::light_dismiss_open_dialogs(event, target);

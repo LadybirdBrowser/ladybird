@@ -1631,18 +1631,6 @@ public:
     OrderedHashTable<GC::Ref<Element>> const& top_layer_elements() const { return m_top_layer_elements; }
     bool top_layer_pending_removals_contains(GC::Ref<Element> element) const { return m_top_layer_pending_removals.contains(element); }
 
-    // AD-HOC: These lists are managed dynamically instead of being generated as needed.
-    // Spec issue: https://github.com/whatwg/html/issues/11007
-    Vector<GC::Ref<HTML::HTMLElement>>& showing_auto_popover_list() { return m_showing_auto_popover_list; }
-    Vector<GC::Ref<HTML::HTMLElement>>& showing_hint_popover_list() { return m_showing_hint_popover_list; }
-    Vector<GC::Ref<HTML::HTMLElement>> const& showing_auto_popover_list() const { return m_showing_auto_popover_list; }
-    Vector<GC::Ref<HTML::HTMLElement>> const& showing_hint_popover_list() const { return m_showing_hint_popover_list; }
-
-    GC::Ptr<HTML::HTMLElement> topmost_auto_or_hint_popover();
-
-    void set_popover_pointerdown_target(GC::Ptr<HTML::HTMLElement> target) { m_popover_pointerdown_target = target; }
-    GC::Ptr<HTML::HTMLElement> popover_pointerdown_target() { return m_popover_pointerdown_target; }
-
     Vector<GC::Ref<HTML::HTMLDialogElement>>& open_dialogs_list() { return m_open_dialogs_list; }
 
     void set_dialog_pointerdown_target(GC::Ptr<HTML::HTMLDialogElement> target) { m_dialog_pointerdown_target = target; }
@@ -2607,11 +2595,6 @@ private:
     OrderedHashTable<GC::Ref<Element>> m_top_layer_elements;
     OrderedHashTable<GC::Ref<Element>> m_top_layer_pending_removals;
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
-
-    Vector<GC::Ref<HTML::HTMLElement>> m_showing_auto_popover_list;
-    Vector<GC::Ref<HTML::HTMLElement>> m_showing_hint_popover_list;
-
-    GC::Ptr<HTML::HTMLElement> m_popover_pointerdown_target;
 
     Vector<GC::Ref<HTML::HTMLDialogElement>> m_open_dialogs_list;
     GC::Ptr<HTML::HTMLDialogElement> m_dialog_pointerdown_target;

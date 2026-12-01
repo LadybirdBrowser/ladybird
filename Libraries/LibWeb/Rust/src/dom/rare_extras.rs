@@ -7,9 +7,10 @@
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
 //! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), and behind one
-//! more pointer, the state that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs)
-//! and the explicitly set attr-elements of elements (see html/attr_associated.rs). Most nodes have none of these, so a
-//! node spends no more than the one pointer of its rare data on them.
+//! more pointer, the state that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs),
+//! the explicitly set attr-elements of elements (see html/attr_associated.rs), and the state of popovers and the
+//! popover lists of documents (see html/popover.rs). Most nodes have none of these, so a node spends no more than the
+//! one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -27,6 +28,8 @@ use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
+use crate::html::popover::PopoverField;
+use crate::html::popover::PopoverListsField;
 use crate::stage::MainThread;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
@@ -61,6 +64,10 @@ pub(crate) struct RarerExtras {
     pub(crate) hyperlink_url: HyperlinkUrlField,
     /// The explicitly set attr-elements of an element.
     pub(crate) explicitly_set_attr_elements: ExplicitlySetAttrElements,
+    /// The state of an HTML element that was shown as a popover.
+    pub(crate) popover: PopoverField,
+    /// The showing popover lists of a document.
+    pub(crate) popover_lists: PopoverListsField,
 }
 
 impl RareExtras {
@@ -85,6 +92,10 @@ unsafe impl Trace for RareExtrasField {
         if let Some(extras) = self.get() {
             extras.collections.trace(visitor);
             extras.form_lists.trace(visitor);
+            if let Some(rarer) = extras.rarer() {
+                rarer.popover.trace(visitor);
+                rarer.popover_lists.trace(visitor);
+            }
         }
     }
 }

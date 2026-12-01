@@ -62,6 +62,7 @@ use super::prefix::AttrPrefix;
 use super::prefix::DocumentFragmentPrefix;
 use super::prefix::DocumentPrefix;
 use super::prefix::ElementPrefix;
+use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::prefix::ShadowRootPrefix;
@@ -462,6 +463,17 @@ impl NodeRef {
     pub(crate) unsafe fn payload<P: RustPayload>(&self) -> &P {
         // SAFETY: Guaranteed by the caller.
         unsafe { HTMLElementObjectWithPayload::<P>::payload_at(self.pinned_cell().cast()) }
+    }
+
+    /// The prefix of an HTML element, read for as long as the reference is borrowed, or none for a node that is no HTML
+    /// element.
+    #[inline(always)]
+    pub(crate) fn html_element_prefix(&self) -> Option<&HTMLElementPrefix> {
+        if !self.class_id().is_a(NodeClassId::HTMLElement) {
+            return None;
+        }
+        // SAFETY: Every HTML element starts with an HTMLElementPrefix, which HTMLElement.cpp asserts.
+        Some(unsafe { prefix_of::<HTMLElementPrefix, _>(self.pinned_cell()) })
     }
 
     /// The core of a slot, read for as long as the reference is borrowed, during which nothing may call into C++, or

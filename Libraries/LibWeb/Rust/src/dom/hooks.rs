@@ -578,12 +578,29 @@ pub struct ElementStepHooks {
     pub command_step:
         unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize, step: CommandStep) -> bool,
     /// See [`popover_step`].
-    pub popover_step: unsafe extern "C" fn(popover: RawNodeRef, step: PopoverStep, invoker: RawNodeRef) -> bool,
+    pub popover_step:
+        unsafe extern "C" fn(element: RawNodeRef, step: PopoverStep, node: RawNullableNodeRef) -> RawNullableNodeRef,
+    /// See [`fire_beforetoggle_event`].
+    pub fire_beforetoggle_event: unsafe extern "C" fn(
+        element: RawNodeRef,
+        cancelable: bool,
+        old_state_is_open: bool,
+        source: RawNullableNodeRef,
+    ) -> bool,
+    /// See [`establish_close_watcher`].
+    pub establish_close_watcher: unsafe extern "C" fn(element: RawNodeRef, kind: CloseWatcherKind) -> NonNull<c_void>,
+    /// See [`close_watcher_step`].
+    pub close_watcher_step: unsafe extern "C" fn(close_watcher: NonNull<c_void>, step: CloseWatcherStep),
     /// See [`details_step`].
     pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
-    /// See [`queue_details_toggle_event_task`].
-    pub queue_details_toggle_event_task:
-        unsafe extern "C" fn(details: RawNodeRef, old_state_is_open: bool, new_state_is_open: bool) -> u64,
+    /// See [`queue_toggle_event_task`].
+    pub queue_toggle_event_task: unsafe extern "C" fn(
+        element: RawNodeRef,
+        tracker: ToggleTaskTracker,
+        old_state_is_open: bool,
+        new_state_is_open: bool,
+        source: RawNullableNodeRef,
+    ) -> u64,
     /// See [`remove_task`].
     pub remove_task: unsafe extern "C" fn(task_id: u64),
     /// See [`option_step`].
@@ -1213,41 +1230,126 @@ pub(crate) fn command_step(
     unsafe { (hooks(main_thread).element_steps.command_step)(target, source, command.clone().into_raw(), step) }
 }
 
-/// A step that the popover algorithms, which C++ runs, take for a popover target attribute or a command, see
-/// [`popover_step`].
+/// A step that C++ takes for the popover algorithms in Rust, see [`popover_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverStep {
-    /// Answers whether the popover visibility state of the element is showing.
-    /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
-    IsShowing,
-    /// Answers the result of running check popover validity given the element, true, and null, or false where it
-    /// throws an exception.
-    /// https://html.spec.whatwg.org/multipage/popover.html#check-popover-validity
-    CheckValidityExpectingShowing,
-    /// Answers the result of running check popover validity given the element, false, and null, or false where it
-    /// throws an exception.
-    CheckValidityExpectingHidden,
-    /// Runs the show popover algorithm given the element, false, and the invoker.
-    /// https://html.spec.whatwg.org/multipage/popover.html#show-popover
-    Show,
-    /// Runs the hide popover algorithm given the element, true, true, false, and the invoker.
-    /// https://html.spec.whatwg.org/multipage/popover.html#hide-popover-algorithm
-    Hide,
+    /// Answers the element if it is in its node document's top layer, and null otherwise.
+    IsInTopLayer,
+    /// Adds the element to the top layer.
+    /// https://drafts.csswg.org/css-position-4/#add-an-element-to-the-top-layer
+    AddToTopLayer,
+    /// Requests the element to be removed from the top layer.
+    /// https://drafts.csswg.org/css-position-4/#request-an-element-to-be-removed-from-the-top-layer
+    RequestRemovalFromTopLayer,
+    /// Removes the element from the top layer immediately.
+    /// https://drafts.csswg.org/css-position-4/#remove-an-element-from-the-top-layer-immediately
+    RemoveFromTopLayerImmediately,
+    /// Sets the implicit anchor element of the element to the node, or to null.
+    SetImplicitAnchorElement,
+    /// Runs the popover focusing steps given the element.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
+    RunPopoverFocusingSteps,
+    /// Answers the focused area of the element, a document, or null.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
+    FocusedArea,
+    /// Runs the focusing steps for the element, without scrolling the viewport.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focusing-steps
+    RunFocusingStepsWithoutScrolling,
+    /// Tells the style engine that the popover visibility state of the element is now showing.
+    VisibilityStateChangedToShowing,
+    /// Tells the style engine that the popover visibility state of the element is now hidden.
+    VisibilityStateChangedToHidden,
+    /// Answers the element, a dialog element, if its is modal flag is true, and null otherwise.
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#is-modal
+    DialogIsModal,
 }
 
-/// Runs `step` for `popover`, an HTML element, with `invoker`, and answers what the step answers, or false.
+/// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
 ///
-/// Can run script, allocate and change the tree, but for IsShowing and the validity checks, which run no script.
+/// Can run script, allocate and change the tree where the step runs the focusing steps. The other steps run no script
+/// and leave the tree as it is.
 #[inline]
 pub(crate) fn popover_step(
     main_thread: &mut MainThread<'_>,
-    popover: NodeRef,
+    element: NodeRef,
     step: PopoverStep,
-    invoker: NodeRef,
+    node: Option<NodeRef>,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.popover_step)(element, step, node.into()) }.into()
+}
+
+/// Fires an event named beforetoggle at `element`, using ToggleEvent, with the cancelable attribute initialized to
+/// `cancelable`, the oldState attribute initialized to "open" where `old_state_is_open` says so and to "closed"
+/// otherwise, the newState attribute initialized to the other of the two, and the source attribute initialized to
+/// `source`, and answers the result of firing it.
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn fire_beforetoggle_event(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    cancelable: bool,
+    old_state_is_open: bool,
+    source: Option<NodeRef>,
 ) -> bool {
-    // SAFETY: The callback is called on the main thread with a live popover and invoker.
-    unsafe { (hooks(main_thread).element_steps.popover_step)(popover, step, invoker) }
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe {
+        (hooks(main_thread).element_steps.fire_beforetoggle_event)(
+            element,
+            cancelable,
+            old_state_is_open,
+            source.into(),
+        )
+    }
+}
+
+/// What a close watcher that C++ establishes for an element does, see [`establish_close_watcher`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseWatcherKind {
+    /// The popover close watcher of an element, whose cancelAction is to return true, whose closeAction is to call
+    /// rust_html_popover_close_watcher_closed() with the element, and whose getEnabledState is to return true.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-close-watcher
+    Popover,
+}
+
+/// The result of establishing a close watcher given the relevant global object of `element`, which acts as `kind`
+/// says, as the start of its cell.
+/// https://html.spec.whatwg.org/multipage/interaction.html#establish-a-close-watcher
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn establish_close_watcher(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    kind: CloseWatcherKind,
+) -> NonNull<c_void> {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.establish_close_watcher)(element, kind) }
+}
+
+/// A step that C++ takes for a close watcher, see [`close_watcher_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseWatcherStep {
+    /// Destroys the close watcher.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-destroy
+    Destroy,
+}
+
+/// Runs `step` for the close watcher whose cell starts at `close_watcher`.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn close_watcher_step(
+    main_thread: &mut MainThread<'_>,
+    close_watcher: NonNull<c_void>,
+    step: CloseWatcherStep,
+) {
+    // SAFETY: The callback is called on the main thread with a live close watcher.
+    unsafe { (hooks(main_thread).element_steps.close_watcher_step)(close_watcher, step) }
 }
 
 /// A step that C++ takes for a details element, whose internal shadow tree C++ builds and styles, see [`details_step`].
@@ -1355,26 +1457,42 @@ pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRe
     unsafe { (hooks(main_thread).element_steps.data_list_step)(data_list, step, root) }
 }
 
-/// Queues an element task given the DOM manipulation task source and `details`, a details element, to fire an event
-/// named toggle at it, using ToggleEvent, with the oldState attribute initialized to "open" or "closed" as
-/// `old_state_is_open` says, and the newState attribute initialized as `new_state_is_open` says, and then to call
-/// rust_html_details_toggle_task_ran() with it, and answers the id of the task.
+/// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].
+/// https://html.spec.whatwg.org/multipage/interaction.html#toggle-task-tracker
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToggleTaskTracker {
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#details-toggle-task-tracker
+    Details,
+    /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute:toggle-task-tracker
+    Popover,
+}
+
+/// Queues an element task given the DOM manipulation task source and `element` to fire an event named toggle at it,
+/// using ToggleEvent, with the oldState attribute initialized to "open" or "closed" as `old_state_is_open` says, the
+/// newState attribute initialized as `new_state_is_open` says, and the source attribute initialized to `source`, and
+/// then to call rust_html_toggle_task_ran() with it and `tracker`, and answers the id of the task.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
+/// https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn queue_details_toggle_event_task(
+pub(crate) fn queue_toggle_event_task(
     main_thread: &mut MainThread<'_>,
-    details: NodeRef,
+    element: NodeRef,
+    tracker: ToggleTaskTracker,
     old_state_is_open: bool,
     new_state_is_open: bool,
+    source: Option<NodeRef>,
 ) -> u64 {
-    // SAFETY: The callback is called on the main thread with a live element.
+    // SAFETY: The callback is called on the main thread with live nodes.
     unsafe {
-        (hooks(main_thread).element_steps.queue_details_toggle_event_task)(
-            details,
+        (hooks(main_thread).element_steps.queue_toggle_event_task)(
+            element,
+            tracker,
             old_state_is_open,
             new_state_is_open,
+            source.into(),
         )
     }
 }

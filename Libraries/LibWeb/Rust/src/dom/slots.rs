@@ -1069,6 +1069,12 @@ pub unsafe extern "C" fn rust_dom_slot_finds_slottables(slot: &NodeCell) -> bool
     let main_thread = unsafe { main_thread() };
     // SAFETY: The slot is live.
     let slot = unsafe { NodeRef::from_cell(slot, &main_thread) };
+    slot_finds_slottables(slot)
+}
+
+/// Whether finding slottables for `slot` finds any.
+/// https://dom.spec.whatwg.org/#find-slottables
+pub(crate) fn slot_finds_slottables(slot: NodeRef) -> bool {
     let mut found = false;
     find_slottables(slot, |_| found = true);
     found

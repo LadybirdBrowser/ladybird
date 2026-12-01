@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/HTMLOrSVGOrMathMLElement.h>
-#include <LibWeb/HTML/ToggleTaskTracker.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 
 namespace Web::HTML {
@@ -32,41 +31,6 @@ enum class ContentEditableState : u8 {
     False,
     PlaintextOnly,
     Inherit,
-};
-
-using ShowPopoverOptions = Bindings::ShowPopoverOptions;
-using TogglePopoverOptions = Bindings::TogglePopoverOptions;
-
-using TogglePopoverOptionsOrForceBoolean = Variant<TogglePopoverOptions, bool>;
-
-enum class ThrowExceptions {
-    Yes,
-    No,
-};
-
-enum class FocusPreviousElement {
-    Yes,
-    No,
-};
-
-enum class FireEvents {
-    Yes,
-    No,
-};
-
-enum class ExpectedToBeShowing {
-    Yes,
-    No,
-};
-
-enum class IgnoreDomState {
-    Yes,
-    No,
-};
-
-enum class IsPopover {
-    Yes,
-    No,
 };
 
 // NB: libweb_rust defines, allocates and destroys every element whose class is HTMLElement, see
@@ -188,10 +152,6 @@ public:
 
     WebIDL::ExceptionOr<GC::Ref<ElementInternals>> attach_internals();
 
-    void set_popover(Optional<Utf16String> value);
-    Optional<Utf16FlyString> popover() const;
-    Optional<Utf16FlyString> opened_in_popover_mode() const;
-
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;
 
@@ -199,21 +159,8 @@ public:
         Hidden,
         Showing,
     };
+    // NB: libweb_rust writes the popover visibility state, see Rust/src/html/popover.rs.
     PopoverVisibilityState popover_visibility_state() const { return m_popover_visibility_state; }
-    void set_popover_visibility_state(PopoverVisibilityState);
-
-    WebIDL::ExceptionOr<void> show_popover(ShowPopoverOptions const& = {});
-    WebIDL::ExceptionOr<void> hide_popover_for_bindings();
-    WebIDL::ExceptionOr<bool> toggle_popover(TogglePopoverOptionsOrForceBoolean const&);
-
-    WebIDL::ExceptionOr<bool> check_popover_validity(ExpectedToBeShowing expected_to_be_showing, ThrowExceptions throw_exceptions, GC::Ptr<DOM::Document>, IgnoreDomState ignore_dom_state);
-    WebIDL::ExceptionOr<void> show_popover(ThrowExceptions throw_exceptions, GC::Ptr<HTMLElement> source);
-    WebIDL::ExceptionOr<void> hide_popover(FocusPreviousElement focus_previous_element, FireEvents fire_events, ThrowExceptions throw_exceptions, IgnoreDomState ignore_dom_state, GC::Ptr<HTMLElement> source);
-
-    static void hide_all_popovers_until(Variant<GC::Ptr<HTMLElement>, GC::Ptr<DOM::Document>> endpoint, FocusPreviousElement focus_previous_element, FireEvents fire_events);
-    static GC::Ptr<HTMLElement> topmost_popover_ancestor(GC::Ptr<DOM::Node> new_popover_or_top_layer_element, Vector<GC::Ref<HTMLElement>> const& popover_list, GC::Ptr<HTMLElement> source, IsPopover is_popover);
-
-    static void light_dismiss_open_popovers(UIEvents::PointerEvent const&, GC::Ptr<DOM::Node>);
 
     bool is_inert() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_INERT); }
 
@@ -289,16 +236,6 @@ private:
     virtual void did_lose_focus() override;
 
     GC::Ref<DOM::DocumentFragment> rendered_text_fragment(Utf16View const& input);
-
-    void queue_a_popover_toggle_event_task(Utf16FlyString old_state, Utf16FlyString new_state, GC::Ptr<HTMLElement> source);
-
-    static Optional<Utf16FlyString> popover_value_to_state(Optional<Utf16View> value);
-    void hide_popover_stack_until(Vector<GC::Ref<HTMLElement>> const& popover_list, FocusPreviousElement focus_previous_element, FireEvents fire_events);
-    GC::Ptr<HTMLElement> nearest_inclusive_open_popover();
-    GC::Ptr<HTMLElement> nearest_inclusive_target_popover();
-    static void close_entire_popover_list(Vector<GC::Ref<HTMLElement>> const& popover_list, FocusPreviousElement focus_previous_element, FireEvents fire_events);
-    static GC::Ptr<HTMLElement> topmost_clicked_popover(GC::Ptr<DOM::Node> node);
-    size_t popover_stack_position();
 
     // https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
     ContentEditableState m_content_editable_state { ContentEditableState::Inherit };
