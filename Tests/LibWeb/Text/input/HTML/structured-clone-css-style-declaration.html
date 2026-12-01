@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cases = [
+            ["structuredClone of an element's style", () => structuredClone(document.documentElement.style)],
+            ["structuredClone of a computed style", () => structuredClone(getComputedStyle(document.documentElement))],
+            ["postMessage of an element's style", () => new MessageChannel().port1.postMessage(document.documentElement.style)],
+        ];
+        for (const [name, run] of cases) {
+            try {
+                run();
+                println(`${name}: no exception`);
+            } catch (error) {
+                println(`${name}: ${error.name}`);
+            }
+        }
+    });
+</script>
