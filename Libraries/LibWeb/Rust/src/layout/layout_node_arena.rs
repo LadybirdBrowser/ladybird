@@ -3663,10 +3663,10 @@ impl LayoutNodeArena {
         answer
     }
 
-    pub(crate) fn svg_attribute_facts(&self, id: NodeSlotId) -> super::svg_formatting_context::FfiSvgAttributeFacts {
+    pub(crate) fn svg_attribute_facts(&self, id: NodeSlotId) -> &super::svg_formatting_context::FfiSvgAttributeFacts {
         match self.node_style_node(id) {
             Some(style_node) => self.style_node_svg_attribute_facts(style_node),
-            None => Default::default(),
+            None => &super::svg_formatting_context::DEFAULT_SVG_ATTRIBUTE_FACTS,
         }
     }
 
@@ -3676,12 +3676,11 @@ impl LayoutNodeArena {
     pub(crate) fn style_node_svg_attribute_facts(
         &self,
         style_node: StyleNodeID,
-    ) -> super::svg_formatting_context::FfiSvgAttributeFacts {
+    ) -> &super::svg_formatting_context::FfiSvgAttributeFacts {
         self.style_node_tables
             .svg_attribute_facts
             .get(&style_node)
-            .copied()
-            .unwrap_or_default()
+            .unwrap_or(&super::svg_formatting_context::DEFAULT_SVG_ATTRIBUTE_FACTS)
     }
 
     /// The parsed MathML attributes of the element a row is built for. A row built for no MathML element answers

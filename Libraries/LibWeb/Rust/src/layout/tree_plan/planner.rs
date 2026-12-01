@@ -2688,7 +2688,7 @@ impl<'a> Planner<'a> {
         if svg_attributes.is_graphics_element {
             // NB: The box of an SVG resource a graphics element references is built again with the element's list.
             let in_unit_list = std::mem::take(&mut self.in_unit_list);
-            self.plan_svg_resources(element, node, svg_attributes);
+            self.plan_svg_resources(element, node, *svg_attributes);
             self.in_unit_list = in_unit_list;
         }
         if can_have_children && !children_are_discarded && !self.has_svg_root && !plans_window {
