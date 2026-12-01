@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Atomic.h>
 #include <AK/StdLibExtras.h>
 #include <LibFetch/Fetch/Engine/EngineCommand.h>
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
@@ -11,13 +12,16 @@
 
 namespace Web::Fetch::Engine {
 
+static Atomic<u64> s_next_transport_id { 1 };
+
 NonnullRefPtr<NetworkTransportHandle> NetworkTransportHandle::create(NonnullRefPtr<Requests::Request> request)
 {
     return adopt_ref(*new NetworkTransportHandle(move(request)));
 }
 
 NetworkTransportHandle::NetworkTransportHandle(NonnullRefPtr<Requests::Request> request)
-    : m_request(move(request))
+    : m_id(s_next_transport_id.fetch_add(1))
+    , m_request(move(request))
 {
 }
 
@@ -59,8 +63,7 @@ void NetworkTransportHandle::release_transfer_lease()
 void NetworkTransportHandle::post_transport_control(FetchExecutor& executor, auto operation)
 {
     Command::TransportControl control {
-        .request_id = request_id(),
-        .transport_epoch = transport_epoch(),
+        .transport_id = id(),
         .operation = move(operation),
     };
     executor.post(move(control));

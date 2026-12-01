@@ -40,26 +40,6 @@ static NonnullRefPtr<Requests::Request> start_request(Requests::RequestClient& c
     return request.release_nonnull();
 }
 
-TEST_CASE(requests_of_two_clients_with_the_same_id_have_different_transport_epochs)
-{
-    Core::EventLoop event_loop;
-
-    // RequestServer can give a replacement client the id of the client it replaces.
-    auto first = connect_client(1);
-    auto replacement = connect_client(1);
-    auto other = connect_client(2);
-
-    auto first_request = start_request(*first.client);
-    auto replacement_request = start_request(*replacement.client);
-    EXPECT_EQ(first_request->id(), replacement_request->id());
-
-    EXPECT_EQ(first_request->transport_epoch(), first.client->transport_epoch());
-    EXPECT_EQ(replacement_request->transport_epoch(), replacement.client->transport_epoch());
-    EXPECT_NE(first.client->transport_epoch(), replacement.client->transport_epoch());
-    EXPECT_NE(other.client->transport_epoch(), first.client->transport_epoch());
-    EXPECT_NE(other.client->transport_epoch(), replacement.client->transport_epoch());
-}
-
 TEST_CASE(known_hsts_host_lookups_answer_that_the_host_is_known_after_request_server_dies)
 {
     Core::EventLoop event_loop;
@@ -94,20 +74,6 @@ TEST_CASE(known_hsts_host_lookups_made_after_request_server_dies_answer_that_the
 
     event_loop.spin_until([&] { return events.size() == 2; });
     EXPECT_EQ(events, (Vector<StringView> { "died"sv, "known"sv }));
-}
-
-TEST_CASE(a_request_keeps_its_transport_epoch_once_its_client_is_gone)
-{
-    Core::EventLoop event_loop;
-
-    RefPtr<Requests::Request> request;
-    u64 epoch = 0;
-    {
-        auto connected = connect_client(1);
-        epoch = connected.client->transport_epoch();
-        request = start_request(*connected.client);
-    }
-    EXPECT_EQ(request->transport_epoch(), epoch);
 }
 
 // LeakSanitizer reports what a joined thread allocated to read a response body and did not free.

@@ -232,10 +232,10 @@ static NetworkTransportWithGate start_network_transport(Requests::RequestClient&
 
 static Command::TransportControl control_of(NetworkTransportHandle const& handle, Command::TransportControl::Operation operation)
 {
-    return { .request_id = handle.request_id(), .transport_epoch = handle.transport_epoch(), .operation = move(operation) };
+    return { .transport_id = handle.id(), .operation = move(operation) };
 }
 
-TEST_CASE(a_transport_control_reaches_only_the_transport_with_its_request_id_and_epoch)
+TEST_CASE(a_transport_control_reaches_only_the_transport_with_its_id)
 {
     Core::EventLoop event_loop;
     FetchEngineRecords records { make<FetchEngineRecords::Agent>() };
@@ -246,8 +246,9 @@ TEST_CASE(a_transport_control_reaches_only_the_transport_with_its_request_id_and
     auto first = start_network_transport(*first_client.client);
     auto second = start_network_transport(*second_client.client);
     EXPECT_EQ(first.handle->request_id(), second.handle->request_id());
-    records.add_network_transport(*first.handle, *first.delivery_gate);
+    EXPECT_NE(first.handle->id(), second.handle->id());
     records.add_network_transport(*second.handle, *second.delivery_gate);
+    records.add_network_transport(*first.handle, *first.delivery_gate);
 
     records.control_network_transport(control_of(*second.handle, Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = 10 }));
     EXPECT(second.delivery_gate->did_deliver(10) == FetchBodyDeliveryGate::DeliveryResult::Accepted);
@@ -286,6 +287,7 @@ TEST_CASE(a_transport_control_of_a_network_transport_that_is_gone_does_nothing)
         others.append(move(other));
     }
 
+    EXPECT_EQ(delivery_gate->ref_count(), 1u);
     records.control_network_transport(*release_hold);
     EXPECT(delivery_gate->did_deliver(1) == FetchBodyDeliveryGate::DeliveryResult::Rejected);
 }
@@ -300,13 +302,12 @@ TEST_CASE(a_transport_control_of_a_request_the_engine_never_had_dies)
     records.add_network_transport(*transport.handle, *transport.delivery_gate);
 
     auto above = control_of(*transport.handle, Command::TransportControl::StopTransport {});
-    above.request_id = RequestId { above.request_id.value() + 1 };
-    EXPECT_DEATH("Controlling a request with an id above those of its client's requests the engine had", records.control_network_transport(above));
+    above.transport_id = TransportId { transport.handle->id().value() + 1 };
+    EXPECT_DEATH("Controlling a transport above every registered id", records.control_network_transport(above));
 
-    auto other_client = connect_client();
-    auto of_other_client = control_of(*transport.handle, Command::TransportControl::StopTransport {});
-    of_other_client.transport_epoch = TransportEpoch { other_client.client->transport_epoch() };
-    EXPECT_DEATH("Controlling a request of a client the engine had none of", records.control_network_transport(of_other_client));
+    auto zero = control_of(*transport.handle, Command::TransportControl::StopTransport {});
+    zero.transport_id = TransportId { 0 };
+    EXPECT_DEATH("Controlling transport zero", records.control_network_transport(zero));
 }
 
 TEST_CASE(a_start_of_a_fetch_out_of_fetch_id_order_dies)

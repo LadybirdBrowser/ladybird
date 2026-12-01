@@ -22,8 +22,10 @@ AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, TransmissionGeneration);
 // Identifies one wait for a body's bytes, and travels with the wake that ends it.
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WakeTicket);
 
-// A request id is meaningful only for the epoch of the client that minted it.
+// Identifies a network transport handle, and is never reused within a process.
+AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, TransportId);
+
+// The RequestServer request id is local to the client that issued it.
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, RequestId);
-AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, TransportEpoch);
 
 }

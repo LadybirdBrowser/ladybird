@@ -964,7 +964,7 @@ public:
 
     ByteString describe(TransportControl::Operation const& operation) const
     {
-        return describe_transport_control(operation, handle().request_id(), handle().transport_epoch());
+        return describe_transport_control(operation, handle().id());
     }
 
     NonnullRefPtr<ReachedSteps> commands { make_ref_counted<ReachedSteps>() };
@@ -3037,7 +3037,7 @@ TEST_CASE(a_sync_xhr_whose_body_is_whole_at_its_handover_posts_the_stop_of_its_r
     if (commands->steps.size() != 3)
         return;
     EXPECT_EQ(commands->steps[0], "start fetch 1"sv);
-    EXPECT(commands->steps[1].starts_with("stop transport of request 0 of epoch "sv));
+    EXPECT(commands->steps[1].starts_with("stop transport for transport "sv));
     EXPECT_EQ(commands->steps[2], "end of fetch 1"sv);
 }
 

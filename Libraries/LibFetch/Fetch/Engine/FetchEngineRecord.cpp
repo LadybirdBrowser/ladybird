@@ -532,36 +532,28 @@ void FetchEngineRecords::resolve_preload_wait(FetchId fetch_id, RefPtr<Infrastru
 void FetchEngineRecords::add_network_transport(NetworkTransportHandle& handle, FetchBodyDeliveryGate& delivery_gate)
 {
     ASSERT(is_on_owner_thread());
-    if (m_network_transport_count >= m_network_transport_count_to_sweep_at)
+    if (m_network_transports.size() >= m_network_transport_count_to_sweep_at)
         forget_network_transports_that_are_gone();
 
-    auto& client_transports = m_network_transports.ensure(handle.transport_epoch());
-    client_transports.highest_request_id = max(client_transports.highest_request_id, handle.request_id());
-    auto result = client_transports.transports.set(handle.request_id(), { handle, delivery_gate });
-    if (result == HashSetResult::InsertedNewEntry)
-        ++m_network_transport_count;
+    m_highest_registered_transport_id = max(m_highest_registered_transport_id, handle.id());
+    m_network_transports.set(handle.id(), { handle, delivery_gate });
 }
 
 void FetchEngineRecords::forget_network_transports_that_are_gone()
 {
-    m_network_transport_count = 0;
-    for (auto& [transport_epoch, client_transports] : m_network_transports) {
-        client_transports.transports.remove_all_matching([](auto&, auto& transport) { return !transport.handle; });
-        m_network_transport_count += client_transports.transports.size();
-    }
-    m_network_transport_count_to_sweep_at = max(smallest_network_transport_count_to_sweep_at, 2 * m_network_transport_count);
+    m_network_transports.remove_all_matching([](auto&, auto& transport) { return !transport.handle; });
+    m_network_transport_count_to_sweep_at = max(smallest_network_transport_count_to_sweep_at, 2 * m_network_transports.size());
 }
 
 void FetchEngineRecords::control_network_transport(Command::TransportControl const& control)
 {
     ASSERT(is_on_owner_thread());
-    auto client_transports = m_network_transports.get(control.transport_epoch);
-    if (!client_transports.has_value() || control.request_id > client_transports->highest_request_id) {
+    if (!control.transport_id.value() || control.transport_id > m_highest_registered_transport_id) {
         m_agent->misbehaved("The agent controlled a network transport the engine never had"sv);
         return;
     }
 
-    auto transport = client_transports->transports.get(control.request_id);
+    auto transport = m_network_transports.get(control.transport_id);
     if (!transport.has_value())
         return;
     auto handle = transport->handle.strong_ref();
