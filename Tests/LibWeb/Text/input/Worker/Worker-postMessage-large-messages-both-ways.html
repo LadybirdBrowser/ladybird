@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const source = `onmessage = event => postMessage(event.data); postMessage("ready");`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+        const message = "x".repeat(256 * 1024);
+        const messageCount = 32;
+
+        await new Promise(resolve => worker.addEventListener("message", resolve, { once: true }));
+
+        const echoes = new Promise(resolve => {
+            let received = 0;
+            worker.addEventListener("message", event => {
+                if (event.data.length === message.length && ++received === messageCount)
+                    resolve(received);
+            });
+        });
+        for (let i = 0; i < messageCount; ++i) {
+            worker.postMessage(message);
+            const start = performance.now();
+            while (performance.now() - start < 5) {}
+        }
+        println(`Received ${await echoes} echoes`);
+        worker.terminate();
+    });
+</script>

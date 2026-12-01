@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The transports as C++ `IPC::Transport` reaches them: the Mach port one on Darwin, and the socket one on other Unix.
+//! The transports as C++ `IPC::Transport` reaches them: the Mach port one on Darwin, the Windows one on Windows, and the
+//! socket one on other Unix.
 //!
 //! Only LibIPC's copy of the crate is built with this, so the other libraries that bundle the crate don't export it.
 

@@ -14,9 +14,7 @@ set(SOURCES
 
 # The transport is the Rust one, which LibIPC's copy of the crate gives C++ an interface to.
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libipc_rust FEATURES allocator cpp_transport FFI_HEADER RustFFI.h)
-if (NOT WIN32)
-    list(APPEND SOURCES Transport.cpp)
-endif()
+list(APPEND SOURCES Transport.cpp)
 
 if (APPLE)
     list(APPEND SOURCES AttachmentMachPort.cpp)
@@ -32,8 +30,7 @@ else()
         Attachment.cpp
         HandleBroker.cpp
         HandleBrokerServer.cpp
-        RustHandleBroker.cpp
-        TransportWindows.cpp)
+        RustHandleBroker.cpp)
 endif()
 
 ladybird_lib(LibIPC ipc)

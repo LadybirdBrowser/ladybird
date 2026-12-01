@@ -7,35 +7,28 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
+#include <AK/Function.h>
+#include <AK/NonnullOwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/Platform.h>
+#include <AK/Queue.h>
+#include <AK/RefPtr.h>
+#include <AK/Time.h>
+#include <AK/Vector.h>
+#include <AK/kmalloc.h>
+#include <LibCore/Forward.h>
 #include <LibCore/Socket.h>
-
-#if defined(AK_OS_WINDOWS)
-#    include <LibIPC/TransportWindows.h>
-#else
-#    include <AK/ByteBuffer.h>
-#    include <AK/Function.h>
-#    include <AK/NonnullOwnPtr.h>
-#    include <AK/Optional.h>
-#    include <AK/Queue.h>
-#    include <AK/RefPtr.h>
-#    include <AK/Time.h>
-#    include <AK/Vector.h>
-#    include <AK/kmalloc.h>
-#    include <LibCore/Forward.h>
-#    include <LibIPC/Attachment.h>
-#    include <LibIPC/File.h>
-#    include <LibIPC/Forward.h>
-#    include <LibIPC/ReceivedMessageBytes.h>
-#    include <LibIPC/TransportHandle.h>
-#    if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
-#        include <LibCore/MachPort.h>
-#    endif
+#include <LibIPC/Attachment.h>
+#include <LibIPC/File.h>
+#include <LibIPC/Forward.h>
+#include <LibIPC/ReceivedMessageBytes.h>
+#include <LibIPC/TransportHandle.h>
+#if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+#    include <LibCore/MachPort.h>
 #endif
 
 namespace IPC {
-
-#if !defined(AK_OS_WINDOWS)
 
 namespace FFI {
 
@@ -43,8 +36,8 @@ struct RustTransport;
 
 }
 
-// The transport of LibIPC's Rust crate, over Mach ports on Darwin and a Unix domain socket elsewhere. It does the IO on
-// one thread that every transport in the process shares.
+// The transport of LibIPC's Rust crate, over Mach ports on Darwin, a named pipe or a socket on Windows, and a Unix domain
+// socket elsewhere. It does the IO on one thread that every transport in the process shares.
 class Transport {
     AK_MAKE_NONCOPYABLE(Transport);
     AK_MAKE_NONMOVABLE(Transport);
@@ -58,15 +51,19 @@ public:
     };
     static ErrorOr<Paired> create_paired();
 
-#    if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+#if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
     static ErrorOr<NonnullOwnPtr<Transport>> create(Core::MachPort receive_right, Core::MachPort send_right);
     static void raise_receive_queue_limit(Core::MachPort const&);
-#    else
+#else
     static ErrorOr<NonnullOwnPtr<Transport>> from_socket(NonnullOwnPtr<Core::LocalSocket>);
 
     // The bytes and attachments are what the last owner read off the socket without seeing the end of the message.
     static ErrorOr<NonnullOwnPtr<Transport>> adopt_fd(int fd, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
-#    endif
+#endif
+
+#if defined(AK_OS_WINDOWS)
+    void set_disconnects_when_peer_stops_reading(bool);
+#endif
 
     ~Transport();
 
@@ -122,7 +119,5 @@ private:
     RefPtr<Core::Notifier> m_read_hook_notifier;
     Function<void()> m_on_read_hook;
 };
-
-#endif
 
 }
