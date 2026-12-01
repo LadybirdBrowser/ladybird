@@ -14,7 +14,6 @@ namespace Web::CSS {
 
 class WEB_API DisplayStyleValue : public StyleValueWithDefaultOperators<DisplayStyleValue> {
 public:
-    static ValueComparingNonnullRefPtr<DisplayStyleValue const> create(Display const&);
     virtual ~DisplayStyleValue() override = default;
 
     Display display() const { return bit_cast<Display>(m_value->display.raw); }
@@ -25,12 +24,6 @@ private:
     explicit DisplayStyleValue(StyleValueFFI::StyleValueData const* data)
         : StyleValueWithDefaultOperators(Type::Display, data)
     {
-    }
-
-    explicit DisplayStyleValue(Display const& display)
-        : StyleValueWithDefaultOperators(Type::Display, StyleValueFFI::rust_style_value_create_display(bit_cast<u32>(display)))
-    {
-        static_assert(sizeof(Display) == sizeof(u32));
     }
 };
 

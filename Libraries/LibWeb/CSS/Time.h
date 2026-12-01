@@ -17,9 +17,7 @@ namespace Web::CSS {
 class Time {
 public:
     Time(double value, TimeUnit unit);
-    static Time make_seconds(double);
 
-    double to_milliseconds() const;
     double to_seconds() const;
 
     double raw_value() const { return m_value; }

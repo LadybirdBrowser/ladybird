@@ -3110,32 +3110,21 @@ pub(crate) fn declared_namespaces_from_context<'a>(context: &ParseContext<'a>) -
         .collect()
 }
 
-fn create_expression_handle(expression: Expression, kind: QueryKind) -> *const FfiQueryHandle {
-    Arc::into_raw(Arc::new(FfiQueryHandle {
-        tree: QueryTree::Expression { expression, kind },
-    }))
-}
-
-/// # Safety
-/// The source pointers must identify readable storage for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_supports_condition(
-    source: FfiUtf16View,
-    context: Option<&ParseContext>,
-) -> *const FfiQueryHandle {
-    let Some(source) = source.units() else {
-        return std::ptr::null();
-    };
-    let Some(context) = context else {
-        return std::ptr::null();
-    };
+/// The supports condition of `source`, whose feature results are captured while parsing.
+pub(crate) fn parse_supports_condition_handle(
+    source: TokenizerInput<'_>,
+    context: &ParseContext,
+) -> Option<Arc<FfiQueryHandle>> {
     let declared_namespaces = declared_namespaces_from_context(context);
-    let Some(expression) = parse_supports_condition(source, &|kind, value| {
+    let expression = parse_supports_condition(source, &|kind, value| {
         supports_feature_matches(context, &declared_namespaces, kind, value)
-    }) else {
-        return std::ptr::null();
-    };
-    create_expression_handle(expression, QueryKind::Supports)
+    })?;
+    Some(Arc::new(FfiQueryHandle {
+        tree: QueryTree::Expression {
+            expression,
+            kind: QueryKind::Supports,
+        },
+    }))
 }
 
 /// Adds one strong reference to a borrowed query handle.
@@ -3206,30 +3195,6 @@ pub(crate) fn serialized_query_condition(handle: &FfiQueryHandle) -> ak::Utf16St
 /// Whether a retained supports condition matches.
 pub(crate) fn supports_query_matches(handle: &FfiQueryHandle) -> bool {
     css_query_evaluate_supports(Some(handle)) == 1
-}
-
-/// Serializes a retained query condition without changing its UTF-16 representation.
-///
-/// # Safety
-/// `handle` must point to a live expression handle. The callback must be valid and may only
-/// retain a copy of the borrowed UTF-16 slice.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn css_query_serialize_condition(
-    handle: Option<&FfiQueryHandle>,
-    context: *mut c_void,
-    visit: VisitQuerySerialization,
-) -> bool {
-    let Some(handle) = handle else {
-        return false;
-    };
-    let QueryTree::Expression { expression, kind } = &handle.tree else {
-        return false;
-    };
-    let mut sink = TextSink::new();
-    serialize_expression(&mut sink, expression, *kind);
-    let serialized = sink.into_utf16();
-    unsafe { visit(context, serialized.as_ptr(), serialized.len()) };
-    true
 }
 
 #[cfg(test)]

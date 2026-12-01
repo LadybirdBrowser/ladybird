@@ -79,8 +79,6 @@ public:
     // instead.
     RefPtr<CustomPropertyData const> parent() const;
 
-    bool is_empty() const;
-
     // The environment's identity: the address of its store, which the style engine's catalogs keep alive for as long
     // as they name it, so no other store takes the address while they do.
     u64 identity() const { return reinterpret_cast<FlatPtr>(this); }

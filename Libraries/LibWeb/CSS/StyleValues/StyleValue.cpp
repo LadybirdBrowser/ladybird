@@ -386,12 +386,6 @@ AbstractImageStyleValue const& StyleValue::as_abstract_image() const
     return static_cast<AbstractImageStyleValue const&>(*this);
 }
 
-DimensionStyleValue const& StyleValue::as_dimension() const
-{
-    VERIFY(is_dimension());
-    return static_cast<DimensionStyleValue const&>(*this);
-}
-
 #define __ENUMERATE_CSS_STYLE_VALUE_TYPE(title_case, snake_case, style_value_class_name) \
     style_value_class_name const& StyleValue::as_##snake_case() const                    \
     {                                                                                    \
@@ -449,11 +443,6 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::absolutized(Computatio
     if (auto const* absolutized = StyleValueFFI::rust_style_value_absolutize(m_value.operator->(), &ffi_context))
         return adopt_rust_style_value_data(absolutized);
     return *this;
-}
-
-bool StyleValue::has_auto() const
-{
-    return is_keyword() && as_keyword().keyword() == Keyword::Auto;
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations

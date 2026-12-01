@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/PercentageOr.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/CSS/Ratio.h>
 #include <LibWeb/CSS/ResolvedTransform.h>
 #include <LibWeb/CSS/StyleRecordID.h>
 #include <LibWeb/CSS/StyleStructRef.h>
@@ -104,8 +103,6 @@ struct Containment {
     bool style_containment : 1 { false };
     bool paint_containment : 1 { false };
 
-    bool is_empty() const { return !(size_containment || inline_size_containment || layout_containment || style_containment || paint_containment); }
-
     bool operator==(Containment const&) const = default;
 };
 
@@ -115,8 +112,6 @@ struct ContainerType {
     bool is_scroll_state_container : 1 { false };
 
     bool operator==(ContainerType const&) const = default;
-
-    bool is_empty() const { return !(is_size_container || is_inline_size_container || is_scroll_state_container); }
 };
 
 class InitialValues {
@@ -416,30 +411,17 @@ public:
     // The animation-name entries other than none.
 
     Float float_() const { return float_from_reset_bits(m_noninherited.reset_bits); }
-    // https://drafts.csswg.org/css-ui-4/#caret-color
-    // auto: "User agents should use currentColor." It computes to auto, so the element's own color is read here.
-    Color caret_color() const { return m_inherited.ui->caret_color_value(color()); }
     ColorInterpolation color_interpolation() const { return m_inherited.svg->color_interpolation_value(); }
-    PreferredColorScheme color_scheme() const { return m_inherited.ui->color_scheme_value(); }
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
     NonnullRefPtr<StyleValue const> computed_content() const { return m_noninherited.content_data->computed_content_value(); }
     bool content_is_normal() const { return m_noninherited.content_data->content_is_normal(); }
-    // The ComputedValuesFFI::GENERATED_CONTENT_* facts of the content and counter properties.
-    u8 generated_content_facts() const { return ComputedValuesFFI::rust_content_group_generated_content_facts(&*m_noninherited.content_data); }
-    bool content_uses_list_item_counter() const { return generated_content_facts() & ComputedValuesFFI::GENERATED_CONTENT_SHOWS_LIST_ITEM_COUNTER; }
     Display display() const { return display_from_ffi_display(m_noninherited.box->display); }
     Display display_before_box_type_transformation() const { return display_from_ffi_display(m_noninherited.box->display_before_box_type_transformation); }
-    ReadonlySpan<ShadowData> text_shadow() const { return m_inherited.text->text_shadow_span(); }
     Positioning position() const { return position_from_reset_bits(m_noninherited.reset_bits); }
     Appearance appearance() const { return static_cast<Appearance>(m_noninherited.misc_layout->appearance); }
     bool native_appearance_disabled() const { return m_noninherited.misc_layout->native_appearance_disabled; }
-    float opacity() const { return m_noninherited.effects->opacity; }
     Visibility visibility() const { return visibility_from_inherited_bits(m_inherited.values.bits); }
-    ComputedFilterView backdrop_filter() const { return m_noninherited.effects->backdrop_filter_value(); }
-    ComputedFilterView filter() const { return m_noninherited.effects->filter_value(); }
-    ComputedValuesFFI::ComputedSize const& width() const { return m_noninherited.sizing->width; }
-    ComputedValuesFFI::ComputedSize const& height() const { return m_noninherited.sizing->height; }
     Direction direction() const { return direction_from_inherited_bits(m_inherited.values.bits); }
     WritingMode writing_mode() const { return writing_mode_from_inherited_bits(m_inherited.values.bits); }
     // https://drafts.csswg.org/css-viewport/#effective-zoom
@@ -455,10 +437,7 @@ public:
             .is_scroll_state_container = box.is_scroll_state_container,
         };
     }
-    MixBlendMode mix_blend_mode() const { return m_noninherited.effects->mix_blend_mode_value(); }
-    Optional<Utf16FlyString> view_transition_name() const { return m_noninherited.misc_interaction->view_transition_name_value(); }
 
-    LengthBox inset() const { return length_box(m_noninherited.surround->inset); }
     RefPtr<StyleValue const> anchor_inset(PropertyID property_id) const
     {
         auto const* handle = anchor_inset_handle(property_id);
@@ -469,46 +448,18 @@ public:
     }
     LengthBox scroll_margin() const { return length_box(m_noninherited.misc_interaction->scroll_margin); }
 
-    BorderData border_left() const { return m_noninherited.border->border_left_value(color()); }
-    BorderData border_top() const { return m_noninherited.border->border_top_value(color()); }
-    BorderData border_right() const { return m_noninherited.border->border_right_value(color()); }
-    BorderData border_bottom() const { return m_noninherited.border->border_bottom_value(color()); }
-
-    Overflow overflow_x() const { return overflow_x_from_reset_bits(m_noninherited.reset_bits); }
-    Overflow overflow_y() const { return overflow_y_from_reset_bits(m_noninherited.reset_bits); }
     ComputedValuesFFI::ResetBits reset_bits() const { return m_noninherited.reset_bits; }
 
     Color color() const { return m_inherited.text->color_value(); }
-    Color background_color() const { return m_noninherited.background->background_color_value(color()); }
     RefPtr<StyleValue const> background_color_style_value() const;
 
     StyleValueFFI::StyleValueData const* list_style_type_data() const { return static_cast<StyleValueFFI::StyleValueData const*>(m_inherited.list_table->list_style_type.pointer); }
-    RefPtr<AbstractImageStyleValue const> list_style_image() const { return m_inherited.list_table->list_style_image_value(); }
     // Whether this style reads its tree scope's counter-style registry, which a pseudo-element's does for any named
     // counter style.
     bool reads_counter_style_environment(bool is_pseudo) const { return ComputedValuesFFI::rust_style_reads_counter_style_environment(static_cast<StyleValueFFI::StyleValueData const*>(m_noninherited.content_data->content.pointer), list_style_type_data(), is_pseudo); }
 
     Color flood_color() const { return resolve_style_color(m_noninherited.svg_reset->flood_color, color()); }
     float flood_opacity() const { return m_noninherited.svg_reset->flood_opacity; }
-
-    NonnullRefPtr<StyleValue const> d() const
-    {
-        auto const* handle = &m_noninherited.svg_reset->d;
-        static_assert(sizeof(RustStyleValueHandle) == sizeof(*handle));
-        return style_value_from_handle(PropertyID::D, reinterpret_cast<RustStyleValueHandle const&>(*handle)).release_nonnull();
-    }
-    LengthPercentage const& x() const { return LengthPercentage::view(m_noninherited.svg_reset->x); }
-    LengthPercentage const& y() const { return LengthPercentage::view(m_noninherited.svg_reset->y); }
-
-    bool has_transformations() const { return m_noninherited.transform->has_transformations(); }
-    TransformOrigin transform_origin() const { return m_noninherited.transform->transform_origin_value(); }
-    RefPtr<TransformationStyleValue const> rotate() const { return m_noninherited.transform->rotate_value(); }
-    RefPtr<TransformationStyleValue const> translate() const { return m_noninherited.transform->translate_value(); }
-    RefPtr<TransformationStyleValue const> scale() const { return m_noninherited.transform->scale_value(); }
-    bool has_rotate() const { return rotate() != nullptr; }
-    bool has_translate() const { return translate() != nullptr; }
-    bool has_scale() const { return scale() != nullptr; }
-    Optional<CSSPixels> perspective() const { return m_noninherited.transform->perspective_value(); }
 
     Gfx::FontCascadeList const& font_list() const { return m_inherited.font->font_list_value(); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
@@ -743,16 +694,6 @@ public:
         }
 
         bool has_transformations() const { return transformations.pointer; }
-        template<typename Callback>
-        void for_each_transformation(Callback callback) const
-        {
-            auto value = style_value(transformations);
-            if (!value)
-                return;
-            for (auto const& transformation : transformations_for_style_value(*value))
-                callback(*transformation);
-        }
-
         template<typename Callback>
         void for_each_resolved_transform(Callback callback) const
         {

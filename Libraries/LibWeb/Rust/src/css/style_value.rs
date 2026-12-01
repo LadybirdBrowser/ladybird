@@ -15,16 +15,12 @@ use crate::css::style_value_arc::OwnedStyleValue;
 use crate::css::style_value_arc::StyleValueArc;
 use std::ffi::c_void;
 
-use crate::css::css_tokenizer::{
-    ParserSource, ParserTokenKind, SourcePosition, TokenizerInput, trim_component_value_boundary_whitespace,
-};
+use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition, TokenizerInput};
 use crate::css::parser::arbitrary_substitution::SubstitutionFunctionsPresence;
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList,
 };
-use crate::css::serialize::{
-    original_component_values_source, serialize_component_values_to_utf16, trim_ascii_whitespace_start,
-};
+use crate::css::serialize::{original_component_values_source, serialize_component_values_to_utf16};
 
 pub(crate) use crate::css::css_string::{CssString, CssStringList};
 
@@ -4218,67 +4214,24 @@ pub unsafe extern "C" fn rust_style_value_create_shorthand(
     ))))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_display(raw: u32) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Display { raw }))
-}
-
-/// Creates an unresolved value from borrowed token source, deriving its source text according to
-/// the requested SourceTextMode and retaining the component tree.
-///
-/// Takes ownership of one strong reference to `parsed_value` when it is non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_create_unresolved_from_source(
-    token_source_ascii_units: *const u8,
-    token_source_code_units: *const u16,
-    token_source_length: usize,
-    source_text_mode: u8,
-    presence_attr: bool,
-    presence_dashed_function: bool,
-    presence_env: bool,
-    presence_if: bool,
-    presence_inherit: bool,
-    presence_var: bool,
-    contains_attr_tainted_values: bool,
-    parsed_value: *const StyleValueData,
-) -> *const StyleValueData {
-    let token_source = unsafe {
-        TokenizerInput::from_raw_parts(token_source_ascii_units, token_source_code_units, token_source_length)
-    }
-    .unwrap_or_default();
+/// An unresolved value of the borrowed token source, which keeps its text as it is written.
+pub(crate) fn unresolved_style_value_from_source(
+    token_source: TokenizerInput<'_>,
+    presence: SubstitutionFunctionsPresence,
+) -> StyleValueData {
     let components = crate::css::parser::component_value::consume_a_list_of_component_values(
         crate::css::css_tokenizer::tokenize_for_parser(token_source),
     )
     .unwrap_or_default();
-    let normalized = serialize_component_values_to_utf16(&components, ComponentSerializationMode::Normalized);
-    let source_text = match source_text_mode {
-        0 | 1 => serialize_component_values_to_utf16(&components, ComponentSerializationMode::PreserveNumericSource),
-        2 => original_component_values_source(&components).unwrap_or(normalized),
-        _ => unreachable!("unknown unresolved source text mode"),
-    };
-    let source_text = if source_text_mode == 0 {
-        trim_component_value_boundary_whitespace(&source_text)
-    } else if source_text_mode == 1 {
-        trim_ascii_whitespace_start(&source_text)
-    } else {
-        &source_text
-    };
-    let presence = SubstitutionFunctionsPresence {
-        attr: presence_attr,
-        dashed_function: presence_dashed_function,
-        env: presence_env,
-        if_: presence_if,
-        inherit: presence_inherit,
-        var: presence_var,
-    };
-    let payload = UnresolvedBox::new(
-        TokenizerInput::Utf16(source_text),
+    let source_text = original_component_values_source(&components)
+        .unwrap_or_else(|| serialize_component_values_to_utf16(&components, ComponentSerializationMode::Normalized));
+    StyleValueData::Unresolved(UnresolvedBox::new(
+        TokenizerInput::Utf16(&source_text),
         UnresolvedValueComponents::OfText(&components),
         presence,
-        contains_attr_tainted_values,
-        unsafe { RetainedStyleValueData::from_retained_optional_pointer(parsed_value) },
-    );
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Unresolved(payload)))
+        false,
+        RetainedStyleValueData::none(),
+    ))
 }
 
 /// Takes ownership of one strong reference to each non-null value and one leaked reference to

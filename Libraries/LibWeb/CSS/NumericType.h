@@ -44,12 +44,10 @@ public:
 
     bool matches_angle(Optional<ValueType> percentages_resolve_as) const { return matches_dimension(BaseType::Angle, percentages_resolve_as); }
     bool matches_length(Optional<ValueType> percentages_resolve_as) const { return matches_dimension(BaseType::Length, percentages_resolve_as); }
-    bool matches_length_percentage(Optional<ValueType> percentages_resolve_as) const { return matches_dimension_percentage(BaseType::Length, percentages_resolve_as); }
     bool matches_number(Optional<ValueType> percentages_resolve_as) const;
     bool matches_percentage() const;
     bool matches_resolution(Optional<ValueType> percentages_resolve_as) const { return matches_dimension(BaseType::Resolution, percentages_resolve_as); }
 
-    Optional<i32> const& exponent(BaseType type) const { return m_type_exponents[to_underlying(type)]; }
     void set_exponent(BaseType type, i32 exponent) { m_type_exponents[to_underlying(type)] = exponent; }
 
     template<typename Callback>
@@ -70,7 +68,6 @@ public:
 
 private:
     bool matches_dimension(BaseType, Optional<ValueType> percentages_resolve_as) const;
-    bool matches_dimension_percentage(BaseType, Optional<ValueType> percentages_resolve_as) const;
 
     Array<Optional<i32>, to_underlying(BaseType::__Count)> m_type_exponents;
     Optional<BaseType> m_percent_hint;

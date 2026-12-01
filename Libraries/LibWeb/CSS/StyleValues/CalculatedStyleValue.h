@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/Flex.h>
 #include <LibWeb/CSS/Frequency.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/Number.h>
 #include <LibWeb/CSS/NumericRange.h>
 #include <LibWeb/CSS/NumericType.h>
 #include <LibWeb/CSS/Percentage.h>
@@ -30,16 +29,10 @@ struct CalculationContext {
     bool resolve_numbers_as_integers = false;
     // FIXME: Once calc() parsing knows the target numeric type, pass a single NumericRange instead of the full accepted range set.
     NumericRangesByValueType accepted_ranges_by_type {};
-
-    static CalculationContext for_property(PropertyNameAndID const&);
-    static CalculationContext for_property(PropertyID);
 };
 
 class CalculatedStyleValue : public StyleValue {
 public:
-    // The numeric value alternatives a calculation leaf can hold.
-    using NumericValue = Variant<Number, Angle, Flex, Frequency, Length, Percentage, Resolution, Time>;
-
     bool equals(StyleValue const& other) const;
     CalculationContext calculation_context() const;
 
@@ -55,7 +48,6 @@ public:
 
     bool resolves_to_number() const { return resolved_type().matches_number(calculation_context().percentages_resolve_as); }
     Optional<double> resolve_number(CalculationResolutionContext const&) const;
-    bool contains_percentage() const;
 
 private:
     friend class StyleValue;

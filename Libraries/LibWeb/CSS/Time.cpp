@@ -18,19 +18,9 @@ Time::Time(double value, TimeUnit unit)
 {
 }
 
-Time Time::make_seconds(double value)
-{
-    return { value, TimeUnit::S };
-}
-
 double Time::to_seconds() const
 {
     return ratio_between_units(m_unit, TimeUnit::S) * m_value;
-}
-
-double Time::to_milliseconds() const
-{
-    return ratio_between_units(m_unit, TimeUnit::Ms) * m_value;
 }
 
 }

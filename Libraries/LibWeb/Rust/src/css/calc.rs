@@ -517,7 +517,6 @@ impl FfiNumericType {
 pub enum FfiNumericTypeMatch {
     Dimension,
     Percentage,
-    DimensionPercentage,
     Number,
 }
 
@@ -535,9 +534,6 @@ pub extern "C" fn rust_numeric_type_matches(
     match match_kind {
         FfiNumericTypeMatch::Dimension => numeric_type.matches_dimension(base_type as usize, resolve_as),
         FfiNumericTypeMatch::Percentage => numeric_type.matches_percentage(),
-        FfiNumericTypeMatch::DimensionPercentage => {
-            numeric_type.matches_dimension_percentage(base_type as usize, resolve_as)
-        }
         FfiNumericTypeMatch::Number => numeric_type.matches_number(resolve_as),
     }
 }
@@ -1257,12 +1253,6 @@ pub(crate) fn calc_node_create_numeric_dimension(kind: u8, value: f64, unit: u8)
         _ => unreachable!("invalid numeric dimension kind {kind}"),
     };
     handle(CalcNode::Numeric(numeric))
-}
-
-/// Whether any leaf of the calculation is a percentage.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_calc_node_contains_percentage(node: &CalcNode) -> bool {
-    node.contains_percentage()
 }
 
 /// What percentages resolve against in the surrounding context.

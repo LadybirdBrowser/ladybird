@@ -46,11 +46,6 @@ bool NumericType::matches_percentage() const
     return matches(StyleValueFFI::FfiNumericTypeMatch::Percentage, *this, BaseType::Percent, {});
 }
 
-bool NumericType::matches_dimension_percentage(BaseType type, Optional<ValueType> percentages_resolve_as) const
-{
-    return matches(StyleValueFFI::FfiNumericTypeMatch::DimensionPercentage, *this, type, percentages_resolve_as);
-}
-
 bool NumericType::matches_number(Optional<ValueType> percentages_resolve_as) const
 {
     return matches(StyleValueFFI::FfiNumericTypeMatch::Number, *this, BaseType::Percent, percentages_resolve_as);

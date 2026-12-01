@@ -166,9 +166,4 @@ ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_en
     return TextCodec::decode_to_utf16(encoded_string, *decoder);
 }
 
-bool is_valid_animation_name_custom_ident(Utf16View ident)
-{
-    return CSS::Parser::ValueParserFFI::rust_is_valid_animation_name_custom_ident(CSS::Parser::ffi_utf16_view(ident));
-}
-
 }
