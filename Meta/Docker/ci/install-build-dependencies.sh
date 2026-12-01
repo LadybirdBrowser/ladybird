@@ -113,6 +113,7 @@ case "${ID}" in
             libegl1-mesa-dev \
             libgl1-mesa-dev \
             libncurses-dev \
+            libpipewire-0.3-dev \
             libpulse-dev \
             libstdc++-"${GCC_VERSION}"-dev \
             libtool \
@@ -167,6 +168,7 @@ case "${ID}" in
             perl-IPC-Cmd \
             perl-lib \
             perl-Time-Piece \
+            pipewire-devel \
             procps-ng \
             pulseaudio \
             pulseaudio-libs-devel \
