@@ -26,7 +26,6 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilder.h>
-#include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 
@@ -37,7 +36,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
 {
     return {
         .context = this,
-        .connected_element_count = [](void* context, Layout::BegunRead const* read) -> u32 { return CSS::StyleEngineFFI::style_engine_connected_element_count(static_cast<Document*>(context)->style_computer().style_engine().host(), read); },
         .update_style = [](void* context, Layout::BegunRead const*) { static_cast<Document*>(context)->update_style(); },
         .process_pending_list_item_renumbers = [](void* context, Layout::BegunRead const*) { static_cast<Document*>(context)->process_pending_list_item_renumbers(); },
         .process_pending_top_layer_layout_changes = [](void* context, Layout::BegunRead const* read) { static_cast<Document*>(context)->process_pending_top_layer_layout_changes(*read); },
@@ -59,7 +57,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .document_style_node = document.style_node_id().value(),
                 .has_stale_list_item_counters = !document.m_list_owners_with_stale_item_counters.is_empty(),
             }; },
-        .container_query_evaluation_is_pending = [](void* context, Layout::BegunRead const* read) -> bool { return static_cast<Document*>(context)->has_size_containers_needing_evaluation_after_layout(*read); },
         .needs_style_update_after_layout = [](void* context, Layout::BegunRead const* read) -> bool { return static_cast<Document*>(context)->needs_style_update_after_layout(*read); },
         .prepare_layout_tree_build = [](void* context, Layout::BegunRead const* read, bool may_create_viewport) -> u64 {
             auto& document = *static_cast<Document*>(context);
@@ -73,20 +70,11 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             if (auto navigable = document.navigable())
                 Layout::RustFFI::render_state_set_viewport_scroll_offset(document.layout_node_arena().host(), navigable->viewport_scroll_offset());
             return document_style_record.value(); },
-        // The build records the root it placed in the arena itself, so what is left for the document is to retire the
-        // tree that was replaced and give the new one a paint state.
-        .finish_layout_tree_build = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId replaced_root, Compositing::RustFFI::NodeSlotId viewport) {
+        .finish_layout_tree_build = [](void* context, bool replaced_tree) {
             auto& document = *static_cast<Document*>(context);
             document.m_needs_throttled_animation_style_update_check = true;
-            auto& arena = document.layout_node_arena();
-            VERIFY(is<Layout::Viewport>(arena.node_if_live(*read, viewport)));
-            if (replaced_root.index == viewport.index)
-                return;
-            if (auto* replaced_layout_root = arena.node_if_live(*read, replaced_root)) {
-                replaced_layout_root->prepare_subtree_for_detach_from_layout_tree();
-                arena.free_subtree(*read, replaced_root);
-            }
-            document.m_paint_state = make<Painting::DocumentPaintState>(arena); },
+            if (replaced_tree)
+                document.m_paint_state = make<Painting::DocumentPaintState>(document.layout_node_arena()); },
         .reconcile_stale_list_item_counters_after_tree_build = [](void* context, Layout::RustFFI::FfiNodeIdentity const* rebuilt_roots, size_t count) -> bool { return static_cast<Document*>(context)->reconcile_stale_list_item_counters_after_tree_build({ rebuilt_roots, count }); },
         .after_layout_commit = [](void* context, Layout::BegunRead const* read, bool layout_tree_changed) { static_cast<Document*>(context)->after_layout_commit(*read, layout_tree_changed ? LayoutTreeChanged::Yes : LayoutTreeChanged::No); },
         .evaluate_pending_container_queries = [](void* context, Layout::BegunRead const* read) { static_cast<Document*>(context)->style_computer().style_engine().evaluate_size_containers_needing_evaluation_after_layout(*read); },
@@ -98,7 +86,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .needs_animated_style_update = document.m_needs_animated_style_update,
                 .has_pending_style_update = document.style_computer().style_engine().has_pending_transaction(*read),
                 .has_flown_style_update = document.has_flown_style_update(),
-                .size_containers_await_evaluation = document.has_size_containers_needing_evaluation_after_layout(*read),
                 .list_items_await_renumbering = !document.m_list_owners_pending_item_renumber.is_empty(),
                 .top_layer_membership_changes_pending = !document.m_elements_with_pending_top_layer_membership_change.is_empty(),
                 .document_needs_layout_tree_update = document.needs_layout_tree_update(),

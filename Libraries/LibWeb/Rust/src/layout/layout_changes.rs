@@ -403,6 +403,8 @@ pub(crate) enum LayoutWrite<'a> {
     PropagateRootStylesToViewport,
     /// Prepares every row of the subtree the row heads for leaving the layout tree.
     PrepareSubtreeForDetach { root: NodeSlotId },
+    /// Prepares the rows of the subtree `root` heads for leaving the layout tree, detaches it and frees it.
+    RetireSubtree { root: NodeSlotId },
 }
 
 /// What a write answers: whether the subtree it dropped was attached, and what it owes the host.
@@ -467,6 +469,14 @@ impl LayoutWrite<'_> {
             }
             Self::PrepareSubtreeForDetach { root } => {
                 super::layout_node_arena::prepare_subtree_for_detach(host_calls, arena, root);
+                false
+            }
+            Self::RetireSubtree { root } => {
+                if arena.slot_is_live(root) {
+                    super::layout_node_arena::prepare_subtree_for_detach(host_calls, arena, root);
+                    arena.detach_from_parent(root);
+                    host_calls.free_subtree(arena, root);
+                }
                 false
             }
         };
