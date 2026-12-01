@@ -305,6 +305,8 @@ private:
 #if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
     void deregister_accessibility_interfaces();
     QHash<i64, AccessibilityInterface*> m_accessibility_elements;
+    i64 m_caret_node_id { -1 };
+    int m_caret_offset { -1 };
     friend class WebContentViewAccessible;
 #endif
 

@@ -236,8 +236,6 @@ struct WEBCOMMON_API AccessibilityNodeData {
     bool is_visited { false }; // Visited links
 
     // Caret position within this node's text, as a Unicode character offset. -1 if the caret is not in this node.
-    // Populated from the DOM Selection for the node containing the selection focus (or the collapsed-selection caret —
-    // that is, no text selected and cursor positioned here).
     i32 caret_offset { -1 };
 
     // Text-selection range within this node's text, as Unicode character offsets. Both are -1 if there is no selection

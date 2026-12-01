@@ -2355,6 +2355,19 @@ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vec
         QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(iface));
     }
 
+    auto const* focused = m_accessibility_manager->focused_node_from_content();
+    auto node_id = focused && focused->is_editable && focused->caret_offset >= 0 ? focused->id : -1;
+    auto offset = node_id >= 0 ? focused->caret_offset : -1;
+    bool caret_moved = node_id >= 0 && node_id == m_caret_node_id && offset != m_caret_offset;
+    m_caret_node_id = node_id;
+    m_caret_offset = offset;
+    if (caret_moved && isVisible() && hasFocus()) {
+        if (auto* iface = accessibility_interface_for_node(node_id); iface && iface->textInterface()) {
+            QAccessibleTextCursorEvent event(iface, offset);
+            QAccessible::updateAccessibility(&event);
+        }
+    }
+
     // An assistive technology that turned up mid-page found no tree to take the focus from: Tell it where the focus
     // is now that there's one — if the page has the keyboard focus at all.
     if (m_report_accessibility_focus_with_next_tree && m_accessibility_manager && !m_accessibility_manager->is_empty()) {
