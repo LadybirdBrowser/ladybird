@@ -26,7 +26,6 @@ class WEB_API FormData final : public Bindings::RustInterfaceCell {
 public:
     static GC::Ref<FormData> create(GC::RootVector<FormDataEntry> const& entry_list);
     static GC::Ref<FormData> create(Vector<DOMURL::QueryParam> const& entry_list);
-    static WebIDL::ExceptionOr<GC::Ref<FormData>> create_from_form(GC::Ref<HTML::HTMLFormElement> form, GC::Ptr<HTML::HTMLElement> submitter = nullptr);
 
     // https://xhr.spec.whatwg.org/#dom-formdata-get
     Variant<GC::Ref<FileAPI::File>, Utf16String, Empty> get(Utf16String const& name) const;

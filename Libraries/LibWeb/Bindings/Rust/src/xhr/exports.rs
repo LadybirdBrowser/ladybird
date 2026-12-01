@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI through which LibWeb's C++ creates FormData objects, reads their entry lists and creates entries.
+//! The C ABI through which LibWeb's C++ creates FormData objects and reads their entry lists.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -13,14 +13,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Vm};
 
-use super::form_data::{Entry, FormData, FormDataEntryValue, StringOrBlob, create_an_entry};
+use super::form_data::{Entry, FormData, FormDataEntryValue};
 use super::xml_http_request::{NullOrFailureOrBytes, SyncSendRef, XMLHttpRequest};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
-use crate::file_api::exports::any_blob_from_abi;
 
 #[repr(C)]
 pub(crate) struct EntryValueAbi {
@@ -50,7 +49,7 @@ impl EntryValueAbi {
 }
 
 impl EntryAbi {
-    fn from_entry((name, value): &Entry) -> Self {
+    pub(crate) fn from_entry((name, value): &Entry) -> Self {
         Self {
             name: name.as_utf16_string().clone().into_raw(),
             value: EntryValueAbi::from_value(value),
@@ -63,7 +62,7 @@ impl EntryAbi {
     ///
     /// The entry must be one that C++ hands over: its strings are raw strings that it owns a reference to, and its file
     /// is the live cell of a File.
-    unsafe fn into_entry(self) -> Entry {
+    pub(crate) unsafe fn into_entry(self) -> Entry {
         // SAFETY: The caller hands over the name.
         let name = unsafe { Utf16String::from_raw_owned(self.name) };
         let value = if self.value.file.is_null() {
@@ -126,23 +125,6 @@ pub extern "C" fn web_form_data_value_named(
     };
     *out_value = EntryValueAbi::from_value(&value);
     true
-}
-
-/// Creates an entry with the name and the Blob or File `blob`, or the string if `blob` is null. C++ hands over the raw
-/// AK::Utf16Strings and owns those of the entry,
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#create-an-entry
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_create_an_entry(
-    vm: &Vm,
-    name: Utf16String,
-    blob: Option<&InterfaceCell>,
-    string: Utf16String,
-) -> EntryAbi {
-    let value = match blob {
-        Some(blob) => StringOrBlob::Blob(any_blob_from_abi(blob)),
-        None => StringOrBlob::String(string),
-    };
-    EntryAbi::from_entry(&create_an_entry(vm, &name, value, None))
 }
 
 #[unsafe(no_mangle)]

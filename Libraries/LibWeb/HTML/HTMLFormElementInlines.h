@@ -36,17 +36,6 @@ inline DOM::Node const* form_default_button(HTMLFormElement const& form)
     return DOM::RustFFI::rust_html_form_default_button(&form);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
-inline bool form_constructing_entry_list(HTMLFormElement const& form)
-{
-    return form.class_state() & DOM::RustFFI::FORM_CONSTRUCTING_ENTRY_LIST;
-}
-
-inline void set_form_constructing_entry_list(HTMLFormElement& form, bool value)
-{
-    DOM::RustFFI::rust_html_form_set_constructing_entry_list(&form, value);
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
 inline void submit_form(HTMLFormElement& form, HTMLElement& submitter, UserNavigationInvolvement user_involvement)
 {

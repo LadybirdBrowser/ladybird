@@ -8,25 +8,19 @@
 //! FormData, https://xhr.spec.whatwg.org/#interface-formdata
 
 use core::cell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, RawNativeFunctionResult, Trace, Vm};
+use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings::{self as dom_bindings, FormDataError};
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
-
-unsafe extern "C" {
-    fn web_form_data_create_from_form(
-        realm: *mut c_void,
-        form: *mut c_void,
-        submitter: *mut c_void,
-        out_form_data: &mut *mut c_void,
-    ) -> RawNativeFunctionResult;
-}
+use crate::html::form_submission::EntryList;
 
 /// https://xhr.spec.whatwg.org/#formdataentryvalue
 #[derive(Clone, Trace)]
@@ -84,7 +78,7 @@ pub(crate) fn create_an_entry(vm: &Vm, name: &Utf16String, value: StringOrBlob, 
     (name, value)
 }
 
-fn file_property_bag(r#type: Utf16String, last_modified: Option<i64>) -> FilePropertyBag {
+pub(crate) fn file_property_bag(r#type: Utf16String, last_modified: Option<i64>) -> FilePropertyBag {
     FilePropertyBag {
         parent: BlobPropertyBag {
             endings: EndingType::Transparent,
@@ -113,6 +107,10 @@ impl FormData {
         self.entry_list.borrow()
     }
 
+    pub(crate) fn push_entry(&self, vm: &Vm, entry: Entry) {
+        self.entry_list.borrow_mut(vm).push(entry);
+    }
+
     // https://xhr.spec.whatwg.org/#dom-formdata
     pub(crate) fn construct(
         cx: &mut CallContext,
@@ -120,24 +118,33 @@ impl FormData {
         submitter: Option<CppInterface>,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. If form is given, then:
-        // NB: C++ runs the substeps and creates the object.
         let Some(form) = form else {
             return Ok(allocate(cx.vm(), |defer_gc| Self::new(defer_gc, Vec::new())));
         };
-        let submitter = submitter.map_or(core::ptr::null_mut(), |submitter| submitter.wrapper().as_ptr().cast());
-        let mut form_data = core::ptr::null_mut();
-        // SAFETY: The realm and the wrappers are live.
-        unsafe {
-            web_form_data_create_from_form(
-                cx.realm().as_ptr().cast(),
-                form.wrapper().as_ptr().cast(),
-                submitter,
-                &mut form_data,
-            )
+        let form = DomNode::of_wrapper(&form.wrapper(), NodeClassId::HTMLFormElement)
+            .expect("the bindings pass the wrapper of an HTMLFormElement");
+        let submitter = submitter.map(|submitter| {
+            DomNode::of_wrapper(&submitter.wrapper(), NodeClassId::HTMLElement)
+                .expect("the bindings pass the wrapper of an HTMLElement")
+        });
+        // NB: libweb_rust runs the substeps, see Rust/src/html/form_submission.rs, and constructs the entry list, whose
+        //     clone is the FormData object that no one else references, which becomes this.
+        // SAFETY: The nodes are live, and the bindings run on the main thread.
+        match unsafe { dom_bindings::form_data_entry_list(form.cell(), submitter.as_ref().map(DomNode::cell)) } {
+            // SAFETY: libweb_rust hands over the entry list.
+            Ok(entry_list) => Ok(unsafe { EntryList::from_raw(entry_list) }.into_form_data()),
+            Err(FormDataError::NotASubmitButton) => {
+                Err(Exception::type_error("Submitter is not a valid submit button."))
+            }
+            Err(FormDataError::NotOwnedByForm) => Err(dom_exception(
+                "NotFoundError",
+                "Submitter does not belong to the provided form.",
+            )),
+            Err(FormDataError::ConstructingEntryList) => Err(dom_exception(
+                "InvalidStateError",
+                "Form element does not contain any entries.",
+            )),
         }
-        .into_completion()?;
-        // SAFETY: C++ creates a FormData when it does not throw.
-        Ok(unsafe { cell_from_abi(form_data) })
     }
 
     // https://xhr.spec.whatwg.org/#dom-formdata-append

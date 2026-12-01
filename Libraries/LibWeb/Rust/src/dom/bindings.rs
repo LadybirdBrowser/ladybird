@@ -139,6 +139,11 @@ use crate::html::button;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
 use crate::html::form_owner;
+use crate::html::form_submission;
+pub use crate::html::form_submission::EntryListOps;
+pub use crate::html::form_submission::EntryListSerialization;
+pub use crate::html::form_submission::FormDataError;
+pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::gauges;
 use crate::html::hyperlink;
 use crate::html::label;
@@ -3520,4 +3525,22 @@ pub unsafe fn form_element_report_validity(this: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, form) = unsafe { form_element(this) };
     form::report_validity(&mut main_thread, form)
+}
+
+/// The entry list that the FormData constructor sets its entry list to, given `form` and `submitter`, a handle that
+/// the caller takes, see Bindings/Rust/src/html/form_submission.rs.
+/// https://xhr.spec.whatwg.org/#dom-formdata
+///
+/// # Safety
+///
+/// The nodes must be live, the form must be a form element, and the call must be made on the main thread.
+pub unsafe fn form_data_entry_list(
+    form: &NodeCell,
+    submitter: Option<&NodeCell>,
+) -> Result<NonNull<c_void>, FormDataError> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, form) = unsafe { form_element(form) };
+    // SAFETY: The submitter is live.
+    let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
+    form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
 }

@@ -544,23 +544,27 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef, flag: bool) -> bool,
     /// See [`form_string`].
     pub form_string: unsafe extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
-    /// See [`construct_entry_list`].
-    pub construct_entry_list:
-        unsafe extern "C" fn(form: RawNodeRef, submitter: RawNodeRef, encoding: usize) -> Option<NonNull<c_void>>,
-    /// See [`submit_entry_list`].
-    pub submit_entry_list: unsafe extern "C" fn(
+    /// See [`fire_formdata_event`].
+    pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
+    /// See [`selected_files`].
+    pub selected_files: unsafe extern "C" fn(
+        input: RawNodeRef,
+        context: *mut c_void,
+        on_file: unsafe extern "C" fn(context: *mut c_void, file: NonNull<c_void>),
+    ),
+    /// See [`face_submission_value`].
+    pub face_submission_value:
+        unsafe extern "C" fn(element: RawNodeRef, entry_list: NonNull<c_void>) -> FaceSubmissionValue,
+    /// See [`choose_a_navigable_for_form`].
+    pub choose_a_navigable_for_form: unsafe extern "C" fn(
         form: RawNodeRef,
         form_document: RawNodeRef,
-        submitter: RawNodeRef,
-        entry_list: NonNull<c_void>,
-        action: usize,
-        method: u8,
-        encoding_type: u8,
-        encoding: usize,
-        user_involvement: u8,
-    ),
-    /// See [`discard_entry_list`].
-    pub discard_entry_list: unsafe extern "C" fn(entry_list: NonNull<c_void>),
+        form_target: usize,
+        url: *const c_void,
+    ) -> ChosenNavigable,
+    /// See [`plan_form_navigation`].
+    pub plan_form_navigation:
+        unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     /// See [`close_the_dialog`].
     pub close_the_dialog: unsafe extern "C" fn(dialog: RawNodeRef, result: usize),
     /// See [`create_form_controls_collection`].
@@ -907,6 +911,12 @@ pub enum FormStep {
     Click,
     /// Restyles the target, whose :default state was the flag, as it may have changed.
     InvalidateStyleAfterDefaultStateChange,
+    /// Answers the checkedness of the target, an input element.
+    Checkedness,
+    /// Answers whether the directionality of the target, an element, is 'ltr'.
+    HasLtrDirectionality,
+    /// Answers whether the target, a document, has completely loaded.
+    IsCompletelyLoaded,
 }
 
 /// Runs `step` for `target`, with `other` and `flag` as `step` says.
@@ -928,9 +938,9 @@ pub(crate) fn form_step(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormString {
-    /// The result of picking an encoding for the target, a form.
-    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#picking-an-encoding-for-the-form
-    PickAnEncoding,
+    /// The name of the character encoding of the target, a document.
+    /// https://dom.spec.whatwg.org/#concept-document-encoding
+    DocumentEncoding,
     /// The URL of the target, a document, serialized.
     /// https://dom.spec.whatwg.org/#concept-document-url
     DocumentUrl,
@@ -940,6 +950,9 @@ pub enum FormString {
     /// The optional value of the target, a submit button whose class keeps its value in C++.
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
     OptionalValue,
+    /// The value of the target, a form control whose class keeps its value in C++.
+    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
+    Value,
 }
 
 /// The string `string` of `target`, or none where it is null.
@@ -958,73 +971,162 @@ pub(crate) fn form_string(
     (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
 }
 
-/// An entry list that C++ constructed and keeps rooted, which the caller hands to [`submit_entry_list`] or
-/// [`discard_entry_list`].
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#entry-list
-pub(crate) struct EntryList(NonNull<c_void>);
-
-/// The result of constructing the entry list with `form`, `submitter` and `encoding`, or none where it is null.
+/// Fires an event named formdata at `form` using FormDataEvent, with the formData attribute initialized to the FormData
+/// object whose cell starts at `form_data` and the bubbles attribute initialized to true.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn construct_entry_list(
-    main_thread: &mut MainThread<'_>,
-    form: NodeRef,
-    submitter: NodeRef,
-    encoding: &ak::Utf16String,
-) -> Option<EntryList> {
-    // SAFETY: The callback is called on the main thread with live nodes and a string that lives for the call.
-    unsafe { (hooks(main_thread).element_steps.construct_entry_list)(form, submitter, encoding.raw_identity()) }
-        .map(EntryList)
+pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: NonNull<c_void>) {
+    // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
+    unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data) }
 }
 
-/// Takes the steps of submitting `form`, whose node document was `form_document` as submission started, from
-/// `submitter` that follow working out its action: encoding-parses
-/// `action` relative to the node document of `submitter`, chooses the target navigable, serializes `entry_list` with
-/// `method`, `encoding_type` and `encoding` as the scheme of the action says, and plans to navigate, with
-/// userInvolvement set to `user_involvement`.
+/// The cells of the Files in the list of selected files of `input`, an input element in the File Upload state, in
+/// order, which the input element keeps alive.
+/// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn selected_files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Vec<NonNull<c_void>> {
+    unsafe extern "C" fn on_file(context: *mut c_void, file: NonNull<c_void>) {
+        // SAFETY: The context is the list below.
+        unsafe { (*context.cast::<Vec<NonNull<c_void>>>()).push(file) };
+    }
+    let mut files = Vec::new();
+    // SAFETY: The callback is called on the main thread with a live input element, and calls on_file before it
+    //         returns.
+    unsafe { (hooks(main_thread).element_steps.selected_files)(input, (&raw mut files).cast(), on_file) };
+    files
+}
+
+/// What the submission value of a form-associated custom element is.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaceSubmissionValueKind {
+    /// Null.
+    Null,
+    /// A list of entries, which C++ appended to the entry list.
+    Entries,
+    /// A File, whose cell C++ lends.
+    File,
+    /// A string, a raw AK::Utf16String that C++ hands over.
+    String,
+}
+
+/// The submission value of a form-associated custom element, as C++ returns it.
+#[repr(C)]
+pub struct FaceSubmissionValue {
+    pub kind: FaceSubmissionValueKind,
+    pub file: *mut c_void,
+    pub string: usize,
+}
+
+/// The submission value of `element`, a form-associated custom element, which C++ keeps. Where it is a list of entries,
+/// C++ appends each of them to the entry list `entry_list` and answers Entries.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn face_submission_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    entry_list: NonNull<c_void>,
+) -> FaceSubmissionValue {
+    // SAFETY: The callback is called on the main thread with a live element and a live entry list.
+    unsafe { (hooks(main_thread).element_steps.face_submission_value)(element, entry_list) }
+}
+
+/// The navigable that C++ chose for a form submission.
+#[repr(C)]
+pub struct ChosenNavigable {
+    /// The cell of the HTML::Navigable, or null.
+    pub navigable: *mut c_void,
+    /// Whether the form document equals the active document of the navigable.
+    pub active_document_is_form_document: bool,
+}
+
+/// Gets the target of `form` given `form_target`, and its noopener given `url` and the target, and answers the
+/// targetNavigable that applying the rules for choosing a navigable given the target, the navigable of `form_document`
+/// and the noopener return, if any, with whether `form_document` equals its active document.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
 ///
-/// Allocates and queues a task. Runs no script, and leaves the tree as it is.
-#[allow(clippy::too_many_arguments, reason = "the arguments are those of the steps")]
-#[inline]
-pub(crate) fn submit_entry_list(
+/// Allocates. Runs no script, and leaves the tree as it is.
+pub(crate) fn choose_a_navigable_for_form(
     main_thread: &mut MainThread<'_>,
     form: NodeRef,
     form_document: NodeRef,
-    submitter: NodeRef,
-    entry_list: EntryList,
-    action: &ak::Utf16String,
-    method: u8,
-    encoding_type: u8,
-    encoding: &ak::Utf16String,
-    user_involvement: u8,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes, an entry list that C++ keeps, and strings that
-    //         live for the call.
-    unsafe {
-        (hooks(main_thread).element_steps.submit_entry_list)(
+    form_target: Option<&ak::Utf16String>,
+    url: &liburl_rust::Url,
+) -> Option<(NonNull<c_void>, bool)> {
+    let url = liburl_rust::RustUrl::from_url(url);
+    // SAFETY: The callback is called on the main thread with live nodes, and a string and a URL that live for the
+    //         call.
+    let chosen = unsafe {
+        (hooks(main_thread).element_steps.choose_a_navigable_for_form)(
             form,
             form_document,
-            submitter,
-            entry_list.0,
-            action.raw_identity(),
-            method,
-            encoding_type,
-            encoding.raw_identity(),
-            user_involvement,
-        );
-    }
+            form_target.map_or(0, ak::Utf16String::raw_identity),
+            (&raw const url).cast(),
+        )
+    };
+    Some((NonNull::new(chosen.navigable)?, chosen.active_document_is_form_document))
 }
 
-/// Drops `entry_list`, which form submission does not use.
+/// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#post-resource-request-content-type
+pub const REQUEST_CONTENT_TYPE_URLENCODED: u8 = 0;
+pub const REQUEST_CONTENT_TYPE_MULTIPART_FORM_DATA: u8 = 1;
+pub const REQUEST_CONTENT_TYPE_TEXT_PLAIN: u8 = 2;
+
+/// The POST resource of a form navigation.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#post-resource
+#[repr(C)]
+pub struct FormPostResource {
+    /// The request body, a byte sequence that lives for the call.
+    pub request_body: *const u8,
+    pub request_body_length: usize,
+    /// The request content-type, as HTML::POSTResource::RequestContentType numbers it.
+    pub request_content_type: u8,
+    /// The multipart/form-data boundary string, a raw AK::Utf16String, or 0 for any other content-type.
+    pub boundary: usize,
+}
+
+/// What plan_form_navigation navigates with.
+#[repr(C)]
+pub struct FormNavigation {
+    /// The cell of the HTML::Navigable.
+    pub target_navigable: NonNull<c_void>,
+    /// The cell of the liburl_rust::RustUrl.
+    pub url: *const c_void,
+    /// The POST resource, or null.
+    pub post_resource: *const FormPostResource,
+    /// The entry list, which C++ takes.
+    pub entry_list: NonNull<c_void>,
+    /// Whether historyHandling is "replace", rather than "auto".
+    pub replace: bool,
+    /// Whether referrerPolicy is "no-referrer", rather than the empty string.
+    pub no_referrer: bool,
+    /// The userInvolvement, as HTML::UserNavigationInvolvement numbers it.
+    pub user_involvement: u8,
+}
+
+/// Queues an element task on the DOM manipulation task source given `form` that sets its planned navigation to null
+/// and navigates as `navigation` says, using the node document of `form`, and answers the id of the task. Navigations
+/// to the target navigable from javascript: URLs that are queued are canceled first, where the URL is not one.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#plan-to-navigate
 ///
-/// Runs no script, and leaves the tree as it is.
+/// Allocates and queues a task. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn discard_entry_list(main_thread: &mut MainThread<'_>, entry_list: EntryList) {
-    // SAFETY: The callback is called on the main thread with an entry list that C++ keeps.
-    unsafe { (hooks(main_thread).element_steps.discard_entry_list)(entry_list.0) }
+pub(crate) fn plan_form_navigation(
+    main_thread: &mut MainThread<'_>,
+    form: NodeRef,
+    navigation: &FormNavigation,
+    submitter: NodeRef,
+) -> u64 {
+    // SAFETY: The callback is called on the main thread with a live form and a navigation whose parts live for the
+    //         call, and takes the entry list.
+    unsafe { (hooks(main_thread).element_steps.plan_form_navigation)(form, navigation, submitter) }
 }
 
 /// Closes `dialog`, a dialog element, with `result` and null.
