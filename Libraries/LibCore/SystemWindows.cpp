@@ -131,20 +131,14 @@ ErrorOr<int> dup(int handle)
     if (handle < 0) {
         return Error::from_windows_error(ERROR_INVALID_HANDLE);
     }
-    if (is_socket(handle)) {
-        WSAPROTOCOL_INFOW pi = {};
-        if (WSADuplicateSocketW(handle, GetCurrentProcessId(), &pi))
-            return Error::from_windows_error();
-        SOCKET socket = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP, &pi, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
-        if (socket == INVALID_SOCKET)
-            return Error::from_windows_error();
-        return socket;
-    } else {
-        HANDLE new_handle = 0;
-        if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), GetCurrentProcess(), &new_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-            return Error::from_windows_error();
-        return to_fd(new_handle);
-    }
+    // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its ID.
+    //     A process in a sandbox may be kept from opening anything that way, itself included. A socket is a handle like
+    //     any other, though, and Winsock takes up a handle to a socket that it has not seen before the first time it is
+    //     used, as it does for the sockets that a process inherits or is handed.
+    HANDLE new_handle = 0;
+    if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), GetCurrentProcess(), &new_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        return Error::from_windows_error();
+    return to_fd(new_handle);
 }
 
 bool is_socket(int handle)
