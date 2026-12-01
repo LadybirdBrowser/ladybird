@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<input type="file" id="one">
+<input type="file" id="two" multiple>
+<input type="file" id="cleared">
+<input type="file" id="changed-after-layout" multiple>
+<input type="file" id="cleared-after-layout">
+<script>
+    function setFiles(input, names) {
+        const transfer = new DataTransfer();
+        for (const name of names)
+            transfer.items.add(new File(["x"], name));
+        input.files = transfer.files;
+    }
+    setFiles(document.getElementById("one"), ["first.txt"]);
+    setFiles(document.getElementById("two"), ["first.txt", "second.txt"]);
+    const cleared = document.getElementById("cleared");
+    setFiles(cleared, ["first.txt"]);
+    cleared.value = "";
+
+    // NB: The labels also follow changes after layout.
+    const changedAfterLayout = document.getElementById("changed-after-layout");
+    setFiles(changedAfterLayout, ["first.txt", "second.txt"]);
+    const clearedAfterLayout = document.getElementById("cleared-after-layout");
+    setFiles(clearedAfterLayout, ["first.txt"]);
+    document.body.offsetWidth;
+    setFiles(changedAfterLayout, ["final.txt"]);
+    clearedAfterLayout.value = "";
+</script>
