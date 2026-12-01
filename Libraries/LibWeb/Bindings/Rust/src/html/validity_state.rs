@@ -14,9 +14,9 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH,
-    VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
-    VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
+    self as dom_bindings, VALIDITY_ALL, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH,
+    VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST,
+    VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
 use libweb_rust::dom::node::NodeCell;
 
@@ -39,7 +39,7 @@ impl ValidityState {
 
     fn has_flag(&self, flag: u16) -> bool {
         // SAFETY: The object keeps its form-associated element alive, and the bindings run on the main thread.
-        unsafe { dom_bindings::constraint_validation_validity_flags(self.element.cell()) & flag != 0 }
+        unsafe { dom_bindings::constraint_validation_validity_flags(self.element.cell(), flag) != 0 }
     }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-valuemissing
@@ -95,7 +95,12 @@ impl ValidityState {
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-validitystate-valid
     pub(crate) fn valid(&self, _: &mut CallContext) -> WebIdlResult<bool> {
         // SAFETY: The object keeps its form-associated element alive, and the bindings run on the main thread.
-        Ok(unsafe { dom_bindings::constraint_validation_validity_flags(self.element.cell()) } == 0)
+        Ok(unsafe {
+            dom_bindings::constraint_validation_validity_flags(
+                self.element.cell(),
+                VALIDITY_ALL | VALIDITY_STOP_AT_FIRST,
+            )
+        } == 0)
     }
 }
 

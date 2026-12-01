@@ -81,5 +81,7 @@
         testInputSetter(input, -0);
         testInputSetter(input, +0);
         testInputSetter(input, 0);
+        testInputSetter(input, 2 ** -24);
+        println(`${input.valueAsNumber === 2 ** -24}`);
     });
 </script>

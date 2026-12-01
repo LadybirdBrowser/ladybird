@@ -46,7 +46,6 @@
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/Dates.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
@@ -75,25 +74,6 @@
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
-
-namespace {
-
-bool is_integral_multiple(double value, double step)
-{
-    VERIFY(step > 0);
-
-    // The step is so small, that the integral multiple closest to the value cannot be accurately expressed as a double
-    if (fabs(value) / ldexp(1.0, NumericLimits<double>::digits()) > step)
-        return true;
-
-    auto division_remainder = fabs(remainder(value, step));
-    // NOTE: There is no spec for the integral multiple. However, chromium uses tolerance so we comply here.
-    //       https://github.com/chromium/chromium/blob/18aeefb6d0fe94e267c08e1aaeaf2632937f4ce2/third_party/blink/renderer/core/html/forms/step_range.cc#L67
-    double acceptable_error = round(step) == step ? 0 : step / static_cast<double>(1 << NumericLimits<float>::digits());
-    return division_remainder <= acceptable_error || division_remainder >= (step - acceptable_error);
-}
-
-}
 
 namespace Web::HTML {
 
@@ -1674,9 +1654,16 @@ void HTMLInputElement::create_range_input_shadow_tree()
     update_slider_shadow_tree_elements();
 }
 
+void HTMLInputElement::step_for_range_key(bool is_down, i32 n)
+{
+    DOM::RustFFI::HookException exception {};
+    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, is_down, n, false, &exception);
+    VERIFY(outcome != DOM::RustFFI::StepOutcome::Threw);
+}
+
 bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
 {
-    if (type_state() != TypeAttributeState::Range || !is_mutable() || !allowed_value_step().has_value())
+    if (type_state() != TypeAttributeState::Range || !is_mutable() || !DOM::RustFFI::rust_html_input_has_allowed_value_step(this))
         return false;
     if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
         return false;
@@ -1685,17 +1672,17 @@ bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
     switch (key) {
     case UIEvents::KeyCode::Key_Left:
     case UIEvents::KeyCode::Key_Down:
-        MUST(step_down());
+        step_for_range_key(true, 1);
         break;
     case UIEvents::KeyCode::Key_PageDown:
-        MUST(step_down(10));
+        step_for_range_key(true, 10);
         break;
     case UIEvents::KeyCode::Key_Right:
     case UIEvents::KeyCode::Key_Up:
-        MUST(step_up());
+        step_for_range_key(false, 1);
         break;
     case UIEvents::KeyCode::Key_PageUp:
-        MUST(step_up(10));
+        step_for_range_key(false, 10);
         break;
     default:
         return false;
@@ -1761,7 +1748,9 @@ void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_pos
         return;
     auto value_before_move = value();
     // NB: Weight the bounds rather than scale maximum - minimum, which overflows for bounds near the double limits.
-    MUST(set_value_as_number(minimum * (1 - *fraction) + maximum * *fraction));
+    //     That gives a finite number, which setting valueAsNumber of an element in the Range state sets the value of
+    //     the element to the best representation of.
+    MUST(set_value(convert_number_to_string(minimum * (1 - *fraction) + maximum * *fraction)));
     if (value() != value_before_move)
         user_interaction_did_change_input_value();
 }
@@ -2464,159 +2453,52 @@ Utf16String HTMLInputElement::serialize_a_color_well_control_color(CSS::StyleVal
     return serialized_color->to_utf16_string(CSS::SerializationMode::Normal);
 }
 
+static Optional<double> optional_number(DOM::RustFFI::InputNumber number)
+{
+    if (!number.has_value)
+        return {};
+    return number.value;
+}
+
+// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-number
+Optional<double> HTMLInputElement::convert_string_to_number(Utf16View input) const
+{
+    return optional_number(DOM::RustFFI::rust_html_input_convert_string_to_number(this, Utf16String::from_utf16(input).into_raw()));
+}
+
+// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-number-string
+Utf16String HTMLInputElement::convert_number_to_string(double input) const
+{
+    return Utf16String::from_raw(DOM::RustFFI::rust_html_input_convert_number_to_string(this, input));
+}
+
+// https://html.spec.whatwg.org/multipage/input.html#attr-input-min
+Optional<double> HTMLInputElement::min() const
+{
+    return optional_number(DOM::RustFFI::rust_html_input_minimum(this));
+}
+
+// https://html.spec.whatwg.org/multipage/input.html#attr-input-max
+Optional<double> HTMLInputElement::max() const
+{
+    return optional_number(DOM::RustFFI::rust_html_input_maximum(this));
+}
+
+bool HTMLInputElement::is_valid_value_string(Utf16String const& value) const
+{
+    return DOM::RustFFI::rust_html_input_is_valid_value_string(to_underlying(type_state()), Utf16String(value).into_raw());
+}
+
 // https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
 Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) const
 {
-    auto strip_newlines = [&]() {
-        return HTML::strip_newlines(value);
-    };
-
-    auto strip_newlines_and_trim = [&]() {
-        return strip_newlines().trim(Infra::ASCII_WHITESPACE);
-    };
-
-    // https://html.spec.whatwg.org/multipage/input.html#text-(type=text)-state-and-search-state-(type=search):value-sanitization-algorithm
-    // https://html.spec.whatwg.org/multipage/input.html#telephone-state-(type=tel):value-sanitization-algorithm
-    // https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password):value-sanitization-algorithm
-    if (first_is_one_of(type_state(), HTMLInputElement::TypeAttributeState::Text, HTMLInputElement::TypeAttributeState::Search, HTMLInputElement::TypeAttributeState::Telephone, HTMLInputElement::TypeAttributeState::Password)) {
-        // Strip newlines from the value.
-        return strip_newlines();
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#url-state-(type=url):value-sanitization-algorithm
-    if (type_state() == HTMLInputElement::TypeAttributeState::URL) {
-        // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-        return strip_newlines_and_trim();
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm
-    // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm-2
-    if (type_state() == HTMLInputElement::TypeAttributeState::Email) {
-        if (!has_attribute(AttributeNames::multiple)) {
-            // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-            return strip_newlines_and_trim();
-        }
-
-        // 1. Split on commas the element's value, strip leading and trailing ASCII whitespace from each resulting token,
-        //    if any, and let the element's values be the (possibly empty) resulting list of (possibly empty) tokens,
-        //    maintaining the original order.
-        auto values = value.split_view(',', SplitBehavior::KeepEmpty);
-
-        for (auto& value : values)
-            value = value.trim(Infra::ASCII_WHITESPACE);
-
-        // 2. Set the element's value to the result of concatenating the element's values, separating each value from
-        //    the next by a single U+002C COMMA character (,), maintaining the list's order.
-        return Utf16String::join(',', values);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):value-sanitization-algorithm
-    if (type_state() == HTMLInputElement::TypeAttributeState::Number) {
-        // If the value of the element is not a valid floating-point number, then set it to the empty string instead.
-        if (!is_valid_floating_point_number(value))
-            return {};
-
-        // AD-HOC: The spec doesn't require these checks - but other engines do them, and there's a WPT case which tests
-        // that the value is less than Number.MAX_VALUE.
-        if (auto maybe_value = parse_floating_point_number(value); !maybe_value.has_value() || !isfinite(maybe_value.value()))
-            return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Date) {
-        // If the value of the element is not a valid date string, then set it to the empty string instead.
-        if (!is_valid_date_string(value))
-            return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Month) {
-        // If the value of the element is not a valid month string, then set it to the empty string instead.
-        if (!is_valid_month_string(value))
-            return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Week) {
-        if (!is_valid_week_string(value))
-            return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Time) {
-        // If the value of the element is not a valid week string, then set it to the empty string instead.
-        if (!is_valid_time_string(value))
-            return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type=datetime-local):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::LocalDateAndTime) {
-        // If the value of the element is a valid local date and time string, then set it to a valid normalized local
-        // date and time string representing the same date and time; otherwise, set it to the empty string instead.
-        if (is_valid_local_date_and_time_string(value))
-            return normalize_local_date_and_time_string(value);
-        return {};
-    }
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Range) {
-        auto minimum = *min();
-        auto maximum = *max();
-        auto number_value = [&value, &minimum, &maximum, this] {
-            // If the value of the element is not a valid floating-point number, then set it to the best representation,
-            // as a floating-point number, of the default value.
-            auto maybe_value = parse_floating_point_number(value);
-            if (!is_valid_floating_point_number(value) ||
-                // AD-HOC: Use the default value if the value has not been set.
-                (!m_dirty_value && !has_attribute(AttributeNames::value)) ||
-                // AD-HOC: The spec doesn't require these checks - but other engines do them.
-                !maybe_value.has_value() || !isfinite(maybe_value.value())) {
-                // The default value is the minimum plus half the difference between the minimum and the maximum, unless
-                // the maximum is less than the minimum, in which case the default value is the minimum.
-                if (maximum < minimum)
-                    return minimum;
-                return minimum + ((maximum - minimum) / 2.0);
-            }
-            return maybe_value.value();
-        }();
-
-        // When the element is suffering from an overflow, if the maximum is not less than the minimum, the user agent
-        // must set the element's value to a valid floating-point number that represents the maximum.
-        if (is_number_overflowing(number_value)) {
-            number_value = max().value();
-        }
-
-        // When the element is suffering from an underflow, the user agent must set the element's value to the best
-        // representation, as a floating-point number, of the minimum.
-        if (is_number_underflowing(number_value)) {
-            number_value = min().value();
-        }
-
-        // When the element is suffering from a step mismatch, the user agent must round the element's value to the
-        // nearest number for which the element would not suffer from a step mismatch, and which is greater than or
-        // equal to the minimum, and, if the maximum is not less than the minimum, which is less than or equal to the
-        // maximum, if there is a number that matches these constraints. If two numbers match these constraints, then
-        // user agents must use the one nearest to positive infinity.
-        if (is_number_mismatching_step(number_value)) {
-            auto allowed_step = allowed_value_step().value();
-            auto minimum = min().value();
-            auto maximum = max().value();
-            auto step_mismatch = ((number_value - step_base()) / allowed_step) - floor((number_value - step_base()) / allowed_step);
-            if (step_mismatch >= 0.5) {
-                auto nearest_number = step_base() + (allowed_step * ceil((number_value - step_base()) / allowed_step));
-                if (nearest_number >= minimum && (maximum <= minimum || nearest_number <= maximum))
-                    return JS::number_to_utf16_string(nearest_number);
-            }
-            if (step_mismatch <= 0.5) {
-                auto nearest_number = step_base() + (allowed_step * floor((number_value - step_base()) / allowed_step));
-                if (nearest_number >= minimum && (maximum <= minimum || nearest_number <= maximum))
-                    return JS::number_to_utf16_string(nearest_number);
-            }
-        }
-
-        return JS::number_to_utf16_string(number_value);
-    }
     // https://html.spec.whatwg.org/multipage/input.html#color-state-(type=color):value-sanitization-algorithm
-    else if (type_state() == HTMLInputElement::TypeAttributeState::Color) {
+    if (type_state() == HTMLInputElement::TypeAttributeState::Color) {
         // Run update a color well control color for the element.
         return update_a_color_well_control_color(value);
     }
 
-    return Utf16String::from_utf16(value);
+    return Utf16String::from_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(this, Utf16String::from_utf16(value).into_raw(), m_dirty_value));
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
@@ -3151,553 +3033,6 @@ void HTMLInputElement::set_width(WebIDL::UnsignedLong value)
     set_attribute_value(HTML::AttributeNames::width, Utf16String::number(value));
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-string-number
-static Optional<double> convert_month_string_to_number(Utf16View input)
-{
-    // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a month from input
-    // results in an error, then return an error; otherwise, return the number of months between January 1970 and the
-    // parsed month.
-    auto maybe_year_and_month = parse_a_month_string(input);
-    if (!maybe_year_and_month.has_value())
-        return {};
-    return number_of_months_since_unix_epoch(maybe_year_and_month.value());
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):concept-input-value-string-number
-static Optional<double> convert_week_string_to_number(Utf16View input)
-{
-    // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a week
-    // string from input results in an error, then return an error; otherwise, return the number of
-    // milliseconds elapsed from midnight UTC on the morning of 1970-01-01 (the time represented by the value
-    // "1970-01-01T00:00:00.0Z") to midnight UTC on the morning of the Monday of the parsed week, ignoring
-    // leap seconds.
-    auto parsed_week = parse_a_week_string(input);
-    if (!parsed_week.has_value())
-        return {};
-    return UnixDateTime::from_iso8601_week(parsed_week->week_year, parsed_week->week).milliseconds_since_epoch();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-value-number-string
-static Optional<double> convert_date_string_to_number(Utf16View input)
-{
-    // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a date
-    // from input results in an error, then return an error; otherwise, return the number of milliseconds
-    // elapsed from midnight UTC on the morning of 1970-01-01 (the time represented by the value
-    // "1970-01-01T00:00:00.0Z") to midnight UTC on the morning of the parsed date, ignoring leap seconds.
-    auto maybe_date = parse_a_date_string(input);
-    if (!maybe_date.has_value())
-        return {};
-    auto date = maybe_date.value();
-
-    auto date_time = UnixDateTime::from_unix_time_parts(date.year, date.month, date.day, 0, 0, 0, 0);
-    return date_time.milliseconds_since_epoch();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type=datetime-local):parse-a-local-date-and-time-string-2
-static Optional<double> convert_local_date_and_time_string_to_number(Utf16View input)
-{
-    // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a date and time
-    // from input results in an error, then return an error; otherwise, return the number of milliseconds elapsed from
-    // midnight on the morning of 1970-01-01 (the time represented by the value "1970-01-01T00:00:00.0") to the parsed
-    // local date and time, ignoring leap seconds.
-    auto maybe_date_and_time = parse_a_local_date_and_time_string(input);
-    if (!maybe_date_and_time.has_value())
-        return {};
-    auto date_and_time = maybe_date_and_time.value();
-    auto date = date_and_time.date;
-    auto time = date_and_time.time;
-
-    auto date_time = UnixDateTime::from_unix_time_parts(date.year, date.month, date.day, time.hour, time.minute, time.second, static_cast<i32>(time.second * 1000) % 1000);
-    return date_time.milliseconds_since_epoch();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-value-string-number
-Optional<double> HTMLInputElement::convert_time_string_to_number(Utf16View input) const
-{
-    // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a time from input
-    // results in an error, then return an error; otherwise, return the number of milliseconds elapsed from midnight to
-    // the parsed time on a day with no time changes.
-    auto maybe_time = parse_time_string_value(input);
-    if (maybe_time.is_exception())
-        return {};
-    return maybe_time.value();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-number
-Optional<double> HTMLInputElement::convert_string_to_number(Utf16View input) const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-value-string-number
-    if (type_state() == TypeAttributeState::Number)
-        return parse_floating_point_number(input);
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-value-string-number
-    if (type_state() == TypeAttributeState::Range)
-        return parse_floating_point_number(input);
-
-    if (type_state() == TypeAttributeState::Month)
-        return convert_month_string_to_number(input);
-
-    if (type_state() == TypeAttributeState::Week)
-        return convert_week_string_to_number(input);
-
-    if (type_state() == TypeAttributeState::Date)
-        return convert_date_string_to_number(input);
-
-    if (type_state() == TypeAttributeState::Time)
-        return convert_time_string_to_number(input);
-
-    if (type_state() == TypeAttributeState::LocalDateAndTime)
-        return convert_local_date_and_time_string_to_number(input);
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-number-string
-static Utf16String convert_number_to_month_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid month
-    // string that represents the month that has input months between it and January 1970.
-    auto months = JS::modulo(input, 12);
-    auto year = 1970 + (input - months) / 12;
-
-    return Utf16String::formatted("{:04d}-{:02d}", static_cast<int>(year), static_cast<int>(months) + 1);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-date-string
-static Utf16String convert_date_to_month_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid month
-    // string that represents the month that has input months between it and January 1970.
-    auto date = AK::UnixDateTime::from_milliseconds_since_epoch(input);
-    return date.to_utf16_string("%Y-%m"sv, AK::UnixDateTime::LocalTime::No);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-number-string
-static Utf16String convert_number_to_week_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid week string
-    // that represents the week that, in UTC, is current input milliseconds after midnight UTC on the morning of
-    // 1970-01-01 (the time represented by the value "1970-01-01T00:00:00.0Z").
-
-    // AD-HOC: Values outside the valid ECMSScript time value range cannot produce valid date strings.
-    if (!isfinite(input) || fabs(input) > JS::max_time_value)
-        return {};
-
-    auto year = JS::year_from_time(input);
-    auto month = JS::month_from_time(input) + 1; // Adjust for zero-based month
-    auto day = JS::date_from_time(input);
-
-    constexpr Array normalYearDays = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-    constexpr Array leapYearDays = { 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335 };
-
-    auto ordinal_day = (is_leap_year(year) ? leapYearDays[month - 1] : normalYearDays[month - 1]) + day;
-
-    unsigned week = (10 + ordinal_day - 1) / 7; // -1 because the day of the week is always monday
-    if (week > iso8061_weeks_in_year(year)) {
-        ++year;
-        week = 1;
-    }
-    return Utf16String::formatted("{:04d}-W{:02d}", year, week);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-value-number-string
-static Utf16String convert_number_to_date_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid
-    // date string that represents the date that, in UTC, is current input milliseconds after midnight UTC
-    // on the morning of 1970-01-01 (the time represented by the value "1970-01-01T00:00:00.0Z").
-    auto date = AK::UnixDateTime::from_milliseconds_since_epoch(input);
-    return date.to_utf16_string("%Y-%m-%d"sv, AK::UnixDateTime::LocalTime::No);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-value-number-string
-static Utf16String convert_number_to_time_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid time
-    // string that represents the time that is input milliseconds after midnight on a day with no time changes.
-
-    // NB: We don't use JS::*_from_time helpers here because they lose sub-day precision when |input| is much larger
-    //     than 2^53.
-    auto time_of_day = fmod(input, JS::ms_per_day);
-    if (time_of_day < 0)
-        time_of_day += JS::ms_per_day;
-
-    auto hours = static_cast<u32>(time_of_day / JS::ms_per_hour);
-    auto minutes = static_cast<u32>(fmod(time_of_day, JS::ms_per_hour) / JS::ms_per_minute);
-    auto seconds = static_cast<u32>(fmod(time_of_day, JS::ms_per_minute) / JS::ms_per_second);
-    auto milliseconds = static_cast<u32>(fmod(time_of_day, JS::ms_per_second));
-
-    if (milliseconds > 0)
-        return Utf16String::formatted("{:02d}:{:02d}:{:02d}.{:03d}", hours, minutes, seconds, milliseconds);
-    if (seconds > 0)
-        return Utf16String::formatted("{:02d}:{:02d}:{:02d}", hours, minutes, seconds);
-    return Utf16String::formatted("{:02d}:{:02d}", hours, minutes);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type=datetime-local):concept-input-value-number-string
-static Utf16String convert_number_to_local_date_and_time_string(double input)
-{
-    // The algorithm to convert a number to a string, given a number input, is as follows: Return a valid
-    // normalized local date and time string that represents the date and time that is input milliseconds
-    // after midnight on the morning of 1970-01-01 (the time represented by the value "1970-01-01T00:00:00.0").
-
-    // AD-HOC: Values outside the valid ECMSScript time value range cannot produce valid date strings.
-    if (!isfinite(input) || fabs(input) > JS::max_time_value)
-        return {};
-
-    auto year = JS::year_from_time(input);
-    auto month = JS::month_from_time(input) + 1; // Adjust for zero-based month
-    auto day = JS::date_from_time(input);
-    auto hour = JS::hour_from_time(input);
-    auto minutes = JS::min_from_time(input);
-    auto seconds = JS::sec_from_time(input);
-    auto milliseconds = JS::ms_from_time(input);
-
-    if (milliseconds > 0)
-        return Utf16String::formatted("{:04d}-{:02d}-{:02d}T{:02d}:{:02d}:{:02d}.{:03d}", year, month, day, hour, minutes, seconds, milliseconds).trim("0"sv, TrimMode::Right);
-    if (seconds > 0)
-        return Utf16String::formatted("{:04d}-{:02d}-{:02d}T{:02d}:{:02d}:{:02d}", year, month, day, hour, minutes, seconds);
-    return Utf16String::formatted("{:04d}-{:02d}-{:02d}T{:02d}:{:02d}", year, month, day, hour, minutes);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-number
-Utf16String HTMLInputElement::convert_number_to_string(double input) const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-value-number-string
-    if (type_state() == TypeAttributeState::Number)
-        return Utf16String::number(input);
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-value-number-string
-    if (type_state() == TypeAttributeState::Range)
-        return Utf16String::number(input);
-
-    if (type_state() == TypeAttributeState::Month)
-        return convert_number_to_month_string(input);
-
-    if (type_state() == TypeAttributeState::Week)
-        return convert_number_to_week_string(input);
-
-    if (type_state() == TypeAttributeState::Date)
-        return convert_number_to_date_string(input);
-
-    if (type_state() == TypeAttributeState::Time)
-        return convert_number_to_time_string(input);
-
-    if (type_state() == TypeAttributeState::LocalDateAndTime)
-        return convert_number_to_local_date_and_time_string(input);
-
-    dbgln("HTMLInputElement::convert_number_to_string() not implemented for input type {}", type());
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-date
-WebIDL::ExceptionOr<Optional<double>> HTMLInputElement::convert_string_to_date(Utf16View input) const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-value-string-date
-    if (type_state() == TypeAttributeState::Date) {
-        // If parsing a date from input results in an error, then return an error;
-        auto maybe_date = parse_a_date_string(input);
-        if (!maybe_date.has_value())
-            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Can't parse date string"_utf16 };
-        auto date = maybe_date.value();
-
-        // otherwise, return a new Date object representing midnight UTC on the morning of the parsed date.
-        return JS::make_date(JS::make_day(date.year, date.month - 1, date.day), 0);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-string-date
-    if (type_state() == TypeAttributeState::Month) {
-        // If parsing a month from input results in an error, then return an error;
-        auto maybe_year_and_month = parse_a_month_string(input);
-        if (!maybe_year_and_month.has_value())
-            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Can't parse month string"_utf16 };
-        auto year_and_month = maybe_year_and_month.value();
-
-        // otherwise, return a new Date object representing midnight UTC on the morning of the first day of the parsed month.
-        return JS::make_date(JS::make_day(year_and_month.year, year_and_month.month - 1, 1), 0);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):concept-input-value-string-date
-    if (type_state() == TypeAttributeState::Week) {
-        // If parsing a week from input results in an error, then return an error;
-        auto maybe_week = parse_a_week_string(input);
-        if (!maybe_week.has_value())
-            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Can't parse week string"_utf16 };
-        auto week = maybe_week.value();
-
-        // otherwise, return a new Date object representing midnight UTC on the morning of the Monday of the parsed week.
-        auto datetime = UnixDateTime::from_iso8601_week(week.week_year, week.week);
-        return static_cast<double>(datetime.milliseconds_since_epoch());
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-value-string-date
-    if (type_state() == TypeAttributeState::Time) {
-        // If parsing a time from input results in an error, then return an error;
-        // otherwise, return a new Date object representing the parsed time in UTC on 1970-01-01.
-        return TRY(parse_time_string_value(input));
-    }
-
-    dbgln("HTMLInputElement::convert_string_to_date() not implemented for input type {}", type());
-    return Optional<double> {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-date
-WebIDL::ExceptionOr<Optional<double>> HTMLInputElement::convert_string_to_date(Utf16String const& input) const
-{
-    // FIXME: Implement a UTF-16 GenericLexer.
-    if (!input.has_ascii_storage())
-        return Optional<double> {};
-    return convert_string_to_date(input.utf16_view());
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-date-string
-Utf16String HTMLInputElement::convert_date_to_string(double input) const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-value-date-string
-    if (type_state() == TypeAttributeState::Date) {
-        // Return a valid date string that represents the date current at the time represented by input in the UTC time zone.
-        // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-date-string
-        return convert_number_to_date_string(input);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-date-string
-    if (type_state() == TypeAttributeState::Month) {
-        // Return a valid month string that represents the month current at the time represented by input in the UTC time zone.
-        // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-month-string
-        return convert_date_to_month_string(input);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):concept-input-value-date-string
-    if (type_state() == TypeAttributeState::Week) {
-        // Return a valid week string that represents the week current at the time represented by input in the UTC time zone.
-        // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-week-string
-        return convert_number_to_week_string(input);
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-value-string-date
-    if (type_state() == TypeAttributeState::Time) {
-        // Return a valid time string that represents the UTC time component that is represented by input.
-        // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-time-string
-        return convert_number_to_time_string(input);
-    }
-
-    dbgln("HTMLInputElement::convert_date_to_string() not implemented for input type {}", type());
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-min
-Optional<double> HTMLInputElement::min() const
-{
-    // If the element has a min attribute, and the result of applying the algorithm to convert a string to a number to
-    // the value of the min attribute is a number, then that number is the element's minimum; otherwise, if the type
-    // attribute's current state defines a default minimum, then that is the minimum; otherwise, the element has no minimum.
-    if (auto min_string = get_attribute(HTML::AttributeNames::min); min_string.has_value()) {
-        if (auto min = convert_string_to_number(*min_string); min.has_value())
-            return *min;
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-min-default
-    if (type_state() == TypeAttributeState::Range)
-        return 0;
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-max
-Optional<double> HTMLInputElement::max() const
-{
-    // If the element has a max attribute, and the result of applying the algorithm to convert a string to a number to the
-    // value of the max attribute is a number, then that number is the element's maximum; otherwise, if the type attribute's
-    // current state defines a default maximum, then that is the maximum; otherwise, the element has no maximum.
-    if (auto max_string = get_attribute(HTML::AttributeNames::max); max_string.has_value()) {
-        if (auto max = convert_string_to_number(*max_string); max.has_value())
-            return *max;
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-max-default
-    if (type_state() == TypeAttributeState::Range)
-        return 100;
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-step-default
-double HTMLInputElement::default_step() const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-step-default
-    if (type_state() == TypeAttributeState::Number)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-step-default
-    if (type_state() == TypeAttributeState::Range)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-step-default
-    if (type_state() == TypeAttributeState::Time)
-        return 60;
-
-    // https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-step-default
-    if (type_state() == TypeAttributeState::Date)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-step-default
-    if (type_state() == TypeAttributeState::Month)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):concept-input-step-default
-    if (type_state() == TypeAttributeState::Week)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type=datetime-local):concept-input-step-default
-    if (type_state() == TypeAttributeState::LocalDateAndTime)
-        return 60;
-
-    VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-step-scale
-double HTMLInputElement::step_scale_factor() const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Number)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Range)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#time-state-(type=time):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Time)
-        return 1000;
-
-    // https://html.spec.whatwg.org/multipage/input.html#date-state-(type=date):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Date)
-        return 86400000;
-
-    // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Month)
-        return 1;
-
-    // https://html.spec.whatwg.org/multipage/input.html#week-state-(type=week):concept-input-step-scale
-    if (type_state() == TypeAttributeState::Week)
-        return 604800000;
-
-    // https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type=datetime-local):concept-input-step-scale
-    if (type_state() == TypeAttributeState::LocalDateAndTime)
-        return 1000;
-
-    VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-step
-Optional<double> HTMLInputElement::allowed_value_step() const
-{
-    // 1. If the attribute does not apply, then there is no allowed value step.
-    if (!step_applies())
-        return {};
-
-    // 2. Otherwise, if the attribute is absent, then the allowed value step is the default step multiplied by the step scale factor.
-    auto maybe_step_string = get_attribute(AttributeNames::step);
-    if (!maybe_step_string.has_value())
-        return default_step() * step_scale_factor();
-    auto step_string = *maybe_step_string;
-
-    // 3. Otherwise, if the attribute's value is an ASCII case-insensitive match for the string "any", then there is no allowed value step.
-    if (step_string.equals_ignoring_ascii_case(u"any"sv))
-        return {};
-
-    // 4. Otherwise, if the rules for parsing floating-point number values, when they are applied to the attribute's value, return an error,
-    // zero, or a number less than zero, then the allowed value step is the default step multiplied by the step scale factor.
-    auto maybe_step = parse_floating_point_number(step_string);
-    if (!maybe_step.has_value() || *maybe_step == 0 || *maybe_step < 0)
-        return default_step() * step_scale_factor();
-
-    // 5. Otherwise, the allowed value step is the number returned by the rules for parsing floating-point number values when they are applied
-    // to the attribute's value, multiplied by the step scale factor.
-    return *maybe_step * step_scale_factor();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-min-zero
-double HTMLInputElement::step_base() const
-{
-    // 1. If the element has a min content attribute, and the result of applying the algorithm to convert a string to a number to the value of
-    // the min content attribute is not an error, then return that result.
-    if (auto min = this->min(); min.has_value())
-        return *min;
-
-    // 2. If the element has a value content attribute, and the result of applying the algorithm to convert a string to a number to the value of
-    // the value content attribute is not an error, then return that result.
-    if (auto value = get_attribute(HTML::AttributeNames::value); value.has_value()) {
-        if (auto value_as_number = convert_string_to_number(value.value()); value_as_number.has_value())
-            return value_as_number.value();
-    }
-
-    // 3. If a default step base is defined for this element given its type attribute's state, then return it.
-    if (type_state() == TypeAttributeState::Week) {
-        // The default step base is −259,200,000 (the start of week 1970-W01).
-        return -259'200'000;
-    }
-
-    // 4. Return zero.
-    return 0;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
-Optional<double> HTMLInputElement::value_as_date() const
-{
-    // On getting, if the valueAsDate attribute does not apply, as defined for the input element's type attribute's current state, then return null.
-    if (!value_as_date_applies())
-        return {};
-
-    // Otherwise, run the algorithm to convert a string to a Date object defined for that state to the element's value;
-    // if the algorithm returned a Date object, then return it, otherwise, return null.
-    auto maybe_date = convert_string_to_date(value());
-    if (!maybe_date.is_exception())
-        return maybe_date.value();
-    return {};
-}
-
-GC::Ptr<JS::Object> HTMLInputElement::value_as_date_object(JS::Object& relevant_global_object) const
-{
-    auto value = value_as_date();
-    if (!value.has_value())
-        return nullptr;
-    return JS::Date::create(HTML::relevant_realm(relevant_global_object), *value);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
-WebIDL::ExceptionOr<void> HTMLInputElement::set_value_as_date(Optional<double> value)
-{
-    // On setting, if the valueAsDate attribute does not apply, as defined for the input element's type attribute's current state, then throw an "InvalidStateError" DOMException;
-    if (!value_as_date_applies())
-        return WebIDL::InvalidStateError::create("valueAsDate: Invalid input type used"_utf16);
-
-    // otherwise if the new value is null or a Date object representing the NaN time value, then set the value of the element to the empty string;
-    if (!value.has_value()) {
-        TRY(set_value({}));
-        return {};
-    }
-    if (!isfinite(*value)) {
-        TRY(set_value({}));
-        return {};
-    }
-
-    // otherwise, run the algorithm to convert a Date object to a string, as defined for that state, on the new value, and set the value of the element to the resulting string.
-    TRY(set_value(convert_date_to_string(*value)));
-    return {};
-}
-
-WebIDL::ExceptionOr<void> HTMLInputElement::set_value_as_date_object(GC::Ptr<JS::Object> value)
-{
-    if (!value)
-        return set_value_as_date({});
-
-    if (!is<JS::Date>(*value))
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "valueAsDate: input is not a Date"_utf16 };
-
-    return set_value_as_date(static_cast<JS::Date&>(*value).date_value());
-}
-
 WebIDL::ExceptionOr<void> HTMLInputElement::set_range_text(Utf16String const& replacement)
 {
     if (!selection_or_range_applies())
@@ -3712,169 +3047,36 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_range_text(Utf16String const& re
     return FormAssociatedTextControlElement::set_range_text(replacement, start, end, selection_mode);
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-double HTMLInputElement::value_as_number() const
+// AD-HOC: Fires the cancelable beforeinput event with the value that the user steps the element's value to, and answers
+//         whether the stepping goes ahead.
+bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& value_as_string)
 {
-    // On getting, if the valueAsNumber attribute does not apply, as defined for the input element's type attribute's current state, then return a Not-a-Number (NaN) value.
-    if (!value_as_number_applies())
-        return NAN;
-
-    // Otherwise, run the algorithm to convert a string to a number defined for that state to the element's value;
-    // if the algorithm returned a number, then return it, otherwise, return a Not-a-Number (NaN) value.
-    return convert_string_to_number(value()).value_or(NAN);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-WebIDL::ExceptionOr<void> HTMLInputElement::set_value_as_number(double value)
-{
-    // On setting, if the new value is infinite, then throw a TypeError exception.
-    if (!isfinite(value))
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "valueAsNumber: Value is infinite"_utf16 };
-
-    // Otherwise, if the valueAsNumber attribute does not apply, as defined for the input element's type attribute's current state, then throw an "InvalidStateError" DOMException.
-    if (!value_as_number_applies())
-        return WebIDL::InvalidStateError::create("valueAsNumber: Invalid input type used"_utf16);
-
-    // Otherwise, if the new value is a Not-a-Number (NaN) value, then set the value of the element to the empty string.
-    if (value == NAN) {
-        TRY(set_value({}));
-        return {};
-    }
-
-    // Otherwise, run the algorithm to convert a number to a string, as defined for that state, on the new value, and set the value of the element to the resulting string.
-    TRY(set_value(convert_number_to_string(value)));
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
-WebIDL::ExceptionOr<void> HTMLInputElement::step_up(WebIDL::Long n)
-{
-    TRY(step_up_or_down(false, n));
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepdown
-WebIDL::ExceptionOr<void> HTMLInputElement::step_down(WebIDL::Long n)
-{
-    TRY(step_up_or_down(true, n));
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
-WebIDL::ExceptionOr<HTMLInputElement::StepResult> HTMLInputElement::step_up_or_down(bool is_down, WebIDL::Long n, StepTrigger trigger)
-{
-    // 1. If the stepDown() and stepUp() methods do not apply, as defined for the input element's type attribute's current state, then throw an "InvalidStateError" DOMException.
-    if (!step_up_or_down_applies())
-        return WebIDL::InvalidStateError::create(Utf16String::formatted("{}: Invalid input type used", is_down ? "stepDown()" : "stepUp()"));
-
-    // 2. If the element has no allowed value step, then throw an "InvalidStateError" DOMException.
-    auto maybe_allowed_value_step = allowed_value_step();
-    if (!maybe_allowed_value_step.has_value())
-        return WebIDL::InvalidStateError::create("element has no allowed value step"_utf16);
-    double allowed_value_step = *maybe_allowed_value_step;
-
-    // 3. If the element has a minimum and a maximum and the minimum is greater than the maximum, then return.
-    auto maybe_minimum = min();
-    auto maybe_maximum = max();
-    if (maybe_minimum.has_value() && maybe_maximum.has_value() && *maybe_minimum > *maybe_maximum)
-        return StepResult::NotStepped;
-
-    // 4. If the element has a minimum and a maximum and there is no value greater than or equal to the element's minimum and less than
-    // or equal to the element's maximum that, when subtracted from the step base, is an integral multiple of the allowed value step, then return.
-    if (maybe_minimum.has_value() && maybe_maximum.has_value() && ceil((*maybe_minimum - step_base()) / allowed_value_step) > floor((*maybe_maximum - step_base()) / allowed_value_step))
-        return StepResult::NotStepped;
-
-    // 5. If applying the algorithm to convert a string to a number to the string given by the element's value does not result in an error,
-    // then let value be the result of that algorithm. Otherwise, let value be zero.
-    auto maybe_value = convert_string_to_number(this->value());
-    double value = maybe_value.value_or(0);
-
-    // 6. Let valueBeforeStepping be value.
-    double value_before_stepping = value;
-
-    // 7. If value subtracted from the step base is not an integral multiple of the allowed value step, then set value to the nearest value that,
-    // when subtracted from the step base, is an integral multiple of the allowed value step, and that is less than value if the method invoked was the stepDown() method, and more than value otherwise.
-    if (!is_integral_multiple(step_base() - value, allowed_value_step)) {
-        if (is_down) {
-            value = step_base() + floor((value - step_base()) / allowed_value_step) * allowed_value_step;
-        } else {
-            value = step_base() + ceil((value - step_base()) / allowed_value_step) * allowed_value_step;
-        }
-    }
-    // Otherwise (value subtracted from the step base is an integral multiple of the allowed value step):
-    else {
-        // 1. Let n be the argument.
-        // 2. Let delta be the allowed value step multiplied by n.
-        double delta = allowed_value_step * n;
-
-        // 3. If the method invoked was the stepDown() method, negate delta.
-        if (is_down)
-            delta = -delta;
-
-        // 4. Let value be the result of adding delta to value.
-        value += delta;
-    }
-
-    // 8. If the element has a minimum, and value is less than that minimum, then set value to the smallest value that,
-    //    when subtracted from the step base, is an integral multiple of the allowed value step, and that is more than
-    //    or equal to that minimum.
-    if (maybe_minimum.has_value() && value < *maybe_minimum) {
-        value = step_base() + ceil((*maybe_minimum - step_base()) / allowed_value_step) * allowed_value_step;
-    }
-
-    // 9. If the element has a maximum, and value is greater than that maximum, then set value to the largest value that,
-    //    when subtracted from the step base, is an integral multiple of the allowed value step, and that is less than
-    //    or equal to that maximum.
-    if (maybe_maximum.has_value() && value > *maybe_maximum) {
-        value = step_base() + floor((*maybe_maximum - step_base()) / allowed_value_step) * allowed_value_step;
-    }
-
-    // 10. If either the method invoked was the stepDown() method and value is greater than valueBeforeStepping,
-    // or the method invoked was the stepUp() method and value is less than valueBeforeStepping, then return.
-    // INTEROP: Browsers only do this when the element's value could be converted to a number, so stepping an
-    //          element without a value always gives it one.
-    if (maybe_value.has_value()) {
-        if (is_down && value > value_before_stepping)
-            return StepResult::NotStepped;
-        if (!is_down && value < value_before_stepping)
-            return StepResult::NotStepped;
-    }
-
-    // 11. Let value as string be the result of running the algorithm to convert a number to a string,
-    // as defined for the input element's type attribute's current state, on value.
-    auto value_as_string = convert_number_to_string(value);
-
     // INTEROP: When the user steps the value, other engines first fire a cancelable beforeinput event with the new
     //          value, and leave the value alone if that event is canceled or makes the element's node document no
     //          longer fully active.
     //          We also leave it alone if the event changes the element's type or makes it immutable.
-    if (trigger == StepTrigger::UserInteraction) {
-        auto type_state_before_event = type_state();
-        UIEvents::InputEventInit before_input_event_init;
-        before_input_event_init.input_type = UIEvents::InputTypes::insertText;
-        before_input_event_init.data = value_as_string;
-        auto before_input_event = UIEvents::InputEvent::create_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
-        if (!dispatch_event(before_input_event) || !document().is_fully_active())
-            return StepResult::NotStepped;
-        if (type_state() != type_state_before_event || !is_mutable())
-            return StepResult::NotStepped;
-    }
-
-    // 12. Set the value of the element to value as string.
-    auto value_before_setting = this->value();
-    TRY(set_value(value_as_string));
-    return this->value() == value_before_setting ? StepResult::NotStepped : StepResult::Stepped;
+    auto type_state_before_event = type_state();
+    UIEvents::InputEventInit before_input_event_init;
+    before_input_event_init.input_type = UIEvents::InputTypes::insertText;
+    before_input_event_init.data = value_as_string;
+    auto before_input_event = UIEvents::InputEvent::create_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    if (!dispatch_event(before_input_event) || !document().is_fully_active())
+        return false;
+    return type_state() == type_state_before_event && is_mutable();
 }
 
 // AD-HOC: Steps the value of the element for the user's interaction with its spin buttons or arrow keys, and fires the
 //         events that such a change of the value fires.
 void HTMLInputElement::step_for_user_interaction(StepDirection direction, CommitChange commit_change)
 {
-    if (type_state() != TypeAttributeState::Number || !is_mutable() || !allowed_value_step().has_value())
+    if (type_state() != TypeAttributeState::Number || !is_mutable() || !DOM::RustFFI::rust_html_input_has_allowed_value_step(this))
         return;
 
-    auto result = step_up_or_down(direction == StepDirection::Down, 1, StepTrigger::UserInteraction);
-    if (result.is_error() || result.value() == StepResult::NotStepped)
+    DOM::RustFFI::HookException exception {};
+    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, direction == StepDirection::Down, 1, true, &exception);
+    if (exception.holds_exception)
+        (void)DOM::take_hook_exception(exception);
+    if (outcome != DOM::RustFFI::StepOutcome::Stepped)
         return;
 
     m_has_uncommitted_changes = true;
@@ -4201,49 +3403,6 @@ bool HTMLInputElement::change_event_applies() const
     }
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:dom-input-valueasdate-3
-bool HTMLInputElement::value_as_date_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:dom-input-valueasnumber-3
-bool HTMLInputElement::value_as_number_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Range:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:attr-input-step-3
-bool HTMLInputElement::step_applies() const
-{
-    return value_as_number_applies();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:dom-input-stepup-3
-bool HTMLInputElement::step_up_or_down_applies() const
-{
-    return value_as_number_applies();
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#the-input-element:dom-input-value-2
 HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode_for_type_state(TypeAttributeState type_state)
 {
@@ -4292,19 +3451,6 @@ bool HTMLInputElement::is_focusable() const
     return type_state() != TypeAttributeState::Hidden
         && enabled()
         && meets_focusable_area_rendering_requirements();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#has-a-reversed-range
-bool HTMLInputElement::has_reversed_range() const
-{
-    auto minimum = min();
-    if (!minimum.has_value())
-        return false;
-    auto maximum = max();
-    if (!maximum.has_value())
-        return false;
-    // An element has a reversed range if it has a periodic domain and its maximum is less than its minimum.
-    return has_periodic_domain() && maximum.value() < minimum.value();
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
@@ -4452,96 +3598,6 @@ bool HTMLInputElement::suffering_from_a_pattern_mismatch() const
     return regexp_object->exec(value.utf16_view(), 0) != regex::MatchResult::Match;
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-underflow
-bool HTMLInputElement::suffering_from_an_underflow() const
-{
-    // and the result of applying the algorithm to convert a string to a number to the string given by the element's
-    // value is a number
-    auto result = convert_string_to_number(value());
-    if (!result.has_value())
-        return false;
-    auto number = result.value();
-    return is_number_underflowing(number);
-}
-
-bool HTMLInputElement::is_number_underflowing(double number) const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#the-min-and-max-attributes%3Asuffering-from-an-underflow-2
-    // When the element has a minimum and does not have a reversed range,
-    auto minimum = min();
-    if (minimum.has_value() && !has_reversed_range()) {
-        // and the number obtained from that algorithm is less than the minimum, the element is suffering from an underflow.
-        return number < minimum.value();
-    }
-
-    if (!minimum.has_value())
-        return false;
-    auto maximum = max();
-    if (!maximum.has_value())
-        return false;
-    // https://html.spec.whatwg.org/multipage/input.html#the-min-and-max-attributes%3Asuffering-from-an-underflow-3
-    // When an element has a reversed range, and the number obtained from that algorithm is more than the maximum and
-    // less than the minimum, the element is simultaneously suffering from an underflow and suffering from an overflow.
-    return has_reversed_range() && number > maximum.value() && number < minimum.value();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-overflow
-bool HTMLInputElement::suffering_from_an_overflow() const
-{
-    // and the result of applying the algorithm to convert a string to a number to the string given by the element's
-    // value is a number
-    auto result = convert_string_to_number(value());
-    if (!result.has_value())
-        return false;
-    auto number = result.value();
-    return is_number_overflowing(number);
-}
-
-bool HTMLInputElement::is_number_overflowing(double number) const
-{
-    auto maximum = max();
-    // https://html.spec.whatwg.org/multipage/input.html#the-min-and-max-attributes%3Asuffering-from-an-overflow-2
-    // When the element has a maximum and does not have a reversed range,
-    if (maximum.has_value() && !has_reversed_range()) {
-        // and the number obtained from that algorithm is more than the maximum, the element is suffering from an overflow.
-        return number > maximum.value();
-    }
-
-    if (!maximum.has_value())
-        return false;
-    auto minimum = min();
-    if (!minimum.has_value())
-        return false;
-    // https://html.spec.whatwg.org/multipage/input.html#the-min-and-max-attributes%3Asuffering-from-an-underflow-3
-    // When an element has a reversed range, and the number obtained from that algorithm is more than the maximum and
-    // less than the minimum, the element is simultaneously suffering from an underflow and suffering from an overflow.
-    return has_reversed_range() && number > maximum.value() && number < minimum.value();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-step-attribute%3Asuffering-from-a-step-mismatch
-bool HTMLInputElement::suffering_from_a_step_mismatch() const
-{
-    // and the result of applying the algorithm to convert a string to a number to the string given by the element's
-    // value is a number,
-    auto maybe_number = convert_string_to_number(value());
-    if (!maybe_number.has_value())
-        return false;
-    double number = maybe_number.value();
-    return is_number_mismatching_step(number);
-}
-
-bool HTMLInputElement::is_number_mismatching_step(double number) const
-{
-    // When the element has an allowed value step,
-    auto maybe_allowed_value_step = allowed_value_step();
-    if (!maybe_allowed_value_step.has_value())
-        return false;
-    double allowed_value_step = *maybe_allowed_value_step;
-    // and that number subtracted from the step base is not an integral multiple of the allowed value step, the element
-    // is suffering from a step mismatch.
-    return !is_integral_multiple(step_base() - number, allowed_value_step);
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-bad-input
 bool HTMLInputElement::suffering_from_bad_input() const
 {
@@ -4563,31 +3619,31 @@ bool HTMLInputElement::suffering_from_bad_input() const
         // While the user interface describes input that the user agent cannot convert to a valid date string, the control is suffering from bad input.
         if (!m_date_time_fields.is_empty())
             return date_time_fields_describe_bad_input();
-        return !relevant_value.is_empty() && !is_valid_date_string(relevant_value);
+        return !relevant_value.is_empty() && !is_valid_value_string(relevant_value);
     case TypeAttributeState::Month:
         // https://html.spec.whatwg.org/multipage/input.html#month-state-(type%3Dmonth)%3Asuffering-from-bad-input
         // While the user interface describes input that the user agent cannot convert to a valid month string, the control is suffering from bad input.
         if (!m_date_time_fields.is_empty())
             return date_time_fields_describe_bad_input();
-        return !relevant_value.is_empty() && !is_valid_month_string(relevant_value);
+        return !relevant_value.is_empty() && !is_valid_value_string(relevant_value);
     case TypeAttributeState::Week:
         // https://html.spec.whatwg.org/multipage/input.html#week-state-(type%3Dweek)%3Asuffering-from-bad-input
         // While the user interface describes input that the user agent cannot convert to a valid week string, the control is suffering from bad input.
         if (!m_date_time_fields.is_empty())
             return date_time_fields_describe_bad_input();
-        return !relevant_value.is_empty() && !is_valid_week_string(relevant_value);
+        return !relevant_value.is_empty() && !is_valid_value_string(relevant_value);
     case TypeAttributeState::Time:
         // https://html.spec.whatwg.org/multipage/#time-state-(type=time):suffering-from-bad-input
         // While the user interface describes input that the user agent cannot convert to a valid time string, the control is suffering from bad input.
         if (!m_date_time_fields.is_empty())
             return date_time_fields_describe_bad_input();
-        return !relevant_value.is_empty() && !is_valid_time_string(relevant_value);
+        return !relevant_value.is_empty() && !is_valid_value_string(relevant_value);
     case TypeAttributeState::LocalDateAndTime:
         // https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type%3Ddatetime-local)%3Asuffering-from-bad-input
         // While the user interface describes input that the user agent cannot convert to a valid normalized local date and time string, the control is suffering from bad input.
         if (!m_date_time_fields.is_empty())
             return date_time_fields_describe_bad_input();
-        return !relevant_value.is_empty() && !is_valid_local_date_and_time_string(relevant_value);
+        return !relevant_value.is_empty() && !is_valid_value_string(relevant_value);
     case TypeAttributeState::Number:
         // https://html.spec.whatwg.org/multipage/input.html#number-state-(type%3Dnumber)%3Asuffering-from-bad-input
         // While the user interface describes input that the user agent cannot convert to a valid floating-point number, the control is suffering from bad input.

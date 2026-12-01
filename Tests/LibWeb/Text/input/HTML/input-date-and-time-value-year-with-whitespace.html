@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [type, value] of [
+            ["month", " 2020-01"],
+            ["month", "2020-01"],
+            ["week", " 2020-W01"],
+            ["week", "2020-W01"],
+            ["date", " 2020-01-01"],
+            ["date", "2020-01-01"],
+            ["datetime-local", " 2020-01-01T10:00"],
+            ["datetime-local", "2020-01-01T10:00"],
+        ]) {
+            const input = document.createElement("input");
+            input.type = type;
+            input.value = value;
+            println(`${type} "${value}": "${input.value}"`);
+        }
+    });
+</script>

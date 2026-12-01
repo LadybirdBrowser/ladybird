@@ -46,5 +46,11 @@
                 println(`${type} threw exception: ${e.name}: ${e.message}`);
             }
         }
+
+        inputElement.type = "datetime-local";
+        inputElement.value = "20000000-01-01T00:00";
+        const midnight = inputElement.valueAsNumber;
+        inputElement.value = "20000000-01-01T00:00:01.075";
+        println(`datetime-local in year 20000000: midnight + ${inputElement.valueAsNumber - midnight} ms`);
     });
 </script>

@@ -44,3 +44,4 @@ submit threw exception: InvalidStateError: valueAsNumber: Invalid input type use
 image threw exception: InvalidStateError: valueAsNumber: Invalid input type used
 reset threw exception: InvalidStateError: valueAsNumber: Invalid input type used
 button threw exception: InvalidStateError: valueAsNumber: Invalid input type used
+datetime-local in year 20000000: midnight + 1024 ms

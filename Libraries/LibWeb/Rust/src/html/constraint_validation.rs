@@ -28,6 +28,7 @@ use crate::dom::rare_extras::rare_extras;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::input;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::stage::MainThread;
@@ -54,6 +55,11 @@ pub const VALIDITY_STEP_MISMATCH: u16 = 1 << 7;
 pub const VALIDITY_BAD_INPUT: u16 = 1 << 8;
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-custom-error
 pub const VALIDITY_CUSTOM_ERROR: u16 = 1 << 9;
+/// Every VALIDITY_* bit.
+pub const VALIDITY_ALL: u16 = (1 << 10) - 1;
+/// Asks for the checks to stop at the first constraint the element does not satisfy, for when only whether it
+/// satisfies them all matters.
+pub const VALIDITY_STOP_AT_FIRST: u16 = 1 << 15;
 
 /// The constraint validation state of an element, in its rarer extras.
 #[derive(Default)]
@@ -144,16 +150,45 @@ pub(crate) fn set_face_validation_message(
         .set(Some(message));
 }
 
-/// What `element`, a submittable element, is suffering from, as VALIDITY_* bits.
+/// Which of the VALIDITY_* bits in `wanted` `element`, a submittable element, is suffering from. Only what is wanted
+/// is worked out, in the order of the VALIDITY_* bits, and with VALIDITY_STOP_AT_FIRST in `wanted` only up to the first
+/// constraint the element does not satisfy.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
-pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef) -> u16 {
+pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
+    const HOOK_FLAGS_BEFORE_RANGE: u16 = VALIDITY_VALUE_MISSING
+        | VALIDITY_TYPE_MISMATCH
+        | VALIDITY_PATTERN_MISMATCH
+        | VALIDITY_TOO_LONG
+        | VALIDITY_TOO_SHORT;
+    const HOOK_FLAGS: u16 = HOOK_FLAGS_BEFORE_RANGE | VALIDITY_BAD_INPUT;
+    const RANGE_AND_STEP_FLAGS: u16 = VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW | VALIDITY_STEP_MISMATCH;
+
+    let stop_at_first = wanted & VALIDITY_STOP_AT_FIRST != 0;
     let state = state(element);
     let mut flags = match element.class_id() {
-        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement => {
-            hooks::constraint_flags(main_thread, element)
+        NodeClassId::HTMLInputElement => {
+            let mut flags = 0;
+            if wanted & HOOK_FLAGS_BEFORE_RANGE != 0 {
+                flags |= hooks::constraint_flags(main_thread, element, wanted & !VALIDITY_BAD_INPUT);
+            }
+            if !(stop_at_first && flags != 0) && wanted & RANGE_AND_STEP_FLAGS != 0 {
+                flags |= input::range_and_step_validity_flags(main_thread, element, wanted);
+            }
+            if !(stop_at_first && flags != 0) && wanted & VALIDITY_BAD_INPUT != 0 {
+                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_BAD_INPUT);
+            }
+            flags
         }
-        NodeClassId::HTMLSelectElement if select::suffering_from_being_missing(main_thread, element) => {
-            VALIDITY_VALUE_MISSING
+        NodeClassId::HTMLTextAreaElement if wanted & HOOK_FLAGS != 0 => {
+            hooks::constraint_flags(main_thread, element, wanted)
+        }
+        NodeClassId::HTMLTextAreaElement => 0,
+        NodeClassId::HTMLSelectElement => {
+            if wanted & VALIDITY_VALUE_MISSING != 0 && select::suffering_from_being_missing(main_thread, element) {
+                VALIDITY_VALUE_MISSING
+            } else {
+                0
+            }
         }
         // NB: Only the setValidity() method of ElementInternals sets the validity flags of an element, which is then a
         //     form-associated custom element.
@@ -163,10 +198,13 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef)
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-custom-error
     // When a control's custom validity error message (as set by the element's setCustomValidity() method or
     // ElementInternals's setValidity() method) is not the empty string.
-    if state.is_some_and(|state| peek_string(&state.custom_validity_error_message).is_some()) {
+    if wanted & VALIDITY_CUSTOM_ERROR != 0
+        && !(stop_at_first && flags != 0)
+        && state.is_some_and(|state| peek_string(&state.custom_validity_error_message).is_some())
+    {
         flags |= VALIDITY_CUSTOM_ERROR;
     }
-    flags
+    flags & wanted
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#candidate-for-constraint-validation
@@ -249,7 +287,7 @@ pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
 pub(crate) fn satisfies_its_constraints(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    validity_flags(main_thread, element) == 0
+    validity_flags(main_thread, element, VALIDITY_ALL | VALIDITY_STOP_AT_FIRST) == 0
 }
 
 /// Whether `element` is a candidate for constraint validation that does not satisfy its constraints.
@@ -261,11 +299,8 @@ fn is_invalid_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
 pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
     // 1. If this element is not a candidate for constraint validation or if this element satisfies its constraints,
     //    then return the empty string.
-    if !is_candidate_for_constraint_validation(main_thread, element) {
-        return ak::Utf16String::from_ascii(b"");
-    }
-    let flags = validity_flags(main_thread, element);
-    if flags == 0 {
+    if !is_candidate_for_constraint_validation(main_thread, element) || satisfies_its_constraints(main_thread, element)
+    {
         return ak::Utf16String::from_ascii(b"");
     }
 
@@ -276,11 +311,11 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
 
     // If the element is a candidate for constraint validation and is suffering from a custom error, then
     // the custom validity error message should be present in the return value.
-    if flags & VALIDITY_CUSTOM_ERROR != 0 {
+    if validity_flags(main_thread, element, VALIDITY_CUSTOM_ERROR) != 0 {
         return custom_validity_error_message(element).expect("an element suffering from a custom error has a message");
     }
 
-    if flags & VALIDITY_VALUE_MISSING != 0 {
+    if validity_flags(main_thread, element, VALIDITY_VALUE_MISSING) != 0 {
         return ak::Utf16String::from_ascii(b"Complete this required field.");
     }
 

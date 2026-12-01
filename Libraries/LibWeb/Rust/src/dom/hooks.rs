@@ -543,7 +543,11 @@ pub struct ElementStepHooks {
     /// See [`clear_search_input_of_cancel_button`].
     pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
     /// See [`constraint_flags`].
-    pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef) -> u16,
+    pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
+    /// See [`set_input_value`].
+    pub set_input_value: unsafe extern "C" fn(exception: &mut HookException, input: RawNodeRef, value: usize) -> bool,
+    /// See [`before_stepping_by_user_interaction`].
+    pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
     pub form_step:
         unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef, flag: bool) -> bool,
@@ -913,14 +917,47 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
 }
 
 /// What `element`, an input or textarea element, is suffering from, as the VALIDITY_* bits of
-/// html/constraint_validation.rs but for VALIDITY_CUSTOM_ERROR, which C++ works out.
+/// html/constraint_validation.rs but for VALIDITY_CUSTOM_ERROR and the range and step bits of an input element, which
+/// C++ works out.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRef) -> u16 {
+pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.constraint_flags)(element) }
+    unsafe { (hooks(main_thread).element_steps.constraint_flags)(element, wanted) }
+}
+
+/// Sets the value of `input`, an input element, to `value`, as the setter of its value IDL attribute does, but for
+/// forgetting the undo history. Answers false where that threw, whose exception `exception` then holds.
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+///
+/// Allocates and changes the shadow tree of `input`, and can run script through the events of its user interface.
+#[inline]
+pub(crate) fn set_input_value(
+    main_thread: &mut MainThread<'_>,
+    exception: &mut HookException,
+    input: NodeRef,
+    value: ak::Utf16String,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element, the slot of the exception, and one
+    //         reference to the string.
+    unsafe { (hooks(main_thread).element_steps.set_input_value)(exception, input, value.into_raw()) }
+}
+
+/// Fires a cancelable beforeinput event at `input`, an input element whose value the user steps to `value`, and answers
+/// whether the stepping goes ahead: whether the event was not canceled, and left the node document of `input` fully
+/// active and `input` in its type attribute state and mutable.
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn before_stepping_by_user_interaction(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    value: ak::Utf16String,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element and one reference to the string.
+    unsafe { (hooks(main_thread).element_steps.before_stepping_by_user_interaction)(input, value.into_raw()) }
 }
 
 /// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,

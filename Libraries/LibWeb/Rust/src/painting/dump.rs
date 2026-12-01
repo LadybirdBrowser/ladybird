@@ -204,24 +204,59 @@ pub(crate) fn dump_inline_piece_fragments(
 }
 
 pub(crate) fn format_float_like_ak(value: f32) -> String {
-    if value.is_nan() {
+    format_like_ak(
+        value,
+        value.is_nan(),
+        value.is_infinite(),
+        value == 0.0,
+        value < 0.0,
+        |_| true,
+    )
+}
+
+/// `value` as AK formats a double with "{}", which follows the notation of Number::toString() of ECMAScript for
+/// finite values.
+pub(crate) fn format_double_like_ak(value: f64) -> String {
+    format_like_ak(
+        value,
+        value.is_nan(),
+        value.is_infinite(),
+        value == 0.0,
+        value < 0.0,
+        |digits| digits.parse::<f64>() == Ok(value.abs()),
+    )
+}
+
+/// `round_trips` tells whether the given digits in scientific notation read back as the magnitude of `value`.
+fn format_like_ak<T: core::fmt::LowerExp + core::ops::Neg<Output = T> + Copy>(
+    value: T,
+    is_nan: bool,
+    is_infinite: bool,
+    is_zero: bool,
+    is_negative: bool,
+    round_trips: impl Fn(&str) -> bool,
+) -> String {
+    let magnitude = if is_negative { -value } else { value };
+    if is_nan {
         return "nan".to_string();
     }
-    if value.is_infinite() {
-        return if value < 0.0 {
+    if is_infinite {
+        return if is_negative {
             "-inf".to_string()
         } else {
             "inf".to_string()
         };
     }
-    if value == 0.0 {
+    if is_zero {
         return "0".to_string();
     }
     // Dragonbox, which AK formats through, picks the same-length decimal closest to the value and
     // breaks an exact tie toward the even significand; Rust's shortest form breaks it the other
     // way. Re-rounding the shortest digit count through `{:.*e}` is correctly rounded ties-to-even,
-    // so it reproduces Dragonbox's choice.
-    let shortest = format!("{:e}", value.abs());
+    // so it reproduces Dragonbox's choice. Dragonbox only picks digits that read back as the value,
+    // so the shortest form stays where the tie toward the even significand does not, as it can
+    // right below a power of two.
+    let shortest = format!("{magnitude:e}");
     let significant_digits = shortest
         .split_once('e')
         .expect("Rust scientific formatting always contains an exponent")
@@ -229,7 +264,10 @@ pub(crate) fn format_float_like_ak(value: f32) -> String {
         .bytes()
         .filter(u8::is_ascii_digit)
         .count();
-    let shortest_scientific = format!("{:.*e}", significant_digits - 1, value.abs());
+    let mut shortest_scientific = format!("{:.*e}", significant_digits - 1, magnitude);
+    if !round_trips(&shortest_scientific) {
+        shortest_scientific = shortest;
+    }
     let (mantissa_text, exponent_text) = shortest_scientific
         .split_once('e')
         .expect("Rust scientific formatting always contains an exponent");
@@ -237,7 +275,7 @@ pub(crate) fn format_float_like_ak(value: f32) -> String {
     let decimal_exponent: i32 = exponent_text.parse().expect("exponent is an integer");
     let exponent = decimal_exponent - (mantissa_digits.len() as i32 - 1);
     let n = exponent + mantissa_digits.len() as i32;
-    let sign = if value < 0.0 { "-" } else { "" };
+    let sign = if is_negative { "-" } else { "" };
 
     // NOTE: Range from ECMA262, seems like an okay default.
     if !(-5..=21).contains(&n) {
