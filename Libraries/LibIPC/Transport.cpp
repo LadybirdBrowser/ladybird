@@ -13,6 +13,10 @@
 #include <LibIPC/RustFFI.h>
 #include <LibIPC/Transport.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <LibIPC/HandleBroker.h>
+#endif
+
 namespace IPC {
 
 struct ReadNotificationPipe {
@@ -25,7 +29,8 @@ struct ReadNotificationPipe {
 static ErrorOr<ReadNotificationPipe> create_read_notification_pipe()
 {
 #if defined(AK_OS_WINDOWS)
-    auto fds = TRY(Core::System::pipe2(O_CLOEXEC));
+    // NB: A pipe has a name while it is made, which a process in a sandbox may not give anything, so the broker makes it.
+    auto fds = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::ReadNotification));
 #else
     auto fds = TRY(Core::System::pipe2(O_CLOEXEC | O_NONBLOCK));
 #endif
@@ -82,7 +87,7 @@ ErrorOr<TransportHandle> Transport::release_for_transfer()
 ErrorOr<Transport::Paired> Transport::create_paired()
 {
 #    if defined(AK_OS_WINDOWS)
-    auto fds = TRY(Core::System::duplex_pipe());
+    auto fds = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
 #    else
     int fds[2] {};
     // NB: Close-on-exec from the start. Another thread could spawn a process between creating the pair and marking it.

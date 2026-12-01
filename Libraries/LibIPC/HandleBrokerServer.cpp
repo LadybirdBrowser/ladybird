@@ -107,6 +107,11 @@ private:
             case HandleBrokerOperation::Discard:
                 m_server.m_broker.discard_of(m_pid, request.token);
                 return {};
+            case HandleBrokerOperation::MakePipe: {
+                auto ends = TRY(m_server.m_broker.make_pipe(request.pipe));
+                response.handle_values = TRY(move_handles_into_child(ends.span()));
+                return {};
+            }
             }
             VERIFY_NOT_REACHED();
         }();
@@ -143,6 +148,31 @@ private:
             if (!DuplicateHandle(GetCurrentProcess(), to_handle(attachment.fd()), m_process_handle, &copied_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
                 return Error::from_windows_error();
             handle_values.unchecked_append(static_cast<u64>(to_fd(copied_handle)));
+        }
+        return handle_values;
+    }
+
+    // Gives the child what this process made for it. Nothing of it stays here, whether or not the child got it.
+    ErrorOr<Vector<u64>> move_handles_into_child(ReadonlySpan<int> handles)
+    {
+        Vector<u64> handle_values;
+        Optional<Error> error;
+        for (auto handle : handles) {
+            HANDLE moved_handle = nullptr;
+            // NB: The source is closed even when the copy cannot be made.
+            if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), m_process_handle, &moved_handle, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) {
+                if (!error.has_value())
+                    error = Error::from_windows_error();
+                continue;
+            }
+            if (auto result = handle_values.try_append(static_cast<u64>(to_fd(moved_handle))); result.is_error() && !error.has_value())
+                error = result.release_error();
+        }
+        if (error.has_value()) {
+            // The child is left without the ones it did get, as it has no use for part of what it asked for.
+            for (auto value : handle_values)
+                DuplicateHandle(m_process_handle, to_handle(static_cast<int>(value)), nullptr, nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
+            return error.release_value();
         }
         return handle_values;
     }

@@ -15,13 +15,14 @@
 #include <LibIPC/Limits.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RustFFI.h>
+#include <fcntl.h>
 
 namespace IPC {
 
 static NeverDestroyed<Mutex> s_installed_broker_mutex;
 static NeverDestroyed<OwnPtr<HandleBroker>> s_installed_broker;
 
-static constexpr size_t MAX_HANDLE_BROKER_MESSAGE_SIZE = sizeof(HandleBrokerOperation) + sizeof(HandleBrokerToken) + sizeof(HandleBrokerChannel) + sizeof(u32) + MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY * sizeof(u64);
+static constexpr size_t MAX_HANDLE_BROKER_MESSAGE_SIZE = sizeof(HandleBrokerOperation) + sizeof(HandleBrokerToken) + sizeof(HandleBrokerChannel) + sizeof(u32) + MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY * sizeof(u64) + sizeof(HandleBroker::Pipe);
 static_assert(MAX_HANDLE_BROKER_MESSAGE_SIZE <= MAX_INLINE_PAYLOAD_SIZE_ON_WINDOWS);
 
 HandleBroker& HandleBroker::the()
@@ -63,9 +64,17 @@ static ErrorOr<Vector<u64>> decode_handle_values(Decoder& decoder)
 static ErrorOr<HandleBrokerOperation> decode_operation(Decoder& decoder)
 {
     auto operation = TRY(decoder.decode<u8>());
-    if (operation > to_underlying(HandleBrokerOperation::Discard))
+    if (operation > to_underlying(HandleBrokerOperation::MakePipe))
         return Error::from_string_literal("Unknown handle broker operation");
     return static_cast<HandleBrokerOperation>(operation);
+}
+
+static ErrorOr<HandleBroker::Pipe> decode_pipe(Decoder& decoder)
+{
+    auto pipe = TRY(decoder.decode<u8>());
+    if (pipe > to_underlying(HandleBroker::Pipe::ReadNotification))
+        return Error::from_string_literal("Unknown handle broker pipe");
+    return static_cast<HandleBroker::Pipe>(pipe);
 }
 
 template<>
@@ -74,7 +83,8 @@ ErrorOr<void> encode(Encoder& encoder, HandleBrokerRequest const& request)
     TRY(encoder.encode(to_underlying(request.operation)));
     TRY(encoder.encode(request.token));
     TRY(encoder.encode(request.channel));
-    return encode_handle_values(encoder, request.handle_values);
+    TRY(encode_handle_values(encoder, request.handle_values));
+    return encoder.encode(to_underlying(request.pipe));
 }
 
 template<>
@@ -85,6 +95,7 @@ ErrorOr<HandleBrokerRequest> decode(Decoder& decoder)
     request.token = TRY(decoder.decode<HandleBrokerToken>());
     request.channel = TRY(decoder.decode<HandleBrokerChannel>());
     request.handle_values = TRY(decode_handle_values(decoder));
+    request.pipe = TRY(decode_pipe(decoder));
     return request;
 }
 
@@ -161,6 +172,17 @@ void LocalHandleBroker::discard_of(pid_t owner, HandleBrokerToken token)
         m_parked_attachments.remove(parked_attachments);
 }
 
+ErrorOr<Array<int, 2>> LocalHandleBroker::make_pipe(Pipe pipe)
+{
+    switch (pipe) {
+    case Pipe::Duplex:
+        return Core::System::duplex_pipe();
+    case Pipe::ReadNotification:
+        return Core::System::pipe2(O_CLOEXEC);
+    }
+    VERIFY_NOT_REACHED();
+}
+
 ErrorOr<NonnullOwnPtr<HandleBrokerClient>> HandleBrokerClient::create(int channel_handle)
 {
     auto* channel = FFI::ipc_blocking_channel_create(channel_handle);
@@ -223,6 +245,21 @@ void HandleBrokerClient::discard(HandleBrokerToken token)
     request.token = token;
     if (auto result = exchange(request); result.is_error())
         dbgln("HandleBrokerClient: Could not discard token: {}", result.error());
+}
+
+ErrorOr<Array<int, 2>> HandleBrokerClient::make_pipe(Pipe pipe)
+{
+    HandleBrokerRequest request;
+    request.operation = HandleBrokerOperation::MakePipe;
+    request.pipe = pipe;
+    auto response = TRY(exchange(request));
+
+    if (response.handle_values.size() != 2) {
+        for (auto value : response.handle_values)
+            (void)Core::System::close(static_cast<int>(value));
+        return Error::from_string_literal("The handle broker did not answer with the two ends of a pipe");
+    }
+    return Array<int, 2> { static_cast<int>(response.handle_values[0]), static_cast<int>(response.handle_values[1]) };
 }
 
 ErrorOr<HandleBrokerResponse> HandleBrokerClient::exchange(HandleBrokerRequest const& request)

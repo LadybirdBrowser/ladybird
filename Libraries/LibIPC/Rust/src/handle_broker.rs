@@ -7,6 +7,7 @@
 use std::io;
 
 use crate::Attachment;
+use crate::windows_descriptor::OwnedDescriptor;
 
 pub(crate) type Token = u64;
 pub(crate) type Channel = u64;
@@ -29,6 +30,15 @@ mod broker {
         fn ipc_handle_broker_redeem(token: u64, expected_count: usize, descriptors: *mut i32) -> bool;
         fn ipc_handle_broker_forget_channel(channel: u64);
         fn ipc_handle_broker_discard(token: u64);
+        fn ipc_handle_broker_make_duplex_pipe(ends: *mut i32) -> bool;
+    }
+
+    pub(super) fn make_duplex_pipe() -> io::Result<(OwnedDescriptor, OwnedDescriptor)> {
+        let mut ends = [-1; 2];
+        if !unsafe { ipc_handle_broker_make_duplex_pipe(ends.as_mut_ptr()) } {
+            return Err(io::Error::other("the handle broker could not make a pipe"));
+        }
+        Ok(unsafe { (OwnedDescriptor::from_raw(ends[0]), OwnedDescriptor::from_raw(ends[1])) })
     }
 
     pub(super) fn park(channel: Channel, attachments: Vec<Attachment>) -> io::Result<Token> {
@@ -65,6 +75,7 @@ mod broker {
     use super::{Channel, Token};
     use crate::Attachment;
     use crate::transport::lock;
+    use crate::windows_descriptor::OwnedDescriptor;
     use std::collections::HashMap;
     use std::io;
     use std::sync::{LazyLock, Mutex};
@@ -115,6 +126,11 @@ mod broker {
         drop(discarded);
     }
 
+    pub(super) fn make_duplex_pipe() -> io::Result<(OwnedDescriptor, OwnedDescriptor)> {
+        let (ours, theirs) = crate::windows_io::duplex_pipe()?;
+        Ok((ours.into(), theirs.into()))
+    }
+
     #[cfg(test)]
     pub(crate) fn parked_count() -> usize {
         lock(&PARKED).len()
@@ -138,4 +154,10 @@ pub(crate) fn forget_channel(channel: Channel) {
 
 pub(crate) fn discard(token: Token) {
     broker::discard(token);
+}
+
+/// The two ends of one connection. A pipe has a name while it is made, which a process in a sandbox may not give
+/// anything, so the broker of the process makes it.
+pub(crate) fn make_duplex_pipe() -> io::Result<(OwnedDescriptor, OwnedDescriptor)> {
+    broker::make_duplex_pipe()
 }

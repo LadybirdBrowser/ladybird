@@ -989,8 +989,8 @@ pub struct TransportWindows {
 
 impl TransportWindows {
     pub fn create_paired() -> io::Result<(Self, PipeHandle)> {
-        let (ours, theirs) = crate::windows_io::duplex_pipe()?;
-        Ok((Self::new(ours.into())?, OwnedDescriptor::from(theirs).into()))
+        let (ours, theirs) = handle_broker::make_duplex_pipe()?;
+        Ok((Self::new(ours)?, theirs.into()))
     }
 
     pub fn new(descriptor: OwnedDescriptor) -> io::Result<Self> {

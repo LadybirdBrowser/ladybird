@@ -44,6 +44,18 @@ void ipc_handle_broker_discard(u64 token)
     IPC::HandleBroker::the().discard(token);
 }
 
+bool ipc_handle_broker_make_duplex_pipe(int* ends)
+{
+    auto pipe = IPC::HandleBroker::the().make_pipe(IPC::HandleBroker::Pipe::Duplex);
+    if (pipe.is_error()) {
+        dbgln("Rust IPC: Could not make a pipe: {}", pipe.error());
+        return false;
+    }
+    ends[0] = pipe.value()[0];
+    ends[1] = pipe.value()[1];
+    return true;
+}
+
 bool ipc_windows_take_over_startup_descriptor(int* descriptor)
 {
     auto taken = IPC::take_over_startup_descriptor();
