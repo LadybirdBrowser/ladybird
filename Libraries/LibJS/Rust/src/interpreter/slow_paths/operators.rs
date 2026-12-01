@@ -218,14 +218,14 @@ pub fn jump_loosely_inequals_values(
 }
 
 pub fn jump_strictly_equals_values(lhs: Value, rhs: Value, true_target: u32, false_target: u32) -> SlowPathControl {
-    if value::is_strictly_equal(lhs, rhs) {
+    if strictly_equals(lhs, rhs) {
         return SlowPathControl::dispatch_at(true_target);
     }
     SlowPathControl::dispatch_at(false_target)
 }
 
 pub fn jump_strictly_inequals_values(lhs: Value, rhs: Value, true_target: u32, false_target: u32) -> SlowPathControl {
-    if !value::is_strictly_equal(lhs, rhs) {
+    if !strictly_equals(lhs, rhs) {
         return SlowPathControl::dispatch_at(true_target);
     }
     SlowPathControl::dispatch_at(false_target)
@@ -338,9 +338,23 @@ fn loosely_inequals(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletionOr<bool> 
     Ok(!loosely_equals(vm, lhs, rhs)?)
 }
 
+#[inline]
 fn strictly_equals(lhs: Value, rhs: Value) -> bool {
-    if lhs.tag() == rhs.tag() && (lhs.is_int32() || lhs.is_object() || lhs.is_boolean() || lhs.is_nullish()) {
-        return lhs.0 == rhs.0;
+    if lhs.0 == rhs.0 && !lhs.is_double() {
+        return true;
+    }
+    if lhs.tag() == rhs.tag() {
+        if lhs.is_int32() || lhs.is_object() || lhs.is_boolean() || lhs.is_nullish() || lhs.is_symbol() {
+            return false;
+        }
+        if lhs.is_string() {
+            let lhs_string = lhs.as_string();
+            let rhs_string = rhs.as_string();
+            if lhs_string.is_interned() && rhs_string.is_interned() {
+                return false;
+            }
+            return *lhs_string == *rhs_string;
+        }
     }
     value::is_strictly_equal(lhs, rhs)
 }
