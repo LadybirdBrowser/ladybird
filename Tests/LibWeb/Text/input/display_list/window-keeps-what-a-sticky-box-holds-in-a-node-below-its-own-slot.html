@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; height: 8000px; }
+    #removed { position: absolute; top: 300px; width: 100px; height: 20px; overflow: scroll; }
+    #removed > div { height: 100px; }
+    #stuck { position: sticky; top: 0; height: 300px; overflow: auto; }
+    #scroller { height: 200px; overflow: auto; }
+    #scroller > div { height: 100px; }
+    #scroller > div:nth-child(odd) { background: #cde; }
+</style>
+<body><div id="removed"><div></div></div><div id="stuck"></div>
+<script>
+// A node of the visual context tree takes the slot that was freed last, so it can sit in a slot below its parent's.
+// Here the scroll node of a scroller that is added to a sticky box takes the slot that the removed scroller freed,
+// which is below the slot of the sticky node. What the sticky box holds still moves with it as the page scrolls, so
+// none of it is left out, however far the page scrolls from where the box lies in the flow.
+promiseTest(async () => {
+    if (document.readyState !== "complete") await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+    await document.fonts.ready;
+    __outputElement.style.display = "none";
+    const output = [];
+    const actionAfter = (trace, label) => {
+        const line = trace.split("\n").find(line => line.includes(label));
+        return line ? line.slice(line.indexOf(label) + label.length).trim() : "-";
+    };
+    const record = label => {
+        internals.beginDisplayListTrace();
+        internals.recordDisplayListForTesting();
+        const trace = internals.takeDisplayListTrace();
+        const items = Array.from({ length: 3 }, (_, i) => actionAfter(trace, `#i${i}/descendants(background-and-borders) `));
+        output.push(`${label}: ${items.join(" ")}`);
+    };
+
+    internals.recordDisplayListForTesting(false, true);
+    removed.remove();
+    internals.recordDisplayListForTesting();
+
+    const scroller = document.createElement("div");
+    scroller.id = "scroller";
+    for (let i = 0; i < 3; ++i) {
+        const item = document.createElement("div");
+        item.id = "i" + i;
+        item.textContent = "item " + i;
+        scroller.appendChild(item);
+    }
+    internals.beginVisualContextTrace();
+    stuck.appendChild(scroller);
+    record("a scroller was added to the sticky box");
+    const nodesOfScroller = internals.takeVisualContextTrace().split("\n").filter(line => line.includes("#scroller"));
+    output.push(`its nodes: ${nodesOfScroller.map(line => line.trim()).join(", ")}`);
+
+    window.scrollTo(0, 5000);
+    record("the page scrolled far from where the sticky box lies in the flow");
+
+    __outputElement.style.display = "";
+    for (const line of output) println(line);
+});
+</script>

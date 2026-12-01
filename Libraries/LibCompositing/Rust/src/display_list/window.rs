@@ -220,7 +220,8 @@ impl<'a> PlacedSpaces<'a> {
             }
         }
         let mut moves_without_a_recording = vec![false; tree.spatial_nodes.len()];
-        for index in 0..tree.spatial_nodes.len() {
+        // A node that took a freed slot can sit below its parent's slot, so the slots are not in the order of the tree.
+        tree.visit_spatial_nodes_parents_first(|index| {
             let node = &tree.spatial_nodes[index];
             let parent_moves = index != VISUAL_VIEWPORT_NODE_INDEX.0 as usize
                 && moves_without_a_recording
@@ -235,7 +236,7 @@ impl<'a> PlacedSpaces<'a> {
                 SpatialData::Scroll(_) | SpatialData::BackfaceVisibility(_) | SpatialData::Dead => false,
             };
             moves_without_a_recording[index] = parent_moves || moves_on_its_own;
-        }
+        });
         Self {
             tree,
             world,
