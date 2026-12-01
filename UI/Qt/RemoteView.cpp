@@ -412,6 +412,11 @@ Optional<u64> RemoteView::keep_state_for_discarding()
     return HubConnection::the().view_keep_state_for_discarding(view_id());
 }
 
+Optional<Vector<u64>> RemoteView::other_tabs_to_unload_with()
+{
+    return HubConnection::the().view_unload_by_user_check(view_id());
+}
+
 void RemoteView::restore_state_of_discarded_tab(u64 discarded_tab_state_id)
 {
     HubConnection::the().async_view_restore_state_of_discarded_tab(view_id(), discarded_tab_state_id);
@@ -460,6 +465,11 @@ ErrorOr<void> RemoteView::restore_session_history_from_snapshot(WebView::Session
 Optional<u64> RemoteView::keep_state_for_discarding()
 {
     return m_view->keep_state_for_discarding();
+}
+
+Optional<Vector<u64>> RemoteView::other_tabs_to_unload_with()
+{
+    return m_view->other_tabs_to_unload_by_user(MonotonicTime::now());
 }
 
 // NB: The tab's pages must find their sessionStorage as they load, so this can't wait for the Hub's turn.

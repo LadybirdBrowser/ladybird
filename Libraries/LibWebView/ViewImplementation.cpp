@@ -704,20 +704,23 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
         blockers |= DiscardBlockers::Crashed;
 
     // A tab that the user hears, or that listens or follows them, would stop doing it.
-    if (is_playing_audio())
-        blockers |= DiscardBlockers::PlayingAudio;
-    else if (m_stopped_playing_audio_time.has_value() && now - *m_stopped_playing_audio_time < time_silent_before_discarding)
-        blockers |= DiscardBlockers::RecentlyPlayedAudio;
-    if (is_capturing_audio())
-        blockers |= DiscardBlockers::CapturingAudio;
-    if (is_capturing_video())
-        blockers |= DiscardBlockers::CapturingVideo;
-    if (m_tab_indicators.is_active(TabIndicator::UsingLocation))
-        blockers |= DiscardBlockers::UsingLocation;
+    // NB: The user who asks to unload the tab stops all of that on purpose.
+    if (reason != DiscardReason::UserRequest) {
+        if (is_playing_audio())
+            blockers |= DiscardBlockers::PlayingAudio;
+        else if (m_stopped_playing_audio_time.has_value() && now - *m_stopped_playing_audio_time < time_silent_before_discarding)
+            blockers |= DiscardBlockers::RecentlyPlayedAudio;
+        if (is_capturing_audio())
+            blockers |= DiscardBlockers::CapturingAudio;
+        if (is_capturing_video())
+            blockers |= DiscardBlockers::CapturingVideo;
+        if (m_tab_indicators.is_active(TabIndicator::UsingLocation))
+            blockers |= DiscardBlockers::UsingLocation;
 
-    // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
-    if (m_owned_view_count > 0)
-        blockers |= DiscardBlockers::OwnsAView;
+        // A view that this one owns, such as a Picture-in-Picture window, shows the user what the tab does.
+        if (m_owned_view_count > 0)
+            blockers |= DiscardBlockers::OwnsAView;
+    }
     if (m_devtools_connected)
         blockers |= DiscardBlockers::DevToolsConnected;
 
@@ -794,6 +797,73 @@ bool ViewImplementation::discarding_ends_a_process() const
     return ends_a_process;
 }
 
+// NB: The current tab of a window is unloaded once the UI has selected another tab, so it may be unloaded too.
+Optional<Vector<u64>> ViewImplementation::other_tabs_to_unload_by_user(MonotonicTime now) const
+{
+    auto own_blockers = discard_blockers(DiscardReason::UserRequest, now);
+    if (m_current_tab_of_window)
+        own_blockers &= ~(DiscardBlockers::Visible | DiscardBlockers::CurrentTabOfWindow);
+    if (own_blockers != DiscardBlockers::None)
+        return {};
+
+    // NB: A process may also host the cross-site frames of several tabs, which says nothing about whether the tabs
+    //     show the same site, so the tabs unloaded along are those whose top-level document the process hosts.
+    auto page = traversable().page_hosting(traversable());
+    if (!page)
+        return {};
+    auto& client = page->client();
+
+    Vector<ViewImplementation&> tabs;
+    auto process_is_kept = false;
+    for_each_view([&](ViewImplementation& view) {
+        if (&view == this || !view.m_top_level_traversable)
+            return IterationDecision::Continue;
+        auto other_page = view.traversable().page_hosting(view.traversable());
+        if (!other_page || &other_page->client() != &client)
+            return IterationDecision::Continue;
+        if (view.discard_blockers(DiscardReason::UserRequest, now) != DiscardBlockers::None) {
+            process_is_kept = true;
+            return IterationDecision::Break;
+        }
+        tabs.append(view);
+        return IterationDecision::Continue;
+    });
+    if (process_is_kept)
+        return {};
+
+    // Any other page of the process, such as a frame of another tab, keeps the process too, so unloading frees nothing.
+    auto is_unloaded = [&](CanonicalTraversable const& other_traversable) {
+        return &other_traversable == &traversable() || any_of(tabs, [&](auto const& tab) { return &tab.traversable() == &other_traversable; });
+    };
+    client.for_each_page([&](WebContentPage& other_page) {
+        if (other_page.has_traversable() && is_unloaded(other_page.traversable()))
+            return IterationDecision::Continue;
+        process_is_kept = true;
+        return IterationDecision::Break;
+    });
+    if (process_is_kept)
+        return {};
+
+    Vector<u64> view_ids;
+    for (auto const& tab : tabs)
+        view_ids.append(tab.view_id());
+    return view_ids;
+}
+
+// NB: The UI has hidden this tab before it asks, by selecting a tab of another process, so it is discarded like any
+//     other.
+void ViewImplementation::unload_by_user()
+{
+    auto other_view_ids = other_tabs_to_unload_by_user(MonotonicTime::now());
+    if (!other_view_ids.has_value())
+        return;
+    request_discard(DiscardReason::UserRequest);
+    for (auto view_id : *other_view_ids) {
+        if (auto view = find_view_by_id(view_id); view.has_value())
+            view->request_discard(DiscardReason::UserRequest);
+    }
+}
+
 void ViewImplementation::request_discard(DiscardReason reason)
 {
     m_discard_requested = true;
@@ -835,7 +905,8 @@ void ViewImplementation::did_decline_discard()
     if (!m_discard_requested)
         return;
     m_discard_requested = false;
-    if (m_hidden_since.has_value()) {
+    // NB: A tab the user asked to unload was not asked about by the TabDiscarder, which may still ask about it as usual.
+    if (m_hidden_since.has_value() && m_discard_reason != DiscardReason::UserRequest) {
         m_hidden_since = MonotonicTime::now();
         TabDiscarder::did_hide_a_tab();
     }

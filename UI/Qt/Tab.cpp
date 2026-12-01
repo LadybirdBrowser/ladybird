@@ -955,6 +955,11 @@ void Tab::create_tab_context_menu()
             view().toggle_page_mute_state();
     });
 
+    auto* unload_tab_action = new QAction("&Unload Tab", this);
+    QObject::connect(unload_tab_action, &QAction::triggered, this, [this]() {
+        m_window->unload_tab(*this);
+    });
+
     auto* move_to_new_window_action = new QAction("Move to New &Window", this);
     QObject::connect(move_to_new_window_action, &QAction::triggered, this, [this]() {
         m_window->detach_tab_to_new_window(tab_index(), m_window->mapToGlobal(QPoint(m_window->width() / 4, m_window->height() / 4)));
@@ -1006,6 +1011,7 @@ void Tab::create_tab_context_menu()
     m_context_menu->addAction(duplicate_tab_action);
     m_context_menu->addAction(m_pin_tab_action);
     m_context_menu->addAction(mute_tab_action);
+    m_context_menu->addAction(unload_tab_action);
     m_context_menu->addSeparator();
     m_context_menu->addAction(move_to_new_window_action);
     m_context_menu->addAction(copy_link_action);
@@ -1016,7 +1022,7 @@ void Tab::create_tab_context_menu()
     m_context_menu->addSeparator();
     m_context_menu->addAction(Application::the().reopen_recently_closed_tab_action());
 
-    QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, new_tab_action, close_following_tabs_action, mute_tab_action, move_to_new_window_action]() {
+    QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, new_tab_action, close_following_tabs_action, mute_tab_action, unload_tab_action, move_to_new_window_action]() {
         auto is_horizontal = m_window->tab_widget().tab_bar()->tab_layout() == TabLayout::Horizontal;
         new_tab_action->setText(is_horizontal ? "New Tab to the &Right" : "New Tab &Below");
         close_following_tabs_action->setText(is_horizontal ? "Close Tabs to the R&ight" : "Close Tabs B&elow");
@@ -1025,6 +1031,18 @@ void Tab::create_tab_context_menu()
         mute_tab_action->setEnabled(is_loaded());
         mute_tab_action->setText(is_loaded() && view().page_mute_state() == Web::HTML::MuteState::Muted ? "Un&mute Tab" : "&Mute Tab");
         move_to_new_window_action->setEnabled(m_window->tab_count() > 1);
+
+        // The process hosting the tab exits only once every tab it hosts is unloaded, so those tabs go together. A
+        // tab that the user sees, or one that can't be unloaded, keeps the process, so then unloading frees nothing.
+        auto other_view_ids = m_window->other_tabs_to_unload_with(*this);
+        unload_tab_action->setEnabled(other_view_ids.has_value());
+        auto other_tab_count = other_view_ids.has_value() ? other_view_ids->size() : 0;
+        if (other_tab_count == 0)
+            unload_tab_action->setText("&Unload Tab");
+        else if (other_tab_count == 1)
+            unload_tab_action->setText("&Unload This and 1 Other Tab from the Same Site");
+        else
+            unload_tab_action->setText(QString("&Unload This and %1 Other Tabs from the Same Site").arg(other_tab_count));
     });
 }
 
