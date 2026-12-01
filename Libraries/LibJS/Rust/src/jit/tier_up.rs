@@ -607,10 +607,18 @@ fn install_compile_results(vm: &Vm, results: Vec<(u64, CompileResult)>, defer_gc
     let codes: Vec<&[u8]> = installed()
         .map(|(_, result)| &result.as_ref().expect("the compile succeeded").code[..])
         .collect();
-    let names: Vec<String> = installed()
-        .map(|(job, _)| super::describe_executable(&job.executable))
-        .collect();
-    let name_views: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names: Vec<String> = if vm.jit.options.perf_map {
+        installed()
+            .map(|(job, _)| super::describe_executable(&job.executable))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let name_views: Vec<&str> = if vm.jit.options.perf_map {
+        names.iter().map(String::as_str).collect()
+    } else {
+        vec![""; codes.len()]
+    };
     let mut memories =
         ExecutableMemory::allocate(vm.jit.code_allocator(), &codes, &name_views, vm.jit.options.perf_map).into_iter();
 
