@@ -11,6 +11,8 @@
 
 #include <AK/ByteString.h>
 #include <AK/Forward.h>
+#include <AK/RefCounted.h>
+#include <AK/RefPtr.h>
 #include <AK/Span.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
@@ -39,6 +41,13 @@ struct DupFd {
 
 }
 
+// What confines a new process from outside, on a system that has the process that starts another decide what the other
+// may do. LibSandbox makes these from a helper's policy, and a spawn that is given one starts the process within it.
+class ProcessLaunchSandbox : public RefCounted<ProcessLaunchSandbox> {
+public:
+    virtual ~ProcessLaunchSandbox() = default;
+};
+
 struct ProcessSpawnOptions {
     StringView name {};
     ByteString executable {};
@@ -56,6 +65,9 @@ struct ProcessSpawnOptions {
 
     using FileActionType = Variant<FileAction::OpenFile, FileAction::CloseFile, FileAction::DupFd>;
     Vector<FileActionType> file_actions {};
+
+    // Where the system confines a process from outside, the sandbox to start this one in.
+    RefPtr<ProcessLaunchSandbox> sandbox {};
 };
 
 class CORE_API Process {

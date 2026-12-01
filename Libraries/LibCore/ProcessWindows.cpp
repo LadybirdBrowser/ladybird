@@ -50,6 +50,8 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 {
     // FIXME: Pass a custom environment to CreateProcess.
     VERIFY(!options.environment.has_value());
+    // FIXME: Start the process in the sandbox it is given.
+    VERIFY(!options.sandbox);
 
     // The child inherits only the handles listed for it, as posix_spawn's file actions give a child only the
     // descriptors they name, so a handle passed to one child never reaches another spawned meanwhile.
