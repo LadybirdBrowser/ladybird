@@ -40,7 +40,7 @@
                 doubled = append(doubled, 1);
             println("no trap");
         } catch (error) {
-            println(`trap: ${error instanceof WebAssembly.RuntimeError}, longest is over 2^30: ${doubled.length > 2 ** 30}`);
+            println(`trap: ${error instanceof WebAssembly.RuntimeError}, longest is 2^29: ${doubled.length === 2 ** 29}`);
         }
     });
 </script>

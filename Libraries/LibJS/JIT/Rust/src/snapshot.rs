@@ -1564,6 +1564,8 @@ pub struct RopeAllocationInfo {
     pub rhs_offset: u32,
     pub length_offset: u32,
     pub min_length: u32,
+    /// The most code units a string can have.
+    pub max_length: u32,
     pub slow_path: u64,
 }
 

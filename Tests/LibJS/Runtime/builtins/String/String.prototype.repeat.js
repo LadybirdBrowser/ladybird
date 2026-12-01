@@ -38,6 +38,10 @@ test("throws correct range errors", () => {
     expect(() => {
         "a".repeat(2 ** 32 - 1);
     }).toThrowWithMessage(RangeError, "repeat count must not overflow");
+
+    expect(() => {
+        "a".repeat(2 ** 30 - 1);
+    }).toThrowWithMessage(RangeError, "repeat count must not overflow");
 });
 
 test("UTF-16", () => {

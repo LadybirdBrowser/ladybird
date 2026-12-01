@@ -19,6 +19,7 @@ use crate::layout::primitive_string::{DEFERRED_KIND_MASK, INTERNED_FLAG};
 pub use crate::layout::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, InlineString, PrimitiveString};
 use crate::layout::value::Value;
 use crate::layout_forward::Utf16StringSlot;
+use crate::runtime::abstract_operations::max_js_string_length;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -387,7 +388,7 @@ impl PrimitiveString {
         lhs: Gc<PrimitiveString>,
         rhs: Gc<PrimitiveString>,
     ) -> ThrowCompletionOr<Gc<PrimitiveString>> {
-        if rhs.length_in_utf16_code_units() >= u32::MAX as usize - lhs.length_in_utf16_code_units() {
+        if lhs.length_in_utf16_code_units() + rhs.length_in_utf16_code_units() > max_js_string_length() {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"string"]);
         }
 
@@ -419,7 +420,8 @@ impl PrimitiveString {
         Ok(Self::create_rope(vm, lhs, rhs))
     }
 
-    /// The rope string of the non-empty strings `lhs` and `rhs`, whose lengths add up to less than `u32::MAX`.
+    /// The rope string of the non-empty strings `lhs` and `rhs`, whose lengths add up to at most
+    /// `MAX_JS_STRING_LENGTH`.
     pub(crate) fn create_rope(vm: &Vm, lhs: Gc<PrimitiveString>, rhs: Gc<PrimitiveString>) -> Gc<PrimitiveString> {
         vm.heap().allocate(|_| RopeString::new(lhs, rhs)).upcast()
     }

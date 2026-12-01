@@ -646,6 +646,10 @@ fn extend_from_short_slice(bytes: &mut Vec<u8>, source: &[u8]) {
     }
 }
 
+/// The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer, and this leaves
+/// room to join two strings of this length before such a measure overflows.
+pub const MAX_STRING_LENGTH: usize = (1 << 30) - 2;
+
 /// Mirrors AK::Utf16StringBuilder: collects code units as Latin-1 bytes until one of them is above U+00FF, and builds a
 /// string with one byte per code unit when none of them is.
 pub struct Utf16StringBuilder {
