@@ -397,6 +397,16 @@ ENUMERATE_CSS_STYLE_VALUE_TYPES
 
 StyleValueFFI::FfiElementFacts ElementFactsForRust::to_ffi() const
 {
+    Layout::RustFFI::DocumentHost const* document_host = nullptr;
+    Layout::BegunRead const* read = nullptr;
+    StyleNodeID style_node;
+    if (abstract_element.has_value()) {
+        auto const& element = abstract_element->element();
+        auto const& render_document = element.document().style_computer().style_engine().render_document();
+        document_host = render_document.host();
+        read = Layout::ForcedReadScope { render_document };
+        style_node = element.style_node_id();
+    }
     return {
         .has_element = abstract_element.has_value(),
         .callback_context = this,
@@ -412,18 +422,9 @@ StyleValueFFI::FfiElementFacts ElementFactsForRust::to_ffi() const
             *sibling_count = tree_counting.sibling_count;
             *sibling_index = tree_counting.sibling_index;
             return true; },
-        .random_base_value = [](void const* opaque_facts, u16 const* name, size_t name_length, bool element_shared, double* value) {
-            auto const& facts = *static_cast<ElementFactsForRust const*>(opaque_facts);
-            if (!facts.abstract_element.has_value())
-                return false;
-            // https://drafts.csswg.org/css-values-5/#random-caching
-            // NB: The style engine keeps the base values, one engine per document. A key names the element by its style
-            //     node, and a pseudo-element's by its element's: the name, and the element unless the sharing is
-            //     element-shared.
-            auto const& element = facts.abstract_element->element();
-            Layout::ForcedReadScope read { element.document() };
-            *value = bit_cast<double>(StyleEngineFFI::style_engine_ensure_random_base_value(element.document().style_computer().style_engine().host(), read, element.style_node_id(), { name, name_length }, element_shared));
-            return true; },
+        .document_host = document_host,
+        .read = read,
+        .style_node = style_node.value(),
     };
 }
 

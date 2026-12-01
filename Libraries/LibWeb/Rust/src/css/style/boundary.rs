@@ -93,7 +93,6 @@ carried! {
         |span| unsafe { borrow(span.data, span.size) }.iter().copied().map(StyleAtomID).collect();
     Box<[StyleNodeID]>: FfiSpan<u32> as "ReadonlySpan<StyleNodeID>" =
         |span| unsafe { borrow(span.data, span.size) }.iter().copied().filter_map(StyleNodeID::from_raw).collect();
-    FfiSpan<u16>: FfiSpan<u16> as "ReadonlySpan<u16>" = |span| span;
     FfiSpan<u32>: FfiSpan<u32> as "ReadonlySpan<StyleNodeID>" = |span| span;
 }
 
@@ -518,11 +517,6 @@ style_boundary! {
             entries.get(index as usize).copied().unwrap_or(0)
         });
         layer_index(tree_scope: TreeScopeID, layer: CascadeLayerID) -> u32;
-        ensure_random_base_value(node: Option<StyleNodeID>, name: FfiSpan<u16>, element_shared: bool) -> u64 => {
-            // SAFETY: The host lends the name for the call.
-            let name = unsafe { borrow(name.data, name.size) };
-            engine.ensure_random_base_value(node, name, element_shared).to_bits()
-        };
     }
 }
 
