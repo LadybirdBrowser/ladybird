@@ -78,8 +78,8 @@
 namespace Web::HTML {
 
 // NB: The media elements are not to grow.
-static_assert(sizeof(HTMLMediaElement) == 1208);
-static_assert(sizeof(HTMLAudioElement) == 1208);
+static_assert(sizeof(HTMLMediaElement) == 1152);
+static_assert(sizeof(HTMLAudioElement) == 1152);
 static_assert(sizeof(HTMLSourceElement) == 320);
 
 class HTMLMediaElement::ActiveVideoSink {
@@ -247,6 +247,12 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
 HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    // NB: libweb_rust finds the MediaCore of the element right after its HTMLElement base, see
+    //     Rust/src/html/media.rs.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(HTMLMediaElement, m_media_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
+#pragma GCC diagnostic pop
 }
 
 HTMLMediaElement::~HTMLMediaElement() = default;
@@ -439,7 +445,7 @@ void HTMLMediaElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         //         event loop reaches step 1.
         update_ended_attribute();
     } else if (name == HTML::AttributeNames::preload || name == HTML::AttributeNames::autoplay) {
-        if (m_waiting_for_an_implementation_defined_event_to_fetch_the_resource
+        if (has_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)
             && !should_wait_for_an_implementation_defined_event_before_fetching_the_resource()) {
             // NB: This is an implementation-defined event. See the NB in
             //     wait_for_an_implementation_defined_event_before_fetching_the_resource().
@@ -463,6 +469,7 @@ WebIDL::ExceptionOr<void> HTMLMediaElement::set_src_object(MediaProvider src_obj
 {
     // On setting, it must set the element's assigned media provider object to the new value,
     m_assigned_media_provider_object = move(src_object);
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_MEDIA_STREAM_PROVIDER, m_assigned_media_provider_object.has<GC::Ref<MediaCapture::MediaStream>>());
 
     // and then invoke the element's media element load algorithm.
     return load_element();
@@ -520,7 +527,7 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
 
     // An element playing audio takes the timer exemption it earns its document along with it (see
     // Document::is_playing_audio()).
-    if (m_is_playing_audio) {
+    if (is_playing_audio()) {
         old_document.media_element_audio_play_state_changed({});
         document().media_element_audio_play_state_changed({});
     }
@@ -551,8 +558,298 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
 void HTMLMediaElement::cancel_the_fetching_process()
 {
     m_current_fetch_generation++;
-    m_waiting_for_an_implementation_defined_event_to_fetch_the_resource = false;
+    set_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT, false);
     m_remote_fetch_data.clear();
+}
+
+void HTMLMediaElement::set_error(GC::Ptr<MediaError> error)
+{
+    m_error = error;
+    m_media_core.error_code = error ? static_cast<u8>(error->code()) : DOM::RustFFI::MEDIA_ERROR_NONE;
+    document().page().active_media_session_tracker().mark_dirty();
+}
+
+static WebIDL::ExceptionOr<void> media_exception_to_exception_or(DOM::RustFFI::MediaException exception)
+{
+    switch (exception) {
+    case DOM::RustFFI::MediaException::None:
+        return {};
+    case DOM::RustFFI::MediaException::IndexSizeError:
+        return WebIDL::IndexSizeError::create("Volume must be in the range 0.0 to 1.0, inclusive"_utf16);
+    case DOM::RustFFI::MediaException::NotSupportedError:
+        return WebIDL::NotSupportedError::create("Playback rate is outside of the supported range."_utf16);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
+{
+    using Step = DOM::RustFFI::MediaStep;
+    auto& self = as<HTMLMediaElement>(*node);
+    switch (step) {
+    case Step::HasPlaybackManager:
+        return self.m_playback_manager != nullptr;
+    case Step::PlaybackManagerHasEnded:
+        VERIFY(self.m_playback_manager != nullptr);
+        return self.m_playback_manager->state() == Media::PlaybackState::Ended;
+    case Step::MediaStreamIsActive:
+        return self.m_media_stream_playback->stream_is_active();
+    case Step::IsAllowedToPlay:
+        return self.is_allowed_to_play();
+    case Step::NodeDocumentAllowsAutoplay:
+        return !has_flag(self.document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedAutomaticFeatures)
+            && self.document().is_allowed_to_use_feature(DOM::PolicyControlledFeature::Autoplay);
+    case Step::MarkMediaSessionDirty:
+        self.document().page().active_media_session_tracker().mark_dirty();
+        return false;
+    case Step::RequestRenderingUpdateForVideoFrameCallbacks:
+        self.request_rendering_update_for_video_frame_callbacks();
+        return false;
+    case Step::PausePlaybackManager:
+        if (self.m_playback_manager)
+            self.m_playback_manager->pause();
+        return false;
+    case Step::PlayPlaybackManager:
+        if (self.m_playback_manager)
+            self.m_playback_manager->play();
+        return false;
+    case Step::UpdateAudioPlayState:
+        self.update_audio_play_state();
+        return false;
+    case Step::UpdateScreenWakeLock:
+        self.update_screen_wake_lock();
+        return false;
+    case Step::UpdateRepresentation:
+        self.update_representation();
+        return false;
+    case Step::UpdateDownloadSuspension:
+        self.update_download_suspension();
+        return false;
+    case Step::UpdatePendingActivity:
+        self.update_pending_activity();
+        return false;
+    case Step::UpdateVolume:
+        self.update_volume();
+        return false;
+    case Step::SetPlaybackManagerRate:
+        if (self.m_playback_manager)
+            self.m_playback_manager->set_playback_rate(static_cast<float>(argument));
+        return false;
+    case Step::SeekPlaybackManager:
+    case Step::SeekPlaybackManagerApproximatelyForSpeed: {
+        if (!self.m_playback_manager)
+            return false;
+        auto timestamp = AK::Duration::from_seconds_f64(argument);
+        auto manager_seek_mode = Media::SeekMode::Accurate;
+        if (step == Step::SeekPlaybackManagerApproximatelyForSpeed)
+            manager_seek_mode = Media::SeekMode::ApproximateForSpeed;
+        self.m_playback_manager->seek(timestamp, manager_seek_mode);
+        return true;
+    }
+    case Step::InvalidateStyleAfterPausedChange:
+        CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
+        return false;
+    case Step::InvalidateStyleAfterSeekingChange:
+        CSS::Invalidation::invalidate_style_after_media_seeking_state_change(self, argument != 0);
+        return false;
+    case Step::InvalidateStyleAfterMutedChange:
+        CSS::Invalidation::invalidate_style_after_media_muted_state_change(self, argument != 0);
+        return false;
+    case Step::InvalidateStyleAfterReadyStateChange:
+        CSS::Invalidation::invalidate_style_after_media_ready_state_change(self, argument != 0);
+        return false;
+    case Step::StopSuspendingTheDownloadAfterFirstFrame:
+        self.stop_suspending_the_download_after_first_frame();
+        return false;
+    case Step::ContinueFetchingTheResourceAfterAnImplementationDefinedEvent:
+        self.continue_fetching_the_resource_after_an_implementation_defined_event();
+        return false;
+    case Step::SelectResource:
+        self.select_resource();
+        return false;
+    case Step::TimeMarchesOn:
+        self.time_marches_on();
+        return false;
+    case Step::TimeMarchesOnForOtherReason:
+        self.time_marches_on(TimeMarchesOnReason::Other);
+        return false;
+    case Step::UnsetActiveFlagOfCues:
+        for (size_t i = 0; i < self.m_text_tracks->length(); ++i)
+            self.m_text_tracks->item(i)->unset_active_flag_of_cues();
+        return false;
+    case Step::UponCurrentPlaybackPositionPossiblyChanged:
+        self.upon_current_playback_position_possibly_changed();
+        return false;
+    case Step::UponHasEndedPlaybackPossiblyChanged:
+        self.upon_has_ended_playback_possibly_changed();
+        return false;
+    case Step::SetDelayingTheLoadEvent:
+        self.set_delaying_the_load_event(argument != 0);
+        return false;
+    case Step::SetOfficialPlaybackPosition:
+        self.set_official_playback_position(argument);
+        return false;
+    case Step::DurationChanged: {
+        auto& tracker = self.document().page().active_media_session_tracker();
+        tracker.media_element_became_audible(self);
+        tracker.mark_dirty();
+        return false;
+    }
+    case Step::SetNeedsRepaint:
+        self.set_needs_repaint(InvalidateDisplayList::PaintCommands);
+        return false;
+    case Step::AbortTheResourceSelectionAndPendingTasks:
+        // https://w3c.github.io/media-playback-quality/#concepts
+        // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
+        self.m_video_frame_counts_at_last_load = self.video_frame_counts();
+
+        // NB: A source element selector also resumes from changes to the element's children, so drop it too.
+        self.m_source_element_selector = nullptr;
+
+        main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
+            return task.source() == self.media_element_event_task_source();
+        });
+        self.m_pending_media_element_tasks.clear();
+        return false;
+    case Step::CancelTheFetchingProcess:
+        self.cancel_the_fetching_process();
+        return false;
+    case Step::DetachAttachedMediaSource:
+        self.detach_attached_media_source();
+        return false;
+    case Step::ForgetMediaResourceSpecificTracks:
+        self.forget_media_resource_specific_tracks();
+        return false;
+    case Step::RejectPendingPlayPromisesForAbortedLoad: {
+        auto promises = self.take_pending_play_promises();
+        self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was aborted"_utf16);
+        return false;
+    }
+    case Step::FirePauseAndRejectPendingPlayPromisesForEndedPlayback: {
+        auto promises = self.take_pending_play_promises();
+        self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::pause));
+        self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback has ended"_utf16);
+        return false;
+    }
+    case Step::ResetTimelineOffset:
+        self.m_timeline_offset = {};
+        return false;
+    case Step::ClearError:
+        self.set_error(nullptr);
+        return false;
+    case Step::FireChangeAtTextTracks:
+        self.m_text_tracks->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::change));
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+double HTMLMediaElement::rust_media_position(DOM::Node* node, DOM::RustFFI::MediaPosition position)
+{
+    auto& self = as<HTMLMediaElement>(*node);
+    switch (position) {
+    case DOM::RustFFI::MediaPosition::CurrentPlaybackPosition:
+        return self.current_playback_position();
+    case DOM::RustFFI::MediaPosition::EarliestPossiblePosition:
+        return self.earliest_possible_position();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask task)
+{
+    using Task = DOM::RustFFI::MediaTask;
+    switch (task) {
+    case Task::FireAbort:
+        return HTML::EventNames::abort;
+    case Task::FireCanplay:
+        return HTML::EventNames::canplay;
+    case Task::FireCanplaythrough:
+        return HTML::EventNames::canplaythrough;
+    case Task::FireDurationchange:
+        return HTML::EventNames::durationchange;
+    case Task::FireEmptied:
+        return HTML::EventNames::emptied;
+    case Task::FireEnded:
+        return HTML::EventNames::ended;
+    case Task::FireLoadeddata:
+        return HTML::EventNames::loadeddata;
+    case Task::FireLoadedmetadata:
+        return HTML::EventNames::loadedmetadata;
+    case Task::FirePlay:
+        return HTML::EventNames::play;
+    case Task::FireRatechange:
+        return HTML::EventNames::ratechange;
+    case Task::FireSeeked:
+        return HTML::EventNames::seeked;
+    case Task::FireSeeking:
+        return HTML::EventNames::seeking;
+    case Task::FireVolumechange:
+        return HTML::EventNames::volumechange;
+    case Task::FireWaiting:
+        return HTML::EventNames::waiting;
+    default:
+        VERIFY_NOT_REACHED();
+    }
+}
+
+void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustFFI::MediaTask task)
+{
+    using Task = DOM::RustFFI::MediaTask;
+    auto& self = as<HTMLMediaElement>(*node);
+    switch (task) {
+    case Task::TimeUpdate:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
+            self.dispatch_time_update_event();
+        }));
+        return;
+    case Task::ResolvePendingPlayPromises: {
+        auto promises = self.take_pending_play_promises();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
+            self.resolve_pending_play_promises(promises);
+        }));
+        return;
+    }
+    case Task::InternalPauseSteps: {
+        auto promises = self.take_pending_play_promises();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
+            // 1. Fire an event named timeupdate at the element.
+            self.dispatch_time_update_event();
+
+            // 2. Fire an event named pause at the element.
+            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::pause));
+
+            // 3. Reject pending play promises with promises and an "AbortError" DOMException.
+            self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was paused"_utf16);
+        }));
+        return;
+    }
+    case Task::NotifyAboutPlaying: {
+        auto promises = self.take_pending_play_promises();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises), self.current_playback_position()), [](auto& promises, auto& starting_position, HTMLMediaElement& self) {
+            self.set_official_playback_position(starting_position);
+
+            // 1. Fire an event named playing at the element.
+            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::playing));
+
+            // 2. Resolve pending play promises with promises.
+            self.resolve_pending_play_promises(promises);
+        }));
+        return;
+    }
+    case Task::FinishSeeking:
+    case Task::PauseIfEndedPlayback:
+    case Task::NotifyAboutTextTrackChange:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
+            DOM::RustFFI::rust_html_media_element_task_ran(&self, task);
+        }));
+        return;
+    default:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
+            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), event_name_of_media_task(task)));
+        }));
+        return;
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#fatal-decode-error
@@ -568,14 +865,13 @@ void HTMLMediaElement::set_decoder_error(Utf16String error_message)
     // user agent to execute the following steps:
 
     // NB: The playback manager's error handler only takes this branch once the ready state says we have the metadata.
-    VERIFY(m_ready_state != ReadyState::HaveNothing);
+    VERIFY(ready_state() != ReadyState::HaveNothing);
 
     // 1. The user agent should cancel the fetching process.
     cancel_the_fetching_process();
 
     // 2. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_DECODE.
-    m_error = MediaError::create(MediaError::Code::Decode, error_message);
-    document().page().active_media_session_tracker().mark_dirty();
+    set_error(MediaError::create(MediaError::Code::Decode, error_message));
 
     // 3. Set the element's networkState attribute to the NETWORK_IDLE value.
     set_network_state(NetworkState::Idle);
@@ -627,11 +923,11 @@ GC::Ref<TimeRanges> HTMLMediaElement::seekable() const
     // https://w3c.github.io/media-source/#htmlmediaelement-extensions-seekable
     // If recent duration equals NaN:
     //     Return an empty TimeRanges object.
-    if (isnan(m_duration))
+    if (isnan(duration()))
         return TimeRanges::create();
 
     if (!m_playback_manager) {
-        TimeRanges::Range range { 0, m_duration };
+        TimeRanges::Range range { 0, duration() };
         return TimeRanges::create({ &range, 1 });
     }
     if (auto range = m_playback_manager->seekable_time_ranges(); range.has_value()) {
@@ -683,26 +979,10 @@ Bindings::CanPlayTypeResult HTMLMediaElement::can_play_type(Utf16View type) cons
     VERIFY_NOT_REACHED();
 }
 
-void HTMLMediaElement::set_seeking(bool seeking)
-{
-    if (m_seeking == seeking)
-        return;
-    m_seeking = seeking;
-    CSS::Invalidation::invalidate_style_after_media_seeking_state_change(*this, seeking);
-    update_download_suspension();
-    update_pending_activity();
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-load
 WebIDL::ExceptionOr<void> HTMLMediaElement::load()
 {
-    // When the load() method on a media element is invoked, the user agent must run the media element load algorithm.
-    TRY(load_element());
-
-    // INTEROP: This is not specified, but matches Chromium and Firefox. An explicit load() call requests that the
-    //          pending resource selection start fetching even if preload=none.
-    promote_current_resource_selection_to_explicit();
-    return {};
+    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, true));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -710,55 +990,34 @@ double HTMLMediaElement::current_time() const
 {
     // The currentTime attribute must, on getting, return the media element's default playback start position, unless that is zero,
     // in which case it must return the element's official playback position. The returned value must be expressed in seconds.
-    if (m_default_playback_start_position != 0)
-        return m_default_playback_start_position;
+    if (m_media_core.default_playback_start_position != 0)
+        return m_media_core.default_playback_start_position;
 
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:official-playback-position-2
     // Any time the user agent provides a stable state, the official playback position must be set to the current
     // playback position.
     auto task_generation = main_thread_event_loop().task_generation();
-    if (m_official_playback_position_task_generation != task_generation) {
-        m_official_playback_position_task_generation = task_generation;
-        m_official_playback_position = current_playback_position();
+    if (m_media_core.official_playback_position_task_generation != task_generation) {
+        m_media_core.official_playback_position_task_generation = task_generation;
+        m_media_core.official_playback_position = current_playback_position();
     }
 
-    return m_official_playback_position;
+    return m_media_core.official_playback_position;
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
 void HTMLMediaElement::set_current_time(double current_time)
 {
-    // On setting, if the media element's readyState is HAVE_NOTHING, then it must set the media element's default playback start
-    // position to the new value; otherwise, it must set the official playback position to the new value and then seek to the new
-    // value. The new value must be interpreted as being in seconds.
-    // NB: For a MediaStream, any attempt to alter it MUST be ignored.
-    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (has_media_stream_provider())
-        return;
-    if (m_ready_state == ReadyState::HaveNothing) {
-        m_default_playback_start_position = current_time;
-    } else {
-        // AD-HOC: seek_element() sets the official playback position, once the playback manager has begun seeking.
-        seek_element(current_time);
-    }
+    DOM::RustFFI::rust_html_media_set_current_time(this, current_time);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
 void HTMLMediaElement::fast_seek(double time)
 {
-    // NB: Any calls to the fastSeek() method on a HTMLMediaElement whose provider is a MediaStream must be ignored.
-    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (has_media_stream_provider())
-        return;
-
-    // The fastSeek(time) method must seek to the time given by time, with the approximate-for-speed flag set.
-    seek_element(time, MediaSeekMode::ApproximateForSpeed);
+    DOM::RustFFI::rust_html_media_fast_seek(this, time);
 }
 
 void HTMLMediaElement::seek_from_media_controls(double time)
 {
-    set_current_time(time);
-    m_prevent_next_loop_while_paused = true;
+    DOM::RustFFI::rust_html_media_seek_from_media_controls(this, time);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#current-playback-position
@@ -771,24 +1030,13 @@ double HTMLMediaElement::current_playback_position() const
 
 void HTMLMediaElement::set_official_playback_position(double position)
 {
-    m_official_playback_position = position;
-    m_official_playback_position_task_generation = main_thread_event_loop().task_generation();
+    m_media_core.official_playback_position = position;
+    m_media_core.official_playback_position_task_generation = main_thread_event_loop().task_generation();
 
     // AD-HOC: Other browsers keep the ended attribute in line with the official playback position, so that a seek or
     //         load within a task is reflected by both, rather than only once the event loop reaches step 1.
     //         See https://github.com/whatwg/html/issues/11773
     update_ended_attribute();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
-double HTMLMediaElement::duration() const
-{
-    // The duration attribute must return the time of the end of the media resource, in seconds, on the media timeline. If no media data is available,
-    // then the attributes must return the Not-a-Number (NaN) value. If the media resource is not known to be bounded (e.g. streaming radio, or a live
-    // event with no announced end time), then the attribute must return the positive Infinity value.
-
-    // FIXME: Handle unbounded media resources.
-    return m_duration;
 }
 
 JS::Object* HTMLMediaElement::get_start_date(JS::Object& relevant_global_object) const
@@ -800,42 +1048,9 @@ JS::Object* HTMLMediaElement::get_start_date(JS::Object& relevant_global_object)
     return JS::Date::create(HTML::relevant_realm(relevant_global_object), start_date_value).ptr();
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
-bool HTMLMediaElement::ended() const
-{
-    // The ended attribute must return true if, the last time the event loop reached step 1, the media element had ended
-    // playback and the direction of playback was forwards, and false otherwise.
-    // NOTE: We queue a task to set this at event loop step 1 whenever something happens that may affect the resulting value.
-    //       Currently, that is when the ready state changes, when the current playback position changes, or the duration
-    //       changes.
-    return m_ended;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#durationChange
 void HTMLMediaElement::set_duration(double duration, Optional<double> playback_position_before_the_change)
 {
-    // When the length of the media resource changes to a known value (e.g. from being unknown to known, or from a previously established length to a new
-    // length), the user agent must queue a media element task given the media element to fire an event named durationchange at the media element. (The event
-    // is not fired when the duration is reset as part of loading a new media resource.) If the duration is changed such that the current playback position
-    // ends up being greater than the time of the end of the media resource, then the user agent must also seek to the time of the end of the media resource.
-    if (!isnan(duration)) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::durationchange));
-        }));
-
-        if (playback_position_before_the_change.value_or(current_playback_position()) > duration)
-            seek_element(duration);
-    }
-
-    m_duration = duration;
-
-    auto& tracker = document().page().active_media_session_tracker();
-    tracker.media_element_became_audible(*this);
-    tracker.mark_dirty();
-
-    upon_has_ended_playback_possibly_changed();
-
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    DOM::RustFFI::rust_html_media_set_duration(this, duration, playback_position_before_the_change.has_value(), playback_position_before_the_change.value_or(0));
 }
 
 void HTMLMediaElement::play(GC::Ref<WebIDL::Promise> promise)
@@ -870,43 +1085,19 @@ void HTMLMediaElement::play_from_user_interaction()
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
 void HTMLMediaElement::pause()
 {
-    // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's resource
-    //    selection algorithm.
-    if (m_network_state == NetworkState::Empty)
-        select_resource();
-
-    // 2. Run the internal pause steps for the media element.
-    pause_element();
+    DOM::RustFFI::rust_html_media_pause(this);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
 WebIDL::ExceptionOr<void> HTMLMediaElement::set_volume(double volume)
 {
-    if (m_volume == volume)
-        return {};
-
-    // On setting, if the new value is in the range 0.0 to 1.0 inclusive, the media element's playback volume must be
-    // set to the new value. If the new value is outside the range 0.0 to 1.0 inclusive, then, on setting, an
-    // "IndexSizeError" DOMException must be thrown instead.
-    if (volume < 0.0 || volume > 1.0)
-        return WebIDL::IndexSizeError::create("Volume must be in the range 0.0 to 1.0, inclusive"_utf16);
-
-    m_volume = volume;
-    volume_or_muted_attribute_changed();
-
-    return {};
+    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_set_volume(this, volume));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
 void HTMLMediaElement::set_muted(bool muted)
 {
-    if (m_muted == muted)
-        return;
-
-    m_muted = muted;
-    document().page().active_media_session_tracker().mark_dirty();
-    volume_or_muted_attribute_changed();
-    CSS::Invalidation::invalidate_style_after_media_muted_state_change(*this, muted);
+    DOM::RustFFI::rust_html_media_set_muted(this, muted);
 }
 
 void HTMLMediaElement::toggle_fullscreen()
@@ -919,25 +1110,6 @@ void HTMLMediaElement::toggle_fullscreen()
         request_fullscreen(nullptr);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#user-interface:dom-media-volume-3
-void HTMLMediaElement::volume_or_muted_attribute_changed()
-{
-    // Whenever either of the values that would be returned by the volume and muted IDL attributes change, the user
-    // agent must queue a media element task given the media element to fire an event named volumechange at the media
-    // element.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::volumechange));
-    }));
-
-    // Then, if the media element is not allowed to play, the user agent must run the internal pause steps for the
-    // media element.
-    if (!is_allowed_to_play())
-        pause_element();
-
-    update_volume();
-    update_audio_play_state();
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
 double HTMLMediaElement::effective_media_volume() const
 {
@@ -946,12 +1118,12 @@ double HTMLMediaElement::effective_media_volume() const
     // NB: The user mutes a tab in the AudioServer, which a compromised renderer can't bypass.
 
     // 2. If the element's audio output is muted, then return zero.
-    if (m_muted)
+    if (muted())
         return 0.0;
 
     // 3. Let volume be the playback volume of the audio portions of the media element, in range 0.0 (silent) to
     //    1.0 (loudest).
-    auto volume = clamp(m_volume, 0.0, 1.0);
+    auto volume = clamp(m_media_core.volume, 0.0, 1.0);
 
     // 4. Return volume, interpreted relative to the range 0.0 to 1.0, with 0.0 being silent, and 1.0 being the loudest
     //    setting, values in between increasing in loudness. The range need not be linear. The loudest setting may be
@@ -1002,116 +1174,7 @@ GC::Ref<TextTrack> HTMLMediaElement::add_text_track(Bindings::TextTrackKind kind
 // https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
 WebIDL::ExceptionOr<void> HTMLMediaElement::load_element()
 {
-    m_has_fired_loadeddata = false;
-
-    // https://w3c.github.io/media-playback-quality/#concepts
-    // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
-    m_video_frame_counts_at_last_load = video_frame_counts();
-
-    // FIXME: 1. Set this element's is currently stalled to false.
-
-    // 2. Abort any already-running instance of the resource selection algorithm for this element.
-    //    NOTE: All deferred subroutines of the resource selection algorithm will be queued under the media element task
-    //          source, or run as part of the fetch. Step 3 will remove any subroutine from the queue. Step 7.2 will stop
-    //          any ongoing fetch operation. Therefore, all resource selection algorithms will be cancelled before a new
-    //          one begins.
-    // NB: A source element selector also resumes from changes to the element's children, so drop it too.
-    m_source_element_selector = nullptr;
-
-    // 3. Let pending tasks be a list of all tasks from the media element's media element event task source in one of
-    //    the task queues.
-    // FIXME: 4. For each task in pending tasks that would resolve pending play promises or reject pending play promises,
-    //    immediately resolve or reject those promises in the order the corresponding tasks were queued.
-    // 5. Remove each task in pending tasks from its task queue.
-    main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
-        return task.source() == media_element_event_task_source();
-    });
-    m_pending_media_element_tasks.clear();
-
-    // 6. If the media element's networkState is set to NETWORK_LOADING or NETWORK_IDLE, queue a media element task given the media element to
-    //    fire an event named abort at the media element.
-    if (m_network_state == NetworkState::Loading || m_network_state == NetworkState::Idle) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::abort));
-        }));
-    }
-
-    // 7. If the media element's networkState is not set to NETWORK_EMPTY:
-    if (m_network_state != NetworkState::Empty) {
-        // 1. Queue a media element task given the media element to fire an event named emptied at the media element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::emptied));
-        }));
-
-        // 2. If a fetching process is in progress for the media element, the user agent should stop it.
-        cancel_the_fetching_process();
-
-        // 3. If the media element's assigned media provider object is a MediaSource object, then detach it.
-        // AD-HOC: We detach the attached MediaSource whether or not it's the assigned media provider object — since a
-        //         MediaSource can also be attached through a blob URL. The MSE spec runs its detaching steps "in any
-        //         case where the media element is going to transition to NETWORK_EMPTY and queue a task to fire an
-        //         event named emptied at the media element" — which covers both ways of attaching one.
-        //         https://w3c.github.io/media-source/#mediasource-detach
-        //         This step is also unusable as written: The srcObject setter sets the new value before invoking this.
-        //         So, the assigned media provider object here is already the incoming one — not the one being replaced.
-        //         https://github.com/whatwg/html/issues/12757
-        detach_attached_media_source();
-
-        // 4. Forget the media element's media-resource-specific tracks.
-        forget_media_resource_specific_tracks();
-
-        // 5. If readyState is not set to HAVE_NOTHING, then set it to that state.
-        if (m_ready_state != ReadyState::HaveNothing)
-            set_ready_state(ReadyState::HaveNothing);
-
-        // 6. If the paused attribute is false:
-        if (!paused()) {
-            // 1. Set the paused attribute to true.
-            set_paused(true);
-
-            // 2. Take pending play promises and reject pending play promises with the result and an "AbortError" DOMException.
-            auto promises = take_pending_play_promises();
-            reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was aborted"_utf16);
-        }
-
-        // 7. If seeking is true, set it to false.
-        if (seeking())
-            set_seeking(false);
-
-        // 8. Set the current playback position to 0.
-        // NB: The current playback position is read live from the playback manager, which this algorithm resets.
-
-        if (m_official_playback_position != 0) {
-            // Set the official playback position to 0.
-            set_official_playback_position(0);
-
-            // If this changed the official playback position, then queue a media element task given the media element to fire an
-            // event named timeupdate at the media element.
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_time_update_event();
-            }));
-        }
-
-        // 9. Set the timeline offset to Not-a-Number (NaN).
-        m_timeline_offset = {};
-
-        // 10. Update the duration attribute to Not-a-Number (NaN).
-        set_duration(NAN);
-    }
-
-    // 8. Set the playbackRate attribute to the value of the defaultPlaybackRate attribute.
-    TRY(set_playback_rate(m_default_playback_rate));
-
-    // 9. Set the error attribute to null and the can autoplay flag to true.
-    m_error = nullptr;
-    document().page().active_media_session_tracker().mark_dirty();
-    set_can_autoplay(true);
-
-    // 10. Invoke the media element's resource selection algorithm.
-    select_resource();
-
-    // 11. NOTE: Playback of any previously playing media resource for this element stops.
-    return {};
+    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false));
 }
 
 enum class SelectMode : u8 {
@@ -1183,7 +1246,7 @@ public:
         }
 
         // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
-        m_media_element->m_current_src = utf16_string_from_url_ascii(url_record->serialize());
+        m_media_element->m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
 
         // 8. End the synchronous section, continuing the remaining steps in parallel.
 
@@ -1411,7 +1474,7 @@ void HTMLMediaElement::child_moved_in()
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
 void HTMLMediaElement::select_resource()
 {
-    m_current_resource_selection_is_explicit = false;
+    set_media_flag(DOM::RustFFI::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, false);
     select_resource_for_current_load();
 }
 
@@ -1490,7 +1553,7 @@ void HTMLMediaElement::select_resource_for_current_load()
             });
 
             // 1. ⌛ Set the currentSrc attribute to the empty string.
-            self.m_current_src = {};
+            self.m_media_core.current_src = {};
 
             // 2. End the synchronous section, continuing the remaining steps in parallel.
 
@@ -1536,7 +1599,7 @@ void HTMLMediaElement::select_resource_for_current_load()
 
             // 3. ⌛ If urlRecord is not failure, then set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
             if (url_record.has_value())
-                self.m_current_src = utf16_string_from_url_ascii(url_record->serialize());
+                self.m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
 
             // 4. End the synchronous section, continuing the remaining steps in parallel.
 
@@ -1656,7 +1719,7 @@ void HTMLMediaElement::load_url_resource(URL::URL const& url_record, GC::Ref<GC:
     m_remote_fetch_data->failure_callback = failure_callback;
 
     // AD-HOC: If the poster is cleared, that means we've started playing or seeked, so continue the download.
-    m_remote_fetch_data->may_suspend_after_first_frame = m_show_poster;
+    m_remote_fetch_data->may_suspend_after_first_frame = show_poster();
 
     load_remote_resource(EntireResource {});
 }
@@ -1699,7 +1762,7 @@ bool HTMLMediaElement::should_suspend_the_download() const
     if (is_eligible_for_autoplay() && is_allowed_to_play())
         return false;
 
-    return m_ready_state >= ReadyState::HaveCurrentData;
+    return ready_state() >= ReadyState::HaveCurrentData;
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
@@ -1746,7 +1809,7 @@ void HTMLMediaElement::stop_suspending_the_download_after_first_frame()
 void HTMLMediaElement::stop_suspending_the_download_after_a_track_change()
 {
     // NB: The initial track selection happens before the first frame is available, and doesn't count as a change.
-    if (m_ready_state < ReadyState::HaveCurrentData)
+    if (ready_state() < ReadyState::HaveCurrentData)
         return;
     stop_suspending_the_download_after_first_frame();
 }
@@ -1755,7 +1818,7 @@ bool HTMLMediaElement::should_wait_for_an_implementation_defined_event_before_fe
 {
     // INTEROP: This is not specified, but matches Chromium and Firefox. An explicit load() call requests that loading
     //          start, so do not run the optional preload=none deferral steps.
-    if (m_current_resource_selection_is_explicit)
+    if (has_media_flag(DOM::RustFFI::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT))
         return false;
 
     if (!preload_attribute_is_in_none_state())
@@ -1772,12 +1835,12 @@ bool HTMLMediaElement::should_wait_for_an_implementation_defined_event_before_fe
 
 void HTMLMediaElement::promote_current_resource_selection_to_explicit()
 {
-    m_current_resource_selection_is_explicit = true;
+    set_media_flag(DOM::RustFFI::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, true);
 }
 
 void HTMLMediaElement::wait_for_an_implementation_defined_event_before_fetching_the_resource(u32 fetch_generation)
 {
-    m_waiting_for_an_implementation_defined_event_to_fetch_the_resource = true;
+    set_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT, true);
 
     // 1. Set the networkState to NETWORK_IDLE.
     set_network_state(NetworkState::Idle);
@@ -1785,7 +1848,7 @@ void HTMLMediaElement::wait_for_an_implementation_defined_event_before_fetching_
     // 2. Queue a media element task given the media element to fire an event named suspend at the element.
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(fetch_generation), [](auto& fetch_generation, HTMLMediaElement& self) {
         if (fetch_generation != self.m_current_fetch_generation
-            || !self.m_waiting_for_an_implementation_defined_event_to_fetch_the_resource) {
+            || !self.has_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)) {
             return;
         }
         self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::suspend));
@@ -1795,7 +1858,7 @@ void HTMLMediaElement::wait_for_an_implementation_defined_event_before_fetching_
     //    the load event.
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(fetch_generation), [](auto& fetch_generation, HTMLMediaElement& self) {
         if (fetch_generation != self.m_current_fetch_generation
-            || !self.m_waiting_for_an_implementation_defined_event_to_fetch_the_resource) {
+            || !self.has_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT)) {
             return;
         }
         self.set_delaying_the_load_event(false);
@@ -1804,17 +1867,17 @@ void HTMLMediaElement::wait_for_an_implementation_defined_event_before_fetching_
     // 4. Wait for the task to be run.
     // 5. Wait for an implementation-defined event (e.g., the user requesting that the media element begin playback).
     // NB: Step 4 is implemented by letting the media element task queued above clear the load event delayer. Step 5 is
-    //     represented by m_waiting_for_an_implementation_defined_event_to_fetch_the_resource; the callers of
+    //     represented by the MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT flag; the callers of
     //     continue_fetching_the_resource_after_an_implementation_defined_event() provide our implementation-defined events.
 }
 
 void HTMLMediaElement::continue_fetching_the_resource_after_an_implementation_defined_event()
 {
-    if (!m_waiting_for_an_implementation_defined_event_to_fetch_the_resource)
+    if (!has_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT))
         return;
 
     VERIFY(m_remote_fetch_data);
-    m_waiting_for_an_implementation_defined_event_to_fetch_the_resource = false;
+    set_media_flag(DOM::RustFFI::MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT, false);
 
     // 6. Set the element's delaying-the-load-event flag back to true (this delays the load event again, in case it hasn't been fired yet).
     if (document().readiness() != DocumentReadyState::Complete)
@@ -1934,7 +1997,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(ByteRange byte_range
 
             // -> If the media data cannot be fetched at all, due to network errors, causing the user agent to give up trying to
             //    fetch the resource
-            if (self->m_ready_state == ReadyState::HaveNothing) {
+            if (self->ready_state() == ReadyState::HaveNothing) {
                 fetch_data->stream->close();
                 fetch_data->failure_callback->function()(maybe_verify_response_failure.release_value());
                 return;
@@ -1962,7 +2025,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(ByteRange byte_range
             //    CORS-cross-origin; this affects whether subtitles referenced in the media data are exposed in the API and, for video elements, whether
             //    a canvas gets tainted when the video is drawn on it.
             if (response_is_cors_cross_origin)
-                weak_self->m_media_data_is_cors_cross_origin = true;
+                weak_self->set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
             fetch_data->stream->add_chunk_at(fetch_data->offset, media_data.bytes());
             fetch_data->offset += media_data.size();
 
@@ -2114,8 +2177,8 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             //     sync and the element's controls apply to them.
             m_playback_manager = document().page().client().create_media_playback_manager();
             m_playback_manager->set_is_live();
-            m_has_enabled_preferred_audio_track = false;
-            m_has_selected_preferred_video_track = false;
+            set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
+            set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
 
             m_playback_manager_failure_callback = GC::create_function(GC::Heap::the(), GC::captures(failure_callback), [](auto& failure_callback, Utf16String error_message) {
                 failure_callback->function()(move(error_message));
@@ -2134,6 +2197,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             // NB: An audio element has ended playback once the stream is inaudible, and a video element once it is inactive.
             auto activity_of = is<HTMLAudioElement>(*this) ? MediaStreamPlayback::ActivityOf::AudioTracks : MediaStreamPlayback::ActivityOf::AnyTrack;
             m_media_stream_playback = MediaStreamPlayback::create(*m_playback_manager, stream, activity_of);
+            set_media_flag(DOM::RustFFI::MEDIA_PLAYS_MEDIA_STREAM, true);
             m_media_stream_playback->on_track_added = GC::weak_callback(*this, [](auto& self, Media::Track const& track, Utf16String const& media_stream_track_id) {
                 self.on_media_stream_track_added(track, media_stream_track_id);
             });
@@ -2146,8 +2210,8 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             update_volume();
             m_playback_manager->start();
 
-            m_media_stream_has_been_active = false;
-            m_media_stream_became_inactive_since_play = false;
+            set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, false);
+            set_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, false);
             // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
             //     count as a load in progress.
             set_network_state(NetworkState::Idle);
@@ -2339,7 +2403,7 @@ Optional<Media::VideoSinkHandle> HTMLMediaElement::video_sink_handle() const
 bool HTMLMediaElement::media_data_is_cors_cross_origin() const
 {
     // NB: Media data from a MediaSource or a MediaStream is provided by the page itself.
-    return m_media_data_is_cors_cross_origin;
+    return has_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN);
 }
 
 Optional<Compositing::CapturedVideoFrame> HTMLMediaElement::capture_current_video_frame() const
@@ -2353,7 +2417,7 @@ Optional<Compositing::CapturedVideoFrame> HTMLMediaElement::capture_current_vide
     //     sink will be kept ticking for a certain time, so subsequent captures won't block. Tests wait without a
     //     bound, so that a sink that never catches up times the test out rather than depending on load.
     static constexpr auto capture_catch_up_limit = AK::Duration::from_milliseconds(500);
-    if (m_ready_state >= ReadyState::HaveCurrentData && !m_active_video_sink->frame_is_up_to_date()) {
+    if (ready_state() >= ReadyState::HaveCurrentData && !m_active_video_sink->frame_is_up_to_date()) {
         sync_video_sink_ticking();
         Optional<MonotonicTime> deadline;
         if (!Window::in_test_mode())
@@ -2569,9 +2633,9 @@ void HTMLMediaElement::on_audio_track_added(Media::Track const& track)
     //    the user agent has information that would facilitate the selection of specific audio tracks to improve the user's experience, then:
     //    if this audio track is one of the ones to enable, then set enable to true, otherwise, set enable to false.
     if (auto preferred_audio_track = m_playback_manager->preferred_audio_track(); preferred_audio_track.has_value()) {
-        if (track == preferred_audio_track && !m_has_enabled_preferred_audio_track) {
+        if (track == preferred_audio_track && !has_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK)) {
             enable = TriState::True;
-            m_has_enabled_preferred_audio_track = true;
+            set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, true);
         } else {
             enable = TriState::False;
         }
@@ -2606,9 +2670,9 @@ void HTMLMediaElement::on_video_track_added(Media::Track const& track)
     //    the user agent has information that would facilitate the selection of specific video tracks to improve the user's experience, then:
     //    if this video track is the first such video track, then set enable to true, otherwise, set enable to false.
     if (auto preferred_video_track = m_playback_manager->preferred_video_track(); preferred_video_track.has_value()) {
-        if (track == preferred_video_track && !m_has_selected_preferred_video_track) {
+        if (track == preferred_video_track && !has_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK)) {
             enable = TriState::True;
-            m_has_selected_preferred_video_track = true;
+            set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, true);
         } else {
             enable = TriState::False;
         }
@@ -2666,8 +2730,8 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
     if (!m_media_stream_playback)
         return;
 
-    if (active && !m_media_stream_has_been_active) {
-        m_media_stream_has_been_active = true;
+    if (active && !has_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE)) {
+        set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, true);
 
         // NB: Like other browsers, the element has the metadata of a stream once the stream has a track to play, and
         //     not before. A MediaStream is live and unbounded, so its duration is infinite and its data is always as
@@ -2680,10 +2744,10 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
 
     if (!active) {
         // The MediaStream state is inactive after having been active.
-        m_media_stream_became_inactive_since_play = true;
+        set_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, true);
         upon_current_playback_position_possibly_changed();
         reached_end_of_media_playback();
-    } else if (m_media_stream_became_inactive_since_play && has_attribute(HTML::AttributeNames::autoplay)) {
+    } else if (has_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY) && has_attribute(HTML::AttributeNames::autoplay)) {
         // Once playback has ended, it won't resume if new MediaStreamTracks are added to the MediaStream unless
         // autoplay is true or the element is restarted, e.g., by the web application calling play().
         // NB: Resuming by itself is autoplaying, which the user agent has to allow as it would at first.
@@ -2791,13 +2855,13 @@ void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
     [[maybe_unused]] auto jumped = false;
 
     // 8. If the media element's default playback start position is greater than zero, then seek to that time, and let jumped be true.
-    if (m_default_playback_start_position > 0) {
-        seek_element(m_default_playback_start_position);
+    if (m_media_core.default_playback_start_position > 0) {
+        seek_element(m_media_core.default_playback_start_position);
         jumped = true;
     }
 
     // 9. Set the media element's default playback start position to zero.
-    m_default_playback_start_position = 0;
+    m_media_core.default_playback_start_position = 0;
 
     // FIXME: 10. Let the initial playback position be 0.
     // FIXME: 11. If either the media resource or the URL of the current media resource indicate a particular start time, then set the initial playback
@@ -2830,10 +2894,10 @@ void HTMLMediaElement::set_up_playback_manager_for_remote()
 {
     m_playback_manager = document().page().client().create_media_playback_manager();
 
-    m_playback_manager->set_playback_rate(static_cast<float>(m_playback_rate));
+    m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
 
-    m_has_enabled_preferred_audio_track = false;
-    m_has_selected_preferred_video_track = false;
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
 
     // NB: The spec is unclear on whether the following media resource track conditions should trigger multiple
     //     times on one media resource, but it is implied to be possible by the start of the "Media elements"
@@ -2934,7 +2998,7 @@ void HTMLMediaElement::handle_playback_manager_error(Media::DecoderError&& error
         //     as usable.
 
         // -> If the media data is corrupted
-        if (self.m_ready_state != ReadyState::HaveNothing) {
+        if (self.ready_state() != ReadyState::HaveNothing) {
             self.set_decoder_error(move(error_description));
             return;
         }
@@ -2951,10 +3015,10 @@ void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<vo
 {
     m_playback_manager = document().page().client().create_media_playback_manager();
 
-    m_playback_manager->set_playback_rate(static_cast<float>(m_playback_rate));
+    m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
 
-    m_has_enabled_preferred_audio_track = false;
-    m_has_selected_preferred_video_track = false;
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
 
     // NB: The Media Source Extensions spec creates the tracks in its initialization segment received algorithm, and
     //     SourceBuffer runs the steps once enough of the media data has been fetched to determine its metadata.
@@ -3081,15 +3145,14 @@ void HTMLMediaElement::process_media_data(FetchingStatus fetching_status)
         // Fatal network errors that occur after the user agent has established whether the current media resource is usable
         // (i.e. once the media element's readyState attribute is no longer HAVE_NOTHING) must cause the user agent to
         // execute the following steps:
-        if (m_ready_state > ReadyState::HaveNothing) {
+        if (ready_state() > ReadyState::HaveNothing) {
             VERIFY(!m_error);
 
             // 1. The user agent should cancel the fetching process.
             cancel_the_fetching_process();
 
             // 2. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_NETWORK.
-            m_error = MediaError::create(MediaError::Code::Network, "Connection interrupted"_utf16);
-            document().page().active_media_session_tracker().mark_dirty();
+            set_error(MediaError::create(MediaError::Code::Network, "Connection interrupted"_utf16));
 
             // 3. Set the element's networkState attribute to the NETWORK_IDLE value.
             set_network_state(NetworkState::Idle);
@@ -3118,8 +3181,7 @@ void HTMLMediaElement::process_media_data(FetchingStatus fetching_status)
 void HTMLMediaElement::handle_media_source_failure(Span<GC::Ref<WebIDL::Promise>> promises, Utf16String error_message)
 {
     // 1. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_SRC_NOT_SUPPORTED.
-    m_error = MediaError::create(MediaError::Code::SrcNotSupported, error_message);
-    document().page().active_media_session_tracker().mark_dirty();
+    set_error(MediaError::create(MediaError::Code::SrcNotSupported, error_message));
 
     // Detach the attached MediaSource before the next step forgets the tracks — which drops the playback manager the
     // MediaSource talks to. Otherwise the MediaSource stays attached and "open" with nothing behind it, and the next
@@ -3182,13 +3244,14 @@ void HTMLMediaElement::forget_media_resource_specific_tracks()
         m_playback_manager->on_playback_state_settled_change = nullptr;
     }
     release_active_video_sink();
-    m_media_data_is_cors_cross_origin = false;
+    set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, false);
     m_audio_tracks->remove_all_tracks();
     m_video_tracks->remove_all_tracks();
     update_audio_play_state();
     if (m_media_stream_playback) {
         m_media_stream_playback->stop();
         m_media_stream_playback.clear();
+        set_media_flag(DOM::RustFFI::MEDIA_PLAYS_MEDIA_STREAM, false);
     }
     m_playback_manager.clear();
     update_pending_activity();
@@ -3201,164 +3264,9 @@ void HTMLMediaElement::forget_media_resource_specific_tracks()
         video_element->set_intrinsic_video_dimensions({});
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#ready-states:media-element-3
 void HTMLMediaElement::set_ready_state(ReadyState ready_state)
 {
-    if (m_ready_state == ready_state)
-        return;
-
-    auto was_potentially_playing = potentially_playing();
-    auto was_buffering = blocked();
-    auto old_ready_state = m_ready_state;
-    m_ready_state = ready_state;
-    document().page().active_media_session_tracker().mark_dirty();
-    CSS::Invalidation::invalidate_style_after_media_ready_state_change(*this, was_buffering);
-    request_rendering_update_for_video_frame_callbacks();
-
-    // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
-    if (m_ready_state == ReadyState::HaveNothing) {
-        for (size_t i = 0; i < m_text_tracks->length(); ++i)
-            m_text_tracks->item(i)->unset_active_flag_of_cues();
-    }
-
-    ScopeGuard guard { [&] {
-        upon_has_ended_playback_possibly_changed();
-        update_screen_wake_lock();
-        update_representation();
-        update_download_suspension();
-        update_pending_activity();
-    } };
-
-    // When the ready state of a media element whose networkState is not NETWORK_EMPTY changes, the user agent must
-    // follow the steps given below:
-    if (m_network_state == NetworkState::Empty)
-        return;
-
-    // 1. Apply the first applicable set of substeps from the following list:
-    // -> If the previous ready state was HAVE_NOTHING, and the new ready state is HAVE_METADATA
-    if (old_ready_state == ReadyState::HaveNothing && ready_state == ReadyState::HaveMetadata) {
-        // Queue a media element task given the media element to fire an event named loadedmetadata at the element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::loadedmetadata));
-        }));
-
-        return;
-    }
-
-    // -> If the previous ready state was HAVE_METADATA and the new ready state is HAVE_CURRENT_DATA or greater
-    if (old_ready_state == ReadyState::HaveMetadata && ready_state >= ReadyState::HaveCurrentData) {
-        // If this is the first time this occurs for this media element since the load() algorithm was last invoked, the user agent must queue a media
-        // element task given the media element to fire an event named loadeddata at the element.
-        if (!m_has_fired_loadeddata) {
-            m_has_fired_loadeddata = true;
-
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::loadeddata));
-            }));
-        }
-
-        // https://html.spec.whatwg.org/multipage/media.html#loading-the-media-resource:dom-media-readystate-4
-        // Once the readyState attribute reaches HAVE_CURRENT_DATA, after the loadeddata event has been fired, set the
-        // element's delaying-the-load-event flag to false. This stops delaying the load event.
-        set_delaying_the_load_event(false);
-
-        // If the new ready state is HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA, then the relevant steps below must then be run also.
-        if (ready_state != ReadyState::HaveFutureData && ready_state != ReadyState::HaveEnoughData)
-            return;
-    }
-
-    // -> If the previous ready state was HAVE_FUTURE_DATA or more, and the new ready state is HAVE_CURRENT_DATA or less
-    if (old_ready_state >= ReadyState::HaveFutureData && ready_state <= ReadyState::HaveCurrentData) {
-        // If
-        if (
-            // the media element was potentially playing before its readyState attribute changed to a value lower than
-            // HAVE_FUTURE_DATA, and
-            was_potentially_playing &&
-            // the element has not ended playback, and
-            !ended() &&
-            // playback has not stopped due to errors,
-            !error()
-            // FIXME: paused for user interaction, or paused for in-band content,
-        ) {
-            // the user agent must queue a media element task given the media element to fire an event named timeupdate
-            // at the element, and
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_time_update_event();
-            }));
-            // queue a media element task given the media element to fire an event named waiting at the element.
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::waiting));
-            }));
-        }
-        return;
-    }
-
-    // -> If the previous ready state was HAVE_CURRENT_DATA or less, and the new ready state is HAVE_FUTURE_DATA
-    if (old_ready_state <= ReadyState::HaveCurrentData && ready_state == ReadyState::HaveFutureData) {
-        // The user agent must queue a media element task given the media element to fire an event named canplay at the element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::canplay));
-        }));
-
-        // If the element's paused attribute is false, the user agent must notify about playing for the element.
-        if (!paused())
-            notify_about_playing();
-
-        return;
-    }
-
-    // -> If the new ready state is HAVE_ENOUGH_DATA
-    if (ready_state == ReadyState::HaveEnoughData) {
-        // If the previous ready state was HAVE_CURRENT_DATA or less, the user agent must queue a media element task given the media element to fire an event
-        // named canplay at the element, and, if the element's paused attribute is false, notify about playing for the element.
-        if (old_ready_state <= ReadyState::HaveCurrentData) {
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::canplay));
-            }));
-
-            if (!paused())
-                notify_about_playing();
-        }
-
-        // The user agent must queue a media element task given the media element to fire an event named canplaythrough at the element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::canplaythrough));
-        }));
-
-        // If the element is not eligible for autoplay, then the user agent must abort these substeps.
-        if (!is_eligible_for_autoplay())
-            return;
-
-        // The user agent may run the following substeps:
-        if (is_allowed_to_play()) {
-            // Set the paused attribute to false.
-            set_paused(false);
-
-            // If the element's show poster flag is true, set it to false and run the time marches on steps.
-            if (m_show_poster) {
-                set_show_poster(false);
-                time_marches_on();
-
-                // AD-HOC: Playing indicates user interaction that should allow loading data ahead.
-                stop_suspending_the_download_after_first_frame();
-            }
-
-            // Queue a media element task given the element to fire an event named play at the element.
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::play));
-            }));
-
-            // Notify about playing for the element.
-            notify_about_playing();
-        }
-
-        // FIXME: Alternatively, if the element is a video element, the user agent may start observing whether the element intersects the viewport. When the
-        //        element starts intersecting the viewport, if the element is still eligible for autoplay, run the substeps above. Optionally, when the element
-        //        stops intersecting the viewport, if the can autoplay flag is still true and the autoplay attribute is still specified, run the following substeps:
-        //            Run the internal pause steps and set the can autoplay flag to true.
-        //            Queue a media element task given the element to fire an event named pause at the element.
-        return;
-    }
+    DOM::RustFFI::rust_html_media_set_ready_state(this, to_underlying(ready_state));
 }
 
 // https://w3c.github.io/media-source/#buffer-monitoring
@@ -3386,7 +3294,7 @@ void HTMLMediaElement::update_ready_state()
         return;
 
     // -> If the HTMLMediaElement's readyState attribute is HAVE_NOTHING:
-    if (m_ready_state == ReadyState::HaveNothing) {
+    if (ready_state() == ReadyState::HaveNothing) {
         // 1. Abort these steps.
         return;
     }
@@ -3413,7 +3321,7 @@ void HTMLMediaElement::update_ready_state()
     if (current_range.has_value())
         current_range_end = current_range->end;
     auto playable_duration = max(AK::Duration::zero(), current_range_end - current_time);
-    auto is_buffered_to_end_of_media = current_range_end.to_seconds_f64() >= m_duration;
+    auto is_buffered_to_end_of_media = current_range_end.to_seconds_f64() >= duration();
 
     // -> If HTMLMediaElement's buffered contains a TimeRanges that includes the current playback position and
     //    enough data to ensure uninterrupted playback:
@@ -3518,7 +3426,7 @@ void HTMLMediaElement::on_playback_manager_state_change()
     // NB: Queue the readyState update as a task so that it will never run before the durationchange and loadedmetadata
     //     events are fired. This ensures that readyState has a deterministic value in those events.
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        if (self.m_ready_state >= ReadyState::HaveMetadata)
+        if (self.ready_state() >= ReadyState::HaveMetadata)
             self.update_ready_state();
     }));
 
@@ -3538,275 +3446,42 @@ void HTMLMediaElement::on_playback_manager_state_change()
     upon_has_ended_playback_possibly_changed();
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
 void HTMLMediaElement::play_element()
 {
-    // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's resource
-    //    selection algorithm.
-    if (m_network_state == NetworkState::Empty)
-        select_resource();
-
-    if (m_waiting_for_an_implementation_defined_event_to_fetch_the_resource) {
-        // NB: This is an implementation-defined event. See the NB in
-        //     wait_for_an_implementation_defined_event_before_fetching_the_resource().
-        continue_fetching_the_resource_after_an_implementation_defined_event();
-    }
-
-    // NB: A MediaStream's playback is ended by it having become inactive after play() was last called.
-    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (m_media_stream_playback) {
-        m_media_stream_became_inactive_since_play = false;
-        upon_has_ended_playback_possibly_changed();
-    }
-
-    // 2. If the playback has ended and the direction of playback is forwards, seek to the earliest possible position
-    //    of the media resource.
-    // AD-HOC: Ignore the loop attribute here, so that playback restarts from the beginning if it was specified after
-    //         playback ended.
-    //         See https://github.com/whatwg/html/issues/4487
-    // NB: A MediaStream has only the present to play.
-    if (!m_media_stream_playback && has_ended_playback(IgnoreLoopAttribute::Yes) && direction_of_playback() == PlaybackDirection::Forwards) {
-        // AD-HOC: Seek to zero instead of the earliest possible position. Seeking clamps to the earliest possible
-        //         position already, and it cannot be less than zero.
-        seek_element(0);
-    }
-
-    // 3. If the media element's paused attribute is true, then:
-    if (paused()) {
-        // 1. Change the value of paused to false.
-        set_paused(false);
-
-        // 2. If the show poster flag is true, set the element's show poster flag to false and run the time marches on steps.
-        if (m_show_poster) {
-            set_show_poster(false);
-            time_marches_on();
-
-            // AD-HOC: Playing indicates user interaction that should allow loading data ahead.
-            stop_suspending_the_download_after_first_frame();
-        }
-
-        // 3. Queue a media element task given the media element to fire an event named play at the element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::play));
-        }));
-
-        // 4. If the media element's readyState attribute has the value HAVE_NOTHING, HAVE_METADATA, or HAVE_CURRENT_DATA,
-        //    queue a media element task given the media element to fire an event named waiting at the element.
-        if (m_ready_state == ReadyState::HaveNothing || m_ready_state == ReadyState::HaveMetadata || m_ready_state == ReadyState::HaveCurrentData) {
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::waiting));
-            }));
-        }
-        //    Otherwise, the media element's readyState attribute has the value HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA:
-        //    notify about playing for the element.
-        else {
-            notify_about_playing();
-        }
-    }
-
-    // 4. Otherwise, if the media element's readyState attribute has the value HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA, take
-    //    pending play promises and queue a media element task given the media element to resolve pending play promises
-    //    with the result.
-    else if (m_ready_state == ReadyState::HaveFutureData || m_ready_state == ReadyState::HaveEnoughData) {
-        auto promises = take_pending_play_promises();
-
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
-            self.resolve_pending_play_promises(promises);
-        }));
-    }
-
-    // 5. Set the media element's can autoplay flag to false.
-    set_can_autoplay(false);
+    DOM::RustFFI::rust_html_media_play_element(this);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
 void HTMLMediaElement::pause_element()
 {
-    // 1. Set the media element's can autoplay flag to false.
-    set_can_autoplay(false);
-
-    // 2. If the media element's paused attribute is false, run the following steps:
-    if (!paused()) {
-        // 1. Change the value of paused to true.
-        set_paused(true);
-
-        // 2. Take pending play promises and let promises be the result.
-        auto promises = take_pending_play_promises();
-
-        // 3. Queue a media element task given the media element and the following steps:
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
-            // 1. Fire an event named timeupdate at the element.
-            self.dispatch_time_update_event();
-
-            // 2. Fire an event named pause at the element.
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::pause));
-
-            // 3. Reject pending play promises with promises and an "AbortError" DOMException.
-            self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was paused"_utf16);
-        }));
-
-        // 4. Set the official playback position to the current playback position.
-        set_official_playback_position(current_playback_position());
-    }
+    DOM::RustFFI::rust_html_media_pause_element(this);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
-void HTMLMediaElement::seek_element(double playback_position, MediaSeekMode seek_mode)
+void HTMLMediaElement::seek_element(double playback_position)
 {
-    m_prevent_next_loop_while_paused = false;
-
-    // 1. Set the media element's show poster flag to false.
-    set_show_poster(false);
-
-    // AD-HOC: A seek that clears the poster indicates user interaction that should allow loading data ahead.
-    stop_suspending_the_download_after_first_frame();
-
-    // 2. If the media element's readyState is HAVE_NOTHING, return.
-    if (m_ready_state == ReadyState::HaveNothing)
-        return;
-
-    // 3. If the element's seeking IDL attribute is true, then another instance of this algorithm is already running.
-    //    Abort that other instance of the algorithm without waiting for the step that it is running to complete.
-    // NOTE: PlaybackManager will restart any ongoing seek, and only exit the seeking state once, so we don't need to
-    //       check the seeking attribute here.
-
-    // 4. Set the seeking IDL attribute to true.
-    set_seeking(true);
-
-    request_rendering_update_for_video_frame_callbacks();
-
-    // 5. If the seek was in response to a DOM method call or setting of an IDL attribute, then continue the script. The
-    //    remainder of these steps must be run in parallel. With the exception of the steps marked with ⌛, they could be
-    //    aborted at any time by another instance of this algorithm being invoked.
-    // NOTE: We implement the async nature of seeking through PlaybackManager, and the steps here are implemented as options
-    //       that define how PlaybackManager's seeking behaves.
-
-    // NB: Steps 5 through 9 are handled by PlaybackManager.
-
-    // 10. Queue a media element task given the media element to fire an event named seeking at the element.
-    // NB: This happens once the playback manager has decided whether the seek goes ahead, in
-    //     on_playback_manager_seek_decided().
-
-    // 11. Set the current playback position to the new playback position.
-    if (m_playback_manager) {
-        auto timestamp = AK::Duration::from_seconds_f64(playback_position);
-        auto manager_seek_mode = Media::SeekMode::Accurate;
-        if (seek_mode == MediaSeekMode::ApproximateForSpeed)
-            manager_seek_mode = Media::SeekMode::ApproximateForSpeed;
-        m_playback_manager->seek(timestamp, manager_seek_mode);
-    }
-
-    // AD-HOC: Set the official playback position to the requested position, as the currentTime setter would. Doing it
-    //         here also covers fastSeek(), which other browsers reflect in currentTime immediately, and ensures the
-    //         ended attribute is updated after the playback manager has left its ended state.
-    //         See https://github.com/whatwg/html/issues/11773
-    set_official_playback_position(playback_position);
-
-    // 12. Wait until the user agent has established whether or not the media data for the new playback position is
-    //     available, and, if it is, until it has decoded enough data to play back that position.
-    // 13. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm. (Steps in the
-    //     synchronous section are marked with ⌛.)
-    if (m_playback_manager) {
-        // NB: The final steps are triggered by our playback manager exiting the seeking state its playing/paused state.
-    } else {
-        // NB: Queue a media element task to ensure that that the seeking attribute is true while the seeking event fires.
-        //     Awaiting a stable state seems to require a task to be queued anyway, and we use media element tasks to cancel
-        //     ongoing operations when load_element() is called.
-        //     See: https://github.com/whatwg/html/issues/2882#issuecomment-1108531815
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.finish_seeking_element();
-        }));
-    }
+    DOM::RustFFI::rust_html_media_seek_element(this, playback_position);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
 void HTMLMediaElement::on_playback_manager_seek_decided(Media::SeekDecision decision)
 {
-    // NB: The playback manager runs steps 6 through 9, and reports whether step 8 returned.
-    switch (decision) {
-    case Media::SeekDecision::Skip:
-        // 8. ... If there are no ranges given in the seekable attribute, then set the seeking IDL attribute to false and
-        //    return.
-        set_seeking(false);
-        // NB: The official playback position was set to the requested position, but the playback position didn't move.
-        set_official_playback_position(current_playback_position());
-        return;
-    case Media::SeekDecision::Seek:
-        // 10. Queue a media element task given the media element to fire an event named seeking at the element.
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::seeking));
-        }));
-        return;
-    }
-    VERIFY_NOT_REACHED();
+    DOM::RustFFI::rust_html_media_seek_decided(this, decision == Media::SeekDecision::Seek);
 }
 
 void HTMLMediaElement::finish_seeking_element()
 {
-    document().page().active_media_session_tracker().mark_dirty();
-
-    // 14. ⌛ Set the seeking IDL attribute to false.
-    set_seeking(false);
-
-    // NOTE: We deferred setting the current playback position until the async steps have completed.
-    //       This fulfills step 11.
-    upon_current_playback_position_possibly_changed();
-
-    // 15. ⌛ Run the time marches on steps.
-    time_marches_on(TimeMarchesOnReason::Other);
-
-    // 16. ⌛ Queue a media element task given the media element to fire an event named timeupdate at the element.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        self.dispatch_time_update_event();
-    }));
-
-    // 17. ⌛ Queue a media element task given the media element to fire an event named seeked at the element.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::seeked));
-    }));
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
-void HTMLMediaElement::notify_about_playing()
-{
-    // 1. Take pending play promises and let promises be the result.
-    auto promises = take_pending_play_promises();
-
-    // 2. Queue a media element task given the element and the following steps:
-    // AD-HOC: The playback clock starts running below, before this task runs, so scripts observing the start of
-    //         playback would read a position sampled at an arbitrary later time. Give them the position that
-    //         playback begins from instead.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises), current_playback_position()), [](auto& promises, auto& starting_position, HTMLMediaElement& self) {
-        self.set_official_playback_position(starting_position);
-
-        // 1. Fire an event named playing at the element.
-        self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::playing));
-
-        // 2. Resolve pending play promises with promises.
-        self.resolve_pending_play_promises(promises);
-    }));
-
-    if (m_playback_manager)
-        m_playback_manager->play();
-
-    m_has_started_playback = true;
-    update_audio_play_state();
-
-    update_screen_wake_lock();
+    DOM::RustFFI::rust_html_media_finish_seeking_element(this);
 }
 
 void HTMLMediaElement::update_audio_play_state()
 {
     // AD-HOC: The element counts as playing audio for its document's timer exemption only while it can produce audible
     //         output.
-    auto const is_playing_audio = m_has_started_playback
+    auto const is_playing_audio = has_media_flag(DOM::RustFFI::MEDIA_HAS_STARTED_PLAYBACK)
         && m_audio_tracks->has_enabled_track()
         && effective_media_volume() > 0;
-    if (m_is_playing_audio == is_playing_audio)
+    if (this->is_playing_audio() == is_playing_audio)
         return;
 
-    m_is_playing_audio = is_playing_audio;
+    set_media_flag(DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO, is_playing_audio);
     auto& tracker = document().page().active_media_session_tracker();
     if (is_playing_audio)
         tracker.media_element_became_audible(*this);
@@ -3816,124 +3491,29 @@ void HTMLMediaElement::update_audio_play_state()
 
 void HTMLMediaElement::set_show_poster(bool show_poster)
 {
-    if (m_show_poster == show_poster)
-        return;
-
-    m_show_poster = show_poster;
-
-    update_representation();
+    DOM::RustFFI::rust_html_media_set_show_poster(this, show_poster);
 }
 
 void HTMLMediaElement::set_paused(bool paused)
 {
-    if (m_paused == paused)
-        return;
-
-    m_paused = paused;
-    document().page().active_media_session_tracker().mark_dirty();
-    request_rendering_update_for_video_frame_callbacks();
-
-    if (m_paused) {
-        m_has_started_playback = false;
-
-        if (m_playback_manager)
-            m_playback_manager->pause();
-
-        update_audio_play_state();
-    }
-
-    update_screen_wake_lock();
-
-    update_representation();
-    CSS::Invalidation::invalidate_style_after_media_paused_state_change(*this, paused);
-    update_pending_activity();
+    DOM::RustFFI::rust_html_media_set_paused(this, paused);
 }
 
-void HTMLMediaElement::set_ended(bool ended)
+void HTMLMediaElement::set_seeking(bool seeking)
 {
-    if (m_ended == ended)
-        return;
-
-    m_ended = ended;
-    document().page().active_media_session_tracker().mark_dirty();
-
-    update_screen_wake_lock();
-    update_pending_activity();
+    DOM::RustFFI::rust_html_media_set_seeking(this, seeking);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
 void HTMLMediaElement::set_default_playback_rate(double new_value)
 {
-    // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
-    //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (has_media_stream_provider())
-        return;
-
-    // When the defaultPlaybackRate or playbackRate attributes change value (either by being set by script or by being changed directly by the user agent, e.g. in response to user
-    // control), the user agent must queue a media element task given the media element to fire an event named ratechange at the media element.
-    if (m_default_playback_rate != new_value) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::ratechange));
-        }));
-    }
-
-    // on setting the attribute must be set to the new value.
-    m_default_playback_rate = new_value;
+    DOM::RustFFI::rust_html_media_set_default_playback_rate(this, new_value);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
 WebIDL::ExceptionOr<void> HTMLMediaElement::set_playback_rate(double new_value)
 {
-    // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
-    //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (has_media_stream_provider())
-        return {};
-
-    // on setting, the user agent must follow these steps:
-
-    // 1. If the given value is not supported by the user agent, then throw a "NotSupportedError" DOMException.
-    if (!isfinite(new_value) || new_value < 0.0 || new_value > 64.0)
-        return WebIDL::NotSupportedError::create("Playback rate is outside of the supported range."_utf16);
-
-    // When the defaultPlaybackRate or playbackRate attributes change value (either by being set by script or by being changed directly by the user agent, e.g. in response to user
-    // control), the user agent must queue a media element task given the media element to fire an event named ratechange at the media element.
-    if (m_playback_rate != new_value) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::ratechange));
-        }));
-    }
-
-    // 2. Set playbackRate to the new value, and if the element is potentially playing, change the playback speed.
-    m_playback_rate = new_value;
-    document().page().active_media_session_tracker().mark_dirty();
-    // AD-HOC: Set the playback rate even when not potentially playing. The spec mandates that the media time advances
-    //         by playbackRate units of media time per unit time on the clock. There's no reason this shouldn't be set
-    //         always.
-    // NB: A MediaStream plays at the rate it is produced at.
-    if (m_playback_manager && !m_media_stream_playback)
-        m_playback_manager->set_playback_rate(static_cast<float>(new_value));
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
-bool HTMLMediaElement::blocked() const
-{
-    // A media element is a blocked media element if its readyState attribute is in the HAVE_NOTHING state, the HAVE_METADATA
-    // state, or the HAVE_CURRENT_DATA state, or if the element has paused for user interaction or paused for in-band content.
-    switch (m_ready_state) {
-    case ReadyState::HaveNothing:
-    case ReadyState::HaveMetadata:
-    case ReadyState::HaveCurrentData:
-        return true;
-    default:
-        break;
-    }
-
-    // FIXME: Implement "paused for user interaction" (namely "the user agent has reached a point in the media resource
-    //        where the user has to make a selection for the resource to continue").
-    // FIXME: Implement "paused for in-band content".
-    return false;
+    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_set_playback_rate(this, new_value));
 }
 
 bool HTMLMediaElement::stalled() const
@@ -3942,44 +3522,15 @@ bool HTMLMediaElement::stalled() const
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
-bool HTMLMediaElement::potentially_playing() const
-{
-    // A media element is said to be potentially playing when its paused attribute is false, the element has not ended
-    // playback, playback has not stopped due to errors, and the element is not a blocked media element.
-    return !paused() && !ended() && !error() && !blocked();
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#eligible-for-autoplay
 bool HTMLMediaElement::is_eligible_for_autoplay() const
 {
-    // A media element is said to be eligible for autoplay when all of the following conditions are met:
-    return (
-        // Its can autoplay flag is true.
-        m_can_autoplay &&
-
-        // Its paused attribute is true.
-        paused() &&
-
-        // It has an autoplay attribute specified.
-        has_attribute(HTML::AttributeNames::autoplay) &&
-
-        // Its node document's active sandboxing flag set does not have the sandboxed automatic features browsing context flag set.
-        !has_flag(document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedAutomaticFeatures) &&
-
-        // Its node document is allowed to use the "autoplay" feature.
-        document().is_allowed_to_use_feature(DOM::PolicyControlledFeature::Autoplay));
+    return DOM::RustFFI::rust_html_media_is_eligible_for_autoplay(this);
 }
 
 void HTMLMediaElement::set_network_state(NetworkState network_state)
 {
-    m_network_state = network_state;
-    update_pending_activity();
-}
-
-void HTMLMediaElement::set_can_autoplay(bool can_autoplay)
-{
-    m_can_autoplay = can_autoplay;
+    m_media_core.network_state = to_underlying(network_state);
     update_pending_activity();
 }
 
@@ -4011,7 +3562,7 @@ bool HTMLMediaElement::should_be_kept_alive() const
 
     // NB: The fetch may still fire events, e.g. a suspend event whose listener begins playback. An attached
     //     MediaSource keeps the networkState at NETWORK_LOADING for as long as it is open, so it does not count.
-    if (m_network_state == NetworkState::Loading && !m_attached_media_source)
+    if (network_state() == NetworkState::Loading && !m_attached_media_source)
         return true;
 
     // NB: After an error, only a new load can fire further events or play, and that needs a reference to the element.
@@ -4029,7 +3580,7 @@ bool HTMLMediaElement::should_be_kept_alive() const
         return true;
 
     // NB: Autoplay starts playback once the readyState reaches HAVE_ENOUGH_DATA.
-    return is_eligible_for_autoplay() && m_ready_state != ReadyState::HaveEnoughData && m_network_state != NetworkState::Empty;
+    return is_eligible_for_autoplay() && ready_state() != ReadyState::HaveEnoughData && network_state() != NetworkState::Empty;
 }
 
 void HTMLMediaElement::update_pending_activity()
@@ -4046,59 +3597,6 @@ bool HTMLMediaElement::is_allowed_to_play() const
     return system_allows_media_playback(document(), is_audible);
 }
 
-HTMLMediaElement::PlaybackDirection HTMLMediaElement::direction_of_playback() const
-{
-    return m_playback_rate >= 0 ? PlaybackDirection::Forwards : PlaybackDirection::Backwards;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#ended-playback
-bool HTMLMediaElement::has_ended_playback(IgnoreLoopAttribute ignore_loop_attribute) const
-{
-    // A media element is said to have ended playback when:
-
-    // The element's readyState attribute is HAVE_METADATA or greater, and
-    if (m_ready_state < ReadyState::HaveMetadata)
-        return false;
-
-    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (m_media_stream_playback) {
-        // The MediaStream state is inactive after having been active, or
-        if (!m_media_stream_playback->stream_is_active())
-            return m_media_stream_has_been_active;
-        // The MediaStream state is active after having been inactive after having been active after play() was last
-        // called, and autoplay is false.
-        return m_media_stream_became_inactive_since_play && !has_attribute(HTML::AttributeNames::autoplay);
-    }
-
-    VERIFY(m_playback_manager != nullptr);
-    // Either:
-    if (
-        // The current playback position is the end of the media resource, and
-        // NB: This is represented by the playback manager's Ended state, which is only entered once the pipeline has
-        //     consumed all real media data.
-        m_playback_manager->state() == Media::PlaybackState::Ended &&
-
-        // The direction of playback is forwards, and
-        direction_of_playback() == PlaybackDirection::Forwards &&
-
-        // The media element does not have a loop attribute specified.
-        (ignore_loop_attribute == IgnoreLoopAttribute::Yes || !has_attribute(HTML::AttributeNames::loop))) {
-        return true;
-    }
-
-    // Or:
-    if (
-        // The current playback position is the earliest possible position, and
-        current_playback_position() == earliest_possible_position() &&
-
-        // The direction of playback is backwards.
-        direction_of_playback() == PlaybackDirection::Backwards) {
-        return true;
-    }
-
-    return false;
-}
-
 void HTMLMediaElement::upon_has_ended_playback_possibly_changed()
 {
     run_when_event_loop_reaches_step_1(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
@@ -4108,79 +3606,22 @@ void HTMLMediaElement::upon_has_ended_playback_possibly_changed()
     }));
 }
 
+// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
 void HTMLMediaElement::update_ended_attribute()
 {
-    // NB: Forgetting the media resource releases the playback manager before the readyState returns to HAVE_NOTHING.
-    if (!m_playback_manager) {
-        set_ended(false);
-        return;
-    }
-    set_ended(has_ended_playback(IgnoreLoopAttribute::No) && direction_of_playback() == PlaybackDirection::Forwards);
+    DOM::RustFFI::rust_html_media_update_ended_attribute(this);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#reaches-the-end
 void HTMLMediaElement::reached_end_of_media_playback()
 {
-    // 1. If the media element has a loop attribute specified,
-    // NB: Setting the loop attribute has no effect since a MediaStream has no defined end and therefore cannot be
-    //     looped. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if (has_attribute(HTML::AttributeNames::loop) && !m_media_stream_playback) {
-        // then seek to the earliest possible position of the media resource and return.
-
-        // AD-HOC: Don't seek back to the start while scrubbing from the media controls. Playing will restart it.
-        if (m_prevent_next_loop_while_paused) {
-            if (paused())
-                return;
-            m_prevent_next_loop_while_paused = false;
-        }
-
-        // AD-HOC: Use zero here in place of the earliest possible position. Seeking clamps to the earliest possible
-        //         position already, and it cannot be less than zero.
-        seek_element(0);
-        // FIXME: Tell PlaybackManager that we're looping to allow data providers to decode frames ahead when looping
-        //        and remove any delay in displaying the first frame again.
-        return;
-    }
-
-    // 2. As defined above, the ended IDL attribute starts returning true once the event loop returns to step 1.
-
-    // 3. Queue a media element task given the media element and the following steps:
-    // AD-HOC: Queue each step in its own task, so that loading a new resource in the timeupdate or pause handlers
-    //         removes the remaining tasks instead of firing ended at the new resource.
-
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        // 1. Fire an event named timeupdate at the media element.
-        self.dispatch_time_update_event();
-    }));
-
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        // 2. If the media element has ended playback, the direction of playback is forwards, and paused is false, then:
-        if (self.has_ended_playback(IgnoreLoopAttribute::No) && self.direction_of_playback() == PlaybackDirection::Forwards && !self.paused()) {
-            // 1. Set the paused attribute to true.
-            self.set_paused(true);
-
-            // AD-HOC: Take the pending play promises before firing pause, so that play() calls in the pause handler
-            //         are not rejected.
-            auto promises = self.take_pending_play_promises();
-
-            // 2. Fire an event named pause at the media element.
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::pause));
-
-            // 3. Take pending play promises and reject pending play promises with the result and an "AbortError" DOMException.
-            self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback has ended"_utf16);
-        }
-    }));
-
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        // 3. Fire an event named ended at the media element.
-        self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::ended));
-    }));
+    DOM::RustFFI::rust_html_media_reached_end_of_media_playback(this);
 }
 
 void HTMLMediaElement::dispatch_time_update_event()
 {
-    ScopeGuard guard { [this] { m_running_time_update_event_handler = false; } };
-    m_running_time_update_event_handler = true;
+    ScopeGuard guard { [this] { set_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false); } };
+    set_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
 
     m_last_time_update_event_time = MonotonicTime::now();
 
@@ -4243,7 +3684,7 @@ void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
     //    not still running event handlers for such an event, then the user agent must queue a media element task given
     //    the media element to fire an event named timeupdate at the element. (In the other cases, such as explicit seeks,
     //    relevant events get fired as part of the overall process of changing the current playback position.)
-    if (reason == TimeMarchesOnReason::NormalPlayback && !m_running_time_update_event_handler) {
+    if (reason == TimeMarchesOnReason::NormalPlayback && !has_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER)) {
         constexpr auto interval = AK::Duration::from_milliseconds(250);
         auto dispatch_event = true;
 
@@ -4418,7 +3859,7 @@ void HTMLMediaElement::add_newly_introduced_cues(ReadonlySpan<GC::Ref<TextTrackC
 
     // When a media element's list of newly introduced cues has new cues added while the media element's show poster flag
     // is not set, then the user agent must run the time marches on steps.
-    if (!m_show_poster)
+    if (!show_poster())
         time_marches_on(TimeMarchesOnReason::Other);
 }
 
@@ -4428,35 +3869,14 @@ void HTMLMediaElement::text_track_cue_or_text_track_removed()
     // When a text track cue is removed from the list of cues of a text track that is in the list of text tracks for a
     // media element, and whenever a text track is removed from the list of text tracks of a media element, if the
     // media element's show poster flag is not set, then the user agent must run the time marches on steps.
-    if (!m_show_poster)
+    if (!show_poster())
         time_marches_on(TimeMarchesOnReason::Other);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
 void HTMLMediaElement::text_track_mode_changed()
 {
-    // Whenever a text track that is in a media element's list of text tracks has its text track mode change value, the
-    // user agent must run the following steps for the media element:
-
-    // 1. If the media element's pending text track change notification flag is set, return.
-    if (m_pending_text_track_change_notification_flag)
-        return;
-
-    // 2. Set the media element's pending text track change notification flag.
-    m_pending_text_track_change_notification_flag = true;
-
-    // 3. Queue a media element task given the media element to run these steps:
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        // 1. Unset the media element's pending text track change notification flag.
-        self.m_pending_text_track_change_notification_flag = false;
-
-        // 2. Fire an event named change at the media element's textTracks attribute's TextTrackList object.
-        self.m_text_tracks->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::change));
-    }));
-
-    // 4. If the media element's show poster flag is not set, run the time marches on steps.
-    if (!m_show_poster)
-        time_marches_on(TimeMarchesOnReason::Other);
+    DOM::RustFFI::rust_html_media_text_track_mode_changed(this);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#take-pending-play-promises

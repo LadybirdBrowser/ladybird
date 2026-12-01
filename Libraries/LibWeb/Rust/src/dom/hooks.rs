@@ -641,6 +641,12 @@ pub struct ElementStepHooks {
     pub data_list_step: unsafe extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
     /// See [`source_step`].
     pub source_step: unsafe extern "C" fn(element: RawNodeRef, step: SourceStep, source: RawNodeRef) -> bool,
+    /// See [`media_step`].
+    pub media_step: unsafe extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
+    /// See [`media_position`].
+    pub media_position: unsafe extern "C" fn(element: RawNodeRef, position: MediaPosition) -> f64,
+    /// See [`queue_media_element_task`].
+    pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1683,8 +1689,6 @@ pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, st
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceStep {
-    /// Whether the element, a media element, has a networkState of NETWORK_EMPTY.
-    MediaElementNetworkStateIsEmpty,
     /// Invokes the resource selection algorithm of the element, a media element.
     InvokeResourceSelectionAlgorithm,
     /// Counts a relevant mutation for the element, an img element.
@@ -1693,6 +1697,188 @@ pub enum SourceStep {
     /// Republishes the presentational hints of the element, an img element, where the source element is the source of
     /// its dimension attributes.
     RepublishImageDimensionsFromSource,
+}
+
+/// A step that C++ takes for a media element, whose media resource, playback and tracks it keeps, see [`media_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaStep {
+    /// Whether the element has a playback manager.
+    HasPlaybackManager,
+    /// Whether the playback manager of the element, which it must have, has reached the end of the media resource.
+    PlaybackManagerHasEnded,
+    /// Whether the MediaStream that the element plays is active.
+    MediaStreamIsActive,
+    /// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
+    IsAllowedToPlay,
+    /// Whether the node document of the element lets it autoplay: its active sandboxing flag set does not have the
+    /// sandboxed automatic features browsing context flag set, and it is allowed to use the "autoplay" feature.
+    NodeDocumentAllowsAutoplay,
+    /// Marks the media session state of the page of the element as needing an update.
+    MarkMediaSessionDirty,
+    /// Asks for a rendering update where the element runs video frame callbacks.
+    RequestRenderingUpdateForVideoFrameCallbacks,
+    /// Pauses the playback manager of the element, where it has one.
+    PausePlaybackManager,
+    /// Starts the playback manager of the element playing, where it has one.
+    PlayPlaybackManager,
+    /// Updates whether the element counts as playing audio.
+    UpdateAudioPlayState,
+    /// Takes or releases the screen wake lock of the element as it now needs.
+    UpdateScreenWakeLock,
+    /// Updates what the element represents: its poster or its video frame.
+    UpdateRepresentation,
+    /// Suspends or resumes the download of the media resource of the element as it now should.
+    UpdateDownloadSuspension,
+    /// Updates whether the element keeps itself alive.
+    UpdatePendingActivity,
+    /// Tells the playback manager of the element, where it has one, its effective media volume.
+    UpdateVolume,
+    /// Tells the playback manager of the element, where it has one, that the playback rate is the argument.
+    SetPlaybackManagerRate,
+    /// Seeks the playback manager of the element, where it has one, to the argument, and answers whether it has one.
+    SeekPlaybackManager,
+    /// As SeekPlaybackManager, with the approximate-for-speed flag set.
+    SeekPlaybackManagerApproximatelyForSpeed,
+    /// Invalidates the style of the element after its paused attribute changed to the argument.
+    InvalidateStyleAfterPausedChange,
+    /// Invalidates the style of the element after its seeking attribute changed to the argument.
+    InvalidateStyleAfterSeekingChange,
+    /// Invalidates the style of the element after its muted attribute changed to the argument.
+    InvalidateStyleAfterMutedChange,
+    /// Invalidates the style of the element after its readyState changed, where the argument says whether the element
+    /// was buffering before.
+    InvalidateStyleAfterReadyStateChange,
+    /// Keeps fetching the media resource of the element once it has its first frame.
+    StopSuspendingTheDownloadAfterFirstFrame,
+    /// Goes on with fetching the media resource of the element, where the resource fetch algorithm waits for an
+    /// implementation-defined event.
+    ContinueFetchingTheResourceAfterAnImplementationDefinedEvent,
+    /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    SelectResource,
+    /// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
+    TimeMarchesOn,
+    /// The time marches on steps, for a time that was not reached through the usual monotonic increase of the
+    /// current playback position during normal playback.
+    TimeMarchesOnForOtherReason,
+    /// Unsets the text track cue active flag of the cues of the text tracks of the element.
+    /// https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
+    UnsetActiveFlagOfCues,
+    /// Runs the steps for when the current playback position of the element may have changed.
+    UponCurrentPlaybackPositionPossiblyChanged,
+    /// Updates the ended attribute of the element when the event loop next reaches step 1.
+    UponHasEndedPlaybackPossiblyChanged,
+    /// Sets the delaying-the-load-event flag of the element to the argument.
+    /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
+    SetDelayingTheLoadEvent,
+    /// Sets the official playback position of the element to the argument.
+    /// https://html.spec.whatwg.org/multipage/media.html#official-playback-position
+    SetOfficialPlaybackPosition,
+    /// Tells the page of the element that its duration changed.
+    DurationChanged,
+    /// Repaints the element.
+    SetNeedsRepaint,
+    /// Aborts the running resource selection algorithm of the element, and removes the tasks of its media element
+    /// event task source from their task queues, as the media element load algorithm does.
+    AbortTheResourceSelectionAndPendingTasks,
+    /// Stops the fetching process of the element.
+    CancelTheFetchingProcess,
+    /// Detaches the MediaSource that is attached to the element, if any.
+    /// https://w3c.github.io/media-source/#mediasource-detach
+    DetachAttachedMediaSource,
+    /// https://html.spec.whatwg.org/multipage/media.html#forget-the-media-element's-media-resource-specific-tracks
+    ForgetMediaResourceSpecificTracks,
+    /// Takes the pending play promises of the element and rejects them with an "AbortError" DOMException, as the
+    /// media element load algorithm does.
+    RejectPendingPlayPromisesForAbortedLoad,
+    /// Takes the pending play promises of the element, fires an event named pause at it, and rejects the promises with
+    /// an "AbortError" DOMException. Runs script.
+    FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
+    /// Sets the timeline offset of the element to NaN.
+    /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
+    ResetTimelineOffset,
+    /// Sets the error attribute of the element to null.
+    ClearError,
+    /// Fires an event named change at the TextTrackList of the element. Runs script.
+    FireChangeAtTextTracks,
+}
+
+/// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or
+/// false.
+///
+/// Can allocate. Runs no script but where the step says so, and leaves the tree as it is.
+#[inline]
+pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.media_step)(element, step, argument) }
+}
+
+/// A position on the media timeline of a media element, see [`media_position`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaPosition {
+    /// https://html.spec.whatwg.org/multipage/media.html#current-playback-position
+    CurrentPlaybackPosition,
+    /// https://html.spec.whatwg.org/multipage/media.html#earliest-possible-position
+    EarliestPossiblePosition,
+}
+
+/// The position `position` of `element`, a media element, in seconds.
+///
+/// Can allocate. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn media_position(main_thread: &mut MainThread<'_>, element: NodeRef, position: MediaPosition) -> f64 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.media_position)(element, position) }
+}
+
+/// The steps of a media element task, see [`queue_media_element_task`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaTask {
+    FireAbort,
+    FireCanplay,
+    FireCanplaythrough,
+    FireDurationchange,
+    FireEmptied,
+    FireEnded,
+    FireLoadeddata,
+    FireLoadedmetadata,
+    FirePlay,
+    FireRatechange,
+    FireSeeked,
+    FireSeeking,
+    FireVolumechange,
+    FireWaiting,
+    /// Fires an event named timeupdate at the element.
+    TimeUpdate,
+    /// Takes the pending play promises of the element as the task is queued, and resolves them.
+    /// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
+    ResolvePendingPlayPromises,
+    /// The steps that the internal pause steps queue, with the pending play promises taken as the task is queued.
+    /// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
+    InternalPauseSteps,
+    /// The steps that notifying about playing queues, with the pending play promises taken, and the current playback
+    /// position read, as the task is queued.
+    /// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
+    NotifyAboutPlaying,
+    /// The steps that finish a seek, which rust_html_media_element_task_ran() runs.
+    FinishSeeking,
+    /// The steps that pause the element once it reached the end of its media resource, which
+    /// rust_html_media_element_task_ran() runs.
+    PauseIfEndedPlayback,
+    /// The steps that the text track mode change notification queues, which rust_html_media_element_task_ran() runs.
+    NotifyAboutTextTrackChange,
+}
+
+/// Queues a media element task given `element`, a media element, to run the steps of `task`.
+/// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn queue_media_element_task(main_thread: &mut MainThread<'_>, element: NodeRef, task: MediaTask) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task) }
 }
 
 /// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step

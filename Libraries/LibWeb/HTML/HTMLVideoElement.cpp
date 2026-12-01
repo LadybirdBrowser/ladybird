@@ -48,7 +48,7 @@
 namespace Web::HTML {
 
 // NB: The video element is not to grow.
-static_assert(sizeof(HTMLVideoElement) == 1512);
+static_assert(sizeof(HTMLVideoElement) == 1456);
 
 HTMLVideoElement::HTMLVideoElement(DOM::RustMadePrefix prefix)
     : HTMLMediaElement(prefix)

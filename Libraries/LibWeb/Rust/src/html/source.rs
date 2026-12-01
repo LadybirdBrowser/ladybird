@@ -19,6 +19,8 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::media::NETWORK_EMPTY;
+use crate::html::media::media_core;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
@@ -35,14 +37,7 @@ fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent:
             .expect("a media element is an element");
         has_attribute(element, "src")
     };
-    if !has_src
-        && hooks::source_step(
-            main_thread,
-            media_element,
-            SourceStep::MediaElementNetworkStateIsEmpty,
-            source,
-        )
-    {
+    if !has_src && media_core(&media_element).network_state.get() == NETWORK_EMPTY {
         hooks::source_step(
             main_thread,
             media_element,

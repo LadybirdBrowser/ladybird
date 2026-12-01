@@ -1,0 +1,1569 @@
+/*
+ * Copyright (c) 2020, the SerenityOS developers.
+ * Copyright (c) 2023-2026, Tim Flynn <trflynn89@ladybird.org>
+ * Copyright (c) 2025-2026, Gregory Bertilson <gregory@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The state of media elements, and the algorithms of the HTML spec that run over it,
+//! https://html.spec.whatwg.org/multipage/media.html#media-elements
+//!
+//! A media element keeps a MediaCore, which C++ embeds in HTMLMediaElement right after its HTMLElement base. C++ keeps
+//! the media resource itself: the fetch, the playback manager that decodes and plays the media data, the tracks, the
+//! controls and the tasks that are queued for the element, which the steps here reach through hooks::media_step(),
+//! hooks::media_position() and hooks::queue_media_element_task().
+
+use core::cell::Cell;
+use core::ptr::NonNull;
+
+use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::hooks;
+use crate::dom::hooks::MediaPosition;
+use crate::dom::hooks::MediaStep;
+use crate::dom::hooks::MediaTask;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::StringField;
+use crate::html::presentational_hints::has_attribute;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The state of a media element that libweb_rust keeps, which C++ embeds in HTMLMediaElement.
+#[repr(C)]
+pub struct MediaCore {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
+    pub current_src: StringField,
+    /// https://html.spec.whatwg.org/multipage/media.html#official-playback-position
+    pub official_playback_position: Cell<f64>,
+    /// The generation of the tasks of the event loop that the official playback position was last set in.
+    pub official_playback_position_task_generation: Cell<u64>,
+    /// https://html.spec.whatwg.org/multipage/media.html#default-playback-start-position
+    pub default_playback_start_position: Cell<f64>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
+    pub duration: Cell<f64>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
+    pub default_playback_rate: Cell<f64>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
+    pub playback_rate: Cell<f64>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
+    pub volume: Cell<f64>,
+    /// The MEDIA_* flags of the element.
+    pub flags: Cell<u32>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
+    pub network_state: Cell<u8>,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
+    pub ready_state: Cell<u8>,
+    /// The code of the MediaError that the error attribute of the element returns, or MEDIA_ERROR_NONE where it
+    /// returns null.
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+    pub error_code: Cell<u8>,
+}
+
+/// Whether the loadeddata event has been fired since the media element load algorithm last ran.
+pub const MEDIA_HAS_FIRED_LOADEDDATA: u32 = 1 << 0;
+/// https://html.spec.whatwg.org/multipage/media.html#media-data
+pub const MEDIA_DATA_IS_CORS_CROSS_ORIGIN: u32 = 1 << 1;
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seeking
+pub const MEDIA_SEEKING: u32 = 1 << 2;
+/// Whether the media controls seeked while paused, which keeps the loop attribute from seeking back to the start until
+/// playback resumes.
+pub const MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED: u32 = 1 << 3;
+/// https://html.spec.whatwg.org/multipage/media.html#show-poster-flag
+pub const MEDIA_SHOW_POSTER: u32 = 1 << 4;
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-paused
+pub const MEDIA_PAUSED: u32 = 1 << 5;
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
+pub const MEDIA_ENDED: u32 = 1 << 6;
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
+pub const MEDIA_MUTED: u32 = 1 << 7;
+/// Whether playback has started since the element was last paused.
+pub const MEDIA_HAS_STARTED_PLAYBACK: u32 = 1 << 8;
+/// Whether the element counts as playing audio for the timer exemption of its document.
+pub const MEDIA_IS_PLAYING_AUDIO: u32 = 1 << 9;
+/// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
+pub const MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION: u32 = 1 << 10;
+/// https://html.spec.whatwg.org/multipage/media.html#can-autoplay-flag
+pub const MEDIA_CAN_AUTOPLAY: u32 = 1 << 11;
+/// Whether the event handlers of a timeupdate event are running.
+pub const MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER: u32 = 1 << 12;
+/// Whether the resource fetch algorithm waits for an implementation-defined event before it fetches the resource.
+pub const MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT: u32 = 1 << 13;
+/// Whether load() requested the current resource selection, which then fetches the resource whatever the preload
+/// attribute says.
+pub const MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT: u32 = 1 << 14;
+/// Whether the MediaStream the element plays has been active.
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+pub const MEDIA_STREAM_HAS_BEEN_ACTIVE: u32 = 1 << 15;
+/// Whether the MediaStream the element plays became inactive since play() was last called.
+/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+pub const MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY: u32 = 1 << 16;
+/// Whether the audio track that the playback manager prefers has been enabled for the current media resource.
+pub const MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK: u32 = 1 << 17;
+/// Whether the video track that the playback manager prefers has been selected for the current media resource.
+pub const MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK: u32 = 1 << 18;
+/// Whether the assigned media provider object of the element is a MediaStream.
+/// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
+pub const MEDIA_HAS_MEDIA_STREAM_PROVIDER: u32 = 1 << 19;
+/// Whether the element plays a MediaStream.
+pub const MEDIA_PLAYS_MEDIA_STREAM: u32 = 1 << 20;
+
+/// The flags of a media element as it is created.
+pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
+
+// NB: C++ alone reads some of the flags, which keep their bits here so that no two flags share one.
+const _: () = {
+    let flags = [
+        MEDIA_HAS_FIRED_LOADEDDATA,
+        MEDIA_DATA_IS_CORS_CROSS_ORIGIN,
+        MEDIA_SEEKING,
+        MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED,
+        MEDIA_SHOW_POSTER,
+        MEDIA_PAUSED,
+        MEDIA_ENDED,
+        MEDIA_MUTED,
+        MEDIA_HAS_STARTED_PLAYBACK,
+        MEDIA_IS_PLAYING_AUDIO,
+        MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION,
+        MEDIA_CAN_AUTOPLAY,
+        MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER,
+        MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT,
+        MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT,
+        MEDIA_STREAM_HAS_BEEN_ACTIVE,
+        MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY,
+        MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK,
+        MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
+        MEDIA_HAS_MEDIA_STREAM_PROVIDER,
+        MEDIA_PLAYS_MEDIA_STREAM,
+    ];
+    let mut seen = 0;
+    let mut index = 0;
+    while index < flags.len() {
+        assert!(flags[index].count_ones() == 1 && seen & flags[index] == 0);
+        seen |= flags[index];
+        index += 1;
+    }
+    assert!(MEDIA_INITIAL_FLAGS & !seen == 0);
+};
+
+/// The error attribute of the element returns null.
+pub const MEDIA_ERROR_NONE: u8 = 0;
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
+pub const NETWORK_EMPTY: u8 = 0;
+pub const NETWORK_IDLE: u8 = 1;
+pub const NETWORK_LOADING: u8 = 2;
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
+pub const HAVE_NOTHING: u8 = 0;
+pub const HAVE_METADATA: u8 = 1;
+pub const HAVE_CURRENT_DATA: u8 = 2;
+pub const HAVE_FUTURE_DATA: u8 = 3;
+pub const HAVE_ENOUGH_DATA: u8 = 4;
+
+/// Where the MediaCore of a media element starts: right after its HTMLElement base.
+const MEDIA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
+
+/// An exception that setting an attribute of a media element throws.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaException {
+    /// The setter ran to the end.
+    None,
+    /// An "IndexSizeError" DOMException.
+    IndexSizeError,
+    /// A "NotSupportedError" DOMException.
+    NotSupportedError,
+}
+
+/// How a seek finds its new playback position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeekMode {
+    Accurate,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
+    ApproximateForSpeed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IgnoreLoopAttribute {
+    No,
+    Yes,
+}
+
+/// The core of `element`, a media element.
+#[inline(always)]
+pub(crate) fn media_core(element: &NodeRef) -> &MediaCore {
+    assert!(element.class_id().is_a(NodeClassId::HTMLMediaElement));
+    // SAFETY: HTMLMediaElement holds a MediaCore at MEDIA_CORE_OFFSET, which HTML/HTMLMediaElement.cpp asserts, and it
+    //         lives for as long as the element does.
+    unsafe {
+        NonNull::from(element.cell())
+            .cast::<u8>()
+            .add(MEDIA_CORE_OFFSET)
+            .cast::<MediaCore>()
+            .as_ref()
+    }
+}
+
+impl MediaCore {
+    #[inline(always)]
+    fn has(&self, flag: u32) -> bool {
+        self.flags.get() & flag != 0
+    }
+
+    #[inline(always)]
+    fn set(&self, flag: u32, value: bool) {
+        let flags = self.flags.get();
+        self.flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
+    #[inline(always)]
+    fn paused(&self) -> bool {
+        self.has(MEDIA_PAUSED)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
+    #[inline(always)]
+    fn blocked(&self) -> bool {
+        // A media element is a blocked media element if its readyState attribute is in the HAVE_NOTHING state, the
+        // HAVE_METADATA state, or the HAVE_CURRENT_DATA state, or if the element has paused for user interaction or
+        // paused for in-band content.
+        // FIXME: Implement "paused for user interaction" (namely "the user agent has reached a point in the media
+        //        resource where the user has to make a selection for the resource to continue").
+        // FIXME: Implement "paused for in-band content".
+        self.ready_state.get() <= HAVE_CURRENT_DATA
+    }
+
+    /// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
+    #[inline(always)]
+    fn potentially_playing(&self) -> bool {
+        // A media element is said to be potentially playing when its paused attribute is false, the element has not
+        // ended playback, playback has not stopped due to errors, and the element is not a blocked media element.
+        !self.paused() && !self.has(MEDIA_ENDED) && self.error_code.get() == MEDIA_ERROR_NONE && !self.blocked()
+    }
+
+    /// Whether the direction of playback is forwards.
+    /// https://html.spec.whatwg.org/multipage/media.html#direction-of-playback
+    #[inline(always)]
+    fn direction_of_playback_is_forwards(&self) -> bool {
+        self.playback_rate.get() >= 0.0
+    }
+}
+
+fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str) -> bool {
+    let element = element
+        .read(main_thread)
+        .as_element()
+        .expect("a media element is an element");
+    has_attribute(element, name)
+}
+
+#[inline(always)]
+fn step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep) -> bool {
+    hooks::media_step(main_thread, element, step, 0.0)
+}
+
+#[inline(always)]
+fn queue_task(main_thread: &mut MainThread<'_>, element: NodeRef, task: MediaTask) {
+    hooks::queue_media_element_task(main_thread, element, task);
+}
+
+fn set_can_autoplay(main_thread: &mut MainThread<'_>, element: NodeRef, can_autoplay: bool) {
+    media_core(&element).set(MEDIA_CAN_AUTOPLAY, can_autoplay);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+fn set_delaying_the_load_event(main_thread: &mut MainThread<'_>, element: NodeRef, delaying: bool) {
+    hooks::media_step(
+        main_thread,
+        element,
+        MediaStep::SetDelayingTheLoadEvent,
+        f64::from(u8::from(delaying)),
+    );
+}
+
+fn set_official_playback_position(main_thread: &mut MainThread<'_>, element: NodeRef, position: f64) {
+    hooks::media_step(main_thread, element, MediaStep::SetOfficialPlaybackPosition, position);
+}
+
+fn current_playback_position(main_thread: &mut MainThread<'_>, element: NodeRef) -> f64 {
+    hooks::media_position(main_thread, element, MediaPosition::CurrentPlaybackPosition)
+}
+
+fn invalidate_style(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, flag: bool) {
+    hooks::media_step(main_thread, element, step, f64::from(u8::from(flag)));
+}
+
+fn set_show_poster(main_thread: &mut MainThread<'_>, element: NodeRef, show_poster: bool) {
+    let core = media_core(&element);
+    if core.has(MEDIA_SHOW_POSTER) == show_poster {
+        return;
+    }
+
+    core.set(MEDIA_SHOW_POSTER, show_poster);
+
+    step(main_thread, element, MediaStep::UpdateRepresentation);
+}
+
+fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, paused: bool) {
+    let core = media_core(&element);
+    if core.paused() == paused {
+        return;
+    }
+
+    core.set(MEDIA_PAUSED, paused);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    step(
+        main_thread,
+        element,
+        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
+    );
+
+    if paused {
+        media_core(&element).set(MEDIA_HAS_STARTED_PLAYBACK, false);
+
+        step(main_thread, element, MediaStep::PausePlaybackManager);
+
+        step(main_thread, element, MediaStep::UpdateAudioPlayState);
+    }
+
+    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+
+    step(main_thread, element, MediaStep::UpdateRepresentation);
+    invalidate_style(
+        main_thread,
+        element,
+        MediaStep::InvalidateStyleAfterPausedChange,
+        paused,
+    );
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
+    let core = media_core(&element);
+    if core.has(MEDIA_ENDED) == ended {
+        return;
+    }
+
+    core.set(MEDIA_ENDED, ended);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+
+    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, seeking: bool) {
+    let core = media_core(&element);
+    if core.has(MEDIA_SEEKING) == seeking {
+        return;
+    }
+    core.set(MEDIA_SEEKING, seeking);
+    invalidate_style(
+        main_thread,
+        element,
+        MediaStep::InvalidateStyleAfterSeekingChange,
+        seeking,
+    );
+    step(main_thread, element, MediaStep::UpdateDownloadSuspension);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#eligible-for-autoplay
+fn is_eligible_for_autoplay(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    let core = media_core(&element);
+    // A media element is said to be eligible for autoplay when all of the following conditions are met:
+    // Its can autoplay flag is true.
+    core.has(MEDIA_CAN_AUTOPLAY)
+        // Its paused attribute is true.
+        && core.paused()
+        // It has an autoplay attribute specified.
+        && has_content_attribute(main_thread, element, "autoplay")
+        // Its node document's active sandboxing flag set does not have the sandboxed automatic features browsing
+        // context flag set.
+        // Its node document is allowed to use the "autoplay" feature.
+        && step(main_thread, element, MediaStep::NodeDocumentAllowsAutoplay)
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#ended-playback
+fn has_ended_playback(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    ignore_loop_attribute: IgnoreLoopAttribute,
+) -> bool {
+    let core = media_core(&element);
+
+    // A media element is said to have ended playback when:
+
+    // The element's readyState attribute is HAVE_METADATA or greater, and
+    if core.ready_state.get() < HAVE_METADATA {
+        return false;
+    }
+
+    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    if core.has(MEDIA_PLAYS_MEDIA_STREAM) {
+        // The MediaStream state is inactive after having been active, or
+        if !step(main_thread, element, MediaStep::MediaStreamIsActive) {
+            return media_core(&element).has(MEDIA_STREAM_HAS_BEEN_ACTIVE);
+        }
+        // The MediaStream state is active after having been inactive after having been active after play() was last
+        // called, and autoplay is false.
+        return media_core(&element).has(MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY)
+            && !has_content_attribute(main_thread, element, "autoplay");
+    }
+
+    // Either:
+    if
+    // The current playback position is the end of the media resource, and
+    // NB: This is represented by the playback manager's Ended state, which is only entered once the pipeline has
+    //     consumed all real media data.
+    step(main_thread, element, MediaStep::PlaybackManagerHasEnded)
+        // The direction of playback is forwards, and
+        && media_core(&element).direction_of_playback_is_forwards()
+        // The media element does not have a loop attribute specified.
+        && (ignore_loop_attribute == IgnoreLoopAttribute::Yes || !has_content_attribute(main_thread, element, "loop"))
+    {
+        return true;
+    }
+
+    // Or:
+    // The current playback position is the earliest possible position, and
+    // The direction of playback is backwards.
+    let current_position = current_playback_position(main_thread, element);
+    let earliest_possible_position =
+        hooks::media_position(main_thread, element, MediaPosition::EarliestPossiblePosition);
+    current_position == earliest_possible_position && !media_core(&element).direction_of_playback_is_forwards()
+}
+
+/// Updates the ended attribute of `element` as of the event loop reaching step 1.
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
+fn update_ended_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // NB: Forgetting the media resource releases the playback manager before the readyState returns to HAVE_NOTHING.
+    if !step(main_thread, element, MediaStep::HasPlaybackManager) {
+        set_ended(main_thread, element, false);
+        return;
+    }
+    let ended = has_ended_playback(main_thread, element, IgnoreLoopAttribute::No)
+        && media_core(&element).direction_of_playback_is_forwards();
+    set_ended(main_thread, element, ended);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#notify-about-playing
+fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. Take pending play promises and let promises be the result.
+    // 2. Queue a media element task given the element and the following steps:
+    //     1. Fire an event named playing at the element.
+    //     2. Resolve pending play promises with promises.
+    // AD-HOC: The playback clock starts running below, before this task runs, so scripts observing the start of
+    //         playback would read a position sampled at an arbitrary later time. Give them the position that
+    //         playback begins from instead.
+    queue_task(main_thread, element, MediaTask::NotifyAboutPlaying);
+
+    step(main_thread, element, MediaStep::PlayPlaybackManager);
+
+    media_core(&element).set(MEDIA_HAS_STARTED_PLAYBACK, true);
+    step(main_thread, element, MediaStep::UpdateAudioPlayState);
+
+    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#ready-states:media-element-3
+fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef, ready_state: u8) {
+    let core = media_core(&element);
+    if core.ready_state.get() == ready_state {
+        return;
+    }
+
+    let was_potentially_playing = core.potentially_playing();
+    let was_buffering = core.blocked();
+    let old_ready_state = core.ready_state.get();
+    core.ready_state.set(ready_state);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    invalidate_style(
+        main_thread,
+        element,
+        MediaStep::InvalidateStyleAfterReadyStateChange,
+        was_buffering,
+    );
+    step(
+        main_thread,
+        element,
+        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
+    );
+
+    // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
+    if ready_state == HAVE_NOTHING {
+        step(main_thread, element, MediaStep::UnsetActiveFlagOfCues);
+    }
+
+    ready_state_change_steps(
+        main_thread,
+        element,
+        old_ready_state,
+        ready_state,
+        was_potentially_playing,
+    );
+
+    upon_has_ended_playback_possibly_changed(main_thread, element);
+    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    step(main_thread, element, MediaStep::UpdateRepresentation);
+    step(main_thread, element, MediaStep::UpdateDownloadSuspension);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
+}
+
+fn ready_state_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_ready_state: u8,
+    ready_state: u8,
+    was_potentially_playing: bool,
+) {
+    // When the ready state of a media element whose networkState is not NETWORK_EMPTY changes, the user agent must
+    // follow the steps given below:
+    if media_core(&element).network_state.get() == NETWORK_EMPTY {
+        return;
+    }
+
+    // 1. Apply the first applicable set of substeps from the following list:
+    // -> If the previous ready state was HAVE_NOTHING, and the new ready state is HAVE_METADATA
+    if old_ready_state == HAVE_NOTHING && ready_state == HAVE_METADATA {
+        // Queue a media element task given the media element to fire an event named loadedmetadata at the element.
+        queue_task(main_thread, element, MediaTask::FireLoadedmetadata);
+
+        return;
+    }
+
+    // -> If the previous ready state was HAVE_METADATA and the new ready state is HAVE_CURRENT_DATA or greater
+    if old_ready_state == HAVE_METADATA && ready_state >= HAVE_CURRENT_DATA {
+        // If this is the first time this occurs for this media element since the load() algorithm was last invoked,
+        // the user agent must queue a media element task given the media element to fire an event named loadeddata
+        // at the element.
+        let core = media_core(&element);
+        if !core.has(MEDIA_HAS_FIRED_LOADEDDATA) {
+            core.set(MEDIA_HAS_FIRED_LOADEDDATA, true);
+
+            queue_task(main_thread, element, MediaTask::FireLoadeddata);
+        }
+
+        // https://html.spec.whatwg.org/multipage/media.html#loading-the-media-resource:dom-media-readystate-4
+        // Once the readyState attribute reaches HAVE_CURRENT_DATA, after the loadeddata event has been fired, set the
+        // element's delaying-the-load-event flag to false. This stops delaying the load event.
+        set_delaying_the_load_event(main_thread, element, false);
+
+        // If the new ready state is HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA, then the relevant steps below must then be
+        // run also.
+        if ready_state != HAVE_FUTURE_DATA && ready_state != HAVE_ENOUGH_DATA {
+            return;
+        }
+    }
+
+    // -> If the previous ready state was HAVE_FUTURE_DATA or more, and the new ready state is HAVE_CURRENT_DATA or less
+    if old_ready_state >= HAVE_FUTURE_DATA && ready_state <= HAVE_CURRENT_DATA {
+        let core = media_core(&element);
+        // If
+        if
+        // the media element was potentially playing before its readyState attribute changed to a value lower than
+        // HAVE_FUTURE_DATA, and
+        was_potentially_playing
+            // the element has not ended playback, and
+            && !core.has(MEDIA_ENDED)
+            // playback has not stopped due to errors,
+            && core.error_code.get() == MEDIA_ERROR_NONE
+        // FIXME: paused for user interaction, or paused for in-band content,
+        {
+            // the user agent must queue a media element task given the media element to fire an event named
+            // timeupdate at the element, and
+            queue_task(main_thread, element, MediaTask::TimeUpdate);
+            // queue a media element task given the media element to fire an event named waiting at the element.
+            queue_task(main_thread, element, MediaTask::FireWaiting);
+        }
+        return;
+    }
+
+    // -> If the previous ready state was HAVE_CURRENT_DATA or less, and the new ready state is HAVE_FUTURE_DATA
+    if old_ready_state <= HAVE_CURRENT_DATA && ready_state == HAVE_FUTURE_DATA {
+        // The user agent must queue a media element task given the media element to fire an event named canplay at
+        // the element.
+        queue_task(main_thread, element, MediaTask::FireCanplay);
+
+        // If the element's paused attribute is false, the user agent must notify about playing for the element.
+        if !media_core(&element).paused() {
+            notify_about_playing(main_thread, element);
+        }
+
+        return;
+    }
+
+    // -> If the new ready state is HAVE_ENOUGH_DATA
+    if ready_state == HAVE_ENOUGH_DATA {
+        // If the previous ready state was HAVE_CURRENT_DATA or less, the user agent must queue a media element task
+        // given the media element to fire an event named canplay at the element, and, if the element's paused
+        // attribute is false, notify about playing for the element.
+        if old_ready_state <= HAVE_CURRENT_DATA {
+            queue_task(main_thread, element, MediaTask::FireCanplay);
+
+            if !media_core(&element).paused() {
+                notify_about_playing(main_thread, element);
+            }
+        }
+
+        // The user agent must queue a media element task given the media element to fire an event named
+        // canplaythrough at the element.
+        queue_task(main_thread, element, MediaTask::FireCanplaythrough);
+
+        // If the element is not eligible for autoplay, then the user agent must abort these substeps.
+        if !is_eligible_for_autoplay(main_thread, element) {
+            return;
+        }
+
+        // The user agent may run the following substeps:
+        if step(main_thread, element, MediaStep::IsAllowedToPlay) {
+            // Set the paused attribute to false.
+            set_paused(main_thread, element, false);
+
+            // If the element's show poster flag is true, set it to false and run the time marches on steps.
+            if media_core(&element).has(MEDIA_SHOW_POSTER) {
+                set_show_poster(main_thread, element, false);
+                step(main_thread, element, MediaStep::TimeMarchesOn);
+
+                // AD-HOC: Playing indicates user interaction that should allow loading data ahead.
+                step(
+                    main_thread,
+                    element,
+                    MediaStep::StopSuspendingTheDownloadAfterFirstFrame,
+                );
+            }
+
+            // Queue a media element task given the element to fire an event named play at the element.
+            queue_task(main_thread, element, MediaTask::FirePlay);
+
+            // Notify about playing for the element.
+            notify_about_playing(main_thread, element);
+        }
+
+        // FIXME: Alternatively, if the element is a video element, the user agent may start observing whether the
+        //        element intersects the viewport. When the element starts intersecting the viewport, if the element is
+        //        still eligible for autoplay, run the substeps above. Optionally, when the element stops intersecting
+        //        the viewport, if the can autoplay flag is still true and the autoplay attribute is still specified,
+        //        run the following substeps:
+        //            Run the internal pause steps and set the can autoplay flag to true.
+        //            Queue a media element task given the element to fire an event named pause at the element.
+    }
+}
+
+fn upon_has_ended_playback_possibly_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // The ended attribute must return true if, the last time the event loop reached step 1, the media element had
+    // ended playback and the direction of playback was forwards, and false otherwise.
+    step(main_thread, element, MediaStep::UponHasEndedPlaybackPossiblyChanged);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#internal-play-steps
+fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
+    //    resource selection algorithm.
+    if media_core(&element).network_state.get() == NETWORK_EMPTY {
+        step(main_thread, element, MediaStep::SelectResource);
+    }
+
+    if media_core(&element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT) {
+        // NB: This is an implementation-defined event. See the NB in
+        //     wait_for_an_implementation_defined_event_before_fetching_the_resource().
+        step(
+            main_thread,
+            element,
+            MediaStep::ContinueFetchingTheResourceAfterAnImplementationDefinedEvent,
+        );
+    }
+
+    // NB: A MediaStream's playback is ended by it having become inactive after play() was last called.
+    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    if media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
+        media_core(&element).set(MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, false);
+        upon_has_ended_playback_possibly_changed(main_thread, element);
+    }
+
+    // 2. If the playback has ended and the direction of playback is forwards, seek to the earliest possible position
+    //    of the media resource.
+    // AD-HOC: Ignore the loop attribute here, so that playback restarts from the beginning if it was specified after
+    //         playback ended.
+    //         See https://github.com/whatwg/html/issues/4487
+    // NB: A MediaStream has only the present to play.
+    if !media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM)
+        && has_ended_playback(main_thread, element, IgnoreLoopAttribute::Yes)
+        && media_core(&element).direction_of_playback_is_forwards()
+    {
+        // AD-HOC: Seek to zero instead of the earliest possible position. Seeking clamps to the earliest possible
+        //         position already, and it cannot be less than zero.
+        seek_element(main_thread, element, 0.0, SeekMode::Accurate);
+    }
+
+    // 3. If the media element's paused attribute is true, then:
+    if media_core(&element).paused() {
+        // 1. Change the value of paused to false.
+        set_paused(main_thread, element, false);
+
+        // 2. If the show poster flag is true, set the element's show poster flag to false and run the time marches on
+        //    steps.
+        if media_core(&element).has(MEDIA_SHOW_POSTER) {
+            set_show_poster(main_thread, element, false);
+            step(main_thread, element, MediaStep::TimeMarchesOn);
+
+            // AD-HOC: Playing indicates user interaction that should allow loading data ahead.
+            step(
+                main_thread,
+                element,
+                MediaStep::StopSuspendingTheDownloadAfterFirstFrame,
+            );
+        }
+
+        // 3. Queue a media element task given the media element to fire an event named play at the element.
+        queue_task(main_thread, element, MediaTask::FirePlay);
+
+        // 4. If the media element's readyState attribute has the value HAVE_NOTHING, HAVE_METADATA, or
+        //    HAVE_CURRENT_DATA, queue a media element task given the media element to fire an event named waiting at
+        //    the element.
+        let ready_state = media_core(&element).ready_state.get();
+        if ready_state == HAVE_NOTHING || ready_state == HAVE_METADATA || ready_state == HAVE_CURRENT_DATA {
+            queue_task(main_thread, element, MediaTask::FireWaiting);
+        }
+        //    Otherwise, the media element's readyState attribute has the value HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA:
+        //    notify about playing for the element.
+        else {
+            notify_about_playing(main_thread, element);
+        }
+    }
+    // 4. Otherwise, if the media element's readyState attribute has the value HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA,
+    //    take pending play promises and queue a media element task given the media element to resolve pending play
+    //    promises with the result.
+    else if matches!(
+        media_core(&element).ready_state.get(),
+        HAVE_FUTURE_DATA | HAVE_ENOUGH_DATA
+    ) {
+        queue_task(main_thread, element, MediaTask::ResolvePendingPlayPromises);
+    }
+
+    // 5. Set the media element's can autoplay flag to false.
+    set_can_autoplay(main_thread, element, false);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#internal-pause-steps
+fn pause_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. Set the media element's can autoplay flag to false.
+    set_can_autoplay(main_thread, element, false);
+
+    // 2. If the media element's paused attribute is false, run the following steps:
+    if !media_core(&element).paused() {
+        // 1. Change the value of paused to true.
+        set_paused(main_thread, element, true);
+
+        // 2. Take pending play promises and let promises be the result.
+        // 3. Queue a media element task given the media element and the following steps:
+        //     1. Fire an event named timeupdate at the element.
+        //     2. Fire an event named pause at the element.
+        //     3. Reject pending play promises with promises and an "AbortError" DOMException.
+        queue_task(main_thread, element, MediaTask::InternalPauseSteps);
+
+        // 4. Set the official playback position to the current playback position.
+        let position = current_playback_position(main_thread, element);
+        set_official_playback_position(main_thread, element, position);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
+fn seek_element(main_thread: &mut MainThread<'_>, element: NodeRef, playback_position: f64, seek_mode: SeekMode) {
+    media_core(&element).set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, false);
+
+    // 1. Set the media element's show poster flag to false.
+    set_show_poster(main_thread, element, false);
+
+    // AD-HOC: A seek that clears the poster indicates user interaction that should allow loading data ahead.
+    step(
+        main_thread,
+        element,
+        MediaStep::StopSuspendingTheDownloadAfterFirstFrame,
+    );
+
+    // 2. If the media element's readyState is HAVE_NOTHING, return.
+    if media_core(&element).ready_state.get() == HAVE_NOTHING {
+        return;
+    }
+
+    // 3. If the element's seeking IDL attribute is true, then another instance of this algorithm is already running.
+    //    Abort that other instance of the algorithm without waiting for the step that it is running to complete.
+    // NOTE: PlaybackManager will restart any ongoing seek, and only exit the seeking state once, so we don't need to
+    //       check the seeking attribute here.
+
+    // 4. Set the seeking IDL attribute to true.
+    set_seeking(main_thread, element, true);
+
+    step(
+        main_thread,
+        element,
+        MediaStep::RequestRenderingUpdateForVideoFrameCallbacks,
+    );
+
+    // 5. If the seek was in response to a DOM method call or setting of an IDL attribute, then continue the script.
+    //    The remainder of these steps must be run in parallel. With the exception of the steps marked with ⌛, they
+    //    could be aborted at any time by another instance of this algorithm being invoked.
+    // NOTE: We implement the async nature of seeking through PlaybackManager, and the steps here are implemented as
+    //       options that define how PlaybackManager's seeking behaves.
+
+    // NB: Steps 5 through 9 are handled by PlaybackManager.
+
+    // 10. Queue a media element task given the media element to fire an event named seeking at the element.
+    // NB: This happens once the playback manager has decided whether the seek goes ahead, in seek_decided().
+
+    // 11. Set the current playback position to the new playback position.
+    let seek = match seek_mode {
+        SeekMode::Accurate => MediaStep::SeekPlaybackManager,
+        SeekMode::ApproximateForSpeed => MediaStep::SeekPlaybackManagerApproximatelyForSpeed,
+    };
+    let has_playback_manager = hooks::media_step(main_thread, element, seek, playback_position);
+
+    // AD-HOC: Set the official playback position to the requested position, as the currentTime setter would. Doing it
+    //         here also covers fastSeek(), which other browsers reflect in currentTime immediately, and ensures the
+    //         ended attribute is updated after the playback manager has left its ended state.
+    //         See https://github.com/whatwg/html/issues/11773
+    set_official_playback_position(main_thread, element, playback_position);
+
+    // 12. Wait until the user agent has established whether or not the media data for the new playback position is
+    //     available, and, if it is, until it has decoded enough data to play back that position.
+    // 13. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm. (Steps
+    //     in the synchronous section are marked with ⌛.)
+    if !has_playback_manager {
+        // NB: The final steps are triggered by our playback manager exiting the seeking state its playing/paused
+        //     state, where there is one. Otherwise, queue a media element task to ensure that that the seeking
+        //     attribute is true while the seeking event fires. Awaiting a stable state seems to require a task to be
+        //     queued anyway, and we use media element tasks to cancel ongoing operations when the media element load
+        //     algorithm runs.
+        //     See: https://github.com/whatwg/html/issues/2882#issuecomment-1108531815
+        queue_task(main_thread, element, MediaTask::FinishSeeking);
+    }
+}
+
+/// The steps of the seek algorithm once the playback manager has decided whether a seek goes ahead, where `seek` says
+/// it does.
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
+fn seek_decided(main_thread: &mut MainThread<'_>, element: NodeRef, seek: bool) {
+    // NB: The playback manager runs steps 6 through 9, and reports whether step 8 returned.
+    if !seek {
+        // 8. ... If there are no ranges given in the seekable attribute, then set the seeking IDL attribute to false
+        //    and return.
+        set_seeking(main_thread, element, false);
+        // NB: The official playback position was set to the requested position, but the playback position didn't
+        //     move.
+        let position = current_playback_position(main_thread, element);
+        set_official_playback_position(main_thread, element, position);
+        return;
+    }
+
+    // 10. Queue a media element task given the media element to fire an event named seeking at the element.
+    queue_task(main_thread, element, MediaTask::FireSeeking);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
+fn finish_seeking_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+
+    // 14. ⌛ Set the seeking IDL attribute to false.
+    set_seeking(main_thread, element, false);
+
+    // NOTE: We deferred setting the current playback position until the async steps have completed.
+    //       This fulfills step 11.
+    step(
+        main_thread,
+        element,
+        MediaStep::UponCurrentPlaybackPositionPossiblyChanged,
+    );
+
+    // 15. ⌛ Run the time marches on steps.
+    step(main_thread, element, MediaStep::TimeMarchesOnForOtherReason);
+
+    // 16. ⌛ Queue a media element task given the media element to fire an event named timeupdate at the element.
+    queue_task(main_thread, element, MediaTask::TimeUpdate);
+
+    // 17. ⌛ Queue a media element task given the media element to fire an event named seeked at the element.
+    queue_task(main_thread, element, MediaTask::FireSeeked);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
+fn set_current_time(main_thread: &mut MainThread<'_>, element: NodeRef, current_time: f64) {
+    // On setting, if the media element's readyState is HAVE_NOTHING, then it must set the media element's default
+    // playback start position to the new value; otherwise, it must set the official playback position to the new
+    // value and then seek to the new value. The new value must be interpreted as being in seconds.
+    // NB: For a MediaStream, any attempt to alter it MUST be ignored.
+    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    let core = media_core(&element);
+    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+        return;
+    }
+    if core.ready_state.get() == HAVE_NOTHING {
+        core.default_playback_start_position.set(current_time);
+    } else {
+        // AD-HOC: seek_element() sets the official playback position, once the playback manager has begun seeking.
+        seek_element(main_thread, element, current_time, SeekMode::Accurate);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#user-interface:dom-media-volume-3
+fn volume_or_muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // Whenever either of the values that would be returned by the volume and muted IDL attributes change, the user
+    // agent must queue a media element task given the media element to fire an event named volumechange at the media
+    // element.
+    queue_task(main_thread, element, MediaTask::FireVolumechange);
+
+    // Then, if the media element is not allowed to play, the user agent must run the internal pause steps for the
+    // media element.
+    if !step(main_thread, element, MediaStep::IsAllowedToPlay) {
+        pause_element(main_thread, element);
+    }
+
+    step(main_thread, element, MediaStep::UpdateVolume);
+    step(main_thread, element, MediaStep::UpdateAudioPlayState);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
+fn set_volume(main_thread: &mut MainThread<'_>, element: NodeRef, volume: f64) -> MediaException {
+    let core = media_core(&element);
+    if core.volume.get() == volume {
+        return MediaException::None;
+    }
+
+    // On setting, if the new value is in the range 0.0 to 1.0 inclusive, the media element's playback volume must be
+    // set to the new value. If the new value is outside the range 0.0 to 1.0 inclusive, then, on setting, an
+    // "IndexSizeError" DOMException must be thrown instead.
+    // NB: Unlike a range check, these comparisons let NaN through, as the C++ ones did; the bindings reject it first.
+    #[allow(clippy::manual_range_contains)]
+    if volume < 0.0 || volume > 1.0 {
+        return MediaException::IndexSizeError;
+    }
+
+    core.volume.set(volume);
+    volume_or_muted_attribute_changed(main_thread, element);
+
+    MediaException::None
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
+fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, muted: bool) {
+    let core = media_core(&element);
+    if core.has(MEDIA_MUTED) == muted {
+        return;
+    }
+
+    core.set(MEDIA_MUTED, muted);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    volume_or_muted_attribute_changed(main_thread, element);
+    invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
+fn set_default_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) {
+    // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
+    //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    let core = media_core(&element);
+    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+        return;
+    }
+
+    // When the defaultPlaybackRate or playbackRate attributes change value (either by being set by script or by being
+    // changed directly by the user agent, e.g. in response to user control), the user agent must queue a media
+    // element task given the media element to fire an event named ratechange at the media element.
+    if core.default_playback_rate.get() != new_value {
+        queue_task(main_thread, element, MediaTask::FireRatechange);
+    }
+
+    // on setting the attribute must be set to the new value.
+    media_core(&element).default_playback_rate.set(new_value);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
+fn set_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) -> MediaException {
+    // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
+    //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    let core = media_core(&element);
+    if core.has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+        return MediaException::None;
+    }
+
+    // on setting, the user agent must follow these steps:
+
+    // 1. If the given value is not supported by the user agent, then throw a "NotSupportedError" DOMException.
+    if !new_value.is_finite() || new_value < 0.0 || new_value > 64.0 {
+        return MediaException::NotSupportedError;
+    }
+
+    // When the defaultPlaybackRate or playbackRate attributes change value (either by being set by script or by being
+    // changed directly by the user agent, e.g. in response to user control), the user agent must queue a media
+    // element task given the media element to fire an event named ratechange at the media element.
+    if core.playback_rate.get() != new_value {
+        queue_task(main_thread, element, MediaTask::FireRatechange);
+    }
+
+    // 2. Set playbackRate to the new value, and if the element is potentially playing, change the playback speed.
+    media_core(&element).playback_rate.set(new_value);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    // AD-HOC: Set the playback rate even when not potentially playing. The spec mandates that the media time advances
+    //         by playbackRate units of media time per unit time on the clock. There's no reason this shouldn't be set
+    //         always.
+    // NB: A MediaStream plays at the rate it is produced at.
+    if !media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
+        hooks::media_step(main_thread, element, MediaStep::SetPlaybackManagerRate, new_value);
+    }
+
+    MediaException::None
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#durationChange
+fn set_duration(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    duration: f64,
+    playback_position_before_the_change: Option<f64>,
+) {
+    // When the length of the media resource changes to a known value (e.g. from being unknown to known, or from a
+    // previously established length to a new length), the user agent must queue a media element task given the media
+    // element to fire an event named durationchange at the media element. (The event is not fired when the duration is
+    // reset as part of loading a new media resource.) If the duration is changed such that the current playback
+    // position ends up being greater than the time of the end of the media resource, then the user agent must also
+    // seek to the time of the end of the media resource.
+    if !duration.is_nan() {
+        queue_task(main_thread, element, MediaTask::FireDurationchange);
+
+        let playback_position = match playback_position_before_the_change {
+            Some(position) => position,
+            None => current_playback_position(main_thread, element),
+        };
+        if playback_position > duration {
+            seek_element(main_thread, element, duration, SeekMode::Accurate);
+        }
+    }
+
+    media_core(&element).duration.set(duration);
+
+    step(main_thread, element, MediaStep::DurationChanged);
+
+    upon_has_ended_playback_possibly_changed(main_thread, element);
+
+    step(main_thread, element, MediaStep::SetNeedsRepaint);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#reaches-the-end
+fn reached_end_of_media_playback(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. If the media element has a loop attribute specified,
+    // NB: Setting the loop attribute has no effect since a MediaStream has no defined end and therefore cannot be
+    //     looped. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    if has_content_attribute(main_thread, element, "loop") && !media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
+        // then seek to the earliest possible position of the media resource and return.
+
+        // AD-HOC: Don't seek back to the start while scrubbing from the media controls. Playing will restart it.
+        let core = media_core(&element);
+        if core.has(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED) {
+            if core.paused() {
+                return;
+            }
+            core.set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, false);
+        }
+
+        // AD-HOC: Use zero here in place of the earliest possible position. Seeking clamps to the earliest possible
+        //         position already, and it cannot be less than zero.
+        seek_element(main_thread, element, 0.0, SeekMode::Accurate);
+        // FIXME: Tell PlaybackManager that we're looping to allow data providers to decode frames ahead when looping
+        //        and remove any delay in displaying the first frame again.
+        return;
+    }
+
+    // 2. As defined above, the ended IDL attribute starts returning true once the event loop returns to step 1.
+
+    // 3. Queue a media element task given the media element and the following steps:
+    // AD-HOC: Queue each step in its own task, so that loading a new resource in the timeupdate or pause handlers
+    //         removes the remaining tasks instead of firing ended at the new resource.
+
+    // 1. Fire an event named timeupdate at the media element.
+    queue_task(main_thread, element, MediaTask::TimeUpdate);
+
+    queue_task(main_thread, element, MediaTask::PauseIfEndedPlayback);
+
+    // 3. Fire an event named ended at the media element.
+    queue_task(main_thread, element, MediaTask::FireEnded);
+}
+
+/// The second of the steps that reaching the end of the media resource queues a media element task for.
+/// https://html.spec.whatwg.org/multipage/media.html#reaches-the-end
+fn pause_if_ended_playback(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 2. If the media element has ended playback, the direction of playback is forwards, and paused is false, then:
+    if has_ended_playback(main_thread, element, IgnoreLoopAttribute::No)
+        && media_core(&element).direction_of_playback_is_forwards()
+        && !media_core(&element).paused()
+    {
+        // 1. Set the paused attribute to true.
+        set_paused(main_thread, element, true);
+
+        // AD-HOC: Take the pending play promises before firing pause, so that play() calls in the pause handler
+        //         are not rejected.
+        // 2. Fire an event named pause at the media element.
+        // 3. Take pending play promises and reject pending play promises with the result and an "AbortError"
+        //    DOMException.
+        step(
+            main_thread,
+            element,
+            MediaStep::FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
+        );
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
+fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaException {
+    media_core(&element).set(MEDIA_HAS_FIRED_LOADEDDATA, false);
+
+    // https://w3c.github.io/media-playback-quality/#concepts
+    // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
+
+    // FIXME: 1. Set this element's is currently stalled to false.
+
+    // 2. Abort any already-running instance of the resource selection algorithm for this element.
+    //    NOTE: All deferred subroutines of the resource selection algorithm will be queued under the media element
+    //          task source, or run as part of the fetch. Step 3 will remove any subroutine from the queue. Step 7.2
+    //          will stop any ongoing fetch operation. Therefore, all resource selection algorithms will be cancelled
+    //          before a new one begins.
+    // 3. Let pending tasks be a list of all tasks from the media element's media element event task source in one of
+    //    the task queues.
+    // FIXME: 4. For each task in pending tasks that would resolve pending play promises or reject pending play
+    //           promises, immediately resolve or reject those promises in the order the corresponding tasks were
+    //           queued.
+    // 5. Remove each task in pending tasks from its task queue.
+    step(
+        main_thread,
+        element,
+        MediaStep::AbortTheResourceSelectionAndPendingTasks,
+    );
+
+    // 6. If the media element's networkState is set to NETWORK_LOADING or NETWORK_IDLE, queue a media element task
+    //    given the media element to fire an event named abort at the media element.
+    let network_state = media_core(&element).network_state.get();
+    if network_state == NETWORK_LOADING || network_state == NETWORK_IDLE {
+        queue_task(main_thread, element, MediaTask::FireAbort);
+    }
+
+    // 7. If the media element's networkState is not set to NETWORK_EMPTY:
+    if network_state != NETWORK_EMPTY {
+        // 1. Queue a media element task given the media element to fire an event named emptied at the media element.
+        queue_task(main_thread, element, MediaTask::FireEmptied);
+
+        // 2. If a fetching process is in progress for the media element, the user agent should stop it.
+        step(main_thread, element, MediaStep::CancelTheFetchingProcess);
+
+        // 3. If the media element's assigned media provider object is a MediaSource object, then detach it.
+        // AD-HOC: We detach the attached MediaSource whether or not it's the assigned media provider object, since a
+        //         MediaSource can also be attached through a blob URL. The MSE spec runs its detaching steps "in any
+        //         case where the media element is going to transition to NETWORK_EMPTY and queue a task to fire an
+        //         event named emptied at the media element", which covers both ways of attaching one.
+        //         https://w3c.github.io/media-source/#mediasource-detach
+        //         This step is also unusable as written: The srcObject setter sets the new value before invoking this.
+        //         So, the assigned media provider object here is already the incoming one, not the one being replaced.
+        //         https://github.com/whatwg/html/issues/12757
+        step(main_thread, element, MediaStep::DetachAttachedMediaSource);
+
+        // 4. Forget the media element's media-resource-specific tracks.
+        step(main_thread, element, MediaStep::ForgetMediaResourceSpecificTracks);
+
+        // 5. If readyState is not set to HAVE_NOTHING, then set it to that state.
+        if media_core(&element).ready_state.get() != HAVE_NOTHING {
+            set_ready_state(main_thread, element, HAVE_NOTHING);
+        }
+
+        // 6. If the paused attribute is false:
+        if !media_core(&element).paused() {
+            // 1. Set the paused attribute to true.
+            set_paused(main_thread, element, true);
+
+            // 2. Take pending play promises and reject pending play promises with the result and an "AbortError"
+            //    DOMException.
+            step(main_thread, element, MediaStep::RejectPendingPlayPromisesForAbortedLoad);
+        }
+
+        // 7. If seeking is true, set it to false.
+        if media_core(&element).has(MEDIA_SEEKING) {
+            set_seeking(main_thread, element, false);
+        }
+
+        // 8. Set the current playback position to 0.
+        // NB: The current playback position is read live from the playback manager, which this algorithm resets.
+
+        if media_core(&element).official_playback_position.get() != 0.0 {
+            // Set the official playback position to 0.
+            set_official_playback_position(main_thread, element, 0.0);
+
+            // If this changed the official playback position, then queue a media element task given the media element
+            // to fire an event named timeupdate at the media element.
+            queue_task(main_thread, element, MediaTask::TimeUpdate);
+        }
+
+        // 9. Set the timeline offset to Not-a-Number (NaN).
+        step(main_thread, element, MediaStep::ResetTimelineOffset);
+
+        // 10. Update the duration attribute to Not-a-Number (NaN).
+        set_duration(main_thread, element, f64::NAN, None);
+    }
+
+    // 8. Set the playbackRate attribute to the value of the defaultPlaybackRate attribute.
+    let default_playback_rate = media_core(&element).default_playback_rate.get();
+    let exception = set_playback_rate(main_thread, element, default_playback_rate);
+    if exception != MediaException::None {
+        return exception;
+    }
+
+    // 9. Set the error attribute to null and the can autoplay flag to true.
+    step(main_thread, element, MediaStep::ClearError);
+    set_can_autoplay(main_thread, element, true);
+
+    // 10. Invoke the media element's resource selection algorithm.
+    step(main_thread, element, MediaStep::SelectResource);
+
+    // 11. NOTE: Playback of any previously playing media resource for this element stops.
+    MediaException::None
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
+fn text_track_mode_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // Whenever a text track that is in a media element's list of text tracks has its text track mode change value, the
+    // user agent must run the following steps for the media element:
+
+    // 1. If the media element's pending text track change notification flag is set, return.
+    let core = media_core(&element);
+    if core.has(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION) {
+        return;
+    }
+
+    // 2. Set the media element's pending text track change notification flag.
+    core.set(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION, true);
+
+    // 3. Queue a media element task given the media element to run these steps:
+    queue_task(main_thread, element, MediaTask::NotifyAboutTextTrackChange);
+
+    // 4. If the media element's show poster flag is not set, run the time marches on steps.
+    if !media_core(&element).has(MEDIA_SHOW_POSTER) {
+        step(main_thread, element, MediaStep::TimeMarchesOnForOtherReason);
+    }
+}
+
+/// The steps that the steps run when the mode of a text track changes queue a media element task for.
+/// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
+fn notify_about_text_track_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. Unset the media element's pending text track change notification flag.
+    media_core(&element).set(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION, false);
+
+    // 2. Fire an event named change at the media element's textTracks attribute's TextTrackList object.
+    step(main_thread, element, MediaStep::FireChangeAtTextTracks);
+}
+
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn media_element(element: &NodeCell) -> (MainThread<'static>, NodeRef) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    (main_thread, element)
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_ready_state(element: &NodeCell, ready_state: u8) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_ready_state(&mut main_thread, element, ready_state);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_play_element(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    play_element(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_pause_element(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    pause_element(&mut main_thread, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_pause(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+
+    // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
+    //    resource selection algorithm.
+    if media_core(&element).network_state.get() == NETWORK_EMPTY {
+        step(&mut main_thread, element, MediaStep::SelectResource);
+    }
+
+    // 2. Run the internal pause steps for the media element.
+    pause_element(&mut main_thread, element);
+}
+
+/// Seeks `element` to `playback_position`.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_seek_element(element: &NodeCell, playback_position: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    seek_element(&mut main_thread, element, playback_position, SeekMode::Accurate);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_seek_decided(element: &NodeCell, seek: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    seek_decided(&mut main_thread, element, seek);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_finish_seeking_element(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    finish_seeking_element(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_current_time(element: &NodeCell, current_time: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_current_time(&mut main_thread, element, current_time);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_fast_seek(element: &NodeCell, time: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+
+    // NB: Any calls to the fastSeek() method on a HTMLMediaElement whose provider is a MediaStream must be ignored.
+    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    if media_core(&element).has(MEDIA_HAS_MEDIA_STREAM_PROVIDER) {
+        return;
+    }
+
+    // The fastSeek(time) method must seek to the time given by time, with the approximate-for-speed flag set.
+    seek_element(&mut main_thread, element, time, SeekMode::ApproximateForSpeed);
+}
+
+/// Sets the current time of `element` to `time` as the media controls do, which keeps the loop attribute from seeking
+/// back to the start while it stays paused.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_seek_from_media_controls(element: &NodeCell, time: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_current_time(&mut main_thread, element, time);
+    media_core(&element).set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, true);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_volume(element: &NodeCell, volume: f64) -> MediaException {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_volume(&mut main_thread, element, volume)
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_muted(element: &NodeCell, muted: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_muted(&mut main_thread, element, muted);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_default_playback_rate(element: &NodeCell, new_value: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_default_playback_rate(&mut main_thread, element, new_value);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_playback_rate(element: &NodeCell, new_value: f64) -> MediaException {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_playback_rate(&mut main_thread, element, new_value)
+}
+
+/// Sets the duration of `element` to `duration`, where the current playback position before the change was
+/// `playback_position_before_the_change`, or is to be read now where that is NaN.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_duration(
+    element: &NodeCell,
+    duration: f64,
+    has_playback_position_before_the_change: bool,
+    playback_position_before_the_change: f64,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    let playback_position_before_the_change =
+        has_playback_position_before_the_change.then_some(playback_position_before_the_change);
+    set_duration(&mut main_thread, element, duration, playback_position_before_the_change);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_show_poster(element: &NodeCell, show_poster: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_show_poster(&mut main_thread, element, show_poster);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_paused(element: &NodeCell, paused: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_paused(&mut main_thread, element, paused);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_seeking(element: &NodeCell, seeking: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    set_seeking(&mut main_thread, element, seeking);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_update_ended_attribute(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    update_ended_attribute(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_reached_end_of_media_playback(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    reached_end_of_media_playback(&mut main_thread, element);
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_is_eligible_for_autoplay(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    is_eligible_for_autoplay(&mut main_thread, element)
+}
+
+/// Runs the media element load algorithm of `element`, as load() does where `explicit_load` says, and answers the
+/// exception it throws.
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_load_element(element: &NodeCell, explicit_load: bool) -> MediaException {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+
+    // When the load() method on a media element is invoked, the user agent must run the media element load algorithm.
+    let exception = load_element(&mut main_thread, element);
+    if exception != MediaException::None || !explicit_load {
+        return exception;
+    }
+
+    // INTEROP: This is not specified, but matches Chromium and Firefox. An explicit load() call requests that the
+    //          pending resource selection start fetching even if preload=none.
+    media_core(&element).set(MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, true);
+    MediaException::None
+}
+
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_text_track_mode_changed(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    text_track_mode_changed(&mut main_thread, element);
+}
+
+/// Runs the steps of `task`, a media element task that was queued for `element` whose steps libweb_rust runs.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_element_task_ran(element: &NodeCell, task: MediaTask) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    match task {
+        MediaTask::FinishSeeking => finish_seeking_element(&mut main_thread, element),
+        MediaTask::PauseIfEndedPlayback => pause_if_ended_playback(&mut main_thread, element),
+        MediaTask::NotifyAboutTextTrackChange => notify_about_text_track_change(&mut main_thread, element),
+        _ => unreachable!("C++ runs the steps of {task:?}"),
+    }
+}
