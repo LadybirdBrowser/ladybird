@@ -79,10 +79,8 @@ impl Builder {
 
     /// The runtime type of the module's type `type_index`.
     fn rtt(&mut self, func: &mut Func, type_index: u32) -> Value {
-        self.pure(
-            func,
-            Node::new(Op::Rtt, Type::Pointer, 0, [self.instance, type_index, 0]),
-        )
+        let offset = self.element_offset(type_index, size_of::<u32>(), 0);
+        self.pure(func, Node::new(Op::Rtt, Type::Pointer, 0, [self.instance, offset, 0]))
     }
 
     /// The size of the data of every struct that a reference to the module's struct type `type_index` can refer to.

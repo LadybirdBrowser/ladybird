@@ -80,7 +80,7 @@ impl CodeGenerator<'_> {
                     SCRATCH,
                     MemOperand::Offset(instance, field(offset_of!(InstanceData, type_identities))),
                 );
-                let operand = self.operand(SCRATCH, 4 * i64::from(node.args[1]), 2);
+                let operand = self.operand(SCRATCH, i64::from(node.args[1]), 2);
                 self.asm.ldr(Width::W32, SCRATCH, operand);
                 self.rtts(output, instance);
                 self.asm.ldr(

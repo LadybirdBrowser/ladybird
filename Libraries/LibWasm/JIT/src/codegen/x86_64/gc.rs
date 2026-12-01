@@ -95,7 +95,7 @@ impl CodeGenerator<'_> {
                     &Address::new(instance, field(offset_of!(InstanceData, type_identities))),
                 );
                 self.asm
-                    .mov_rm(Width::W32, SCRATCH, &Address::new(SCRATCH, 4 * node.args[1] as i32));
+                    .mov_rm(Width::W32, SCRATCH, &Address::new(SCRATCH, node.args[1] as i32));
                 self.rtts(output, instance);
                 self.asm
                     .mov_rm(Width::W64, output, &Address::indexed(output, SCRATCH, Scale::Eight, 0));

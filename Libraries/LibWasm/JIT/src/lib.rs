@@ -43,6 +43,8 @@ pub enum CompileFailure {
     NoOsrEntry { pc: u32 },
     /// The assembler could not finish the code.
     CodeGeneration,
+    /// The function needs an offset into the data of its instance that the displacement of an instruction cannot hold.
+    OffsetOutOfReach,
 }
 
 impl CompileFailure {
@@ -50,6 +52,7 @@ impl CompileFailure {
         match self {
             CompileFailure::NoOsrEntry { .. } => "no OSR entry at the loop",
             CompileFailure::CodeGeneration => "code generation failed",
+            CompileFailure::OffsetOutOfReach => "an instance offset is out of reach",
         }
     }
 }
@@ -221,7 +224,7 @@ pub fn compile(context: &mut CompileContext, request: &CompileRequest) -> Result
         }
     };
     match request.osr {
-        None => context.builder.build(module, request.function, &mut context.func),
+        None => context.builder.build(module, request.function, &mut context.func)?,
         Some(pc) => {
             let Some(entry) = context
                 .builder
@@ -232,7 +235,7 @@ pub fn compile(context: &mut CompileContext, request: &CompileRequest) -> Result
             };
             context
                 .builder
-                .build_osr(module, request.function, pc, entry, &mut context.func);
+                .build_osr(module, request.function, pc, entry, &mut context.func)?;
         }
     }
     lap(0, &mut stats);
