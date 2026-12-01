@@ -8,8 +8,6 @@ if (LINUX)
     target_sources(WebRTCClient PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(WebRTCClient PRIVATE SandboxMacOS.cpp)
-else()
-    target_sources(WebRTCClient PRIVATE SandboxUnimplemented.cpp)
 endif()
 
 target_include_directories(WebRTCClient PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)

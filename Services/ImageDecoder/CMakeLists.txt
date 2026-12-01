@@ -15,8 +15,6 @@ if (LINUX)
     target_sources(ImageDecoder PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(ImageDecoder PRIVATE SandboxMacOS.cpp)
-else()
-    target_sources(ImageDecoder PRIVATE SandboxUnimplemented.cpp)
 endif()
 
 target_include_directories(imagedecoderservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)

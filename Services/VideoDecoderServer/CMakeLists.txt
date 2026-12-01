@@ -9,8 +9,6 @@ if (LINUX)
     target_sources(VideoDecoderServer PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(VideoDecoderServer PRIVATE SandboxMacOS.cpp)
-else()
-    target_sources(VideoDecoderServer PRIVATE SandboxUnimplemented.cpp)
 endif()
 
 add_dependencies(videodecoderserverservice

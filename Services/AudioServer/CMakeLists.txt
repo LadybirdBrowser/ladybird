@@ -17,8 +17,6 @@ if (LINUX)
     target_sources(AudioServer PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(AudioServer PRIVATE SandboxMacOS.cpp)
-else()
-    target_sources(AudioServer PRIVATE SandboxUnimplemented.cpp)
 endif()
 
 add_dependencies(audioserverservice

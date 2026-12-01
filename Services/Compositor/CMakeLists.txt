@@ -51,8 +51,6 @@ if (LINUX)
     target_sources(Compositor PRIVATE SandboxLinux.cpp)
 elseif (APPLE)
     target_sources(Compositor PRIVATE SandboxMacOS.cpp)
-else()
-    target_sources(Compositor PRIVATE SandboxUnimplemented.cpp)
 endif()
 
 target_include_directories(compositorservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
