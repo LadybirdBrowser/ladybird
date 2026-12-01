@@ -190,9 +190,17 @@ impl DateParser {
         self.consume_while(predicate);
     }
 
-    fn ignore_until(&mut self, stop: u8) {
-        while !self.is_eof() && self.peek(0) != stop {
-            self.index += 1;
+    /// Skips a parenthesized time zone name. It may hold further pairs of parentheses, and the end of the input may
+    /// close it.
+    fn ignore_time_zone_name(&mut self) {
+        let mut depth = 0;
+        while !self.is_eof() {
+            match self.consume() {
+                b'(' => depth += 1,
+                b')' if depth == 1 => return,
+                b')' => depth -= 1,
+                _ => {}
+            }
         }
     }
 
@@ -450,8 +458,7 @@ impl DateParser {
                 true
             }
             b'(' => {
-                self.ignore_until(b')'); // Consume time zone name (Anything in brackets).
-                self.ignore();
+                self.ignore_time_zone_name();
                 self.ignore_while(is_ascii_space);
                 true
             }
