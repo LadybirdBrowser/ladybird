@@ -171,6 +171,7 @@ if (NOT WIN32)
         TestFileDownloader.cpp
         TestFocusWithoutSystemFocus.cpp
         TestFormValidationMessage.cpp
+        TestFreshTabNavigatesRemoteFrame.cpp
         TestGamepadExposure.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp

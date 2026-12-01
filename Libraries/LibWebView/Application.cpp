@@ -1182,6 +1182,7 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
     if (!initial_document_state_id.has_value())
         initial_document_state_id = cross_process_id_allocator.allocate();
     auto initial_document_id = cross_process_id_allocator.allocate();
+    auto initial_environment_id = Web::HTML::EnvironmentId::generate();
 
     auto client = TRY(WebView::launch_web_content_process(session, initial_page_id, root_navigable_id));
     // A process launched while there is no Compositor is connected to it along with every other process once it is up.
@@ -1202,10 +1203,10 @@ ErrorOr<NonnullRefPtr<WebContentClient>> Application::create_web_content_client(
         entry.document_state.origin = URL::Origin::create_opaque();
         return entry;
     }();
-    client->async_initialize(initial_page_id, move(remote_navigables), root_navigable_id, cross_process_id_allocator, initial_history_entry, initial_document_id, system_visibility_state);
+    client->async_initialize(initial_page_id, move(remote_navigables), root_navigable_id, cross_process_id_allocator, initial_history_entry, initial_document_id, initial_environment_id, system_visibility_state);
 
     if (!navigable_to_adopt.has_value())
-        client->set_initial_top_level_history_entry({}, move(initial_history_entry), initial_document_id);
+        client->set_initial_top_level_history_entry({}, move(initial_history_entry), initial_document_id, move(initial_environment_id));
 
     TRY(client->request_server_site_bindings().connect(session));
     client->async_set_site_compatibility_data(m_site_compatibility_data);
