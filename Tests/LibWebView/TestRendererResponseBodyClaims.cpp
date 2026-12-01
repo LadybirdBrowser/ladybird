@@ -196,7 +196,6 @@ NonnullRefPtr<Requests::Request> start_leased_request(Requests::RequestClient& c
     return request.release_nonnull();
 }
 
-// Starts a navigation to about:blank, as far as the UI process waiting for its navigation params.
 Utf16String start_navigation(WebView::HeadlessWebView& view)
 {
     auto& stub = static_cast<WebContentClientStub&>(view.page().client());
