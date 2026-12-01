@@ -1,0 +1,3 @@
+A query does not select another file: true
+A fragment does not select another file: true
+A host of two dots: TypeError

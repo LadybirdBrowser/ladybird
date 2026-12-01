@@ -13,6 +13,7 @@ set(TEST_SOURCES
     TestLibCoreMimeType.cpp
     TestLibCoreProcessHandles.cpp
     TestLibCorePromise.cpp
+    TestLibCoreResource.cpp
     TestLibCoreStream.cpp
 )
 
