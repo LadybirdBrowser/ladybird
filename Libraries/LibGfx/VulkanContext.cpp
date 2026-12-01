@@ -12,10 +12,6 @@
 #include <LibGfx/VulkanContext.h>
 #include <string.h>
 
-#if defined(USE_VULKAN_DMABUF_IMAGES) && defined(AK_OS_LINUX)
-#    include <sys/sysmacros.h>
-#endif
-
 namespace Gfx {
 
 #if VULKAN_VALIDATION_LAYERS_DEBUG
@@ -123,7 +119,7 @@ static ReadonlySpan<char const*> device_extensions_to_enable(VkPhysicalDevice ph
     return enabled_extensions.trim(enabled_extensions.size() - 1);
 }
 
-static Optional<dev_t> render_node_of(VkPhysicalDevice physical_device)
+Optional<DrmRenderNode> render_node_of(VkPhysicalDevice physical_device)
 {
     if (!device_has_extension(physical_device, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME))
         return {};
@@ -136,7 +132,7 @@ static Optional<dev_t> render_node_of(VkPhysicalDevice physical_device)
     vkGetPhysicalDeviceProperties2(physical_device, &properties);
     if (!drm_properties.hasRender)
         return {};
-    return makedev(drm_properties.renderMajor, drm_properties.renderMinor);
+    return DrmRenderNode { static_cast<u32>(drm_properties.renderMajor), static_cast<u32>(drm_properties.renderMinor) };
 }
 #else
 static ReadonlySpan<char const*> device_extensions_to_enable(VkPhysicalDevice)
