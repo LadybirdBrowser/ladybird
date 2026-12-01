@@ -381,6 +381,7 @@ void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
 
     // 2. Replace the element's selected files with the given value.
     m_selected_files = files;
+    update_file_input_shadow_tree();
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-accept
@@ -899,6 +900,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
             return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
 
         m_selected_files = nullptr;
+        update_file_input_shadow_tree();
         break;
     }
 
