@@ -244,6 +244,12 @@ impl OpInfo {
 
 impl Op<'_> {
     /// What the compiler knows about the op.
+    ///
+    /// OPTIMIZATION: Marked `#[inline(always)]` so each narrow accessor (`properties`, `exit_kind`,
+    /// `refined_input`, `is_control`, `never_empty`) lets LLVM discard unused fields (especially the
+    /// large `Inputs` enum, which only the IR verifier reads) and lower each query to a compact
+    /// lookup table or small branch.
+    #[inline(always)]
     pub fn info(&self) -> OpInfo {
         use Inputs as I;
         use NodeProperties as P;
@@ -630,6 +636,7 @@ impl Op<'_> {
 
     /// Whether the node may exit to the interpreter before its side effects,
     /// resuming at the current bytecode: whether it has an exit kind.
+    #[inline]
     pub fn can_eager_exit(&self) -> bool {
         self.exit_kind().is_some()
     }
@@ -642,6 +649,10 @@ impl Op<'_> {
 
     pub fn is_control(&self) -> bool {
         self.info().is_control
+    }
+
+    pub fn never_empty(&self) -> bool {
+        self.info().never_empty
     }
 }
 
