@@ -8,7 +8,8 @@
 
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue, PopoverException,
+    self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
+    InvalidContentEditableValue, PopoverException,
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -223,4 +224,44 @@ pub(crate) fn autocorrect(this: &DomNode, _: &mut CallContext) -> WebIdlResult<b
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
 pub(crate) fn set_autocorrect(this: &DomNode, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
     set_boolean_member(this, HTMLElementBooleanMember::Autocorrect, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-contenteditable
+pub(crate) fn content_editable(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    Ok(Utf16String::from_ascii(
+        unsafe { dom_bindings::html_element_content_editable(this.cell()) }.as_bytes(),
+    ))
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-contenteditable
+pub(crate) fn set_content_editable(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    unsafe { dom_bindings::set_html_element_content_editable(this.cell(), value) }.map_err(
+        |InvalidContentEditableValue| {
+            dom_exception(
+                "SyntaxError",
+                "Invalid contentEditable value, must be 'true', 'false', 'plaintext-only' or 'inherit'",
+            )
+        },
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
+pub(crate) fn is_content_editable(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::html_element_is_content_editable(this.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-accesskeylabel
+pub(crate) fn access_key_label(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::html_element_access_key_label(this.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
+pub(crate) fn click(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    unsafe { dom_bindings::html_element_click(this.cell()) };
+    Ok(())
 }

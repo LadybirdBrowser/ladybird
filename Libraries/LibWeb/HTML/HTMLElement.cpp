@@ -201,51 +201,6 @@ bool HTMLElement::is_focusable() const
         && meets_focusable_area_rendering_requirements();
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
-bool HTMLElement::is_content_editable() const
-{
-    // The isContentEditable IDL attribute, on getting, must return true if the element is either an editing host or
-    // editable, and false otherwise.
-    return is_editable_or_editing_host();
-}
-
-Utf16FlyString HTMLElement::content_editable() const
-{
-    switch (m_content_editable_state) {
-    case ContentEditableState::True:
-        return "true"_utf16_fly_string;
-    case ContentEditableState::False:
-        return "false"_utf16_fly_string;
-    case ContentEditableState::PlaintextOnly:
-        return "plaintext-only"_utf16_fly_string;
-    case ContentEditableState::Inherit:
-        return "inherit"_utf16_fly_string;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#contenteditable
-WebIDL::ExceptionOr<void> HTMLElement::set_content_editable(Utf16FlyString const& content_editable)
-{
-    if (content_editable.equals_ignoring_ascii_case(u"inherit"sv)) {
-        remove_attribute(HTML::AttributeNames::contenteditable);
-        return {};
-    }
-    if (content_editable.equals_ignoring_ascii_case(u"true"sv)) {
-        set_attribute_value(HTML::AttributeNames::contenteditable, "true"_utf16);
-        return {};
-    }
-    if (content_editable.equals_ignoring_ascii_case(u"plaintext-only"sv)) {
-        set_attribute_value(HTML::AttributeNames::contenteditable, "plaintext-only"_utf16);
-        return {};
-    }
-    if (content_editable.equals_ignoring_ascii_case(u"false"sv)) {
-        set_attribute_value(HTML::AttributeNames::contenteditable, "false"_utf16);
-        return {};
-    }
-    return WebIDL::SyntaxError::create("Invalid contentEditable value, must be 'true', 'false', 'plaintext-only' or 'inherit'"_utf16);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#set-the-inner-text-steps
 void HTMLElement::set_inner_text(Utf16View const& text)
 {
@@ -1320,25 +1275,9 @@ GC::Ptr<DOM::NodeList> HTMLElement::labels()
     return labels;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
 void HTMLElement::click()
 {
-    // 1. If this element is a form control that is disabled, then return.
-    if (is_disabled_form_control())
-        return;
-
-    // 2. If this element's click in progress flag is set, then return.
-    if (m_click_in_progress)
-        return;
-
-    // 3. Set this element's click in progress flag.
-    m_click_in_progress = true;
-
-    // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
-    fire_a_synthetic_pointer_event(HTML::EventNames::click, *this, NotTrusted::Yes);
-
-    // 5. Unset this element's click in progress flag.
-    m_click_in_progress = false;
+    DOM::RustFFI::rust_html_element_click(this);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
@@ -1965,40 +1904,6 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     }
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-accesskeylabel
-Utf16String HTMLElement::access_key_label() const
-{
-    // The accessKeyLabel IDL attribute must return a string that represents the element's assigned access key, if any.
-    // If the element does not have one, then the IDL attribute must return the empty string.
-
-    // An element's assigned access key is a key combination derived from the element's accesskey content attribute.
-    // https://html.spec.whatwg.org/multipage/interaction.html#assigned-access-key
-
-    // 1. If the element has no accesskey attribute, then skip to the fallback step below.
-    auto access_key = get_attribute(HTML::AttributeNames::accesskey);
-    if (!access_key.has_value() || access_key->is_empty())
-        return {};
-
-    // 2. Otherwise, split the attribute's value on ASCII whitespace, and let keys be the resulting tokens.
-    // 3. For each value in keys in turn, in the order the tokens appeared in the attribute's value, run the following substeps:
-    //    3.1. If the value is not a string exactly one code point in length, then skip the remainder of these steps for this value.
-    // NB: We mimic Chromium here and treat the attribute value as a single key rather than splitting on whitespace.
-    //     The spec says to split on whitespace and try each token, but no browser besides IE/Edge implemented that.
-    //     If there is more than one code point, no access key is assigned. https://github.com/whatwg/html/issues/3769
-    if (access_key->length_in_code_points() > 1)
-        return {};
-
-    // FIXME: 3.2. If the value does not correspond to a key on the system's keyboard, then skip the remainder of these steps for this value.
-    // FIXME: 3.3. If the user agent can find a mix of zero or more modifier keys that, combined with the key that corresponds to
-    //             the value given in the attribute, can be used as the access key, then the user agent may assign that combination
-    //             of keys as the element's assigned access key and return.
-    return access_key.release_value();
-
-    // 4. Fallback: Optionally, the user agent may assign a key combination of its choosing as the element's assigned access key
-    //    and then return.
-    // 5. If this step is reached, the element has no assigned access key.
-}
-
 bool HTMLElement::draggable() const
 {
     return DOM::RustFFI::rust_html_draggable(this);
@@ -2019,89 +1924,9 @@ HTMLElement::AutocorrectionState HTMLElement::used_autocorrection_state() const
     return DOM::RustFFI::rust_html_used_autocorrection_state(this);
 }
 
-// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
 WebIDL::UnsignedLong HTMLElement::computed_heading_level() const
 {
-    // 1. Let level be 0.
-    auto level = 0u;
-
-    // 2. If element's local name is h1, then set level to 1.
-    if (local_name() == TagNames::h1)
-        level = 1;
-    // 3. If element's local name is h2, then set level to 2.
-    else if (local_name() == TagNames::h2)
-        level = 2;
-    // 4. If element's local name is h3, then set level to 3.
-    else if (local_name() == TagNames::h3)
-        level = 3;
-    // 5. If element's local name is h4, then set level to 4.
-    else if (local_name() == TagNames::h4)
-        level = 4;
-    // 6. If element's local name is h5, then set level to 5.
-    else if (local_name() == TagNames::h5)
-        level = 5;
-    // 7. If element's local name is h6, then set level to 6.
-    else if (local_name() == TagNames::h6)
-        level = 6;
-
-    // 8. Assert: level is not 0.
-    VERIFY(level != 0);
-
-    // 9. Increment level by the result of getting an element's computed heading offset given element.
-    level += computed_heading_offset();
-
-    // 10. If level is greater than 9, then return 9.
-    if (level > 9)
-        return 9;
-
-    // 11. Return level.
-    return level;
-}
-
-WebIDL::UnsignedLong HTMLElement::computed_heading_offset() const
-{
-    // 1. Let offset be 0.
-    auto offset = 0u;
-
-    // 2. Let inclusiveAncestor be element.
-    DOM::Node const* inclusive_ancestor = this;
-
-    // 3. While inclusiveAncestor is not null:
-    while (inclusive_ancestor) {
-        // 1. Let nextOffset be 0.
-        auto next_offset = 0u;
-
-        // 2. If inclusiveAncestor is an HTML element and has a headingoffset attribute, then parse its value using the
-        //    rules for parsing non-negative integers.
-        //    If the result of parsing the value is not an error, then set nextOffset to that value.
-        auto const* inclusive_ancestor_html_element = as_if<HTMLElement>(*inclusive_ancestor);
-        if (inclusive_ancestor_html_element) {
-            if (auto attribute = inclusive_ancestor_html_element->get_attribute(AttributeNames::headingoffset); attribute.has_value()) {
-                if (auto heading_offset = parse_non_negative_integer(attribute.value()); heading_offset.has_value())
-                    next_offset = *heading_offset;
-            }
-        }
-
-        // 3. Increment offset by nextOffset.
-        offset += next_offset;
-
-        // 4. If inclusiveAncestor is an HTML element and has a headingreset attribute, then return offset.
-        if (inclusive_ancestor_html_element && inclusive_ancestor_html_element->has_attribute(AttributeNames::headingreset))
-            return offset;
-
-        // 5. If inclusiveAncestor's parent is a shadow root, then set inclusiveAncestor to that shadow root's host
-        //    and continue.
-        if (auto const* shadow_root = as_if<DOM::ShadowRoot>(inclusive_ancestor->parent())) {
-            inclusive_ancestor = shadow_root->host();
-            continue;
-        }
-
-        // 6. Set inclusiveAncestor to inclusiveAncestor's parent element.
-        inclusive_ancestor = inclusive_ancestor->parent_element().ptr();
-    }
-
-    // 4. Return offset.
-    return offset;
+    return DOM::RustFFI::rust_html_computed_heading_level(this);
 }
 
 // A user-agent shadow tree's inner elements share their default declarations, parsed once, but each

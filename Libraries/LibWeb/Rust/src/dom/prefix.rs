@@ -41,8 +41,6 @@
 //! | ElementPrefix | lang_value | DOM::Element::m_lang_value, an Optional<Utf16String> | the lang value in the core |
 //! | HTMLElementPrefix | global_event_handlers_vtable | the vtable pointer of HTML::HTMLElement's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //! | HTMLElementPrefix | form_associated_element_vtable | the vtable pointer of HTML::HTMLElement's HTML::FormAssociatedElement base | FormAssociatedElement without virtual functions |
-//! | HTMLElementPrefix | content_editable_state | HTML::HTMLElement::m_content_editable_state, a ContentEditableState | the editing state in Rust |
-//! | HTMLElementPrefix | click_in_progress | HTML::HTMLElement::m_click_in_progress, a bool | HTMLElement's state in Rust |
 //! | MathMLElementPrefix | global_event_handlers_vtable | the vtable pointer of MathML::MathMLElement's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //! | DocumentPrefix | global_event_handlers_vtable | the vtable pointer of DOM::Document's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //!
@@ -316,8 +314,13 @@ pub struct HTMLElementPrefix {
     pub(super) element: ElementPrefix,
     global_event_handlers_vtable: OpaqueCxx<u64, 1>,
     form_associated_element_vtable: OpaqueCxx<u64, 1>,
-    content_editable_state: OpaqueCxx<u8, 1>,
-    click_in_progress: OpaqueCxx<u8, 1>,
+    /// HTML::HTMLElement::m_content_editable_state, a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
+    /// contenteditable attribute changes, and Rust reads.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
+    pub(crate) content_editable_state: Cell<u8>,
+    /// HTML::HTMLElement::m_click_in_progress, which only Rust reads and writes.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#click-in-progress-flag
+    pub(crate) click_in_progress: Cell<bool>,
     /// HTML::HTMLElement::m_popover_visibility_state, POPOVER_VISIBILITY_STATE_HIDDEN or
     /// POPOVER_VISIBILITY_STATE_SHOWING, which Rust writes and the style engine reads in C++, see html/popover.rs.
     /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
@@ -400,8 +403,11 @@ pub(super) const CUSTOM_ELEMENT_STATE_UNCUSTOMIZED: u8 = 2;
 pub(super) const CUSTOM_ELEMENT_STATE_PRECUSTOMIZED: u8 = 3;
 /// CustomElementState::Custom.
 pub(super) const CUSTOM_ELEMENT_STATE_CUSTOM: u8 = 4;
-/// The state that C++ gives the contenteditable attribute of a new HTML element, ContentEditableState::Inherit.
-const CONTENT_EDITABLE_STATE_INHERIT: u8 = 3;
+/// The states of the contenteditable attribute, as HTML::ContentEditableState numbers them.
+pub(crate) const CONTENT_EDITABLE_STATE_TRUE: u8 = 0;
+pub(crate) const CONTENT_EDITABLE_STATE_FALSE: u8 = 1;
+pub(crate) const CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY: u8 = 2;
+pub(crate) const CONTENT_EDITABLE_STATE_INHERIT: u8 = 3;
 
 impl ElementPrefix {
     /// The prefix of a new element that starts with `parent_node` and has the core `core`, as the constructor of
@@ -594,8 +600,8 @@ impl HTMLElementPrefix {
             element,
             global_event_handlers_vtable: OpaqueCxx::new([global_event_handlers_vtable]),
             form_associated_element_vtable: OpaqueCxx::new([form_associated_element_vtable]),
-            content_editable_state: OpaqueCxx::new([CONTENT_EDITABLE_STATE_INHERIT]),
-            click_in_progress: OpaqueCxx::new([0]),
+            content_editable_state: Cell::new(CONTENT_EDITABLE_STATE_INHERIT),
+            click_in_progress: Cell::new(false),
             popover_visibility_state: Cell::new(POPOVER_VISIBILITY_STATE_HIDDEN),
             popover_showing_or_hiding: Cell::new(false),
         }
@@ -618,8 +624,8 @@ impl HTMLElementPrefix {
                 && self
                     .form_associated_element_vtable
                     .holds([form_associated_element_vtable])
-                && self.content_editable_state.holds([CONTENT_EDITABLE_STATE_INHERIT])
-                && self.click_in_progress.holds([0])
+                && self.content_editable_state.get() == CONTENT_EDITABLE_STATE_INHERIT
+                && !self.click_in_progress.get()
                 && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
                 && !self.popover_showing_or_hiding.get()
         }
