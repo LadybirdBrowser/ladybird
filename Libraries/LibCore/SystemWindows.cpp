@@ -425,6 +425,26 @@ ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd read_end)
     return Array<int, 2> { to_fd(read_handle), to_fd(write_handle) };
 }
 
+ErrorOr<int> open_socket_poller()
+{
+    // Any name under \Device\Afd opens a handle that polls can be issued through.
+    static constexpr wchar_t device_name[] = L"\\Device\\Afd\\Ladybird";
+    UNICODE_STRING name {
+        .Length = sizeof(device_name) - sizeof(wchar_t),
+        .MaximumLength = sizeof(device_name),
+        .Buffer = const_cast<PWSTR>(device_name),
+    };
+    OBJECT_ATTRIBUTES attributes {};
+    attributes.Length = sizeof(attributes);
+    attributes.ObjectName = &name;
+    IO_STATUS_BLOCK io_status {};
+    HANDLE poller = nullptr;
+    NTSTATUS status = g_system.NtCreateFile(&poller, SYNCHRONIZE, &attributes, &io_status, NULL, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, 0, NULL, 0);
+    if (!NT_SUCCESS(status))
+        return Error::from_windows_error(RtlNtStatusToDosError(status));
+    return to_fd(poller);
+}
+
 ErrorOr<bool> isatty(int handle)
 {
     // GetFileType() cannot answer this: it reports FILE_TYPE_CHAR for every character device, including NUL.

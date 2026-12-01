@@ -16,6 +16,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Process.h>
 #include <LibIPC/Forward.h>
 #include <LibIPC/HandleBroker.h>
 #include <LibThreading/Forward.h>
@@ -38,7 +39,9 @@ public:
     ~HandleBrokerServer();
 
     // The caller keeps the child's process alive until this returns, so its process ID cannot name another by then.
-    void add_child(pid_t, int channel_handle);
+    // The files are the ones that the sandbox of the child lets it read, which the broker opens for it. A child that
+    // was not launched in a sandbox is opened none, as it can open its own.
+    void add_child(pid_t, int channel_handle, RefPtr<Core::ProcessFileAccess const> files = nullptr);
 
 private:
     friend class HandleBrokerChildConnection;

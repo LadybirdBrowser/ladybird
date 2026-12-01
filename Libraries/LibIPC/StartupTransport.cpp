@@ -14,6 +14,7 @@
 #endif
 
 #if defined(AK_OS_WINDOWS)
+#    include <LibCore/AccessBroker.h>
 #    include <LibIPC/HandleBroker.h>
 #endif
 
@@ -30,9 +31,25 @@ ErrorOr<NonnullOwnPtr<Transport>> take_over_startup_transport(StringView mach_se
 #else
 
 #    if defined(AK_OS_WINDOWS)
+// NB: A process takes over what it was spawned with on its main thread, before it starts any other.
+static bool s_took_over_handle_broker { false };
+
+ErrorOr<void> take_over_startup_handle_broker()
+{
+    if (s_took_over_handle_broker)
+        return {};
+
+    auto broker = TRY(HandleBrokerClient::create(TRY(Core::take_over_descriptor_from_system_server("handle-broker"))));
+    // NB: The broker lives for as long as this process does.
+    Core::AccessBroker::install(*broker);
+    HandleBroker::install(move(broker));
+    s_took_over_handle_broker = true;
+    return {};
+}
+
 ErrorOr<int> take_over_startup_descriptor()
 {
-    HandleBroker::install(TRY(HandleBrokerClient::create(TRY(Core::take_over_descriptor_from_system_server("handle-broker")))));
+    TRY(take_over_startup_handle_broker());
     return Core::take_over_descriptor_from_system_server("ipc");
 }
 #    endif

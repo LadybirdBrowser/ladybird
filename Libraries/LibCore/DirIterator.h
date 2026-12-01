@@ -7,6 +7,9 @@
 
 #pragma once
 
+#include <AK/Error.h>
+#include <AK/Optional.h>
+#include <AK/Vector.h>
 #include <LibCore/DirectoryEntry.h>
 #include <LibCore/Export.h>
 
@@ -42,7 +45,15 @@ private:
     ByteString m_path;
     int m_flags;
 
+#if defined(AK_OS_WINDOWS)
+    // What is in the directory, where this process may not open it by name and had the process that launched it open
+    // it instead. A directory can then only be listed through its handle, which lists all of it at once.
+    Optional<Vector<DirectoryEntry>> m_entries_listed_through_broker;
+    size_t m_next_entry_listed_through_broker { 0 };
+#endif
+
     bool advance_next();
+    bool should_skip(DirectoryEntry const&) const;
 };
 
 }

@@ -427,8 +427,13 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     auto transport = TRY(IPC::Transport::adopt_fd(channel[0]));
     guard_channel_0.disarm();
 
+    // A helper in a sandbox may be kept from opening anything by name, and then the broker opens what its sandbox
+    // lets it read.
+    RefPtr<Core::ProcessFileAccess const> files_of_helper;
+    if (spawn_options.sandbox)
+        files_of_helper = spawn_options.sandbox->file_access();
     guard_broker_channel_0.disarm();
-    Application::handle_broker_server().add_child(process->pid(), broker_channel[0]);
+    Application::handle_broker_server().add_child(process->pid(), broker_channel[0], move(files_of_helper));
 #else
     int socket_fds[2] {};
     TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, socket_fds));

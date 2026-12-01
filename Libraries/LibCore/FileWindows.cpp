@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/AccessBroker.h>
 #include <LibCore/File.h>
 
 #include <AK/Windows.h>
@@ -101,8 +102,21 @@ ErrorOr<void> File::open_path(StringView filename, mode_t)
         creation_disposition,
         flags_and_attributes,
         nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
-        return open_error_from_windows_error();
+    if (handle == INVALID_HANDLE_VALUE) {
+        auto error = GetLastError();
+        // A process in a sandbox may be kept from opening anything by name. It has the process that launched it open
+        // what it may still read, which is never something to write to. That process opens what the path leads to, so
+        // it is not asked where a link must not be followed.
+        auto* broker = AccessBroker::the();
+        if (error != ERROR_ACCESS_DENIED || !broker || has_flag(m_mode, OpenMode::Write) || no_follow) {
+            SetLastError(error);
+            return open_error_from_windows_error();
+        }
+        m_fd = TRY(broker->open_file(filename, AccessBroker::File::Contents));
+        if (security_attributes.bInheritHandle)
+            SetHandleInformation(to_handle(m_fd), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        return {};
+    }
 
     m_fd = to_fd(handle);
 
@@ -249,8 +263,20 @@ ErrorOr<struct stat> File::stat(StringView path)
 {
     auto wide_path = TRY(to_wide_string(path));
     WIN32_FILE_ATTRIBUTE_DATA attribute_data = {};
-    if (!GetFileAttributesExW(wide_path.data(), GetFileExInfoStandard, &attribute_data))
-        return open_error_from_windows_error();
+    if (!GetFileAttributesExW(wide_path.data(), GetFileExInfoStandard, &attribute_data)) {
+        auto error = GetLastError();
+        // A process in a sandbox may be kept from asking about anything by name, and then it asks through a handle
+        // that the process that launched it opens for it.
+        auto* broker = AccessBroker::the();
+        if (error != ERROR_ACCESS_DENIED || !broker) {
+            SetLastError(error);
+            return open_error_from_windows_error();
+        }
+        auto fd = TRY(broker->open_file(path, AccessBroker::File::Attributes));
+        auto result = fstat(fd);
+        CloseHandle(to_handle(fd));
+        return result;
+    }
 
     return stat_from_file_information(
         attribute_data.dwFileAttributes,

@@ -12,6 +12,7 @@ if (LINUX)
 elseif (WIN32)
     list(APPEND SOURCES
         LaunchWindows.cpp
+        ReadablePathsWindows.cpp
     )
 endif()
 

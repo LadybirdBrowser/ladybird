@@ -20,6 +20,11 @@ ErrorOr<NonnullOwnPtr<Transport>> take_over_startup_transport(StringView mach_se
 
 #if defined(AK_OS_WINDOWS)
 ErrorOr<int> take_over_startup_descriptor();
+
+// Takes over the line to the Browser's handle broker, if this process was spawned with one and has not taken it over
+// yet. A process that enters a sandbox does this first, because from then on the broker is how it gets its pipes, and
+// the files it may still open.
+ErrorOr<void> take_over_startup_handle_broker();
 #endif
 
 }
