@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(windows)]
 use std::alloc::{Layout, alloc, dealloc};
 
 use core::cell::Cell;
@@ -28,16 +29,39 @@ impl InterpreterStackMemory {
     /// What lies past the limit, for allocate_past_limit(). Once a frame is in here, no script can get a frame until it
     /// is gone. So this holds what the steps of a native function nest to at most.
     const RESERVE_SIZE: usize = 64 * 1024;
+    #[cfg(windows)]
     const LAYOUT: Layout = match Layout::from_size_align(Self::SIZE, align_of::<ExecutionContext>()) {
         Ok(layout) => layout,
         Err(_) => panic!("the interpreter stack layout is valid"),
     };
 
     pub fn allocate() -> Self {
-        // SAFETY: The layout has a non-zero size.
-        let memory = unsafe { alloc(Self::LAYOUT) };
-        Self {
-            memory: NonNull::new(memory).expect("allocate the interpreter stack"),
+        #[cfg(not(windows))]
+        {
+            // Map the stack anonymously so unused pages are never committed or backed by heap segments until touched.
+            // SAFETY: An anonymous private mapping has no preconditions.
+            let memory = unsafe {
+                libc::mmap(
+                    core::ptr::null_mut(),
+                    Self::SIZE,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            assert!(memory != libc::MAP_FAILED, "mapping the interpreter stack failed");
+            Self {
+                memory: NonNull::new(memory.cast()).expect("mapped interpreter stack is non-null"),
+            }
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: The layout has a non-zero size.
+            let memory = unsafe { alloc(Self::LAYOUT) };
+            Self {
+                memory: NonNull::new(memory).expect("allocate the interpreter stack"),
+            }
         }
     }
 
@@ -54,8 +78,16 @@ impl InterpreterStackMemory {
 
 impl Drop for InterpreterStackMemory {
     fn drop(&mut self) {
-        // SAFETY: The memory was allocated with this layout.
-        unsafe { dealloc(self.memory.as_ptr(), Self::LAYOUT) };
+        #[cfg(not(windows))]
+        {
+            // SAFETY: The memory was mapped with Self::SIZE.
+            unsafe { libc::munmap(self.memory.as_ptr().cast(), Self::SIZE) };
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: The memory was allocated with this layout.
+            unsafe { dealloc(self.memory.as_ptr(), Self::LAYOUT) };
+        }
     }
 }
 
