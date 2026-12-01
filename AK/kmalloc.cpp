@@ -106,6 +106,10 @@ static struct MimallocConfiguration {
 #        ifdef AK_OS_MACOS
         // Keep mimalloc allocations separate from IOAccelerator, which uses mimalloc's default tag of 100.
         mi_option_set_default(mi_option_os_tag, VM_MEMORY_APPLICATION_SPECIFIC_1);
+        // Avoid eagerly committing segments/arenas and purge abandoned pages when threads exit.
+        mi_option_set_default(mi_option_eager_commit, 0);
+        mi_option_set_default(mi_option_arena_eager_commit, 0);
+        mi_option_set_default(mi_option_abandoned_page_purge, 1);
 #        else
         // mimalloc otherwise purges with MADV_DONTNEED, and every later reuse of a purged page takes a page fault.
         mi_option_set_default(mi_option_purge_decommits, 0);
