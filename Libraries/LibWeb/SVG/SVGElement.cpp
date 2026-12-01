@@ -343,6 +343,10 @@ static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::
 // mode, and a parsed value is immutable, so the copies share one.
 RefPtr<CSS::StyleValue const> SVGElement::parse_presentation_attribute(CSS::PropertyID property_id, Utf16View value) const
 {
+    // OPTIMIZATION: Avoid hashing, copying, and thrashing the shared cache for large unique values (e.g. chart paths).
+    if (value.length_in_code_units() > 256)
+        return parse_presentation_attribute_uncached(document(), property_id, value);
+
     if (property_id != CSS::PropertyID::D && property_id != CSS::PropertyID::Transform && value.contains(u'('))
         return parse_presentation_attribute_uncached(document(), property_id, value);
 
