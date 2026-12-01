@@ -34,7 +34,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/TextNode.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -147,28 +146,6 @@ bool FormAssociatedElement::is_submit_button() const
 void FormAssociatedElement::clear_algorithm()
 {
     DOM::RustFFI::rust_html_run_clear_algorithm(&form_associated_element_to_html_element());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
-Utf16String FormAssociatedElement::form_action() const
-{
-    // The formAction IDL attribute must reflect the formaction content attribute, except that on getting, when the content attribute is missing or its value is the empty string,
-    // the element's node document's URL must be returned instead.
-    auto& html_element = form_associated_element_to_html_element();
-    auto form_action_attribute = html_element.attribute(HTML::AttributeNames::formaction);
-    if (!form_action_attribute.has_value() || form_action_attribute.value().is_empty()) {
-        return html_element.document().url_string_for_bindings();
-    }
-
-    if (auto maybe_url = html_element.document().encoding_parse_url(form_action_attribute.value()); maybe_url.has_value())
-        return utf16_string_from_url_ascii(maybe_url->to_string());
-    return {};
-}
-
-void FormAssociatedElement::set_form_action(Utf16View value)
-{
-    auto& html_element = form_associated_element_to_html_element();
-    html_element.set_attribute_value(HTML::AttributeNames::formaction, value);
 }
 
 bool FormAssociatedElement::check_validity_steps()

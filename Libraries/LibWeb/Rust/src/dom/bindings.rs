@@ -1057,6 +1057,32 @@ pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell>
     Some(cell_of(this, form))
 }
 
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
+///
+/// # Safety
+///
+/// The node must be a live button or input element, and the call must be made on the main thread.
+pub unsafe fn form_associated_element_form_action(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    form::form_action(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
+///
+/// # Safety
+///
+/// The node must be a live button or input element, and the call must be made on the main thread.
+pub unsafe fn set_form_associated_element_form_action(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    form::set_form_action(&mut main_thread, element, value);
+}
+
 /// The getter steps of the IDL attribute of type Element? of the element that reflects `attribute`, which return the
 /// result of running its get the attr-associated element.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes

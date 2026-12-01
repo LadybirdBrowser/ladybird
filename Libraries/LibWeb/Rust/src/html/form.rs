@@ -906,6 +906,26 @@ pub(crate) fn set_action(main_thread: &mut MainThread<'_>, form: NodeRef, value:
     set_an_attribute_value(main_thread, form, local_name.raw_identity(), value, 0, 0);
 }
 
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
+pub(crate) fn form_action(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // The formAction IDL attribute must reflect the formaction content attribute, except that on getting, when the
+    // content attribute is missing or its value is the empty string, the element's node document's URL must be
+    // returned instead.
+    let form_action = crate::html::presentational_hints::attribute(as_element(main_thread, element), "formaction")
+        .filter(|form_action| !form_action.is_empty())
+        .map(StringField::to_utf16_string);
+    let Some(form_action) = form_action else {
+        return hooks::form_string(main_thread, element.document(), FormString::DocumentUrl).unwrap_or_default();
+    };
+    hooks::encoding_parse_and_serialize_url(main_thread, element, &form_action).unwrap_or_default()
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
+pub(crate) fn set_form_action(main_thread: &mut MainThread<'_>, element: NodeRef, value: ak::Utf16String) {
+    let local_name = ak::Utf16FlyString::from_utf8("formaction");
+    set_an_attribute_value(main_thread, element, local_name.raw_identity(), value, 0, 0);
+}
+
 /// The value of the name attribute of `element`, which Element::name() caches in C++.
 pub(super) fn name_attribute<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     attribute_in_no_namespace(as_element(main_thread, element), "name")

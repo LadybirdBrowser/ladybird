@@ -101,9 +101,6 @@ public:
 
     virtual void clear_algorithm();
 
-    Utf16String form_action() const;
-    void set_form_action(Utf16View);
-
     bool show_validation_message();
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
