@@ -14,7 +14,9 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, kept_collection};
 use crate::bindings::{CallContext, WebIdlResult};
 
-pub(crate) use super::form_associated_element::form;
+pub(crate) use super::form_associated_element::{
+    check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
+};
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-type
 pub(crate) fn r#type(_: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {

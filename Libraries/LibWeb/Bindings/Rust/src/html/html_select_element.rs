@@ -18,7 +18,9 @@ use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validit
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::node::node_of;
 
-pub(crate) use super::form_associated_element::form;
+pub(crate) use super::form_associated_element::{
+    check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
+};
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
 pub(crate) fn size(this: &DomNode, _: &mut CallContext) -> WebIdlResult<u32> {

@@ -178,6 +178,7 @@ ffi_entry!(crate::dom::fullscreen::MainThreadFfiEntry);
 ffi_entry!(crate::html::attr_associated::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);
 ffi_entry!(crate::html::close_watcher::MainThreadFfiEntry);
+ffi_entry!(crate::html::constraint_validation::MainThreadFfiEntry);
 ffi_entry!(crate::html::html_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::data_list::MainThreadFfiEntry);
 ffi_entry!(crate::html::dialog::MainThreadFfiEntry);

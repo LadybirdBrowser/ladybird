@@ -542,6 +542,8 @@ pub struct ElementStepHooks {
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`clear_search_input_of_cancel_button`].
     pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
+    /// See [`constraint_flags`].
+    pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef) -> u16,
     /// See [`form_step`].
     pub form_step:
         unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef, flag: bool) -> bool,
@@ -910,6 +912,17 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
     unsafe { (hooks(main_thread).element_steps.clear_search_input_of_cancel_button)(button) }
 }
 
+/// What `element`, an input or textarea element, is suffering from, as the VALIDITY_* bits of
+/// html/constraint_validation.rs but for VALIDITY_CUSTOM_ERROR, which C++ works out.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRef) -> u16 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.constraint_flags)(element) }
+}
+
 /// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,
 /// see [`form_step`].
 #[repr(u8)]
@@ -925,10 +938,6 @@ pub enum FormStep {
     /// Fires an event named invalid at the target, with the cancelable attribute initialized to true, and answers
     /// whether the event was not canceled.
     FireInvalidEvent,
-    /// Answers whether the target, a submittable element, is a candidate for constraint validation.
-    IsCandidateForConstraintValidation,
-    /// Answers whether the target, a submittable element, satisfies its constraints.
-    SatisfiesItsConstraints,
     /// Reports the problems with the constraints of the target to the user, and answers whether it did.
     ShowValidationMessage,
     /// Sets the user validity of the target, a submittable element, to the flag, where it has one.

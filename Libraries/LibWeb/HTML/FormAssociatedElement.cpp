@@ -26,15 +26,12 @@
 #include <LibWeb/Editing/WritingSuggestionController.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLButtonElement.h>
-#include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/ValidityState.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/TextNode.h>
@@ -73,24 +70,9 @@ HTMLFormElement const* FormAssociatedElement::form() const
     return static_cast<HTMLFormElement const*>(DOM::RustFFI::rust_html_form_owner(&form_associated_element_to_html_element()));
 }
 
-void FormAssociatedElement::set_custom_validity_error_message(Badge<ElementInternals>, Utf16View value)
+Utf16String FormAssociatedElement::face_validation_message() const
 {
-    if (value.is_empty()) {
-        if (auto* rare_data = form_associated_rare_data())
-            rare_data->custom_validity_error_message = {};
-        return;
-    }
-    ensure_form_associated_rare_data().custom_validity_error_message = Utf16String::from_utf16(value);
-}
-
-ValidityStateFlags const& FormAssociatedElement::face_validity_flags() const
-{
-    return face_rare_data().validity_flags;
-}
-
-Utf16String const& FormAssociatedElement::face_validation_message() const
-{
-    return face_rare_data().validation_message;
+    return Utf16String::from_raw(DOM::RustFFI::rust_html_face_validation_message(&form_associated_element_to_html_element()));
 }
 
 FormAssociatedElement::FACESubmissionValue const& FormAssociatedElement::face_submission_value() const
@@ -158,32 +140,6 @@ bool FormAssociatedElement::is_autocapitalize_and_autocorrect_inheriting() const
     return form_associated_element_to_html_element().is_autocapitalize_and_autocorrect_inheriting();
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validity
-GC::Ref<ValidityState const> FormAssociatedElement::validity() const
-{
-    return ValidityState::create(*this);
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
-void FormAssociatedElement::set_custom_validity(Utf16String error)
-{
-    // The setCustomValidity(error) method steps are:
-
-    // 1. Set error to the result of normalizing newlines given error.
-    error = Infra::normalize_newlines(error);
-
-    // 2. Set the custom validity error message to error.
-    if (error.is_empty()) {
-        if (auto* rare_data = form_associated_rare_data())
-            rare_data->custom_validity_error_message = {};
-    } else {
-        ensure_form_associated_rare_data().custom_validity_error_message = error;
-    }
-
-    // AD-HOC: Setting a custom validity error changes which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(form_associated_element_to_html_element());
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
 // NB: libweb_rust works out whether a form control is disabled, see Rust/src/html/form_controls.rs.
 bool FormAssociatedElement::is_button() const
@@ -248,99 +204,28 @@ void FormAssociatedElement::set_form_action(Utf16View value)
     html_element.set_attribute_value(HTML::AttributeNames::formaction, value);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-reportvalidity
-bool FormAssociatedElement::report_validity()
-{
-    // The reportValidity() method, when invoked, must run the report validity steps on this element.
-    return report_validity_steps();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-checkvalidity
-bool FormAssociatedElement::check_validity()
-{
-    // The checkValidity() method, when invoked, must run the check validity steps on this element.
-    return check_validity_steps();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
-bool FormAssociatedElement::will_validate() const
-{
-    // The willValidate attribute's getter must return true, if this element is a candidate for constraint validation,
-    // and false otherwise (i.e., false if any conditions are barring it from constraint validation).
-    return is_candidate_for_constraint_validation();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
-Utf16String FormAssociatedElement::validation_message() const
-{
-    // 1. If this element is not a candidate for constraint validation or if this element satisfies its constraints,
-    //    then return the empty string.
-    if (!is_candidate_for_constraint_validation() || satisfies_its_constraints())
-        return {};
-
-    // 2. Return a suitably localized message that the user agent would show the user if this were the only form
-    //    control with a validity constraint problem. If the user agent would not actually show a textual message in
-    //    such a situation (e.g., it would show a graphical cue instead), then return a suitably localized message that
-    //    expresses (one or more of) the validity constraint(s) that the control does not satisfy.
-
-    // If the element is a candidate for constraint validation and is suffering from a custom error, then
-    // the custom validity error message should be present in the return value.
-    if (suffering_from_a_custom_error()) {
-        auto const* rare_data = form_associated_rare_data();
-        VERIFY(rare_data);
-        return rare_data->custom_validity_error_message;
-    }
-
-    if (suffering_from_being_missing())
-        return "Complete this required field."_utf16;
-
-    // FIXME: Return more specific localized messages
-    return "Invalid form"_utf16;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
 bool FormAssociatedElement::check_validity_steps()
 {
-    // 1. If element is a candidate for constraint validation and does not satisfy its constraints
-    if (is_candidate_for_constraint_validation() && !satisfies_its_constraints()) {
-        auto& element = form_associated_element_to_html_element();
-        // 1. Fire an event named invalid at element, with the cancelable attribute initialized to true
-        element.dispatch_event(DOM::Event::create(
-            EventNames::invalid,
-            { .cancelable = true },
-            HighResolutionTime::current_high_resolution_time(relevant_global_object(element))));
-        // 2. Return false.
-        return false;
-    }
-    return true;
+    return DOM::RustFFI::rust_html_check_validity_steps(&form_associated_element_to_html_element());
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#report-validity-steps
 bool FormAssociatedElement::report_validity_steps()
 {
-    // 1. If element is a candidate for constraint validation and does not satisfy its constraints, then:
-    if (is_candidate_for_constraint_validation() && !satisfies_its_constraints()) {
-        auto& element = form_associated_element_to_html_element();
-        // 1. Let report be the result of firing an event named invalid at element, with the cancelable attribute initialized to true.
-        auto report = element.dispatch_event(DOM::Event::create(
-            EventNames::invalid,
-            { .cancelable = true },
-            HighResolutionTime::current_high_resolution_time(relevant_global_object(element))));
-
-        // 2. If report is true, then report the problems with the constraints of this element to the user. When reporting the problem with the constraints to the user,
-        //    the user agent may run the focusing steps for element, and may change the scrolling position of the document, or perform some other action that brings
-        //    element to the user's attention. User agents may report more than one constraint violation, if element suffers from multiple problems at once.
-        if (report)
-            show_validation_message();
-
-        // 3. Return false.
-        return false;
-    }
-
-    // 2. Return true.
-    return true;
+    return DOM::RustFFI::rust_html_report_validity_steps(&form_associated_element_to_html_element());
 }
 
+bool FormAssociatedElement::is_candidate_for_constraint_validation() const
+{
+    return DOM::RustFFI::rust_html_is_candidate_for_constraint_validation(&form_associated_element_to_html_element());
+}
+
+bool FormAssociatedElement::satisfies_its_constraints() const
+{
+    return DOM::RustFFI::rust_html_satisfies_its_constraints(&form_associated_element_to_html_element());
+}
+
+// NB: Reports the problems with the constraints of this element to the user, as the report validity steps and the
+//     interactive validation of the constraints of a form do.
 bool FormAssociatedElement::show_validation_message()
 {
     auto& element = form_associated_element_to_html_element();
@@ -362,194 +247,13 @@ bool FormAssociatedElement::show_validation_message()
     auto navigable = document.navigable();
     if (!navigable || !document.is_fully_active() || !anchor.is_connected())
         return false;
-    auto message = element.is_form_associated_custom_element() ? face_validation_message() : validation_message();
+    auto message = Utf16String::from_raw(DOM::RustFFI::rust_html_validation_message_to_show(&element));
     if (message.is_empty())
         return false;
     auto rect = anchor.get_bounding_client_rect();
     auto position = navigable->to_page_position(CSSPixelPoint { rect.left(), rect.bottom() });
     document.page().client().page_did_show_validation_message(navigable->local_root()->id(), position, move(message));
     return true;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#candidate-for-constraint-validation
-bool FormAssociatedElement::is_candidate_for_constraint_validation() const
-{
-    // A submittable element is a candidate for constraint validation except when a condition has barred the element from constraint validation.
-    if (!is_submittable())
-        return false;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls%3A-the-disabled-attribute%3Abarred-from-constraint-validation
-    // If an element is disabled, it is barred from constraint validation.
-    if (!enabled())
-        return false;
-
-    auto const& html_element = form_associated_element_to_html_element();
-
-    // https://html.spec.whatwg.org/multipage/form-elements.html#the-datalist-element%3Abarred-from-constraint-validation
-    // If an element has a datalist element ancestor, it is barred from constraint validation.
-    if (html_element.first_ancestor_of_type<HTMLDataListElement>())
-        return false;
-
-    if (is<HTMLInputElement>(html_element)) {
-        auto const& input_element = as<HTMLInputElement>(html_element);
-
-        // https://html.spec.whatwg.org/multipage/input.html#hidden-state-(type%3Dhidden)%3Abarred-from-constraint-validation
-        // If an input element's type attribute is in the Hidden state, it is barred from constraint validation.
-        if (input_element.type_state() == HTMLInputElement::TypeAttributeState::Hidden)
-            return false;
-
-        // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type%3Dreset)%3Abarred-from-constraint-validation
-        // When an input element's type attribute is in the Reset Button state, the rules in this section apply.
-        // The element is barred from constraint validation.
-        if (input_element.type_state() == HTMLInputElement::TypeAttributeState::ResetButton)
-            return false;
-
-        // https://html.spec.whatwg.org/multipage/input.html#button-state-(type%3Dbutton)%3Abarred-from-constraint-validation
-        // When an input element's type attribute is in the Button state, the rules in this section apply.
-        // The element is barred from constraint validation.
-        if (input_element.type_state() == HTMLInputElement::TypeAttributeState::Button)
-            return false;
-
-        // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute%3Abarred-from-constraint-validation
-        // If the readonly attribute is specified on an input element, the element is barred from constraint validation.
-        if (input_element.has_attribute(HTML::AttributeNames::readonly))
-            return false;
-    }
-
-    if (is<HTMLButtonElement>(html_element)) {
-        auto const& button_element = as<HTMLButtonElement>(html_element);
-
-        // https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element%3Abarred-from-constraint-validation
-        // If the element is not a submit button, the element is barred from constraint validation.
-        if (!button_element.is_submit_button())
-            return false;
-    }
-
-    if (is<HTMLTextAreaElement>(html_element)) {
-        // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Abarred-from-constraint-validation
-        // If the readonly attribute is specified on a textarea element, the element is barred from constraint validation.
-        if (html_element.has_attribute(HTML::AttributeNames::readonly))
-            return false;
-    }
-
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts:barred-from-constraint-validation-2
-    // If the readonly attribute is specified on a form-associated custom element, the element is barred from constraint validation.
-    if (html_element.is_form_associated_custom_element() && html_element.has_attribute(HTML::AttributeNames::readonly))
-        return false;
-
-    return true;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
-bool FormAssociatedElement::satisfies_its_constraints() const
-{
-    return !(
-        suffering_from_being_missing() || suffering_from_a_type_mismatch() || suffering_from_a_pattern_mismatch() || suffering_from_being_too_long() || suffering_from_being_too_short() || suffering_from_an_underflow() || suffering_from_an_overflow() || suffering_from_a_step_mismatch() || suffering_from_bad_input() || suffering_from_a_custom_error());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fs-novalidate
-bool FormAssociatedElement::novalidate_state() const
-{
-    // The no-validate state of an element is true if the element is a submit button ...
-    if (!is_submit_button())
-        return false;
-
-    // ..., and the element's formnovalidate attribute is present, ...
-    auto const& html_element = form_associated_element_to_html_element();
-    if (html_element.has_attribute(HTML::AttributeNames::formnovalidate))
-        return true;
-
-    // ... or if the element's form owner's novalidate attribute is present, ...
-    auto* form = this->form();
-    if (form && form->has_attribute(HTML::AttributeNames::novalidate))
-        return true;
-
-    // ... and false otherwise.
-    return false;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
-bool FormAssociatedElement::suffering_from_being_missing() const
-{
-    // When the setValidity() method sets valueMissing flag to true for a form-associated custom element.
-    return face_validity_flags().value_missing;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-type-mismatch
-bool FormAssociatedElement::suffering_from_a_type_mismatch() const
-{
-    // When the setValidity() method sets typeMismatch flag to true for a form-associated custom element.
-    return face_validity_flags().type_mismatch;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-pattern-mismatch
-bool FormAssociatedElement::suffering_from_a_pattern_mismatch() const
-{
-    // When the setValidity() method sets patternMismatch flag to true for a form-associated custom element.
-    return face_validity_flags().pattern_mismatch;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-too-long
-bool FormAssociatedElement::suffering_from_being_too_long() const
-{
-    // When the setValidity() method sets tooLong flag to true for a form-associated custom element.
-    // FIXME: Implement this for non-FACEs.
-    return face_validity_flags().too_long;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-too-short
-bool FormAssociatedElement::suffering_from_being_too_short() const
-{
-    // When the setValidity() method sets tooShort flag to true for a form-associated custom element.
-    // FIXME: Implement this for non-FACEs.
-    return face_validity_flags().too_short;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-overflow
-bool FormAssociatedElement::suffering_from_an_underflow() const
-{
-    // When the setValidity() method sets rangeUnderflow flag to true for a form-associated custom element.
-    return face_validity_flags().range_underflow;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-an-overflow
-bool FormAssociatedElement::suffering_from_an_overflow() const
-{
-    // When the setValidity() method sets rangeOverflow flag to true for a form-associated custom element.
-    return face_validity_flags().range_overflow;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-step-mismatch
-bool FormAssociatedElement::suffering_from_a_step_mismatch() const
-{
-    // When the setValidity() method sets stepMismatch flag to true for a form-associated custom element.
-    return face_validity_flags().step_mismatch;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-bad-input
-bool FormAssociatedElement::suffering_from_bad_input() const
-{
-    // When the setValidity() method sets badInput flag to true for a form-associated custom element.
-    return face_validity_flags().bad_input;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-custom-error
-bool FormAssociatedElement::suffering_from_a_custom_error() const
-{
-    // When a control's custom validity error message (as set by the element's setCustomValidity() method or ElementInternals's setValidity() method) is not the empty
-    // string.
-    auto const* rare_data = form_associated_rare_data();
-    return rare_data && !rare_data->custom_validity_error_message.is_empty();
-}
-
-void FormAssociatedElement::set_face_validity_flags(Badge<ElementInternals>, ValidityStateFlags const& value)
-{
-    ensure_face_rare_data().validity_flags = value;
-}
-
-void FormAssociatedElement::set_face_validation_message(Badge<ElementInternals>, Utf16View value)
-{
-    ensure_face_rare_data().validation_message = Utf16String::from_utf16(value);
 }
 
 void FormAssociatedElement::set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value)

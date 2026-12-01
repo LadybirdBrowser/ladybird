@@ -83,8 +83,8 @@ public:
 
     WebIDL::Long min_length() const;
 
-    virtual bool suffering_from_being_too_long() const override;
-    virtual bool suffering_from_being_too_short() const override;
+    bool suffering_from_being_too_long() const;
+    bool suffering_from_being_too_short() const;
     WebIDL::ExceptionOr<void> set_min_length(WebIDL::Long);
 
     WebIDL::UnsignedLong cols() const;
@@ -115,7 +115,7 @@ public:
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return this; }
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Asuffering-from-being-missing
-    virtual bool suffering_from_being_missing() const override;
+    bool suffering_from_being_missing() const;
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;

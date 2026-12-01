@@ -647,18 +647,3 @@ pub unsafe extern "C" fn rust_html_select_list_of_options(select: &NodeCell, res
         true
     });
 }
-
-/// Whether `select` is suffering from being missing, for C++.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
-///
-/// # Safety
-///
-/// The select element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_suffering_from_being_missing(select: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The select element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    suffering_from_being_missing(&main_thread, select)
-}

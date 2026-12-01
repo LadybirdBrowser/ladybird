@@ -167,8 +167,8 @@ public:
 
     WebIDL::Long min_length() const;
 
-    virtual bool suffering_from_being_too_long() const override;
-    virtual bool suffering_from_being_too_short() const override;
+    bool suffering_from_being_too_long() const;
+    bool suffering_from_being_too_short() const;
     WebIDL::ExceptionOr<void> set_min_length(WebIDL::Long);
 
     WebIDL::UnsignedLong size() const;
@@ -290,13 +290,13 @@ public:
     bool has_reversed_range() const;
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
-    virtual bool suffering_from_being_missing() const override;
-    virtual bool suffering_from_a_type_mismatch() const override;
-    virtual bool suffering_from_a_pattern_mismatch() const override;
-    virtual bool suffering_from_an_underflow() const override;
-    virtual bool suffering_from_an_overflow() const override;
-    virtual bool suffering_from_a_step_mismatch() const override;
-    virtual bool suffering_from_bad_input() const override;
+    bool suffering_from_being_missing() const;
+    bool suffering_from_a_type_mismatch() const;
+    bool suffering_from_a_pattern_mismatch() const;
+    bool suffering_from_an_underflow() const;
+    bool suffering_from_an_overflow() const;
+    bool suffering_from_a_step_mismatch() const;
+    bool suffering_from_bad_input() const;
 
     virtual bool is_mutable() const override;
     virtual bool uses_button_layout() const override;

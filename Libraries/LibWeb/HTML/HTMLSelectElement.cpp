@@ -585,11 +585,6 @@ bool HTMLSelectElement::is_focusable() const
     return enabled() && meets_focusable_area_rendering_requirements();
 }
 
-bool HTMLSelectElement::suffering_from_being_missing() const
-{
-    return DOM::RustFFI::rust_html_select_suffering_from_being_missing(this);
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:concept-fe-mutable
 bool HTMLSelectElement::is_mutable() const
 {

@@ -3825,6 +3825,32 @@ public:
         return true;
     }
 
+    static u16 constraint_flags(Node* element)
+    {
+        u16 flags = 0;
+        auto add = [&](bool suffering, u16 flag) {
+            if (suffering)
+                flags |= flag;
+        };
+        if (auto* input = as_if<HTML::HTMLInputElement>(*element)) {
+            add(input->suffering_from_being_missing(), RustFFI::VALIDITY_VALUE_MISSING);
+            add(input->suffering_from_a_type_mismatch(), RustFFI::VALIDITY_TYPE_MISMATCH);
+            add(input->suffering_from_a_pattern_mismatch(), RustFFI::VALIDITY_PATTERN_MISMATCH);
+            add(input->suffering_from_being_too_long(), RustFFI::VALIDITY_TOO_LONG);
+            add(input->suffering_from_being_too_short(), RustFFI::VALIDITY_TOO_SHORT);
+            add(input->suffering_from_an_underflow(), RustFFI::VALIDITY_RANGE_UNDERFLOW);
+            add(input->suffering_from_an_overflow(), RustFFI::VALIDITY_RANGE_OVERFLOW);
+            add(input->suffering_from_a_step_mismatch(), RustFFI::VALIDITY_STEP_MISMATCH);
+            add(input->suffering_from_bad_input(), RustFFI::VALIDITY_BAD_INPUT);
+            return flags;
+        }
+        auto& text_area = as<HTML::HTMLTextAreaElement>(*element);
+        add(text_area.suffering_from_being_missing(), RustFFI::VALIDITY_VALUE_MISSING);
+        add(text_area.suffering_from_being_too_long(), RustFFI::VALIDITY_TOO_LONG);
+        add(text_area.suffering_from_being_too_short(), RustFFI::VALIDITY_TOO_SHORT);
+        return flags;
+    }
+
     static bool form_step(Node* target, RustFFI::FormStep step, Node* other, bool flag)
     {
         switch (step) {
@@ -3841,10 +3867,6 @@ public:
         }
         case RustFFI::FormStep::FireInvalidEvent:
             return target->dispatch_event(Event::create(HTML::EventNames::invalid, { .cancelable = true }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*target))));
-        case RustFFI::FormStep::IsCandidateForConstraintValidation:
-            return as<HTML::HTMLElement>(*target).is_candidate_for_constraint_validation();
-        case RustFFI::FormStep::SatisfiesItsConstraints:
-            return as<HTML::HTMLElement>(*target).satisfies_its_constraints();
         case RustFFI::FormStep::ShowValidationMessage:
             return as<HTML::HTMLElement>(*target).show_validation_message();
         case RustFFI::FormStep::SetUserValidity:
@@ -4537,6 +4559,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .is_fully_active = RustDOMHooks::is_fully_active,
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
+        .constraint_flags = RustDOMHooks::constraint_flags,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,

@@ -16,7 +16,9 @@ use crate::bindings::interface::cell_from_abi;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::dom_token_list::DOMTokenList;
 
-pub(crate) use super::form_associated_element::form;
+pub(crate) use super::form_associated_element::{
+    check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
+};
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor
 pub(crate) fn html_for(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {

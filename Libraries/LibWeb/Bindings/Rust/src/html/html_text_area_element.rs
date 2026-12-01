@@ -6,4 +6,6 @@
 
 //! The members of HTMLTextAreaElement that are implemented in Rust.
 
-pub(crate) use super::form_associated_element::form;
+pub(crate) use super::form_associated_element::{
+    check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
+};

@@ -143,6 +143,12 @@ pub use crate::html::close_watcher::close_for_script as close_watcher_close;
 pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;
 pub use crate::html::close_watcher::establish_for_script as close_watcher_establish;
 pub use crate::html::close_watcher::request_to_close_for_script as close_watcher_request_close;
+use crate::html::constraint_validation;
+pub use crate::html::constraint_validation::{
+    VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW,
+    VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH,
+    VALIDITY_VALUE_MISSING,
+};
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::form;
@@ -686,6 +692,91 @@ pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
     let legend = unsafe { NodeRef::from_cell(this, &main_thread) };
     let form = legend::form(legend)?;
     Some(cell_of(this, form))
+}
+
+/// The element of the constraint validation API whose cell is `this`.
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn constraint_validation_element(this: &NodeCell) -> (MainThread<'static>, NodeRef) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    (main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_will_validate(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { constraint_validation_element(this) };
+    // The willValidate attribute's getter must return true, if this element is a candidate for constraint validation,
+    // and false otherwise (i.e., false if any conditions are barring it from constraint validation).
+    constraint_validation::is_candidate_for_constraint_validation(&main_thread, element)
+}
+
+/// What the element is suffering from, as the VALIDITY_* bits of html/constraint_validation.rs, for its ValidityState.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#validitystate
+///
+/// # Safety
+///
+/// The node must be a live form-associated element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_validity_flags(this: &NodeCell) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    constraint_validation::validity_flags(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_validation_message(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    constraint_validation::validation_message(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-checkvalidity
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_check_validity(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    // The checkValidity() method, when invoked, must run the check validity steps on this element.
+    constraint_validation::check_validity_steps(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-reportvalidity
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_report_validity(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    // The reportValidity() method, when invoked, must run the report validity steps on this element.
+    constraint_validation::report_validity_steps(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
+///
+/// # Safety
+///
+/// The node must be a live submittable element, and the call must be made on the main thread.
+pub unsafe fn constraint_validation_set_custom_validity(this: &NodeCell, error: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    constraint_validation::set_custom_validity(&mut main_thread, element, &error.to_utf16());
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form

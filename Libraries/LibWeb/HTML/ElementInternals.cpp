@@ -123,22 +123,35 @@ WebIDL::ExceptionOr<GC::Ptr<HTMLFormElement>> ElementInternals::form() const
     return m_target_element->form();
 }
 
-static bool validity_flags_has_one_or_more_true_values(ValidityStateFlags const& flags)
+// NB: The validity flags as the DOM::RustFFI::VALIDITY_* bits of libweb_rust, see Rust/src/html/constraint_validation.rs.
+static u16 validity_flags_bits(Bindings::ValidityStateFlags const& flags)
 {
-    return flags.value_missing
-        || flags.type_mismatch
-        || flags.pattern_mismatch
-        || flags.too_long
-        || flags.too_short
-        || flags.range_underflow
-        || flags.range_overflow
-        || flags.step_mismatch
-        || flags.bad_input
-        || flags.custom_error;
+    u16 bits = 0;
+    if (flags.value_missing)
+        bits |= DOM::RustFFI::VALIDITY_VALUE_MISSING;
+    if (flags.type_mismatch)
+        bits |= DOM::RustFFI::VALIDITY_TYPE_MISMATCH;
+    if (flags.pattern_mismatch)
+        bits |= DOM::RustFFI::VALIDITY_PATTERN_MISMATCH;
+    if (flags.too_long)
+        bits |= DOM::RustFFI::VALIDITY_TOO_LONG;
+    if (flags.too_short)
+        bits |= DOM::RustFFI::VALIDITY_TOO_SHORT;
+    if (flags.range_underflow)
+        bits |= DOM::RustFFI::VALIDITY_RANGE_UNDERFLOW;
+    if (flags.range_overflow)
+        bits |= DOM::RustFFI::VALIDITY_RANGE_OVERFLOW;
+    if (flags.step_mismatch)
+        bits |= DOM::RustFFI::VALIDITY_STEP_MISMATCH;
+    if (flags.bad_input)
+        bits |= DOM::RustFFI::VALIDITY_BAD_INPUT;
+    if (flags.custom_error)
+        bits |= DOM::RustFFI::VALIDITY_CUSTOM_ERROR;
+    return bits;
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-WebIDL::ExceptionOr<void> ElementInternals::set_validity(ValidityStateFlags const& flags, Optional<Utf16String> message, GC::Ptr<HTMLElement> anchor)
+WebIDL::ExceptionOr<void> ElementInternals::set_validity(Bindings::ValidityStateFlags const& flags, Optional<Utf16String> message, GC::Ptr<HTMLElement> anchor)
 {
     // 1. Let element be this's target element.
     auto element = m_target_element;
@@ -148,26 +161,19 @@ WebIDL::ExceptionOr<void> ElementInternals::set_validity(ValidityStateFlags cons
         return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
 
     // 3. If flags contains one or more true values and message is not given or is the empty string, then throw a TypeError.
-    if (validity_flags_has_one_or_more_true_values(flags) && (!message.has_value() || message->is_empty())) {
+    auto flag_bits = validity_flags_bits(flags);
+    if (flag_bits != 0 && (!message.has_value() || message->is_empty())) {
         return WebIDL::SimpleException {
             WebIDL::SimpleExceptionType::TypeError,
             "Invalid flag(s) and empty message"_utf16
         };
     }
 
-    // 4. For each entry flag → value of flags, set element's validity flag with the name flag to value.
-    element->set_face_validity_flags({}, flags);
-
-    // 5. Set element's validation message to the empty string if message is not given or all of element's validity flags are false, or to message otherwise.
+    // NB: libweb_rust runs steps 4 to 6, see Rust/src/html/constraint_validation.rs.
     Utf16String validation_message;
-    if (message.has_value() && validity_flags_has_one_or_more_true_values(flags))
+    if (message.has_value() && flag_bits != 0)
         validation_message = message.release_value();
-
-    element->set_face_validation_message({}, validation_message);
-
-    // 6. If element's customError validity flag is true, then set element's custom validity error message to element's
-    //    validation message. Otherwise, set element's custom validity error message to the empty string.
-    element->set_custom_validity_error_message({}, flags.custom_error ? validation_message : Utf16String {});
+    DOM::RustFFI::rust_html_set_face_validity(element.ptr(), flag_bits, move(validation_message).into_raw());
 
     // 7. If anchor is not given, then set it to element.
     if (!anchor) {
@@ -200,7 +206,7 @@ WebIDL::ExceptionOr<bool> ElementInternals::will_validate() const
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-validity
-WebIDL::ExceptionOr<GC::Ref<ValidityState const>> ElementInternals::validity() const
+WebIDL::ExceptionOr<GC::Ref<ValidityState>> ElementInternals::validity() const
 {
     // The validity attribute of ElementInternals interface, on getting, must throw a "NotSupportedError" DOMException if
     // the target element is not a form-associated custom element. Otherwise, it must return a ValidityState object that
@@ -208,7 +214,7 @@ WebIDL::ExceptionOr<GC::Ref<ValidityState const>> ElementInternals::validity() c
     if (!m_target_element->is_form_associated_custom_element())
         return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
 
-    return ValidityState::create(m_target_element);
+    return ValidityState::create(*m_target_element);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-validationmessage

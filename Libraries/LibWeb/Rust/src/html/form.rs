@@ -60,6 +60,8 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::WrappableMember;
+use crate::html::constraint_validation::is_candidate_for_constraint_validation;
+use crate::html::constraint_validation::satisfies_its_constraints;
 use crate::html::dialog;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
@@ -758,17 +760,11 @@ fn statically_validate_constraints(
                 for index in 0..controls.len() {
                     let field = controls.get(index);
                     // 1. If field is not a candidate for constraint validation, then move on to the next element.
-                    if !hooks::form_step(
-                        main_thread,
-                        field,
-                        FormStep::IsCandidateForConstraintValidation,
-                        None,
-                        false,
-                    ) {
+                    if !is_candidate_for_constraint_validation(main_thread, field) {
                         continue;
                     }
                     // 2. Otherwise, if field satisfies its constraints, then move on to the next element.
-                    if hooks::form_step(main_thread, field, FormStep::SatisfiesItsConstraints, None, false) {
+                    if satisfies_its_constraints(main_thread, field) {
                         continue;
                     }
                     // 3. Otherwise, add field to invalid controls.
