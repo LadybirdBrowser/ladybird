@@ -873,7 +873,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 // NB: process_body() reads the body's source itself and ignores the bytes passed here.
                 success_steps->function()({});
                 if (network_transport.has_value())
-                    network_transport->handle->post_stop(controller->started_fetch_executor());
+                    network_transport->handle->post_stop();
             } else {
                 auto reader = body_view->stream()->get_a_reader();
                 if (reader.is_exception()) {
@@ -912,6 +912,7 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm& realm, I
     auto network_transport = Engine::NetworkTransportHandle::create(*request);
     body_pump->delivery_gate()->attach_transport(network_transport);
     auto& fetch_executor = *HTML::relevant_agent(realm.global_object()).fetch_executor;
+    network_transport->set_control_executor(fetch_executor);
     Engine::Command::NavigationBodyAdopted adopted { network_transport, body_pump->delivery_gate() };
     fetch_executor.post(move(adopted));
 

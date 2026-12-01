@@ -927,7 +927,6 @@ public:
     }
 
     NetworkTransportHandle& handle() const { return *response->network_transport()->handle; }
-    Web::Fetch::Engine::FetchExecutor& agent_executor() const { return *Web::HTML::surrounding_agent().fetch_executor; }
     FetchByteChannel::TakeResult peek_body(u64 limit) const { return response->network_transport()->body_channel->peek_up_to(limit); }
 
     // Sends the message as RequestServer, and runs the agent's tasks until the body's request has received it.
@@ -1002,7 +1001,7 @@ TEST_CASE(a_stop_of_an_adopted_navigation_body_is_reported_as_it_is_requested_an
     FetchHarness harness;
     AdoptedNavigationBody adopted { harness };
 
-    adopted.handle().post_stop(adopted.agent_executor());
+    adopted.handle().post_stop();
     EXPECT_EQ(adopted.settled->steps, (Vector<ByteString> { "Transferred navigation response was stopped" }));
 
     // The stop reaches the request, whose teardown ends the body.
@@ -1020,7 +1019,7 @@ TEST_CASE(an_adopted_navigation_body_whose_request_finishes_before_a_requested_s
     FetchHarness harness;
     AdoptedNavigationBody adopted { harness };
 
-    adopted.handle().post_stop(adopted.agent_executor());
+    adopted.handle().post_stop();
     adopted.finish_request();
     EXPECT(adopted.peek_body(0).state.has<FetchByteChannel::ConsumerCancelled>());
 
@@ -1038,7 +1037,7 @@ TEST_CASE(a_stop_requested_after_an_adopted_navigation_body_ended_reports_nothin
     AdoptedNavigationBody adopted { harness };
 
     adopted.finish_request();
-    adopted.handle().post_stop(adopted.agent_executor());
+    adopted.handle().post_stop();
     adopted.apply_posted_commands();
     EXPECT_EQ(adopted.settled->steps, (Vector<ByteString> { "completed" }));
     EXPECT(adopted.peek_body(0).state.has<FetchByteChannel::Closed>());
@@ -1062,7 +1061,7 @@ TEST_CASE(an_adopted_navigation_body_takes_none_of_its_data_once_its_stop_is_req
 
     // The body flows, as once its document is created.
     adopted.response->network_transport()->body_delivery_gate->release_hold();
-    adopted.handle().post_stop(adopted.agent_executor());
+    adopted.handle().post_stop();
 
     auto request_id = adopted.handle().request_id().value();
     auto file = IPC::File::adopt_file(MUST(Core::File::open(path, Core::File::OpenMode::Read)));
@@ -1076,19 +1075,22 @@ TEST_CASE(an_adopted_navigation_body_takes_none_of_its_data_once_its_stop_is_req
     EXPECT(adopted.peek_body(0).state.has<FetchByteChannel::ConsumerCancelled>());
 }
 
-TEST_CASE(the_holders_of_an_adopted_navigation_body_post_its_controls_to_the_agents_fetch_executor)
+TEST_CASE(an_adopted_navigation_body_posts_its_controls_to_the_executor_that_adopted_it)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
     AdoptedNavigationBody adopted { harness };
 
-    adopted.response->resume_body_delivery(adopted.agent_executor());
-    adopted.response->release_navigation_hold_up_to(adopted.agent_executor(), 512);
+    // Change the agent's current executor after adoption, before the queued adoption command runs.
+    auto replacement_commands = harness.record_commands();
+    adopted.response->resume_body_delivery();
+    adopted.response->release_navigation_hold_up_to(512);
     EXPECT(Web::HTML::stop_body_delivery(NonnullRefPtr { adopted.handle() }));
     EXPECT_EQ(adopted.settled->steps, (Vector<ByteString> { "Transferred navigation response was stopped" }));
 
     harness.run_queued_invocations();
+    EXPECT(replacement_commands->steps.is_empty());
     auto release = adopted.describe(TransportControl::ReleaseNavigationHold {});
     auto release_up_to = adopted.describe(TransportControl::ReleaseNavigationHoldUpTo { .byte_count = 512 });
     auto stop = adopted.describe(TransportControl::StopTransport {});
@@ -3033,12 +3035,8 @@ TEST_CASE(a_sync_xhr_whose_body_is_whole_at_its_handover_posts_the_stop_of_its_r
     if (result.is_string())
         EXPECT_EQ(result.as_string().utf16_string(), "200 the whole body"_utf16);
     EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /whole-body-sync-xhr", "stop 0" }));
-    EXPECT_EQ(commands->steps.size(), 3u);
-    if (commands->steps.size() != 3)
-        return;
-    EXPECT_EQ(commands->steps[0], "start fetch 1"sv);
-    EXPECT(commands->steps[1].starts_with("stop transport for transport "sv));
-    EXPECT_EQ(commands->steps[2], "end of fetch 1"sv);
+    // The transport posts its stop directly to its engine, which the stand-in RequestServer observed above.
+    EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "end of fetch 1" }));
 }
 
 namespace {

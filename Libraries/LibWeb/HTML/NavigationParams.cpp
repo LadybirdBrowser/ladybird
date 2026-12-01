@@ -11,7 +11,6 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
-#include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -53,7 +52,7 @@ bool stop_body_delivery(NavigationParams::BodyDelivery const& body_delivery)
             return true;
         },
         [](NonnullRefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport) {
-            network_transport->post_stop(*surrounding_agent().fetch_executor);
+            network_transport->post_stop();
             return true;
         });
 }
