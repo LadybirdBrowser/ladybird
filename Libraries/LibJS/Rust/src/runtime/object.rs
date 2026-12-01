@@ -3791,7 +3791,10 @@ impl Object {
         if needed <= old_capacity {
             return;
         }
-        self.move_named_storage_out_of_line(old_capacity, needed.max(old_capacity.saturating_mul(2)));
+        // NB: Grow by at least 50% so named property storage uses ValueStorage's 1.5x intermediate size classes (6, 12,
+        //     24, ...).
+        let new_capacity = needed.max(old_capacity.saturating_add(old_capacity / 2));
+        self.move_named_storage_out_of_line(old_capacity, new_capacity);
     }
 
     /// NB: The capacity of the storage never shrinks, which JIT code that added properties to an object it allocated
@@ -3976,7 +3979,7 @@ impl Object {
         let old_capacity = self.indexed_elements_capacity();
         let new_capacity = needed_capacity
             .max(old_capacity.saturating_add(old_capacity / 2))
-            .max(8);
+            .max(2);
 
         let new_elements = self.allocate_indexed_elements(new_capacity);
 
