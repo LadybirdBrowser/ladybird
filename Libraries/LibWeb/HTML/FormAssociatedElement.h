@@ -267,8 +267,22 @@ protected:
 
     // NB: The minlength and maxlength constraints apply only to a value that a user edit changed last, as opposed to a
     //     change made by a script.
-    bool value_was_last_changed_by_user_edit() const { return m_value_was_last_changed_by_user_edit; }
+    bool value_was_last_changed_by_user_edit() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT); }
     void set_value_was_last_changed_by_user_edit(bool);
+
+    // NB: libweb_rust keeps the value and the flags of a text control in its core, see Rust/src/html/text_control.rs.
+    bool has_text_control_flag(u16 flag) const { return m_text_control_core.flags & flag; }
+    void set_text_control_flag(u16 flag, bool value)
+    {
+        if (value)
+            m_text_control_core.flags |= flag;
+        else
+            m_text_control_core.flags &= ~flag;
+    }
+
+    // NB: This is the first member, so that it starts right after the pointer to the table of virtual functions, where
+    //     libweb_rust finds it.
+    DOM::RustFFI::TextControlCore m_text_control_core {};
 
 private:
     virtual GC::Ref<JS::Cell> as_cell() override;
@@ -280,8 +294,6 @@ private:
     void scroll_cursor_into_view();
     void reveal_cursor_after_edit();
     void selection_was_changed(SelectionSource);
-
-    bool m_value_was_last_changed_by_user_edit { false };
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-selection
     WebIDL::UnsignedLong m_selection_start { 0 };

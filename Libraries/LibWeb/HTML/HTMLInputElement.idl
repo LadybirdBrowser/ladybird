@@ -46,7 +46,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect] attribute boolean switch;
     [CEReactions] attribute DOMString type;
     [CEReactions, Reflect=value] attribute DOMString defaultValue;
-    [CEReactions, LegacyNullToEmptyString, ImplementedAs=value_binding] attribute DOMString value;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString value;
     [ImplementedIn=Rust] attribute object? valueAsDate;
     [ImplementedIn=Rust] attribute unrestricted double valueAsNumber;
     [CEReactions] attribute unsigned long width;

@@ -542,8 +542,10 @@ pub struct ElementStepHooks {
     pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
     /// See [`constraint_flags`].
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
-    /// See [`set_input_value`].
-    pub set_input_value: unsafe extern "C" fn(exception: &mut HookException, input: RawNodeRef, value: usize) -> bool,
+    /// See [`input_step`].
+    pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
+    /// See [`input_string`].
+    pub input_string: unsafe extern "C" fn(input: RawNodeRef, string: InputString, value: usize) -> usize,
     /// See [`before_stepping_by_user_interaction`].
     pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
@@ -926,21 +928,73 @@ pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRe
     unsafe { (hooks(main_thread).element_steps.constraint_flags)(element, wanted) }
 }
 
-/// Sets the value of `input`, an input element, to `value`, as the setter of its value IDL attribute does, but for
-/// forgetting the undo history. Answers false where that threw, whose exception `exception` then holds.
-/// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+/// A step that C++ takes for an input element, whose user interface, selected files and radio button group C++ keeps,
+/// see [`input_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputStep {
+    /// Sets the checkedness of the target to the flag, and its dirty checkedness flag to true.
+    SetCheckedness,
+    /// Empties the list of selected files of the target, where it has one.
+    EmptySelectedFiles,
+    /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
+    /// does, and updates its shadow tree.
+    ClearSelectedFiles,
+    /// Has the target, whose value a script just set, show it: its text node, its selection and its shadow tree. The
+    /// flag says whether the value changed.
+    ShowValueSetByScript,
+    /// Has the target, whose value the reset or clear algorithm just set, show it, as for ShowValueSetByScript. The
+    /// flag says whether the value changed.
+    ShowResetValue,
+    /// Fires the input event that a change of the value of the target that the user made fires. The event is dispatched
+    /// synchronously, so this step runs script, which can change the value and the checkedness of the target again.
+    UserInteractionDidChangeValue,
+    /// Forgets the undo history of the target, a text control whose value a script sets.
+    ForgetUndoHistory,
+}
+
+/// Runs `step` for `input`, with `flag` as `step` says.
 ///
-/// Allocates and changes the shadow tree of `input`, and can run script through the events of its user interface.
+/// Allocates and changes the shadow tree of `input`. Runs no script, but for UserInteractionDidChangeValue, which runs
+/// script, so a caller must read the state of `input` again after it.
 #[inline]
-pub(crate) fn set_input_value(
+pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag) }
+}
+
+/// A string that C++ works out for an input element, see [`input_string`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputString {
+    /// The result of running update a color well control color for the target, given the value.
+    /// https://html.spec.whatwg.org/multipage/input.html#update-a-color-well-control-color
+    UpdateColorWellControlColor,
+    /// The value of the target in the filename mode: "C:\fakepath\" followed by the name of the first selected file,
+    /// or the empty string where it has none.
+    /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
+    Filename,
+}
+
+/// The string `string` of `input`, given `value`.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn input_string(
     main_thread: &mut MainThread<'_>,
-    exception: &mut HookException,
     input: NodeRef,
+    string: InputString,
     value: ak::Utf16String,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element, the slot of the exception, and one
-    //         reference to the string.
-    unsafe { (hooks(main_thread).element_steps.set_input_value)(exception, input, value.into_raw()) }
+) -> ak::Utf16String {
+    // SAFETY: The callback is called on the main thread with a live element and one reference to the string, and
+    //         passes one reference to the string it returns to the caller.
+    unsafe {
+        ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.input_string)(
+            input,
+            string,
+            value.into_raw(),
+        ))
+    }
 }
 
 /// Fires a cancelable beforeinput event at `input`, an input element whose value the user steps to `value`, and answers

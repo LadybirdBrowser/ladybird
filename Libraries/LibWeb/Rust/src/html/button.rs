@@ -138,7 +138,7 @@ pub(crate) fn attribute_change_steps(
 /// The value of `button`, a button element, if it has one, which is also its optional value, and otherwise none, for
 /// which its value is the empty string and its optional value null.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-fe-value
-pub(crate) fn optional_value(main_thread: &MainThread<'_>, button: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn optional_value(main_thread: &mut MainThread<'_>, button: NodeRef) -> Option<ak::Utf16String> {
     // The element's value is the value of the element's value attribute, if there is one; otherwise the empty string.
     // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
     attribute(as_element(main_thread, button), "value").map(|value| value.to_utf16_string())

@@ -29,6 +29,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input;
+use crate::html::input_state;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::stage::MainThread;
@@ -151,24 +152,22 @@ pub(crate) fn set_face_validation_message(
 }
 
 /// Which of the VALIDITY_* bits in `wanted` `element`, a submittable element, is suffering from. Only what is wanted
-/// is worked out, in the order of the VALIDITY_* bits, and with VALIDITY_STOP_AT_FIRST in `wanted` only up to the first
-/// constraint the element does not satisfy.
+/// is worked out, and with VALIDITY_STOP_AT_FIRST in `wanted` only up to the first constraint the element does not
+/// satisfy.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
-    const HOOK_FLAGS_BEFORE_RANGE: u16 = VALIDITY_VALUE_MISSING
-        | VALIDITY_TYPE_MISMATCH
-        | VALIDITY_PATTERN_MISMATCH
-        | VALIDITY_TOO_LONG
-        | VALIDITY_TOO_SHORT;
-    const HOOK_FLAGS: u16 = HOOK_FLAGS_BEFORE_RANGE | VALIDITY_BAD_INPUT;
+    const HOOK_FLAGS_BEFORE_RANGE: u16 = VALIDITY_VALUE_MISSING | VALIDITY_TYPE_MISMATCH | VALIDITY_PATTERN_MISMATCH;
+    const TEXT_AREA_HOOK_FLAGS: u16 = VALIDITY_VALUE_MISSING | VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT;
     const RANGE_AND_STEP_FLAGS: u16 = VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW | VALIDITY_STEP_MISMATCH;
 
     let stop_at_first = wanted & VALIDITY_STOP_AT_FIRST != 0;
     let state = state(element);
     let mut flags = match element.class_id() {
         NodeClassId::HTMLInputElement => {
-            let mut flags = 0;
-            if wanted & HOOK_FLAGS_BEFORE_RANGE != 0 {
+            // NB: libweb_rust works out the constraints of the value and checkedness of the element, which are cheap,
+            //     before C++ works out the rest.
+            let mut flags = input_state::validity_flags(main_thread, element, wanted);
+            if !(stop_at_first && flags != 0) && wanted & HOOK_FLAGS_BEFORE_RANGE != 0 {
                 flags |= hooks::constraint_flags(main_thread, element, wanted & !VALIDITY_BAD_INPUT);
             }
             if !(stop_at_first && flags != 0) && wanted & RANGE_AND_STEP_FLAGS != 0 {
@@ -179,7 +178,7 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef,
             }
             flags
         }
-        NodeClassId::HTMLTextAreaElement if wanted & HOOK_FLAGS != 0 => {
+        NodeClassId::HTMLTextAreaElement if wanted & TEXT_AREA_HOOK_FLAGS != 0 => {
             hooks::constraint_flags(main_thread, element, wanted)
         }
         NodeClassId::HTMLTextAreaElement => 0,

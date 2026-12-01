@@ -207,7 +207,7 @@ impl StringField {
     ///
     /// The field must be one C++ holds a live AK::Utf16String in, and nothing may borrow its code units.
     #[inline(always)]
-    pub(super) unsafe fn replace(&self, value: ak::Utf16String) -> ak::Utf16String {
+    pub(crate) unsafe fn replace(&self, value: ak::Utf16String) -> ak::Utf16String {
         // SAFETY: Guaranteed by the caller: the field holds a reference to a live string, which passes to the caller,
         //         and takes over the reference of `value`.
         unsafe { ak::Utf16String::from_raw_owned(core::ptr::replace(self.0.get(), value.into_raw())) }

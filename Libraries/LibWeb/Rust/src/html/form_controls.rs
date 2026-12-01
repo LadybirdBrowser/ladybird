@@ -98,11 +98,11 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_optional_value(element: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     element_steps::form_value(element.class_id())
-        .and_then(|form_value| form_value(&main_thread, element))
+        .and_then(|form_value| form_value(&mut main_thread, element))
         .map_or(0, ak::Utf16String::into_raw)
 }
 

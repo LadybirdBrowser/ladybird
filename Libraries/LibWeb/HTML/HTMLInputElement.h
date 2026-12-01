@@ -34,6 +34,10 @@ class Realm;
 
 namespace Web::HTML {
 
+// NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
+//     Rust/src/html/input_state.rs.
+extern "C" WEB_API Array<u32, DOM::RustFFI::INPUT_TYPE_STATE_COUNT> const ladybird_input_type_facts;
+
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-type
 #define ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTES                                  \
     __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE("hidden", Hidden)                   \
@@ -86,21 +90,22 @@ public:
     Utf16String default_value() const { return get_attribute_value(HTML::AttributeNames::value); }
     void set_default_value(Utf16View value) { set_attribute_value(HTML::AttributeNames::value, value); }
 
+    // NB: libweb_rust works out the value and sets it, see Rust/src/html/input_state.rs.
     Utf16String value() const;
-    virtual Utf16String form_value() const override { return value(); }
-    virtual Optional<Utf16String> optional_value() const override;
     WebIDL::ExceptionOr<void> set_value(Utf16View);
-    Utf16String value_binding() const { return value(); }
-    WebIDL::ExceptionOr<void> set_value_binding(Utf16View);
+
+    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
+    bool run_input_step(DOM::RustFFI::InputStep, bool flag);
+    Utf16String input_string(DOM::RustFFI::InputString, Utf16String value);
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
     virtual Utf16String relevant_value() const override;
     WebIDL::ExceptionOr<void> set_relevant_value(Utf16View value) override;
     virtual Optional<Utf16String> selected_text_for_stringifier() const override;
 
-    virtual void set_dirty_value_flag(bool flag) override { m_dirty_value = flag; }
+    virtual void set_dirty_value_flag(bool flag) override { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
 
-    bool user_validity() const { return m_user_validity; }
+    bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
     void commit_pending_changes();
@@ -112,20 +117,20 @@ public:
     Utf16String placeholder() const;
     Optional<Utf16String> placeholder_value() const;
 
-    bool checked() const { return m_checked; }
+    bool checked() const { return has_text_control_flag(DOM::RustFFI::INPUT_CHECKED); }
     void set_checked(bool);
 
     bool indeterminate() const;
     void set_indeterminate(bool);
 
-    bool can_have_text_editing_cursor() const;
+    bool can_have_text_editing_cursor() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR); }
 
     GC::Ptr<HTMLDataListElement const> list() const;
     void suggestions_source_element_did_change();
 
     void did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state);
     void did_pick_date(Optional<Utf16String> picked_value);
-    bool has_date_picker() const;
+    bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
     void show_the_picker_if_applicable();
     bool handle_date_time_field_key(UIEvents::KeyCode, u32 modifiers, u32 code_point);
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
@@ -163,10 +168,6 @@ public:
     FileFilter parse_accept_attribute() const;
 
     WebIDL::Long max_length() const;
-    WebIDL::Long min_length() const;
-
-    bool suffering_from_being_too_long() const;
-    bool suffering_from_being_too_short() const;
 
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
@@ -206,12 +207,9 @@ public:
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-    static bool is_submit_button(TypeAttributeState);
+    static bool is_submit_button(TypeAttributeState type_state) { return has_type_fact(type_state, DOM::RustFFI::INPUT_FACT_IS_SUBMIT_BUTTON); }
 
-    bool is_single_line() const;
-
-    virtual void reset_algorithm() override;
-    virtual void clear_algorithm() override;
+    bool is_single_line() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_IS_SINGLE_LINE); }
 
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
@@ -221,8 +219,6 @@ public:
     void form_owner_changed();
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
-    virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
-
     virtual Optional<ARIA::Role> default_role() const override;
 
     GC::Ptr<Element> placeholder_element() { return m_placeholder_element; }
@@ -231,23 +227,26 @@ public:
     virtual bool has_activation_behavior() const override;
     virtual void activation_behavior(DOM::Event const&) override;
 
-    bool has_input_activation_behavior() const;
-    bool change_event_applies() const;
-    bool select_applies() const;
-    bool selection_or_range_applies() const;
-    bool selection_direction_applies() const;
-    bool pattern_applies() const;
-    bool multiple_applies() const;
-    bool required_applies() const;
-    bool checked_applies() const;
-    static bool checked_applies(TypeAttributeState);
-    bool has_selectable_text() const;
+    // NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
+    //     Rust/src/html/input_state.rs.
+    // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
+    static bool has_type_fact(TypeAttributeState type_state, u32 fact) { return ladybird_input_type_facts.data()[to_underlying(type_state)] & fact; }
+    bool has_type_fact(u32 fact) const { return has_type_fact(type_state(), fact); }
 
-    bool supports_a_picker() const;
+    bool has_input_activation_behavior() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR); }
+    bool change_event_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHANGE_EVENT_APPLIES); }
+    bool select_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECT_APPLIES); }
+    bool selection_or_range_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES); }
+    bool selection_direction_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_DIRECTION_APPLIES); }
+    bool pattern_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_PATTERN_APPLIES); }
+    bool multiple_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_MULTIPLE_APPLIES); }
+    bool required_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_REQUIRED_APPLIES); }
+    bool checked_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES); }
+    bool has_selectable_text() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT); }
+
+    bool supports_a_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SUPPORTS_A_PICKER); }
     bool is_open() const { return m_is_open; }
     void set_is_open(bool);
-
-    static bool selection_or_range_applies_for_type_state(TypeAttributeState);
 
     WebIDL::ExceptionOr<void> set_range_text(Utf16String const& replacement);
     WebIDL::ExceptionOr<void> set_range_text(Utf16String const& replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, SelectionMode = SelectionMode::Preserve);
@@ -273,8 +272,8 @@ public:
     bool suffering_from_bad_input() const;
 
     virtual bool is_mutable() const override;
-    virtual bool uses_button_layout() const override;
-    bool is_allowed_to_be_readonly() const;
+    virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
+    bool is_allowed_to_be_readonly() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_READONLY_APPLIES); }
 
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
@@ -347,15 +346,6 @@ private:
     Utf16String update_a_color_well_control_color(Utf16View element_value) const;
     Utf16String serialize_a_color_well_control_color(CSS::StyleValue const&) const;
 
-    enum class ValueAttributeMode {
-        Value,
-        Default,
-        DefaultOn,
-        Filename,
-    };
-    static ValueAttributeMode value_attribute_mode_for_type_state(TypeAttributeState);
-    ValueAttributeMode value_attribute_mode() const;
-
     void update_text_input_decorations();
     GC::Ptr<DOM::Element> m_placeholder_element;
     GC::Ptr<DOM::Element> m_search_clear_button;
@@ -390,7 +380,6 @@ private:
     GC::Ptr<DOM::Element> m_inner_text_element;
     GC::Ptr<DOM::Text> m_text_node;
     GC::Ptr<DOM::Text> m_image_button_alt_text_node;
-    bool m_checked { false };
     GC::Ptr<DOM::Element> m_up_button_element;
     GC::Ptr<DOM::Element> m_down_button_element;
 
@@ -424,18 +413,6 @@ private:
 
     Optional<DOM::DocumentLoadEventDelayer> m_load_event_delayer;
 
-    // https://html.spec.whatwg.org/multipage/input.html#concept-input-indeterminate
-    bool m_indeterminateness { false };
-
-    // https://html.spec.whatwg.org/multipage/input.html#concept-input-checked-dirty-flag
-    bool m_dirty_checkedness { false };
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-dirty
-    bool m_dirty_value { false };
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-    bool m_user_validity { false };
-
     GC::Ptr<RadioButtonGroupRegistry> m_radio_button_group_registry;
     Utf16FlyString m_radio_button_group_name;
 
@@ -446,8 +423,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
     GC::Ptr<FileAPI::FileList> m_selected_files;
-
-    Utf16String m_value;
 
     Utf16String m_last_src_value;
 

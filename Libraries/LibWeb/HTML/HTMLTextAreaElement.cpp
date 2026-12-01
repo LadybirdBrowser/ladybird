@@ -35,11 +35,17 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLTextAreaElement) <= 440);
+static_assert(sizeof(HTMLTextAreaElement) <= 432);
 
 HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
+    // NB: libweb_rust finds the TextControlCore of the element right after its HTMLElement base and the pointer to the
+    //     table of virtual functions of its FormAssociatedTextControlElement base, see Rust/src/html/text_control.rs.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(HTMLTextAreaElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+#pragma GCC diagnostic pop
 }
 
 HTMLTextAreaElement::~HTMLTextAreaElement() = default;
@@ -49,9 +55,9 @@ HTMLTextAreaElement::~HTMLTextAreaElement() = default;
 // holds rather than asking.
 void HTMLTextAreaElement::set_user_validity(bool flag)
 {
-    if (m_user_validity == flag)
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY) == flag)
         return;
-    m_user_validity = flag;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, flag);
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
@@ -115,8 +121,8 @@ i32 HTMLTextAreaElement::default_tab_index_value() const
 void HTMLTextAreaElement::reset_algorithm()
 {
     // The reset algorithm for textarea elements is to set the user validity to false, the dirty value flag back to false,
-    m_user_validity = false;
-    m_dirty_value = false;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, false);
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, false);
     set_value_was_last_changed_by_user_edit(false);
     m_value_before_first_user_edit.clear();
     // and the raw value to its child text content.
@@ -126,7 +132,7 @@ void HTMLTextAreaElement::reset_algorithm()
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
     if (m_text_node) {
-        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_raw_value));
+        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
         update_placeholder_visibility();
     }
 }
@@ -135,7 +141,7 @@ void HTMLTextAreaElement::reset_algorithm()
 void HTMLTextAreaElement::clear_algorithm()
 {
     // The clear algorithm for textarea elements is to set the dirty value flag back to false,
-    m_dirty_value = false;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, false);
 
     // and set the raw value of element to an empty string.
     if (!m_value_before_first_user_edit.has_value())
@@ -145,7 +151,7 @@ void HTMLTextAreaElement::clear_algorithm()
         m_value_before_first_user_edit.clear();
 
     if (m_text_node) {
-        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_raw_value));
+        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
         update_placeholder_visibility();
     }
 
@@ -165,8 +171,8 @@ WebIDL::ExceptionOr<void> HTMLTextAreaElement::cloned(DOM::Node& copy, bool subt
 
     // The cloning steps for textarea elements given node, copy, and subtree are to propagate the raw value and dirty value flag from node to copy.
     auto& textarea_copy = as<HTMLTextAreaElement>(copy);
-    textarea_copy.m_raw_value = m_raw_value;
-    textarea_copy.m_dirty_value = m_dirty_value;
+    textarea_copy.m_text_control_core.value = m_text_control_core.value;
+    textarea_copy.set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE));
     textarea_copy.set_value_was_last_changed_by_user_edit(value_was_last_changed_by_user_edit());
 
     return {};
@@ -234,7 +240,7 @@ bool HTMLTextAreaElement::replace_value(Utf16View value)
 {
     auto old_api_value = api_value();
     set_raw_value(Utf16String::from_utf16(value));
-    m_dirty_value = true;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
     if (api_value() == old_api_value)
         return false;
 
@@ -242,7 +248,7 @@ bool HTMLTextAreaElement::replace_value(Utf16View value)
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
     if (m_text_node) {
-        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_raw_value));
+        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
         update_placeholder_visibility();
     }
 
@@ -252,11 +258,11 @@ bool HTMLTextAreaElement::replace_value(Utf16View value)
 
 void HTMLTextAreaElement::set_raw_value(Utf16String value)
 {
-    auto old_raw_value = move(m_raw_value);
-    m_raw_value = move(value);
+    auto old_raw_value = move(m_text_control_core.value);
+    m_text_control_core.value = move(value);
     m_api_value.clear();
 
-    if (m_raw_value != old_raw_value)
+    if (m_text_control_core.value != old_raw_value)
         relevant_value_was_changed();
 }
 
@@ -321,7 +327,7 @@ Utf16String HTMLTextAreaElement::form_value() const
 Utf16String HTMLTextAreaElement::api_value() const
 {
     // The algorithm for obtaining the element's API value is to return the element's raw value, with newlines normalized.
-    return m_api_value.ensure([&] { return Infra::normalize_newlines(m_raw_value); });
+    return m_api_value.ensure([&] { return Infra::normalize_newlines(m_text_control_core.value); });
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
@@ -359,7 +365,7 @@ bool HTMLTextAreaElement::suffering_from_being_too_short() const
     // the length of the element's API value is less than the element's minimum allowed value length, then the element
     // is suffering from being too short.
     auto minimum_length = min_length();
-    if (minimum_length < 0 || !m_dirty_value || !value_was_last_changed_by_user_edit())
+    if (minimum_length < 0 || !has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE) || !value_was_last_changed_by_user_edit())
         return false;
     auto value = api_value();
     return !value.is_empty() && value.length_in_code_units() < static_cast<size_t>(minimum_length);
@@ -373,7 +379,7 @@ bool HTMLTextAreaElement::suffering_from_being_too_long() const
     // value is greater than the element's maximum allowed value length, then the element is suffering from being too
     // long.
     auto maximum_length = max_length();
-    return maximum_length >= 0 && m_dirty_value && value_was_last_changed_by_user_edit()
+    return maximum_length >= 0 && has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE) && value_was_last_changed_by_user_edit()
         && api_value().length_in_code_units() > static_cast<size_t>(maximum_length);
 }
 
@@ -472,9 +478,9 @@ void HTMLTextAreaElement::create_shadow_tree_if_needed()
     }
     MUST(element->append_child(*m_inner_text_element));
 
-    // NOTE: If `children_changed()` was called before now, `m_raw_value` will hold the text content.
+    // NOTE: If `children_changed()` was called before now, the raw value will hold the text content.
     //       Otherwise, it will get filled in whenever that does get called.
-    m_text_node = DOM::Text::create(document(), m_raw_value);
+    m_text_node = DOM::Text::create(document(), m_text_control_core.value);
     handle_maxlength_attribute();
     MUST(m_inner_text_element->append_child(*m_text_node));
 
@@ -548,10 +554,10 @@ void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metada
 
     // The children changed steps for textarea elements must, if the element's dirty value flag is false,
     // set the element's raw value to its child text content.
-    if (!m_dirty_value) {
+    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
         set_raw_value(child_text_content());
         if (m_text_node)
-            m_text_node->set_data(m_raw_value);
+            m_text_node->set_data(m_text_control_core.value);
         update_placeholder_visibility();
         CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
     }
@@ -598,7 +604,7 @@ void HTMLTextAreaElement::did_edit_text_node(Utf16FlyString const& input_type, O
     record_user_edit(previous_value);
 
     // A textarea element's dirty value flag must be set to true whenever the user interacts with the control in a way that changes the raw value.
-    m_dirty_value = true;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
     if (api_value() != previous_value)
         set_value_was_last_changed_by_user_edit(true);
 
