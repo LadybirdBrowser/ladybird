@@ -4184,6 +4184,7 @@ fn short_string_concatenations_through_the_fly_string_cache() {
                     rhs_offset: 36,
                     length_offset: 16,
                     min_length: 8,
+                    max_length: (1 << 30) - 2,
                     slow_path: 0,
                 };
                 snapshot.runtime.layout.fly_string_cache = cache_address;
@@ -4742,6 +4743,7 @@ fn rope_strings_come_from_the_runtime_without_a_local_free_cell() {
                     rhs_offset: 36,
                     length_offset: 16,
                     min_length: 8,
+                    max_length: (1 << 30) - 2,
                     slow_path: fake_create_rope_string as *const () as u64,
                 };
                 let allocation = &mut snapshot.runtime.object_allocation;
@@ -4842,6 +4844,7 @@ fn concatenations_that_are_keys_take_the_strings_the_vm_remembers() {
                     rhs_offset: 36,
                     length_offset: 16,
                     min_length: 8,
+                    max_length: (1 << 30) - 2,
                     slow_path: fake_create_rope_string as *const () as u64,
                 };
                 snapshot.runtime.layout.key_concatenation_cache = cache.as_ptr() as u64;
