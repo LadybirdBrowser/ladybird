@@ -126,24 +126,9 @@ static void keep_helpers_from_this_process()
             return Error::from_windows_error();
         OwnedHandle close_token { token };
 
-        Array<u8, Sid::maximum_size> integrity_sid {};
-        SID_IDENTIFIER_AUTHORITY authority = SECURITY_MANDATORY_LABEL_AUTHORITY;
-        if (!InitializeSid(integrity_sid.data(), &authority, 1))
-            return Error::from_windows_error();
-        *GetSidSubAuthority(integrity_sid.data(), 0) = TRY(integrity_level_of_token(token));
-
-        Array<u8, sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + Sid::maximum_size> label_bytes {};
-        auto* label = reinterpret_cast<ACL*>(label_bytes.data());
-        if (!InitializeAcl(label, static_cast<DWORD>(label_bytes.size()), ACL_REVISION))
-            return Error::from_windows_error();
-        if (!AddMandatoryAce(label, ACL_REVISION, 0, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP, integrity_sid.data()))
-            return Error::from_windows_error();
-
-        SECURITY_DESCRIPTOR descriptor {};
-        if (!InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) || !SetSecurityDescriptorSacl(&descriptor, TRUE, label, FALSE))
-            return Error::from_windows_error();
-        if (!SetKernelObjectSecurity(token, LABEL_SECURITY_INFORMATION, &descriptor) || !SetKernelObjectSecurity(GetCurrentProcess(), LABEL_SECURITY_INFORMATION, &descriptor))
-            return Error::from_windows_error();
+        auto integrity_level = TRY(integrity_level_of_token(token));
+        TRY(set_integrity_label_of_object(token, integrity_level, LabelAlsoKeepsFrom::ReadingAndActing));
+        TRY(set_integrity_label_of_object(GetCurrentProcess(), integrity_level, LabelAlsoKeepsFrom::ReadingAndActing));
         return {};
     }();
     if (result.is_error())

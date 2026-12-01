@@ -39,8 +39,13 @@ ErrorOr<void> enter(Policy const& policy)
         OwnedHandle close_token { token_of_this_process };
 
         auto integrity_level = final_integrity_level_of(confinement_of(policy));
-        if (TRY(integrity_level_of_token(token_of_this_process)) > to_underlying(integrity_level))
+        if (TRY(integrity_level_of_token(token_of_this_process)) > to_underlying(integrity_level)) {
+            // The system wrote the integrity that the process started with on the process, and keeps whatever has
+            // less from opening it. That is about to include the process itself, which Winsock for one opens to copy
+            // a socket. So the process first writes the integrity that it is to have on itself, while it still may.
+            TRY(set_integrity_label_of_object(GetCurrentProcess(), to_underlying(integrity_level), LabelAlsoKeepsFrom::Reading));
             TRY(set_integrity_level_of_token(token_of_this_process, integrity_level));
+        }
     }
 
     // From here on, this thread runs on the token of the process, like every other thread of it.

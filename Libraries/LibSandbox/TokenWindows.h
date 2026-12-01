@@ -138,6 +138,14 @@ ErrorOr<u32> integrity_level_of_token(void* token = nullptr);
 // NB: A process may lower the integrity of a token that it may adjust, and not raise it.
 ErrorOr<void> set_integrity_level_of_token(void* token, IntegrityLevel);
 
+// Writes on a process or a token how much integrity it asks of whoever opens it. The system always asks that of
+// whoever would write to it, and can be told to ask it of whoever would read it or act on it as well.
+enum class LabelAlsoKeepsFrom : u8 {
+    Reading,
+    ReadingAndActing,
+};
+ErrorOr<void> set_integrity_label_of_object(void* object, u32 integrity_level, LabelAlsoKeepsFrom);
+
 // The integrity that a list of labels asks of whoever writes to what it is on, if it has such a label.
 Optional<u32> integrity_level_in_labels(void const* labels);
 
