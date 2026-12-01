@@ -87,11 +87,6 @@ NavigationPopulationRequest create_navigation_population_request(NavigationStart
     // 5. If url matches about:blank or is about:srcdoc, then:
     // FIXME: Is calling url_matches_about_srcdoc() correct? https://github.com/whatwg/html/issues/10900
     if (url_matches_about_blank(url) || url_matches_about_srcdoc(url)) {
-        // AD-HOC: documentResource cannot be null if url is about:srcdoc since create navigation params from a
-        //         srcdoc resource expects it to contain a string.
-        if (url_matches_about_srcdoc(url) && document_state.resource.has<Empty>())
-            document_state.resource = Utf16String {};
-
         // 1. Set documentState's origin to initiatorOriginSnapshot.
         document_state.origin = document_state.initiator_origin;
 

@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Navigations to about:srcdoc via window.location must be blocked
+Pass	Navigations to about:srcdoc?query via window.location within an about:srcdoc document must be blocked
+Pass	Navigations to about:srcdoc via window.open() must be blocked
