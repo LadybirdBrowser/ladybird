@@ -100,6 +100,38 @@ TEST_CASE(freeing_large_allocation_decommits_storage)
 
     storage.free(tail);
 }
+
+TEST_CASE(freeing_empty_small_slab_decommits_storage)
+{
+    auto& storage = GC::PrimitiveStorage::the();
+    auto first = MUST(storage.try_allocate(64 * KiB));
+    auto second = MUST(storage.try_allocate(64 * KiB));
+    auto* second_data = storage.data(second);
+    *second_data = 0xaa;
+
+    // Freeing the first keeps one warm slab; freeing the second empties a second slab and decommits it.
+    storage.free(first);
+    storage.free(second);
+
+    auto child = fork();
+    ASSUME(child >= 0);
+
+    if (child == 0) {
+        *second_data = 0x55;
+        _exit(0);
+    }
+
+    int status = 0;
+    EXPECT_EQ(waitpid(child, &status, 0), child);
+
+    auto died_from_inaccessible_memory = WIFSIGNALED(status) && (WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS);
+#    if defined(HAS_ADDRESS_SANITIZER)
+    auto died_from_asan = (WIFEXITED(status) && WEXITSTATUS(status) != 0) || (WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+    EXPECT(died_from_inaccessible_memory || died_from_asan);
+#    else
+    EXPECT(died_from_inaccessible_memory);
+#    endif
+}
 #endif
 
 TEST_CASE(resize_and_zero_fill_growth)
