@@ -450,3 +450,14 @@ TEST_CASE(out_of_bounds)
         EXPECT(!result.has_value());
     }
 }
+
+TEST_CASE(text_longer_than_icu_supports)
+{
+    static constexpr size_t MAX_ICU_LENGTH = NumericLimits<i32>::max() - 16;
+
+    // The text is never read, since its length is rejected first.
+    Utf16View text { u"foo", MAX_ICU_LENGTH + 1 };
+
+    auto segmenter = Unicode::Segmenter::create(Unicode::SegmenterGranularity::Grapheme);
+    EXPECT_DEATH("Segmenting text that is too long for ICU", segmenter->set_segmented_text(text));
+}
