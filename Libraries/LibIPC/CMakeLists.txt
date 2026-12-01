@@ -33,7 +33,6 @@ else()
         HandleBroker.cpp
         HandleBrokerServer.cpp
         RustHandleBroker.cpp
-        RustTransportWindows.cpp
         TransportWindows.cpp)
 endif()
 

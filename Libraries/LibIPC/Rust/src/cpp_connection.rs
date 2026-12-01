@@ -97,7 +97,7 @@ impl RawAttachment {
         #[cfg(windows)]
         {
             Self {
-                value: attachment.into_descriptor().into_raw(),
+                value: attachment.into_raw(),
                 disposition: 0,
             }
         }

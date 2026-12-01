@@ -157,10 +157,7 @@ fn server_flushes_posted_replies_before_returning_on_errors() {
         .0,
     ] {
         let (server, handle) = Transport::create_paired().unwrap();
-        #[cfg(unix)]
         let client = Transport::from_handle(handle).unwrap();
-        #[cfg(windows)]
-        let client = Transport::new(handle).unwrap();
         let thread = std::thread::spawn(move || serve(server));
         for number in 0..100u32 {
             reply(

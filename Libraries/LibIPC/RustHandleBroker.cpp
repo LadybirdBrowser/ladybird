@@ -6,6 +6,7 @@
 
 #include <LibIPC/HandleBroker.h>
 #include <LibIPC/RustHandleBroker.h>
+#include <LibIPC/StartupTransport.h>
 
 bool ipc_handle_broker_park(u64 channel, int const* descriptors, size_t count, u64* token)
 {
@@ -41,4 +42,15 @@ void ipc_handle_broker_forget_channel(u64 channel)
 void ipc_handle_broker_discard(u64 token)
 {
     IPC::HandleBroker::the().discard(token);
+}
+
+bool ipc_windows_take_over_startup_descriptor(int* descriptor)
+{
+    auto taken = IPC::take_over_startup_descriptor();
+    if (taken.is_error()) {
+        warnln("Rust IPC: {}", taken.error());
+        return false;
+    }
+    *descriptor = taken.value();
+    return true;
 }

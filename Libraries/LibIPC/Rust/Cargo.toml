@@ -21,6 +21,13 @@ rustc-demangle = { version = "0.1", optional = true }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
 
@@ -29,6 +36,7 @@ default = []
 allocator = ["dep:ladybird_allocator"]
 # The extern "C" interface of the transports, for LibIPC's copy of the crate alone.
 cpp_transport = ["dep:rustc-demangle"]
+local_handle_broker = []
 
 [build-dependencies]
 cbindgen = "0.29"

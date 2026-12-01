@@ -18,11 +18,9 @@ use std::io::Write;
 use libipc_rust::EndpointMessage;
 #[cfg(target_vendor = "apple")]
 use libipc_rust::mach::{MachPort, PortRight};
-#[cfg(unix)]
 use libipc_rust::transport::Transport;
-
 #[cfg(windows)]
-use libipc_rust::transport_windows::{OwnedDescriptor, TransportWindows as Transport};
+use libipc_rust::transport_windows::OwnedDescriptor;
 
 // NB: The generated code names the types RustEchoServer.ipc declares as crate::ipc_types::Namespace_Name.
 mod ipc_types {

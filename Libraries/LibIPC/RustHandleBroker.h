@@ -13,4 +13,5 @@ bool ipc_handle_broker_park(u64 channel, int const* descriptors, size_t count, u
 bool ipc_handle_broker_redeem(u64 token, size_t expected_count, int* descriptors);
 void ipc_handle_broker_forget_channel(u64 channel);
 void ipc_handle_broker_discard(u64 token);
+bool ipc_windows_take_over_startup_descriptor(int* descriptor);
 }
