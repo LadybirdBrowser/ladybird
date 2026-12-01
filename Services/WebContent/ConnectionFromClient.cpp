@@ -3412,7 +3412,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             caret_rect = page->page().enclosing_device_rect(*rect);
 
         if (auto const* text_control = as_if<Web::HTML::FormAssociatedTextControlElement>(document->focused_area().ptr())) {
-            if (text_control->selection_start_binding().has_value()) {
+            if (text_control->selection_applies()) {
                 auto value = text_control->relevant_value();
                 auto selection_start = text_control->selection_start();
                 auto selection_end = text_control->selection_end();

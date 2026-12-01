@@ -17,6 +17,7 @@ use crate::dom::clone::Cloning;
 use crate::dom::element::Element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
+use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
@@ -37,6 +38,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::input;
 use crate::html::input::InputException;
 use crate::html::microsyntaxes::code_units;
+use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -47,8 +49,10 @@ use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::set_text_node_data;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
+use crate::html::text_control::text_node;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -336,6 +340,57 @@ pub(crate) fn sanitize_value(
         return value;
     }
     ak::Utf16String::from_utf16(&sanitized)
+}
+
+/// https://infra.spec.whatwg.org/#strip-newlines
+fn strip_newlines(value: ak::Utf16String) -> ak::Utf16String {
+    if !input::has_newline(value.as_units()) {
+        return value;
+    }
+    let stripped: Vec<u16> = value
+        .to_utf16()
+        .iter()
+        .copied()
+        .filter(|&unit| unit != u16::from(b'\r') && unit != u16::from(b'\n'))
+        .collect();
+    ak::Utf16String::from_utf16(&stripped)
+}
+
+/// Sets the relevant value of `input` to `raw_value`, as the steps that edit it do.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
+pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRef, raw_value: ak::Utf16String) {
+    // AD-HOC: A single-line text control can not hold line breaks, so strip them from the raw text buffer as well.
+    //         Otherwise, offsets into the relevant value would count line breaks that the value does not have.
+    let value = strip_newlines(raw_value);
+
+    if let Some(text_node) = text_node(&input) {
+        set_text_node_data(main_thread, text_node, &value);
+    }
+
+    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number)
+    // If the user agent provides a user interface for selecting a number, then the value must be set to the best
+    // representation of the number representing the user's selection as a floating-point number.
+    let core = text_control_core(&input);
+    let old_value = core.replace_value(empty_string());
+    let type_state = type_state(input);
+    let new_value = if type_state == INPUT_TYPE_STATE_NUMBER {
+        match parse_floating_point_number(&value.to_utf16()) {
+            Some(parsed) if parsed.is_finite() => {
+                ak::Utf16String::from_ascii(input::convert_number_to_string(type_state, parsed).as_bytes())
+            }
+            _ => empty_string(),
+        }
+    } else {
+        sanitize_value(main_thread, input, value)
+    };
+    core.replace_value(new_value);
+
+    // AD-HOC: Changing the value may change which validity pseudo-classes match.
+    if core.value() != old_value {
+        hooks::invalidate_style_after_validity_change(main_thread, input);
+    }
+
+    hooks::input_step(main_thread, input, InputStep::UpdateTextInputDecorations, false);
 }
 
 /// Sets the value of `input` to `value`, as the setter of its value IDL attribute does.

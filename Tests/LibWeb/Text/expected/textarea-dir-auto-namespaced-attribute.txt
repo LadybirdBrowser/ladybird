@@ -1,0 +1,2 @@
+color with Latin text: rgb(0, 0, 0)
+color with Hebrew text: rgb(0, 128, 0)

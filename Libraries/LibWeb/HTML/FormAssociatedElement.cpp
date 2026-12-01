@@ -80,40 +80,6 @@ FormAssociatedElement::FACESubmissionValue const& FormAssociatedElement::face_su
     return face_rare_data().submission_value;
 }
 
-static SelectionDirection string_to_selection_direction(Utf16View value)
-{
-    if (value == u"forward"sv)
-        return SelectionDirection::Forward;
-    if (value == u"backward"sv)
-        return SelectionDirection::Backward;
-    return SelectionDirection::None;
-}
-
-static SelectionDirection string_to_selection_direction(Optional<Utf16View> value)
-{
-    if (!value.has_value())
-        return SelectionDirection::None;
-    return string_to_selection_direction(*value);
-}
-
-static Optional<Utf16View> optional_utf16_view(Optional<Utf16String> const& string)
-{
-    if (!string.has_value())
-        return {};
-    return string->utf16_view();
-}
-
-static WebIDL::ExceptionOr<void> validate_selection_direction_applies(FormAssociatedTextControlElement& text_control)
-{
-    auto const& html_element = text_control.text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto const& input_element = static_cast<HTMLInputElement const&>(html_element);
-        if (!input_element.selection_direction_applies())
-            return WebIDL::InvalidStateError::create(HTML::relevant_realm(input_element), "selectionDirection does not apply to element"_utf16);
-    }
-    return {};
-}
-
 // NB: HTML::HTMLElement answers these from the categories of its class.
 bool FormAssociatedElement::is_form_associated_element() const
 {
@@ -300,390 +266,46 @@ void FormAssociatedTextControlElement::set_value_was_last_changed_by_user_edit(b
     CSS::Invalidation::invalidate_style_after_validity_change(text_control_to_html_element());
 }
 
+// NB: libweb_rust keeps the selection and runs the APIs of the selection, see Rust/src/html/text_control.rs.
+static_assert(to_underlying(SelectionDirection::Forward) == DOM::RustFFI::SELECTION_DIRECTION_FORWARD);
+static_assert(to_underlying(SelectionDirection::Backward) == DOM::RustFFI::SELECTION_DIRECTION_BACKWARD);
+static_assert(to_underlying(SelectionDirection::None) == DOM::RustFFI::SELECTION_DIRECTION_NONE);
+static_assert(to_underlying(TextAffinity::Downstream) == DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM);
+static_assert(to_underlying(SelectionSource::UI) == to_underlying(DOM::RustFFI::SelectionSource::Ui));
+static_assert(to_underlying(SelectionSource::DOM) == to_underlying(DOM::RustFFI::SelectionSource::Dom));
+static_assert(to_underlying(SelectionSource::ValueChange) == to_underlying(DOM::RustFFI::SelectionSource::ValueChange));
+static_assert(to_underlying(Bindings::SelectionMode::Select) == to_underlying(DOM::RustFFI::SelectionMode::Select));
+static_assert(to_underlying(Bindings::SelectionMode::Start) == to_underlying(DOM::RustFFI::SelectionMode::Start));
+static_assert(to_underlying(Bindings::SelectionMode::End) == to_underlying(DOM::RustFFI::SelectionMode::End));
+static_assert(to_underlying(Bindings::SelectionMode::Preserve) == to_underlying(DOM::RustFFI::SelectionMode::Preserve));
+
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
+Utf16String FormAssociatedTextControlElement::relevant_value() const
+{
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_control_relevant_value(&text_control_to_html_element()));
+}
+
 void FormAssociatedTextControlElement::relevant_value_was_changed()
 {
-    auto& element = text_control_to_html_element();
-    if (static_cast<DOM::Element&>(element).dir() == DOM::Element::Dir::Auto)
-        CSS::Invalidation::invalidate_style_after_directionality_change(element);
-
-    m_line_move_inline_coordinate = {};
-    auto the_relevant_value = relevant_value();
-    auto relevant_value_length = the_relevant_value.length_in_code_units();
-
-    // 1. If the element has a selection:
-    // NB: A selection the user extended backward has its start past its end.
-    if (m_selection_start != m_selection_end) {
-        // 1. If the start of the selection is now past the end of the relevant value, set it to
-        //    the end of the relevant value.
-        if (m_selection_start > relevant_value_length)
-            m_selection_start = relevant_value_length;
-
-        // 2. If the end of the selection is now past the end of the relevant value, set it to the
-        //    end of the relevant value.
-        if (m_selection_end > relevant_value_length)
-            m_selection_end = relevant_value_length;
-
-        // 3. If the user agent does not support empty selection, and both the start and end of the
-        //    selection are now pointing to the end of the relevant value, then instead set the
-        //    element's text entry cursor position to the end of the relevant value, removing any
-        //    selection.
-        // NOTE: We support empty selections.
-        return;
-    }
-
-    // 2. Otherwise, the element must have a text entry cursor position position. If it is now past
-    //    the end of the relevant value, set it to the end of the relevant value.
-    // NB: With no selection, m_selection_start and m_selection_end both hold the text entry cursor position.
-    if (m_selection_start > relevant_value_length) {
-        m_selection_start = relevant_value_length;
-        m_selection_end = relevant_value_length;
-    }
+    DOM::RustFFI::rust_html_text_control_relevant_value_was_changed(&text_control_to_html_element());
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::select()
+void FormAssociatedTextControlElement::visit_edges(JS::Cell::Visitor& visitor)
 {
-    // 1. If this element is an input element, and either select() does not apply to this element
-    //    or the corresponding control has no selectable text, return.
-    auto& html_element = text_control_to_html_element();
-    auto select_does_not_apply = [&] {
-        auto* input_element = as_if<HTMLInputElement>(html_element);
-        return input_element && (!input_element->select_applies() || !input_element->has_selectable_text());
-    };
-    if (select_does_not_apply())
-        return {};
-
-    // INTEROP: select() also focuses the control, without scrolling it into view. Sites rely on this to focus an
-    //          input, e.g. Instagram's search box.
-    html_element.focus({ .prevent_scroll = true });
-
-    // AD-HOC: Focus event handlers may have changed the control's type, so check step 1 again.
-    if (select_does_not_apply())
-        return {};
-
-    // 2. Set the selection range with 0 and infinity.
-    set_the_selection_range(0, NumericLimits<WebIDL::UnsignedLong>::max());
-    return {};
+    visitor.visit(m_text_node);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-Optional<WebIDL::UnsignedLong> FormAssociatedTextControlElement::selection_start_binding() const
+bool FormAssociatedTextControlElement::selection_applies() const
 {
-    // 1. If this element is an input element, and selectionStart does not apply to this element, return null.
-    auto const& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto const& input_element = static_cast<HTMLInputElement const&>(html_element);
-        if (!input_element.selection_or_range_applies())
-            return {};
-    }
-
-    // 2. If there is no selection, return the code unit offset within the relevant value to the character that
-    //    immediately follows the text entry cursor.
-    if (m_selection_start == m_selection_end) {
-        return m_selection_start;
-    }
-
-    // 3. Return the code unit offset within the relevant value to the character that immediately follows the start of
-    //    the selection.
-    return m_selection_start < m_selection_end ? m_selection_start : m_selection_end;
-}
-
-WebIDL::UnsignedLong FormAssociatedTextControlElement::selection_start() const
-{
-    return m_selection_start < m_selection_end ? m_selection_start : m_selection_end;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection:dom-textarea/input-selectionstart-2
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_start_binding(Optional<WebIDL::UnsignedLong> const& value)
-{
-    // 1. If this element is an input element, and selectionStart does not apply to this element,
-    //    throw an "InvalidStateError" DOMException.
-    auto& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto& input_element = static_cast<HTMLInputElement&>(html_element);
-        if (!input_element.selection_or_range_applies())
-            return WebIDL::InvalidStateError::create("setSelectionStart does not apply to this input type"_utf16);
-    }
-
-    // 2. Let end be the value of this element's selectionEnd attribute.
-    auto end = selection_end();
-
-    // 3. If end is less than the given value, set end to the given value.
-    if (value.has_value() && end < value.value())
-        end = value.value();
-
-    // 4. Set the selection range with the given value, end, and the value of this element's
-    //    selectionDirection attribute.
-    set_the_selection_range(value, end, selection_direction_state());
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-Optional<WebIDL::UnsignedLong> FormAssociatedTextControlElement::selection_end_binding() const
-{
-    // 1. If this element is an input element, and selectionEnd does not apply to this element, return
-    //    null.
-    auto const& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto const& input_element = static_cast<HTMLInputElement const&>(html_element);
-        if (!input_element.selection_or_range_applies())
-            return {};
-    }
-
-    // 2. If there is no selection, return the code unit offset within the relevant value to the
-    //    character that immediately follows the text entry cursor.
-    if (m_selection_start == m_selection_end) {
-        return m_selection_start;
-    }
-
-    // 3. Return the code unit offset within the relevant value to the character that immediately
-    //    follows the end of the selection.
-    return m_selection_start < m_selection_end ? m_selection_end : m_selection_start;
-}
-
-WebIDL::UnsignedLong FormAssociatedTextControlElement::selection_end() const
-{
-    return m_selection_start < m_selection_end ? m_selection_end : m_selection_start;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection:dom-textarea/input-selectionend-3
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_end_binding(Optional<WebIDL::UnsignedLong> const& value)
-{
-    // 1. If this element is an input element, and selectionEnd does not apply to this element,
-    //    throw an "InvalidStateError" DOMException.
-    auto& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto& input_element = static_cast<HTMLInputElement&>(html_element);
-        if (!input_element.selection_or_range_applies())
-            return WebIDL::InvalidStateError::create("setSelectionEnd does not apply to this input type"_utf16);
-    }
-
-    // 2. Set the selection range with the value of this element's selectionStart attribute, the
-    //    given value, and the value of this element's selectionDirection attribute.
-    set_the_selection_range(selection_start(), value, selection_direction_state());
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction
-Optional<Utf16FlyString> FormAssociatedTextControlElement::selection_direction() const
-{
-    // 1. If this element is an input element, and selectionDirection does not apply to this
-    //    element, return null.
-    auto const& html_element = text_control_to_html_element();
-    if (is<HTMLInputElement>(html_element)) {
-        auto const& input_element = static_cast<HTMLInputElement const&>(html_element);
-        if (!input_element.selection_or_range_applies())
-            return {};
-    }
-
-    // 2. Return this element's selection direction.
-    switch (m_selection_direction) {
-    case SelectionDirection::Forward:
-        return "forward"_utf16_fly_string;
-    case SelectionDirection::Backward:
-        return "backward"_utf16_fly_string;
-    case SelectionDirection::None:
-        return "none"_utf16_fly_string;
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-direction
-void FormAssociatedTextControlElement::set_selection_direction(Optional<Utf16String> const& direction)
-{
-    // To set the selection direction of an element to a given direction, update the element's
-    // selection direction to the given direction, unless the direction is "none" and the
-    // platform does not support that direction; in that case, update the element's selection
-    // direction to "forward".
-    m_selection_direction = string_to_selection_direction(optional_utf16_view(direction));
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_direction_binding(Optional<Utf16String> const& direction)
-{
-    // 1. If this element is an input element, and selectionDirection does not apply to this element,
-    //    throw an "InvalidStateError" DOMException.
-    TRY(validate_selection_direction_applies(*this));
-
-    // 2. Set the selection range with the value of this element's selectionStart attribute, the value of this
-    //    element's selectionEnd attribute, and the given value.
-    set_the_selection_range(selection_start(), selection_end(), string_to_selection_direction(optional_utf16_view(direction)));
-    return {};
-}
-
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_direction_binding(Utf16View direction)
-{
-    TRY(validate_selection_direction_applies(*this));
-
-    set_the_selection_range(selection_start(), selection_end(), string_to_selection_direction(direction));
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_range_text_binding(Utf16View replacement)
-{
-    return set_range_text(replacement, selection_start(), selection_end());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_range_text(Utf16String const& replacement)
-{
-    // 3. If the method has only one argument, then let start and end have the values of the selectionStart attribute
-    //    and the selectionEnd attribute respectively.
-    return set_range_text(replacement.utf16_view(), selection_start(), selection_end());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_range_text_binding(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode selection_mode)
-{
-    auto& html_element = text_control_to_html_element();
-
-    // 1. If this element is an input element, and setRangeText() does not apply to this element,
-    //    throw an "InvalidStateError" DOMException.
-    if (is<HTMLInputElement>(html_element) && !static_cast<HTMLInputElement&>(html_element).selection_or_range_applies())
-        return WebIDL::InvalidStateError::create(HTML::relevant_realm(html_element), "setRangeText does not apply to this input type"_utf16);
-
-    return set_range_text(replacement, start, end, selection_mode);
+    auto const* input_element = as_if<HTMLInputElement>(text_control_to_html_element());
+    return !input_element || input_element->selection_or_range_applies();
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
 WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_range_text(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode selection_mode, SelectionSource selection_source)
 {
-    // 2. Set this element's dirty value flag to true.
-    set_dirty_value_flag(true);
-
-    // 3. If the method has only one argument, then let start and end have the values of the selectionStart attribute and the selectionEnd attribute respectively.
-    //    Otherwise, let start, end have the values of the second and third arguments respectively.
-    // NOTE: This is handled by the caller.
-
-    // 4. If start is greater than end, then throw an "IndexSizeError" DOMException.
-    if (start > end)
+    if (!DOM::RustFFI::rust_html_text_control_set_range_text(&text_control_to_html_element(), Utf16String::from_utf16(replacement).into_raw(), start, end, static_cast<DOM::RustFFI::SelectionMode>(selection_mode), static_cast<DOM::RustFFI::SelectionSource>(selection_source)))
         return WebIDL::IndexSizeError::create("The start argument must be less than or equal to the end argument"_utf16);
-
-    // 5. If start is greater than the length of the relevant value of the text control, then set it to the length of the relevant value of the text control.
-    auto the_relevant_value = relevant_value();
-    auto relevant_value_length = the_relevant_value.length_in_code_units();
-    if (start > relevant_value_length)
-        start = relevant_value_length;
-
-    // 6. If end is greater than the length of the relevant value of the text control, then set it to the length of the relevant value of the text control.
-    if (end > relevant_value_length)
-        end = relevant_value_length;
-
-    // NB: Edits, undo, and redo replace text through here too, so only a call from script is a script's change. And
-    //     a replacement that leaves the value as it was doesn't change who changed it last.
-    if (the_relevant_value.substring_view(start, end - start) != replacement)
-        set_value_was_last_changed_by_user_edit(selection_source != SelectionSource::DOM);
-
-    // 7. Let selection start be the current value of the selectionStart attribute.
-    auto selection_start = this->selection_start();
-
-    // 8. Let selection end be the current value of the selectionEnd attribute.
-    auto selection_end = this->selection_end();
-
-    // 9. If start is less than end, delete the sequence of code units within the element's relevant value starting with
-    //    the code unit at the startth position and ending with the code unit at the (end-1)th position.
-    if (start < end) {
-        Utf16StringBuilder builder(the_relevant_value.length_in_code_units() - (end - start));
-        builder.append(the_relevant_value.substring_view(0, start));
-        builder.append(the_relevant_value.substring_view(end));
-
-        the_relevant_value = builder.to_string();
-    }
-
-    // 10. Insert the value of the first argument into the text of the relevant value of the text control, immediately before the startth code unit.
-    Utf16StringBuilder builder(the_relevant_value.length_in_code_units() + replacement.length_in_code_units());
-    builder.append(the_relevant_value.substring_view(0, start));
-    builder.append(replacement);
-    builder.append(the_relevant_value.substring_view(start));
-
-    the_relevant_value = builder.to_string();
-
-    // NB: A cursor reveal that an earlier execCommand() edit left pending is for the cursor that edit placed, so reveal
-    //     it while that cursor is still within the value, as setting the selection range does.
-    if (m_cursor_reveal_after_edit == CursorRevealAfterEdit::Immediately)
-        reveal_cursor_if_pending();
-
-    // NB: Setting the relevant value clamps the selection to the new length, and the selection the last step sets
-    //     would then seem unchanged, firing no select or selectionchange event. That step starts from the selection
-    //     as it was, so keep it.
-    auto selection_start_before = m_selection_start;
-    auto selection_end_before = m_selection_end;
-    auto selection_direction_before = m_selection_direction;
-    TRY(set_relevant_value(the_relevant_value));
-    m_selection_start = selection_start_before;
-    m_selection_end = selection_end_before;
-    m_selection_direction = selection_direction_before;
-
-    // 11. Let new length be the length of the value of the first argument.
-    auto new_length = replacement.length_in_code_units();
-
-    // 12. Let new end be the sum of start and new length.
-    auto new_end = start + new_length;
-
-    // 13. Run the appropriate set of substeps from the following list:
-    switch (selection_mode) {
-    // If the fourth argument's value is "select"
-    case SelectionMode::Select:
-        // Let selection start be start.
-        selection_start = start;
-
-        // Let selection end be new end.
-        selection_end = new_end;
-        break;
-
-    // If the fourth argument's value is "start"
-    case SelectionMode::Start:
-        // Let selection start and selection end be start.
-        selection_start = start;
-        selection_end = start;
-        break;
-
-    // If the fourth argument's value is "end"
-    case SelectionMode::End:
-        selection_start = new_end;
-        selection_end = new_end;
-        break;
-
-    // If the fourth argument's value is "preserve"
-    case SelectionMode::Preserve:
-        // 1. Let old length be end minus start.
-        auto old_length = end - start;
-
-        // 2. Let delta be new length minus old length.
-        auto delta = new_length - old_length;
-
-        // 3. If selection start is greater than end, then increment it by delta.
-        //    (If delta is negative, i.e. the new text is shorter than the old text, then this will decrease the value of selection start.)
-        //    Otherwise: if selection start is greater than start, then set it to start.
-        //    (This snaps the start of the selection to the start of the new text if it was in the middle of the text that it replaced.)
-        if (selection_start > end)
-            selection_start += delta;
-        else if (selection_start > start)
-            selection_start = start;
-
-        // 4. If selection end is greater than end, then increment it by delta in the same way.
-        //    Otherwise: if selection end is greater than start, then set it to new end.
-        //    (This snaps the end of the selection to the end of the new text if it was in the middle of the text that it replaced.)
-        if (selection_end > end)
-            selection_end += delta;
-        else if (selection_end > start)
-            selection_end = new_end;
-        break;
-    }
-
-    // 14. Set the selection range with selection start and selection end.
-    set_the_selection_range(selection_start, selection_end, SelectionDirection::None, selection_source);
-
-    // NB: A script's replacement ends typing coalescence in the editing history even when the selection ends up where
-    //     it was, so the next typed text doesn't join the undo step of the text typed before it.
-    if (selection_source == SelectionSource::DOM) {
-        if (auto history = text_control_to_html_element().document().editing_history_if_exists())
-            history->selection_changed();
-    }
-
     return {};
 }
 
@@ -697,72 +319,30 @@ WebIDL::ExceptionOr<void> FormAssociatedTextControlElement::set_selection_range(
         return WebIDL::InvalidStateError::create("setSelectionRange does not apply to this input type"_utf16);
 
     // 2. Set the selection range with start, end, and direction.
-    set_the_selection_range(start, end, string_to_selection_direction(optional_utf16_view(direction)));
+    auto selection_direction = SelectionDirection::None;
+    if (direction.has_value() && *direction == u"forward"sv)
+        selection_direction = SelectionDirection::Forward;
+    else if (direction.has_value() && *direction == u"backward"sv)
+        selection_direction = SelectionDirection::Backward;
+    set_the_selection_range(start, end, selection_direction);
     return {};
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
 void FormAssociatedTextControlElement::set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction, SelectionSource source)
 {
-    // NB: A cursor reveal that an earlier execCommand() edit left pending is for the cursor that edit placed, so reveal
-    //     it before the selection moves. Edits that execCommand() is making right now set the selection here too, and
-    //     they keep their reveal pending.
-    if (m_cursor_reveal_after_edit == CursorRevealAfterEdit::Immediately)
-        reveal_cursor_if_pending();
+    DOM::RustFFI::rust_html_text_control_set_the_selection_range(&text_control_to_html_element(), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), to_underlying(direction), static_cast<DOM::RustFFI::SelectionSource>(source));
+}
 
-    // 1. If start is null, let start be 0.
-    start = start.value_or(0);
-
-    // 2. If end is null, let end be 0.
-    end = end.value_or(0);
-
-    // 3. Set the selection of the text control to the sequence of code units within the relevant
-    //    value starting with the code unit at the startth position (in logical order) and ending
-    //    with the code unit at the (end-1)th position. Arguments greater than the length of the
-    //    relevant value of the text control (including the special value infinity) must be treated
-    //    as pointing at the end of the text control.
-    auto the_relevant_value = relevant_value();
-    auto relevant_value_length = the_relevant_value.length_in_code_units();
-
-    auto new_selection_start = AK::min(start.value(), relevant_value_length);
-    auto new_selection_end = AK::min(end.value(), relevant_value_length);
-
-    //    If end is less than or equal to start, then the start of the selection and the end of the
-    //    selection must both be placed immediately before the character with offset end. In UAs
-    //    where there is no concept of an empty selection, this must set the cursor to be just
-    //    before the character with offset end.
-    new_selection_start = AK::min(new_selection_start, new_selection_end);
-
-    // NB: m_selection_start and m_selection_end hold the anchor and the focus of the selection. The focus of a
-    //     backward selection is its start, so that the user extends it from there.
-    if (direction == SelectionDirection::Backward)
-        swap(new_selection_start, new_selection_end);
-
-    bool was_modified = m_selection_start != new_selection_start || m_selection_end != new_selection_end;
-    m_selection_start = new_selection_start;
-    m_selection_end = new_selection_end;
-    m_selection_end_affinity = TextAffinity::Downstream;
-    m_line_move_inline_coordinate = {};
-
-    // 4. If direction is not identical to either "backward" or "forward", or if the direction
-    //    argument was not given, set direction to "none".
-    // NOTE: This is handled by the argument's default value and ::string_to_selection_direction().
-
-    // 5. Set the selection direction of the text control to direction.
-    was_modified |= m_selection_direction != direction;
-    m_selection_direction = direction;
-
-    // 6. If the previous steps caused the selection of the text control to be modified (in either
-    //    extent or direction), then queue an element task on the user interaction task source
-    //    given the element to fire an event named select at the element, with the bubbles attribute
-    //    initialized to true.
-    if (was_modified) {
-        auto& html_element = text_control_to_html_element();
-
-        // AD-HOC: We don't fire the event if the user moves the cursor without selecting any text, or if the cursor
-        //         moves because the value changed (an edit, or the value setter). This is not in the spec but matches
-        //         how other browsers behave.
-        if (source == SelectionSource::DOM || (source == SelectionSource::UI && m_selection_start != m_selection_end)) {
+void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextControlStep step, bool flag, SelectionSource source)
+{
+    auto& html_element = text_control_to_html_element();
+    switch (step) {
+    case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
+        scroll_cursor_into_view();
+        return;
+    case DOM::RustFFI::TextControlStep::SelectionWasChanged:
+        if (flag) {
             html_element.queue_an_element_task(Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(html_element), [](auto& html_element) {
                 auto select_event = DOM::Event::create(
                     EventNames::select,
@@ -778,7 +358,32 @@ void FormAssociatedTextControlElement::set_the_selection_range(Optional<WebIDL::
             history->selection_changed();
 
         selection_was_changed(source);
+        return;
+    case DOM::RustFFI::TextControlStep::EndTypingCoalescence:
+        if (auto history = html_element.document().editing_history_if_exists())
+            history->selection_changed();
+        return;
+    case DOM::RustFFI::TextControlStep::InvalidateStyleAfterDirectionalityChange:
+        CSS::Invalidation::invalidate_style_after_directionality_change(html_element);
+        return;
+    case DOM::RustFFI::TextControlStep::FocusWithoutScrolling:
+        html_element.focus({ .prevent_scroll = true });
+        return;
     }
+    VERIFY_NOT_REACHED();
+}
+
+Optional<CSSPixels> FormAssociatedTextControlElement::line_move_inline_coordinate() const
+{
+    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE))
+        return {};
+    return CSSPixels::from_raw(m_text_control_core.line_move_inline_coordinate);
+}
+
+void FormAssociatedTextControlElement::set_line_move_inline_coordinate(Optional<CSSPixels> coordinate)
+{
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE, coordinate.has_value());
+    m_text_control_core.line_move_inline_coordinate = coordinate.has_value() ? coordinate->raw_value() : 0;
 }
 
 void FormAssociatedTextControlElement::handle_insert(Utf16FlyString const& input_type, Utf16View data)
@@ -949,16 +554,13 @@ void FormAssociatedTextControlElement::handle_delete(Utf16FlyString const& input
     reveal_cursor_after_edit();
 }
 
+// https://w3c.github.io/selection-api/#dom-selection-stringifier
+// NB: Used for clipboard copy and window.getSelection().toString() when this element is active.
 Optional<Utf16String> FormAssociatedTextControlElement::selected_text_for_stringifier() const
 {
-    // https://w3c.github.io/selection-api/#dom-selection-stringifier
-    // Used for clipboard copy and window.getSelection().toString() when this element is active.
-    size_t start = this->selection_start();
-    size_t end = this->selection_end();
-    if (start >= end)
-        return {};
-
-    return Utf16String::from_utf16(relevant_value().substring_view(start, end - start));
+    if (auto raw = DOM::RustFFI::rust_html_text_control_selected_text_for_stringifier(&text_control_to_html_element()))
+        return Utf16String::adopt_raw(raw);
+    return {};
 }
 
 void FormAssociatedTextControlElement::collapse_selection_to_offset(size_t position, TextAffinity affinity)
@@ -968,16 +570,17 @@ void FormAssociatedTextControlElement::collapse_selection_to_offset(size_t posit
 
 void FormAssociatedTextControlElement::move_selection_end_to(size_t offset, TextAffinity affinity, CollapseSelection collapse)
 {
-    if (m_selection_end != offset || m_selection_end_affinity != affinity || (collapse == CollapseSelection::Yes && m_selection_start != offset))
-        m_line_move_inline_coordinate = {};
+    auto& core = m_text_control_core;
+    if (core.selection_end != offset || selection_end_affinity() != affinity || (collapse == CollapseSelection::Yes && core.selection_start != offset))
+        set_line_move_inline_coordinate({});
     if (collapse == CollapseSelection::Yes)
-        m_selection_start = offset;
-    m_selection_end = offset;
-    m_selection_end_affinity = affinity;
-    if (collapse == CollapseSelection::Yes || m_selection_start == m_selection_end)
-        m_selection_direction = SelectionDirection::None;
+        core.selection_start = offset;
+    core.selection_end = offset;
+    core.selection_end_affinity = to_underlying(affinity);
+    if (collapse == CollapseSelection::Yes || core.selection_start == core.selection_end)
+        core.selection_direction = to_underlying(SelectionDirection::None);
     else
-        m_selection_direction = m_selection_end < m_selection_start ? SelectionDirection::Backward : SelectionDirection::Forward;
+        core.selection_direction = to_underlying(core.selection_end < core.selection_start ? SelectionDirection::Backward : SelectionDirection::Forward);
 
     // NB: Caret movement ends typing coalescence in the editing history.
     if (auto history = text_control_to_html_element().document().editing_history_if_exists())
@@ -988,8 +591,8 @@ void FormAssociatedTextControlElement::reveal_cursor_after_edit()
 {
     // NB: Only the focused text control reveals its cursor in the rendering update, so a control that lost focus during
     //     the edit reveals it right away.
-    if (m_cursor_reveal_after_edit == CursorRevealAfterEdit::InNextRenderingUpdate && text_control_to_html_element().is_focused()) {
-        m_has_pending_cursor_reveal = true;
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE) && text_control_to_html_element().is_focused()) {
+        set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, true);
         return;
     }
     scroll_cursor_into_view();
@@ -997,13 +600,13 @@ void FormAssociatedTextControlElement::reveal_cursor_after_edit()
 
 void FormAssociatedTextControlElement::reveal_cursor_if_pending()
 {
-    if (m_has_pending_cursor_reveal)
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL))
         scroll_cursor_into_view();
 }
 
 void FormAssociatedTextControlElement::scroll_cursor_into_view()
 {
-    m_has_pending_cursor_reveal = false;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, false);
 
     auto& element = text_control_to_html_element();
     Layout::ForcedReadScope read { element.document() };
@@ -1018,7 +621,7 @@ void FormAssociatedTextControlElement::scroll_cursor_into_view()
     auto scroll_block_direction = is<HTMLInputElement>(element)
         ? Painting::ScrollBlockDirection::No
         : Painting::ScrollBlockDirection::Yes;
-    Painting::scroll_text_offset_into_view(read, *text_node, m_selection_end, m_selection_end_affinity, scroll_block_direction);
+    Painting::scroll_text_offset_into_view(read, *text_node, m_text_control_core.selection_end, selection_end_affinity(), scroll_block_direction);
 }
 
 void FormAssociatedTextControlElement::selection_was_changed(SelectionSource source)
@@ -1043,7 +646,7 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
     if (!text_node || !text_node->has_layout_box())
         return;
 
-    if (m_selection_start == m_selection_end)
+    if (m_text_control_core.selection_start == m_text_control_core.selection_end)
         text_node->document().reset_cursor_blink_cycle();
     text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
@@ -1124,14 +727,14 @@ void FormAssociatedTextControlElement::move_cursor_on_lines(Layout::RustFFI::Ffi
         return;
     Layout::RustFFI::FfiTextCaretMove move;
     Layout::RustFFI::render_state_text_caret_move(layout_node->document_host(), Layout::Node::slot_id(layout_node),
-        m_selection_end, m_selection_end_affinity == TextAffinity::Downstream, text->length(), movement,
-        { .has_value = m_line_move_inline_coordinate.has_value(), .value = m_line_move_inline_coordinate.value_or(0) },
+        m_text_control_core.selection_end, selection_end_affinity() == TextAffinity::Downstream, text->length(), movement,
+        { .has_value = line_move_inline_coordinate().has_value(), .value = line_move_inline_coordinate().value_or(0) },
         page_distance, &move);
     if (!move.found)
         return;
     move_selection_end_to(move.offset, move.downstream ? TextAffinity::Downstream : TextAffinity::Upstream, collapse);
     if (move.inline_coordinate.has_value)
-        m_line_move_inline_coordinate = move.inline_coordinate.value;
+        set_line_move_inline_coordinate(move.inline_coordinate.value);
     selection_was_changed(SelectionSource::UI);
 }
 
@@ -1151,7 +754,7 @@ void FormAssociatedTextControlElement::move_cursor_to_start_of_paragraph(Collaps
     if (!text)
         return;
     auto value = text->data().utf16_view();
-    auto offset = min(static_cast<size_t>(m_selection_end), value.length_in_code_units());
+    auto offset = min(static_cast<size_t>(m_text_control_core.selection_end), value.length_in_code_units());
     while (offset > 0 && value.code_unit_at(offset - 1) != '\n')
         --offset;
     move_selection_end_to(offset, TextAffinity::Downstream, collapse);
@@ -1164,7 +767,7 @@ void FormAssociatedTextControlElement::move_cursor_to_end_of_paragraph(CollapseS
     if (!text)
         return;
     auto value = text->data().utf16_view();
-    auto offset = min(static_cast<size_t>(m_selection_end), value.length_in_code_units());
+    auto offset = min(static_cast<size_t>(m_text_control_core.selection_end), value.length_in_code_units());
     while (offset < value.length_in_code_units() && value.code_unit_at(offset) != '\n')
         ++offset;
     move_selection_end_to(offset, TextAffinity::Downstream, collapse);
@@ -1208,11 +811,11 @@ void FormAssociatedTextControlElement::increment_cursor_position_offset(Collapse
     if (!text_node)
         return;
     // If there is a selection range, collapse to the end (max) of that range without moving forward
-    if (collapse == CollapseSelection::Yes && (m_selection_start != m_selection_end)) {
-        collapse_selection_to_offset(max(m_selection_start, m_selection_end));
+    if (collapse == CollapseSelection::Yes && (m_text_control_core.selection_start != m_text_control_core.selection_end)) {
+        collapse_selection_to_offset(max(m_text_control_core.selection_start, m_text_control_core.selection_end));
     }
     // Otherwise, move forward if possible
-    else if (auto new_position = Selection::location_after_character_step(*text_node, m_selection_end, m_selection_end_affinity, Selection::SelectionDirection::Forward); new_position.has_value()) {
+    else if (auto new_position = Selection::location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), Selection::SelectionDirection::Forward); new_position.has_value()) {
         move_selection_end_to(new_position->offset, new_position->affinity, collapse);
     }
     selection_was_changed(SelectionSource::UI);
@@ -1224,11 +827,11 @@ void FormAssociatedTextControlElement::decrement_cursor_position_offset(Collapse
     if (!text_node)
         return;
     // If there is a selection range, collapse to the start (min) of that range without moving backward
-    if (collapse == CollapseSelection::Yes && (m_selection_start != m_selection_end)) {
-        collapse_selection_to_offset(min(m_selection_start, m_selection_end));
+    if (collapse == CollapseSelection::Yes && (m_text_control_core.selection_start != m_text_control_core.selection_end)) {
+        collapse_selection_to_offset(min(m_text_control_core.selection_start, m_text_control_core.selection_end));
     }
     // Otherwise, move backward if possible
-    else if (auto new_position = Selection::location_after_character_step(*text_node, m_selection_end, m_selection_end_affinity, Selection::SelectionDirection::Backward); new_position.has_value()) {
+    else if (auto new_position = Selection::location_after_character_step(*text_node, m_text_control_core.selection_end, selection_end_affinity(), Selection::SelectionDirection::Backward); new_position.has_value()) {
         move_selection_end_to(new_position->offset, new_position->affinity, collapse);
     }
     selection_was_changed(SelectionSource::UI);
@@ -1241,8 +844,8 @@ void FormAssociatedTextControlElement::increment_cursor_position_to_next_word(Co
         return;
 
     while (true) {
-        if (auto offset = text_node->word_segmenter().next_boundary(m_selection_end); offset.has_value()) {
-            auto word = text_node->data().substring_view(m_selection_end, *offset - m_selection_end);
+        if (auto offset = text_node->word_segmenter().next_boundary(m_text_control_core.selection_end); offset.has_value()) {
+            auto word = text_node->data().substring_view(m_text_control_core.selection_end, *offset - m_text_control_core.selection_end);
             move_selection_end_to(*offset, TextAffinity::Downstream, collapse);
             if (Unicode::Segmenter::should_continue_beyond_word(word))
                 continue;
@@ -1260,8 +863,8 @@ void FormAssociatedTextControlElement::decrement_cursor_position_to_previous_wor
         return;
 
     while (true) {
-        if (auto offset = text_node->word_segmenter().previous_boundary(m_selection_end); offset.has_value()) {
-            auto word = text_node->data().substring_view(*offset, m_selection_end - *offset);
+        if (auto offset = text_node->word_segmenter().previous_boundary(m_text_control_core.selection_end); offset.has_value()) {
+            auto word = text_node->data().substring_view(*offset, m_text_control_core.selection_end - *offset);
             move_selection_end_to(*offset, TextAffinity::Downstream, collapse);
             if (Unicode::Segmenter::should_continue_beyond_word(word))
                 continue;
@@ -1287,9 +890,9 @@ GC::Ptr<DOM::Position> FormAssociatedTextControlElement::cursor_position() const
     auto node = form_associated_element_to_text_node();
     if (!node)
         return nullptr;
-    if (m_selection_start != m_selection_end)
+    if (m_text_control_core.selection_start != m_text_control_core.selection_end)
         return nullptr;
-    return DOM::Position::create(const_cast<DOM::Text&>(*node), m_selection_start, m_selection_end_affinity);
+    return DOM::Position::create(const_cast<DOM::Text&>(*node), m_text_control_core.selection_start, selection_end_affinity());
 }
 
 GC::Ref<JS::Cell> FormAssociatedTextControlElement::as_cell()

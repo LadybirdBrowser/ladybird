@@ -8,20 +8,52 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{Date, Gc, Object};
-use libweb_rust::dom::bindings::{self as dom_bindings, InputException};
+use libweb_rust::dom::bindings as dom_bindings;
 
 pub(crate) use super::form_associated_element::{
     check_validity, form, report_validity, set_custom_validity, validation_message, validity, will_validate,
 };
 pub(crate) use super::popover_target_attributes::{popover_target_element, set_popover_target_element};
+use super::text_control::{
+    input_exception, selection_direction_or_null, selection_end_or_null, selection_start_or_null,
+    set_selection_direction_or_null, set_selection_end_or_null, set_selection_start_or_null,
+};
+pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
-fn input_exception(exception: InputException) -> Exception {
-    match exception {
-        InputException::TypeError(message) => Exception::type_error(message),
-        InputException::InvalidState(message) => Exception::Dom("InvalidStateError", Utf16String::from_utf8(message)),
-    }
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
+pub(crate) fn selection_start(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<u32>> {
+    Ok(selection_start_or_null(this))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
+pub(crate) fn set_selection_start(this: &DomNode, _: &mut CallContext, value: Option<u32>) -> WebIdlResult<()> {
+    set_selection_start_or_null(this, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
+pub(crate) fn selection_end(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<u32>> {
+    Ok(selection_end_or_null(this))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
+pub(crate) fn set_selection_end(this: &DomNode, _: &mut CallContext, value: Option<u32>) -> WebIdlResult<()> {
+    set_selection_end_or_null(this, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
+pub(crate) fn selection_direction(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<Utf16String>> {
+    Ok(selection_direction_or_null(this))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
+pub(crate) fn set_selection_direction(
+    this: &DomNode,
+    _: &mut CallContext,
+    direction: Option<Utf16String>,
+) -> WebIdlResult<()> {
+    set_selection_direction_or_null(this, direction.as_ref())
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value

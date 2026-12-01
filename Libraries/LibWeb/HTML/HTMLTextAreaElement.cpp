@@ -35,7 +35,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLTextAreaElement) <= 432);
+static_assert(sizeof(HTMLTextAreaElement) <= 416);
 
 HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
@@ -45,6 +45,7 @@ HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
     static_assert(offsetof(HTMLTextAreaElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+    static_assert(offsetof(HTMLTextAreaElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
     static_assert(sizeof(FormAssociatedTextControlElement) == DOM::RustFFI::FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE);
     static_assert(offsetof(HTMLTextAreaElement, m_text_area_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + DOM::RustFFI::FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE + DOM::RustFFI::SELECT_AUTOCOMPLETE_ELEMENT_SIZE);
 #pragma GCC diagnostic pop
@@ -69,7 +70,7 @@ void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_placeholder_element);
     visitor.visit(m_placeholder_text_node);
     visitor.visit(m_inner_text_element);
-    visitor.visit(m_text_node);
+    FormAssociatedTextControlElement::visit_edges(visitor);
 }
 
 void HTMLTextAreaElement::did_receive_focus()
@@ -164,9 +165,6 @@ void HTMLTextAreaElement::set_raw_value(Utf16String value)
 void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
 {
     switch (step) {
-    case DOM::RustFFI::TextAreaStep::RelevantValueWasChanged:
-        relevant_value_was_changed();
-        return;
     case DOM::RustFFI::TextAreaStep::ShowValue:
         // AD-HOC: Changing the value may change which validity pseudo-classes match.
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
@@ -187,12 +185,6 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
             update_placeholder_visibility();
         }
         return;
-    case DOM::RustFFI::TextAreaStep::MoveCursorToEnd: {
-        // NB: A textarea without a text node still has a selection, so this also applies to it.
-        auto end_of_text_control = m_text_node ? m_text_node->length() : api_value().length_in_code_units();
-        set_the_selection_range(end_of_text_control, end_of_text_control, SelectionDirection::None, SelectionSource::ValueChange);
-        return;
-    }
     case DOM::RustFFI::TextAreaStep::ForgetUserEdit:
         m_value_before_first_user_edit.clear();
         return;
@@ -268,15 +260,6 @@ Utf16String HTMLTextAreaElement::api_value() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_area_api_value(this));
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-WebIDL::ExceptionOr<void> HTMLTextAreaElement::set_relevant_value(Utf16View value)
-{
-    // NB: Whoever sets the relevant value (setRangeText(), an edit) sets the selection afterward, so this doesn't move
-    //     the cursor to the end, as the value setter does.
-    DOM::RustFFI::rust_html_text_area_replace_value(this, Utf16String::from_utf16(value).into_raw());
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-maxlength
 WebIDL::Long HTMLTextAreaElement::max_length() const
 {
@@ -308,37 +291,6 @@ WebIDL::UnsignedLong HTMLTextAreaElement::rows() const
             return *rows;
     }
     return 2;
-}
-
-WebIDL::UnsignedLong HTMLTextAreaElement::selection_start_binding() const
-{
-    return FormAssociatedTextControlElement::selection_start_binding().value();
-}
-
-WebIDL::ExceptionOr<void> HTMLTextAreaElement::set_selection_start_binding(WebIDL::UnsignedLong const& value)
-{
-    return FormAssociatedTextControlElement::set_selection_start_binding(value);
-}
-
-WebIDL::UnsignedLong HTMLTextAreaElement::selection_end_binding() const
-{
-    return FormAssociatedTextControlElement::selection_end_binding().value();
-}
-
-WebIDL::ExceptionOr<void> HTMLTextAreaElement::set_selection_end_binding(WebIDL::UnsignedLong const& value)
-{
-    return FormAssociatedTextControlElement::set_selection_end_binding(value);
-}
-
-Utf16FlyString HTMLTextAreaElement::selection_direction_binding() const
-{
-    return selection_direction().value();
-}
-
-void HTMLTextAreaElement::set_selection_direction_binding(Utf16View direction)
-{
-    // NOTE: The selectionDirection setter never returns an error for textarea elements.
-    MUST(static_cast<FormAssociatedTextControlElement&>(*this).set_selection_direction_binding(direction));
 }
 
 void HTMLTextAreaElement::create_shadow_tree_if_needed()

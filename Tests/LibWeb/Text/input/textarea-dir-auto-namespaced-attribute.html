@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<style>
+textarea:dir(rtl) { color: rgb(0, 128, 0); }
+</style>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const textarea = document.createElement("textarea");
+        textarea.setAttributeNS("urn:foreign", "dir", "ltr");
+        textarea.setAttributeNS(null, "dir", "auto");
+        document.body.appendChild(textarea);
+        textarea.value = "abc";
+        println(`color with Latin text: ${getComputedStyle(textarea).color}`);
+        textarea.value = "אבג";
+        println(`color with Hebrew text: ${getComputedStyle(textarea).color}`);
+    });
+</script>

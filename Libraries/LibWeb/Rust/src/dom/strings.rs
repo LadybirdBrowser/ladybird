@@ -423,7 +423,7 @@ fn code_units(units: Utf16StringUnits<'_>) -> (usize, impl Iterator<Item = u16> 
 }
 
 /// The code units of `units` from `start`, up to but not including `end`, which are clamped to its length.
-pub(super) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize) -> Utf16StringUnits<'_> {
+pub(crate) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize) -> Utf16StringUnits<'_> {
     let clamp = |length: usize| (start.min(length), end.min(length).max(start.min(length)));
     match units {
         Utf16StringUnits::Ascii(units) => {

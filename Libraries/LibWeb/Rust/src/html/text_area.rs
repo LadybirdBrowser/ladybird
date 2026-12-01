@@ -33,12 +33,18 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::input_state::non_negative_attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select::SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
+use crate::html::text_control::SELECTION_DIRECTION_NONE;
+use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_AREA_API_VALUE_DIFFERS;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::relevant_value_was_changed;
+use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
+use crate::html::text_control::text_node;
+use crate::html::text_control::units_length;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -55,7 +61,7 @@ pub struct TextAreaCore {
 
 /// The size of the FormAssociatedTextControlElement base of HTMLTextAreaElement, which comes right after its HTMLElement
 /// base.
-pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 48;
+pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 40;
 
 /// Where the TextAreaCore of a textarea element starts: after its HTMLElement, FormAssociatedTextControlElement and
 /// AutocompleteElement bases.
@@ -102,6 +108,15 @@ pub(crate) fn api_value(text_area: NodeRef) -> ak::Utf16String {
     core.value()
 }
 
+/// The length of the API value of `text_area`.
+pub(crate) fn api_value_length(text_area: NodeRef) -> usize {
+    let core = text_control_core(&text_area);
+    if core.has(TEXT_AREA_API_VALUE_DIFFERS) {
+        return units_length(&text_area_core(&text_area).api_value.units());
+    }
+    units_length(&core.value.units())
+}
+
 /// Sets the raw value of `text_area` to `value`.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
 pub(crate) fn set_raw_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
@@ -117,7 +132,7 @@ pub(crate) fn set_raw_value(main_thread: &mut MainThread<'_>, text_area: NodeRef
     core.set(TEXT_AREA_API_VALUE_DIFFERS, api_value.is_some());
     text_area_core(&text_area).replace_api_value(api_value.unwrap_or_default());
     if core.value() != old_value {
-        hooks::text_area_step(main_thread, text_area, TextAreaStep::RelevantValueWasChanged);
+        relevant_value_was_changed(main_thread, text_area);
     }
 }
 
@@ -152,7 +167,22 @@ pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, va
 
     // 4. If the new API value is different from oldAPIValue, then move the text entry cursor position to the end of
     //    the text control, unselecting any selected text and resetting the selection direction to "none".
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::MoveCursorToEnd);
+    // NB: A textarea without a text node still has a selection, so this also applies to it.
+    let end_of_text_control = match text_node(&text_area) {
+        Some(text_node) => units_length(&text_node.read(main_thread).data().units()),
+        None => api_value_length(text_area),
+    };
+    // NB: The length truncates to the width of the offsets, as it did in C++.
+    #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
+    let end_of_text_control = end_of_text_control as u32;
+    set_the_selection_range(
+        main_thread,
+        text_area,
+        Some(end_of_text_control),
+        Some(end_of_text_control),
+        SELECTION_DIRECTION_NONE,
+        SelectionSource::ValueChange,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
@@ -321,22 +351,4 @@ pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell,
     // SAFETY: Guaranteed by the caller.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_raw_value(&mut main_thread, text_area, value);
-}
-
-/// Sets the relevant value of `text_area` to `value`, a raw reference that passes to the callee, as the steps of the
-/// value setter but the last do, for C++.
-///
-/// # Safety
-///
-/// The element must be live, the value must be a raw reference to a Utf16String, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_replace_value(text_area: &NodeCell, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    replace_value(&mut main_thread, text_area, value);
 }

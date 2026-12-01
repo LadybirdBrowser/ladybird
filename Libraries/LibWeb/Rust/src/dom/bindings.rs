@@ -184,6 +184,8 @@ use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
 use crate::html::text_area;
+use crate::html::text_control;
+pub use crate::html::text_control::SelectionMode;
 use crate::html::title;
 use crate::stage::MainThread;
 
@@ -864,6 +866,118 @@ pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
     input_state::set_value_binding(&mut main_thread, input, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_select(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::select(&mut main_thread, text_control);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_selection_start(this: &NodeCell) -> Option<u32> {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::selection_start_binding(text_control)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_set_selection_start(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::set_selection_start_binding(&mut main_thread, text_control, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_selection_end(this: &NodeCell) -> Option<u32> {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::selection_end_binding(text_control)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_set_selection_end(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::set_selection_end_binding(&mut main_thread, text_control, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_selection_direction(this: &NodeCell) -> Option<&'static str> {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::selection_direction_binding(text_control)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_set_selection_direction(
+    this: &NodeCell,
+    direction: Option<&ak::Utf16String>,
+) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::set_selection_direction_binding(&mut main_thread, text_control, direction)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
+/// `range` holds the second, third and fourth arguments, where the method has more than one.
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_set_range_text(
+    this: &NodeCell,
+    replacement: &ak::Utf16String,
+    range: Option<(u32, u32, SelectionMode)>,
+) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::set_range_text_binding(&mut main_thread, text_control, replacement, range)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
+///
+/// # Safety
+///
+/// The node must be a live input or textarea element, and the call must be made on the main thread.
+pub unsafe fn text_control_set_selection_range(
+    this: &NodeCell,
+    start: u32,
+    end: u32,
+    direction: Option<&ak::Utf16String>,
+) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_control) = unsafe { constraint_validation_element(this) };
+    text_control::set_selection_range(&mut main_thread, text_control, Some(start), Some(end), direction)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
