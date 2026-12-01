@@ -4147,6 +4147,11 @@ fn document_element_style<'pass>(pass: &LayoutPass<'pass>, node: Node) -> Option
 
 /// The pixels an absolute or relative `<length>` an SVG element's attribute gives resolves to.
 fn resolve_svg_length(pass: &LayoutPass<'_>, node: Node, length: FfiSvgLengthValue) -> CssPixels {
+    // OPTIMIZATION: Unitless and `px` SVG lengths resolve directly without reading root style or font metrics. The
+    //               resolution context below has a zoom of 1, so a `px` length resolves to its own value.
+    if length.unit == crate::css::style_compute::px_length_unit() {
+        return CssPixels::nearest_value_for(length.value);
+    }
     let context = length_resolution_context(pass, node, length.unit);
     let absolutized =
         crate::css::style_compute::absolutize_length_for_calc(length.value, length.unit as usize, &context);
