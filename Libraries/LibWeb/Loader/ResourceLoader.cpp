@@ -443,12 +443,34 @@ void ResourceLoader::handle_about_load_request(Fetch::Engine::NetworkLoadRequest
     on_error(ByteString::formatted("No such about page: {}", serialized_path));
 }
 
+static Optional<ByteString> resource_uri_of(URL::URL const& url)
+{
+    if (!url.host().has_value())
+        return {};
+
+    auto host = URL::percent_decode(url.serialized_host());
+    if (host.is_empty() || host.is_one_of("."sv, ".."sv) || host.contains('/') || host.contains('\\') || host.contains('\0'))
+        return {};
+
+    auto path = URL::percent_decode(url.serialize_path());
+    if (path.contains('\0'))
+        return {};
+
+    return ByteString::formatted("resource://{}{}", host, path);
+}
+
 template<typename ResourceHandler, typename ErrorHandler>
 void ResourceLoader::handle_resource_load_request(Fetch::Engine::NetworkLoadRequest const& request, ResourceHandler on_resource, ErrorHandler on_error)
 {
     auto const& url = request.url().value();
 
-    auto resource = Core::Resource::load_from_uri(url.serialize());
+    auto resource_uri = resource_uri_of(url);
+    if (!resource_uri.has_value()) {
+        on_error(ByteString::formatted("No such resource: {}", url));
+        return;
+    }
+
+    auto resource = Core::Resource::load_from_uri(*resource_uri);
     if (resource.is_error()) {
         on_error(ByteString::formatted("{}", resource.error()));
         return;

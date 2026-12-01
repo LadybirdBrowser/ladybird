@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const text = async url => await (await fetch(url)).text();
+        const pathToAnotherFile = "/../templates/error.html";
+        const anotherFile = await text("resource://ladybird/templates/error.html");
+
+        const withQuery = await text(`resource://ladybird/ladybird.css?${pathToAnotherFile}`);
+        println(`A query does not select another file: ${withQuery !== anotherFile}`);
+
+        const withFragment = await text(`resource://ladybird/utils.js#${pathToAnotherFile}`);
+        println(`A fragment does not select another file: ${withFragment !== anotherFile}`);
+
+        try {
+            await fetch("resource://../Lagom/ladybird/ladybird.css");
+            println("A host of two dots: loaded");
+        } catch (error) {
+            println(`A host of two dots: ${error.name}`);
+        }
+    });
+</script>
