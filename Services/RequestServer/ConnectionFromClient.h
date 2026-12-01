@@ -28,6 +28,7 @@
 #include <RequestServer/IsPrivate.h>
 #include <RequestServer/RequestClientEndpoint.h>
 #include <RequestServer/RequestServerEndpoint.h>
+#include <RequestServer/RequestType.h>
 #include <RequestServer/SiteBinding.h>
 
 namespace RequestServer {
@@ -108,6 +109,7 @@ private:
     static int on_timeout_callback(void*, long timeout_ms, void* user_data);
     bool is_live_request_id(u64 request_id) const;
     void cancel_owned_work();
+    void remove_completed_request_later(u64 request_id, RequestType);
     void check_active_requests();
     void complete_aia_fetch(void* easy_handle, int result_code);
     void fail_websocket(u64 websocket_id, Requests::WebSocket::Error);
