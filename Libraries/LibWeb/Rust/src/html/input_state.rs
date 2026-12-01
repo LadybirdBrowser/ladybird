@@ -565,16 +565,23 @@ pub(crate) fn cloning_steps(
     Ok(())
 }
 
-/// The value of `input`, which is also its optional value, or none for a null optional value.
+/// The value of `input`, which is what its value IDL attribute returns.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the element steps table takes form values that can be null"
+)]
 pub(crate) fn form_value(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<ak::Utf16String> {
+    Some(value(main_thread, input))
+}
+
+/// The optional value of `input`, a submit button, or none for a null optional value.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+pub(crate) fn optional_value(main_thread: &MainThread<'_>, input: NodeRef) -> Option<ak::Utf16String> {
+    debug_assert_eq!(type_state(input), INPUT_TYPE_STATE_SUBMIT_BUTTON);
     // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-fe-optional-value
     // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
-    if type_state(input) == INPUT_TYPE_STATE_SUBMIT_BUTTON {
-        return attribute(as_element(main_thread, input), "value").map(StringField::to_utf16_string);
-    }
-    Some(value(main_thread, input))
+    attribute(as_element(main_thread, input), "value").map(StringField::to_utf16_string)
 }
 
 /// The value of the attribute of `element` whose name is `name`, limited to only non-negative numbers, or -1 where it

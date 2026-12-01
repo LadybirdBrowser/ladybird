@@ -11,7 +11,6 @@
         }
 
         println(`hidden value: ${make("hidden").value}`);
-        println(`checkbox value: ${make("checkbox").value}`);
 
         const form = document.createElement("form");
         const text = make("text");
@@ -19,5 +18,11 @@
         text.value = "typed";
         form.reset();
         println(`text value after reset: ${text.value}`);
+
+        const submit = make("submit");
+        submit.name = "submitter";
+        form.appendChild(submit);
+        println(`submit value: ${submit.value}`);
+        println(`submit entry: ${new FormData(form, submit).get("submitter")}`);
     });
 </script>

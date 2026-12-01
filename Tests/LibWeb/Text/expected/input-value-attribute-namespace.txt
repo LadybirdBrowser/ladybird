@@ -1,3 +1,4 @@
 hidden value: local
-checkbox value: foreign
 text value after reset: local
+submit value: local
+submit entry: local

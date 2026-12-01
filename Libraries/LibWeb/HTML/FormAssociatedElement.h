@@ -39,27 +39,12 @@ public:
     // NB: FACE stands for form-associated custom element.
     using FACESubmissionValue = Variant<GC::Ref<FileAPI::File>, Utf16String, GC::RootVector<XHR::FormDataEntry>, Empty>;
 
-    // https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
-    bool is_form_associated_element() const;
-
     HTMLFormElement* form();
     HTMLFormElement const* form() const;
 
     bool enabled() const;
 
     static void reposition_associated_elements_after_move(Badge<DOM::Element>, DOM::Node& moved_subtree_root);
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-listed
-    bool is_listed() const;
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-submit
-    bool is_submittable() const;
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-reset
-    bool is_resettable() const;
-
-    // https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-    bool is_autocapitalize_and_autocorrect_inheriting() const;
 
     // https://html.spec.whatwg.org/multipage/forms.html#concept-button
     // NB: libweb_rust works out whether an element is a button, see Rust/src/html/button.rs.
@@ -70,12 +55,6 @@ public:
     bool is_submit_button() const;
 
     // NB: libweb_rust runs the constraint validation of submittable elements, see Rust/src/html/constraint_validation.rs.
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
-    bool check_validity_steps();
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#report-validity-steps
-    bool report_validity_steps();
-
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#candidate-for-constraint-validation
     bool is_candidate_for_constraint_validation() const;
 
@@ -105,8 +84,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
-
-    Utf16String face_validation_message() const;
 
     void set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value);
 
