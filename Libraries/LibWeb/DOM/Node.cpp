@@ -4178,8 +4178,6 @@ public:
     static bool source_step(Node* element, RustFFI::SourceStep step, Node* source)
     {
         switch (step) {
-        case RustFFI::SourceStep::MediaElementNetworkStateIsEmpty:
-            return as<HTML::HTMLMediaElement>(*element).network_state() == HTML::HTMLMediaElement::NetworkState::Empty;
         case RustFFI::SourceStep::InvokeResourceSelectionAlgorithm:
             as<HTML::HTMLMediaElement>(*element).select_resource();
             return false;
@@ -4631,6 +4629,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .select_step = RustDOMHooks::select_step,
         .data_list_step = RustDOMHooks::data_list_step,
         .source_step = RustDOMHooks::source_step,
+        .media_step = HTML::HTMLMediaElement::rust_media_step,
+        .media_position = HTML::HTMLMediaElement::rust_media_position,
+        .queue_media_element_task = HTML::HTMLMediaElement::rust_queue_media_element_task,
     },
 };
 
