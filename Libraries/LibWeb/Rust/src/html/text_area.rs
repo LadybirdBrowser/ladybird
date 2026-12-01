@@ -1,0 +1,342 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The value of textarea elements, https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element
+//!
+//! A textarea element keeps its raw value in its TextControlCore, see html/text_control.rs, and its API value, where
+//! that differs from the raw value, in its TextAreaCore. C++ shows the value in the shadow tree of the element.
+
+use core::ptr::NonNull;
+
+use crate::dom::clone::CloneError;
+use crate::dom::clone::Cloning;
+use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::hooks;
+use crate::dom::hooks::TextAreaStep;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_interface::string_replace_all;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::child_text_content;
+use crate::dom::rooted_nodes::RootedNodes;
+use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
+use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
+use crate::html::constraint_validation::VALIDITY_TOO_LONG;
+use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
+use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
+use crate::html::constraint_validation::normalize_newlines;
+use crate::html::form_controls::is_disabled_form_control;
+use crate::html::input_state::non_negative_attribute;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::select::SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
+use crate::html::text_control::TEXT_AREA_API_VALUE_DIFFERS;
+use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
+use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
+use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::set_value_was_last_changed_by_user_edit;
+use crate::html::text_control::text_control_core;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The state of a textarea element that libweb_rust keeps besides its TextControlCore, which C++ embeds in
+/// HTMLTextAreaElement right after its bases.
+#[repr(C)]
+pub struct TextAreaCore {
+    /// The API value of the element where it differs from its raw value, which TEXT_AREA_API_VALUE_DIFFERS tells, and
+    /// the empty string otherwise.
+    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-api-value
+    pub api_value: StringField,
+}
+
+/// The size of the FormAssociatedTextControlElement base of HTMLTextAreaElement, which comes right after its HTMLElement
+/// base.
+pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 48;
+
+/// Where the TextAreaCore of a textarea element starts: after its HTMLElement, FormAssociatedTextControlElement and
+/// AutocompleteElement bases.
+const TEXT_AREA_CORE_OFFSET: usize =
+    HTML_ELEMENT_PAYLOAD_OFFSET + FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE + SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
+
+/// The TextAreaCore of `text_area`, a textarea element.
+#[inline(always)]
+fn text_area_core(text_area: &NodeRef) -> &TextAreaCore {
+    assert_eq!(text_area.class_id(), NodeClassId::HTMLTextAreaElement);
+    // SAFETY: HTMLTextAreaElement holds a TextAreaCore at TEXT_AREA_CORE_OFFSET, which HTML/HTMLTextAreaElement.cpp
+    //         asserts, and it lives for as long as the element does.
+    unsafe {
+        NonNull::from(text_area.cell())
+            .cast::<u8>()
+            .add(TEXT_AREA_CORE_OFFSET)
+            .cast::<TextAreaCore>()
+            .as_ref()
+    }
+}
+
+impl TextAreaCore {
+    /// Sets the API value to `value`.
+    #[inline(always)]
+    fn replace_api_value(&self, value: ak::Utf16String) {
+        // SAFETY: C++ holds a live AK::Utf16String in the field, and nothing borrows its code units across a call that
+        //         sets the value.
+        unsafe { self.api_value.replace(value) };
+    }
+}
+
+const CR: u16 = b'\r' as u16;
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
+pub(crate) fn api_value(text_area: NodeRef) -> ak::Utf16String {
+    // The algorithm for obtaining the element's API value is to return the element's raw value, with newlines
+    // normalized.
+    // OPTIMIZATION: The element keeps the API value where it differs from the raw value, which it only does where the
+    //               raw value holds a CR.
+    let core = text_control_core(&text_area);
+    if core.has(TEXT_AREA_API_VALUE_DIFFERS) {
+        return text_area_core(&text_area).api_value.to_utf16_string();
+    }
+    core.value()
+}
+
+/// Sets the raw value of `text_area` to `value`.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
+pub(crate) fn set_raw_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
+    let core = text_control_core(&text_area);
+    let api_value = match value.as_units() {
+        ak::Utf16StringUnits::Utf16(units) if units.contains(&CR) => Some(normalize_newlines(units)),
+        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) if units.contains(&b'\r') => {
+            Some(normalize_newlines(&value.to_utf16()))
+        }
+        _ => None,
+    };
+    let old_value = core.replace_value(value);
+    core.set(TEXT_AREA_API_VALUE_DIFFERS, api_value.is_some());
+    text_area_core(&text_area).replace_api_value(api_value.unwrap_or_default());
+    if core.value() != old_value {
+        hooks::text_area_step(main_thread, text_area, TextAreaStep::RelevantValueWasChanged);
+    }
+}
+
+/// The steps of the value setter but the last: sets the raw value and the dirty value flag, and shows the value.
+/// Answers whether the API value changed.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
+pub(crate) fn replace_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) -> bool {
+    // 1. Let oldAPIValue be this element's API value.
+    let old_api_value = api_value(text_area);
+
+    // 2. Set this element's raw value to the new value.
+    set_raw_value(main_thread, text_area, value);
+
+    // 3. Set this element's dirty value flag to true.
+    text_control_core(&text_area).set(TEXT_CONTROL_DIRTY_VALUE, true);
+    if api_value(text_area) == old_api_value {
+        return false;
+    }
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowValue);
+    true
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
+pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
+    // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::ForgetUndoHistory);
+
+    set_value_was_last_changed_by_user_edit(main_thread, text_area, false);
+    if !replace_value(main_thread, text_area, value) {
+        return;
+    }
+
+    // 4. If the new API value is different from oldAPIValue, then move the text entry cursor position to the end of
+    //    the text control, unselecting any selected text and resetting the selection direction to "none".
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::MoveCursorToEnd);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
+pub(crate) fn default_value(main_thread: &MainThread<'_>, text_area: NodeRef) -> ak::Utf16String {
+    // The defaultValue attribute's getter must return the element's child text content.
+    child_text_content(main_thread, text_area)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
+pub(crate) fn set_default_value(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    value: BorrowedString,
+    list: &mut RootedNodes<'_>,
+) {
+    // The defaultValue attribute's setter must string replace all with the given value within this element.
+    string_replace_all(main_thread, text_area, value, list);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-textlength
+pub(crate) fn text_length(text_area: NodeRef) -> u32 {
+    // The textLength IDL attribute must return the length of the element's API value.
+    u32::try_from(api_value(text_area).length_in_code_units()).unwrap_or(u32::MAX)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-form-reset-control
+pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    let core = text_control_core(&text_area);
+
+    // The reset algorithm for textarea elements is to set the user validity to false, the dirty value flag back to
+    // false,
+    core.set(TEXT_CONTROL_USER_VALIDITY, false);
+    core.set(TEXT_CONTROL_DIRTY_VALUE, false);
+    set_value_was_last_changed_by_user_edit(main_thread, text_area, false);
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::ForgetUserEdit);
+
+    // and the raw value to its child text content.
+    let value = child_text_content(main_thread, text_area);
+    set_raw_value(main_thread, text_area, value);
+
+    // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowResetValue);
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#the-textarea-element:concept-node-clone-ext
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the element steps table takes cloning steps that can fail"
+)]
+pub(crate) fn cloning_steps(
+    _: &mut MainThread<'_>,
+    _: &mut Cloning<'_>,
+    node: NodeRef,
+    copy: NodeRef,
+    _: bool,
+    _: &mut RootedNodes<'_>,
+) -> Result<(), CloneError> {
+    // The cloning steps for textarea elements given node, copy, and subtree are to propagate the raw value and dirty
+    // value flag from node to copy.
+    // NB: Whether a user edit changed the value last goes along with the dirty value flag, and the API value along with
+    //     the raw value.
+    const PROPAGATED_FLAGS: u16 =
+        TEXT_CONTROL_DIRTY_VALUE | TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT | TEXT_AREA_API_VALUE_DIFFERS;
+    let node_core = text_control_core(&node);
+    let copy_core = text_control_core(&copy);
+    copy_core.replace_value(node_core.value());
+    text_area_core(&copy).replace_api_value(text_area_core(&node).api_value.to_utf16_string());
+    copy_core
+        .flags
+        .set((copy_core.flags.get() & !PROPAGATED_FLAGS) | (node_core.flags.get() & PROPAGATED_FLAGS));
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
+fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
+    // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
+    !is_disabled_form_control(main_thread, text_area) && !has_attribute(element(main_thread, text_area), "readonly")
+}
+
+fn element<'a>(main_thread: &'a MainThread<'_>, text_area: NodeRef) -> crate::dom::element::Element<'a> {
+    text_area
+        .read(main_thread)
+        .as_element()
+        .expect("a textarea element is an element")
+}
+
+/// What `text_area` is suffering from among the VALIDITY_* bits in `wanted` of html/constraint_validation.rs.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
+pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, wanted: u16) -> u16 {
+    let core = text_control_core(&text_area);
+    let element = element(main_thread, text_area);
+    let mut flags = 0;
+
+    // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Asuffering-from-being-missing
+    // If the element has its required attribute specified, and the element is mutable, and the element's value is the
+    // empty string, then the element is suffering from being missing.
+    if wanted & VALIDITY_VALUE_MISSING != 0
+        && has_attribute(element, "required")
+        && core.value.is_empty()
+        && is_mutable(main_thread, text_area)
+    {
+        flags |= VALIDITY_VALUE_MISSING;
+    }
+
+    if wanted & (VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT) == 0
+        || (wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0)
+        || !core.has(TEXT_CONTROL_DIRTY_VALUE)
+        || !core.has(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT)
+    {
+        return flags;
+    }
+    let length = i64::try_from(api_value(text_area).length_in_code_units()).unwrap_or(i64::MAX);
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#limiting-user-input-length:-the-maxlength-attribute
+    // Constraint validation: If an element has a maximum allowed value length, its dirty value flag is true, its value
+    // was last changed by a user edit (as opposed to a change made by a script), and the length of the element's API
+    // value is greater than the element's maximum allowed value length, then the element is suffering from being too
+    // long.
+    if wanted & VALIDITY_TOO_LONG != 0 {
+        let maximum_length = non_negative_attribute(element, "maxlength");
+        if maximum_length >= 0 && length > maximum_length {
+            flags |= VALIDITY_TOO_LONG;
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#setting-minimum-input-length-requirements:-the-minlength-attribute
+    // Constraint validation: If an element has a minimum allowed value length, its dirty value flag is true, its value
+    // was last changed by a user edit (as opposed to a change made by a script), its value is not the empty string, and
+    // the length of the element's API value is less than the element's minimum allowed value length, then the element
+    // is suffering from being too short.
+    if wanted & VALIDITY_TOO_SHORT != 0 && !(wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0) {
+        let minimum_length = non_negative_attribute(element, "minlength");
+        if minimum_length >= 0 && length != 0 && length < minimum_length {
+            flags |= VALIDITY_TOO_SHORT;
+        }
+    }
+    flags
+}
+
+/// The API value of `text_area`, which passes to the caller as a raw reference, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_area_api_value(text_area: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    api_value(text_area).into_raw()
+}
+
+/// Sets the raw value of `text_area` to `value`, a raw reference that passes to the callee, for C++.
+///
+/// # Safety
+///
+/// The element must be live, the value must be a raw reference to a Utf16String, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell, value: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    set_raw_value(&mut main_thread, text_area, value);
+}
+
+/// Sets the relevant value of `text_area` to `value`, a raw reference that passes to the callee, as the steps of the
+/// value setter but the last do, for C++.
+///
+/// # Safety
+///
+/// The element must be live, the value must be a raw reference to a Utf16String, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_text_area_replace_value(text_area: &NodeCell, value: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let text_area = unsafe { NodeRef::from_cell(text_area, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    replace_value(&mut main_thread, text_area, value);
+}

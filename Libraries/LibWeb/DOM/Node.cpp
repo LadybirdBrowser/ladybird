@@ -3827,23 +3827,22 @@ public:
             if ((wanted & flag) && suffering())
                 flags |= flag;
         };
-        if (auto* input = as_if<HTML::HTMLInputElement>(*element)) {
-            add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return input->suffering_from_being_missing(); });
-            add(RustFFI::VALIDITY_TYPE_MISMATCH, [&] { return input->suffering_from_a_type_mismatch(); });
-            add(RustFFI::VALIDITY_PATTERN_MISMATCH, [&] { return input->suffering_from_a_pattern_mismatch(); });
-            add(RustFFI::VALIDITY_BAD_INPUT, [&] { return input->suffering_from_bad_input(); });
-            return flags;
-        }
-        auto& text_area = as<HTML::HTMLTextAreaElement>(*element);
-        add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return text_area.suffering_from_being_missing(); });
-        add(RustFFI::VALIDITY_TOO_LONG, [&] { return text_area.suffering_from_being_too_long(); });
-        add(RustFFI::VALIDITY_TOO_SHORT, [&] { return text_area.suffering_from_being_too_short(); });
+        auto& input = as<HTML::HTMLInputElement>(*element);
+        add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return input.suffering_from_being_missing(); });
+        add(RustFFI::VALIDITY_TYPE_MISMATCH, [&] { return input.suffering_from_a_type_mismatch(); });
+        add(RustFFI::VALIDITY_PATTERN_MISMATCH, [&] { return input.suffering_from_a_pattern_mismatch(); });
+        add(RustFFI::VALIDITY_BAD_INPUT, [&] { return input.suffering_from_bad_input(); });
         return flags;
     }
 
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag)
     {
         return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag);
+    }
+
+    static void text_area_step(Node* text_area, RustFFI::TextAreaStep step)
+    {
+        as<HTML::HTMLTextAreaElement>(*text_area).run_text_area_step(step);
     }
 
     static size_t input_string(Node* input, RustFFI::InputString string, size_t value)
@@ -4565,6 +4564,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
+        .text_area_step = RustDOMHooks::text_area_step,
         .input_string = RustDOMHooks::input_string,
         .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,
         .form_step = RustDOMHooks::form_step,

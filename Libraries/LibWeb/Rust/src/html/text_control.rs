@@ -15,9 +15,11 @@ use core::cell::Cell;
 use core::ptr::NonNull;
 
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
+use crate::stage::MainThread;
 
 /// The state of a text control that libweb_rust keeps, which C++ embeds in FormAssociatedTextControlElement.
 #[repr(C)]
@@ -26,7 +28,7 @@ pub struct TextControlCore {
     /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
     pub value: StringField,
-    /// The TEXT_CONTROL_* and INPUT_* flags of the element.
+    /// The TEXT_CONTROL_*, INPUT_* and TEXT_AREA_* flags of the element.
     pub flags: Cell<u16>,
 }
 
@@ -43,6 +45,9 @@ pub const INPUT_CHECKED: u16 = 1 << 3;
 pub const INPUT_DIRTY_CHECKEDNESS: u16 = 1 << 4;
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-indeterminate
 pub const INPUT_INDETERMINATE: u16 = 1 << 5;
+/// Whether the API value of a textarea element differs from its raw value, which it does where the raw value holds a
+/// CR.
+pub const TEXT_AREA_API_VALUE_DIFFERS: u16 = 1 << 6;
 /// Where the TextControlCore of an input or textarea element starts: after its HTMLElement base, and the pointer to the
 /// table of virtual functions of its FormAssociatedTextControlElement base.
 pub const TEXT_CONTROL_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + size_of::<usize>();
@@ -91,4 +96,19 @@ impl TextControlCore {
         //         sets the value.
         unsafe { self.value.replace(value) }
     }
+}
+
+/// Sets whether a user edit changed the value of `text_control` last to `value`, and restyles it where that changes,
+/// as the minlength and maxlength constraints only apply to a value that a user edit changed last.
+pub(crate) fn set_value_was_last_changed_by_user_edit(
+    main_thread: &mut MainThread<'_>,
+    text_control: NodeRef,
+    value: bool,
+) {
+    let core = text_control_core(&text_control);
+    if core.has(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT) == value {
+        return;
+    }
+    core.set(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, value);
+    hooks::invalidate_style_after_validity_change(main_thread, text_control);
 }

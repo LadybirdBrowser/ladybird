@@ -183,6 +183,7 @@ use crate::html::select;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
+use crate::html::text_area;
 use crate::html::title;
 use crate::stage::MainThread;
 
@@ -863,6 +864,66 @@ pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
     input_state::set_value_binding(&mut main_thread, input, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
+///
+/// # Safety
+///
+/// The node must be a live textarea element, and the call must be made on the main thread.
+pub unsafe fn text_area_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    text_area::api_value(text_area)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
+///
+/// # Safety
+///
+/// The node must be a live textarea element, and the call must be made on the main thread.
+pub unsafe fn text_area_set_value(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    text_area::set_value(&mut main_thread, text_area, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
+///
+/// # Safety
+///
+/// The node must be a live textarea element, and the call must be made on the main thread.
+pub unsafe fn text_area_default_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    text_area::default_value(&main_thread, text_area)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
+///
+/// # Safety
+///
+/// The node must be a live textarea element, and the call must be made on the main thread.
+pub unsafe fn text_area_set_default_value(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    // SAFETY: The value lives for the call.
+    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    // SAFETY: The list lives on the stack of rooted node lists for the call.
+    unsafe {
+        with_rooted_node_list(|list| text_area::set_default_value(&mut main_thread, text_area, value, list));
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-textlength
+///
+/// # Safety
+///
+/// The node must be a live textarea element, and the call must be made on the main thread.
+pub unsafe fn text_area_text_length(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, text_area) = unsafe { constraint_validation_element(this) };
+    text_area::text_length(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form

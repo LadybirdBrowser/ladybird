@@ -18,9 +18,9 @@ interface HTMLTextAreaElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString wrap;
 
     readonly attribute DOMString type;
-    [CEReactions] attribute DOMString defaultValue;
-    [LegacyNullToEmptyString, ImplementedAs=value_binding] attribute DOMString value;
-    readonly attribute unsigned long textLength;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString defaultValue;
+    [LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString value;
+    [ImplementedIn=Rust] readonly attribute unsigned long textLength;
 
     [ImplementedIn=Rust] readonly attribute boolean willValidate;
     [ImplementedIn=Rust] readonly attribute ValidityState validity;

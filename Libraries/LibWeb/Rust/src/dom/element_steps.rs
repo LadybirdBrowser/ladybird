@@ -74,6 +74,7 @@ use crate::html::select;
 use crate::html::selected_content;
 use crate::html::summary;
 use crate::html::template;
+use crate::html::text_area;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
@@ -595,7 +596,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLTextAreaElement,
-        html::TEXT_AREA.with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea)),
+        html::TEXT_AREA
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
+            .with_reset_algorithm(text_area::reset_algorithm)
+            .with_cloning_steps(text_area::cloning_steps),
     ),
     (
         NodeClassId::HTMLTitleElement,
