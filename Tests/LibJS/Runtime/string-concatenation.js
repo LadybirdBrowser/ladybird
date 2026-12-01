@@ -7,21 +7,21 @@ test("adding strings", () => {
 
 test("oversized deferred concatenations throw", () => {
     let string = "abcdefgh";
-    for (let i = 0; i < 28; ++i) string = string + string;
-    expect(string.length).toBe(2 ** 31);
+    for (let i = 0; i < 26; ++i) string = string + string;
+    expect(string.length).toBe(2 ** 29);
 
     expect(() => string + string).toThrowWithMessage(RangeError, "Invalid string length");
     expect(() => string.concat(string)).toThrowWithMessage(RangeError, "Invalid string length");
     expect(() => `${string}${string}`).toThrowWithMessage(RangeError, "Invalid string length");
 
     let suffix = "ab";
-    for (let i = 0; i < 30; ++i) {
+    for (let i = 0; i < 28; ++i) {
         string += suffix;
         suffix += suffix;
     }
-    expect(string.length).toBe(2 ** 32 - 2);
-    expect((string + "").length).toBe(2 ** 32 - 2);
-    expect(("" + string).length).toBe(2 ** 32 - 2);
+    expect(string.length).toBe(2 ** 30 - 2);
+    expect((string + "").length).toBe(2 ** 30 - 2);
+    expect(("" + string).length).toBe(2 ** 30 - 2);
     expect(() => string + "a").toThrowWithMessage(RangeError, "Invalid string length");
     expect(() => "a" + string).toThrowWithMessage(RangeError, "Invalid string length");
     expect(() => string.concat("a")).toThrowWithMessage(RangeError, "Invalid string length");
