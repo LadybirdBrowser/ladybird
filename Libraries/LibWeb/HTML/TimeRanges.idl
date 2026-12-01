@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#timeranges
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TimeRanges {
     readonly attribute unsigned long length;
     double start(unsigned long index);

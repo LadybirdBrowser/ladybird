@@ -6,41 +6,26 @@
 
 #pragma once
 
-#include <AK/Vector.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <AK/Span.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/TimeRanges.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/media.html#time-ranges
-class TimeRanges final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(TimeRanges, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(TimeRanges);
+class TimeRanges final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(TimeRanges, time_ranges)
 
 public:
-    [[nodiscard]] static GC::Ref<TimeRanges> create();
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-length
-    size_t length() const;
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-start
-    WebIDL::ExceptionOr<double> start(u32 index) const;
-
-    // https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-end
-    WebIDL::ExceptionOr<double> end(u32 index) const;
-
-    void add_range(double start, double end);
-    bool in_range(double);
-
-private:
-    explicit TimeRanges();
-
     struct Range {
         double start;
         double end;
     };
 
-    Vector<Range> m_ranges;
+    [[nodiscard]] static GC::Ref<TimeRanges> create(ReadonlySpan<Range> = {});
+
+    size_t length() const;
+    Range range(size_t index) const;
 };
 
 }

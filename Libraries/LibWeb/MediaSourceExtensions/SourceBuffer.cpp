@@ -356,16 +356,16 @@ WebIDL::ExceptionOr<GC::Ref<HTML::TimeRanges>> SourceBuffer::buffered()
     if (!m_media_source->source_buffers()->contains(*this))
         return WebIDL::InvalidStateError::create("SourceBuffer has been removed"_utf16);
 
-    auto time_ranges = HTML::TimeRanges::create();
-
     // NB: The remaining steps are implemented by DemuxerScanState::buffered_ranges(), which the media server also uses
     //     to limit playback. The track buffer ranges are published after each command, so this read never observes a
     //     partial append, and the end of the stream is tracked here, so readyState changes take effect at once.
     auto ranges = m_remote_source_buffer->scan_state().buffered_ranges();
+    Vector<HTML::TimeRanges::Range> time_ranges;
+    time_ranges.ensure_capacity(ranges.size());
     for (auto const& range : ranges)
-        time_ranges->add_range(range.start.to_seconds_f64(), range.end.to_seconds_f64());
+        time_ranges.unchecked_append({ range.start.to_seconds_f64(), range.end.to_seconds_f64() });
 
-    return time_ranges;
+    return HTML::TimeRanges::create(time_ranges);
 }
 
 AK::Duration SourceBuffer::highest_presentation_timestamp() const

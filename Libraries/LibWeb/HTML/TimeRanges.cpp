@@ -4,63 +4,33 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/TimeRanges.h>
 
 namespace Web::HTML {
 
-GC_DEFINE_ALLOCATOR(TimeRanges);
-
-GC::Ref<TimeRanges> TimeRanges::create()
-{
-    return GC::Heap::the().allocate<TimeRanges>();
+extern "C" {
+// Defined in Bindings/Rust/src/html/time_ranges.rs.
+void* web_rust_time_ranges_create(JSVM*, TimeRanges::Range const* ranges, size_t count);
+size_t web_rust_time_ranges_length(Bindings::RustInterfaceCell const*);
+TimeRanges::Range web_rust_time_ranges_range(Bindings::RustInterfaceCell const*, size_t index);
 }
 
-TimeRanges::TimeRanges()
+GC::Ref<TimeRanges> TimeRanges::create(ReadonlySpan<Range> ranges)
 {
+    return GC::Ref { *static_cast<TimeRanges*>(web_rust_time_ranges_create(JS::HostABI::vm_to_abi(JS::VM::the()), ranges.data(), ranges.size())) };
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-length
 size_t TimeRanges::length() const
 {
-    return m_ranges.size();
+    return web_rust_time_ranges_length(this);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-start
-WebIDL::ExceptionOr<double> TimeRanges::start(u32 index) const
+TimeRanges::Range TimeRanges::range(size_t index) const
 {
-    // These methods must throw "IndexSizeError" DOMExceptions if called with an index argument greater than or equal to the number of ranges represented by the object.
-    if (index >= m_ranges.size())
-        return WebIDL::IndexSizeError::create("Index argument is greater than or equal to the number of ranges represented by this TimeRanges object"_utf16);
-
-    // The start(index) method must return the position of the start of the indexth range represented by the object,
-    // in seconds measured from the start of the timeline that the object covers.
-    return m_ranges[index].start;
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-timeranges-end
-WebIDL::ExceptionOr<double> TimeRanges::end(u32 index) const
-{
-    // These methods must throw "IndexSizeError" DOMExceptions if called with an index argument greater than or equal to the number of ranges represented by the object.
-    if (index >= m_ranges.size())
-        return WebIDL::IndexSizeError::create("Index argument is greater than or equal to the number of ranges represented by this TimeRanges object"_utf16);
-
-    // The end(index) method must return the position of the end of the indexth range represented by the object,
-    // in seconds measured from the start of the timeline that the object covers.
-    return m_ranges[index].end;
-}
-
-void TimeRanges::add_range(double start, double end)
-{
-    m_ranges.append({ start, end });
-}
-bool TimeRanges::in_range(double point)
-{
-    for (auto range : m_ranges) {
-        if (point >= range.start && point <= range.end)
-            return true;
-    }
-    return false;
+    VERIFY(index < length());
+    return web_rust_time_ranges_range(this, index);
 }
 
 }
