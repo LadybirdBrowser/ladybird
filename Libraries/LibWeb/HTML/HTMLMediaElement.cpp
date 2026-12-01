@@ -1789,9 +1789,8 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
             // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
             //     sync and the element's controls apply to them.
-            m_playback_manager = document().page().client().create_media_playback_manager();
+            m_playback_manager = document().page().client().create_media_playback_manager(Media::PlaybackMode::Live);
             install_playback_debug_info_reporter();
-            m_playback_manager->set_is_live();
             set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
             set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
 

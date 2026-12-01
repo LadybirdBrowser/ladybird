@@ -20,7 +20,7 @@ static Media::DecoderError media_server_gone_error()
     return Media::DecoderError::with_description(Media::DecoderErrorCategory::Unknown, "The media server is gone"sv);
 }
 
-NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::PlaybackGroupId audio_group)
+NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode)
 {
     auto client_or_error = Client::acquire();
     if (client_or_error.is_error()) {
@@ -30,7 +30,12 @@ NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::Playba
     auto client = client_or_error.release_value();
     auto playback_manager = adopt_own(*new RemotePlaybackManager(client, client->allocate_id()));
     client->register_playback_manager({}, *playback_manager);
-    client->async_create_playback_session(playback_manager->session_id(), audio_group);
+    client->async_create_playback_session(playback_manager->session_id(), audio_group, mode);
+    if (mode == Media::PlaybackMode::Live) {
+        // Live playback stays open for new sources, even when it has none.
+        playback_manager->m_is_live = true;
+        playback_manager->set_duration(AK::Duration::max());
+    }
     return playback_manager;
 }
 
@@ -169,12 +174,6 @@ NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManage
     m_pending_media_stream_sources.set(stream.id(), promise);
     m_client->async_add_media_stream_source(m_session_id, stream.id());
     return promise;
-}
-
-void RemotePlaybackManager::set_is_live()
-{
-    m_is_live = true;
-    set_duration(AK::Duration::max());
 }
 
 RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_audio_source(u32 sample_rate, u8 channel_count, Utf16String const& label)

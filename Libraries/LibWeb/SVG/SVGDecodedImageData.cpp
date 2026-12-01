@@ -491,9 +491,9 @@ NonnullRefPtr<Media::AudioOutputFactory> SVGDecodedImageData::SVGPageClient::cre
     return m_host_page->client().create_audio_output_factory();
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> SVGDecodedImageData::SVGPageClient::create_media_playback_manager()
+NonnullOwnPtr<MediaClient::RemotePlaybackManager> SVGDecodedImageData::SVGPageClient::create_media_playback_manager(Media::PlaybackMode mode)
 {
-    return m_host_page->client().create_media_playback_manager();
+    return m_host_page->client().create_media_playback_manager(mode);
 }
 
 void SVGDecodedImageData::SVGPageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager& playback_manager)

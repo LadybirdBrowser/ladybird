@@ -2501,9 +2501,9 @@ NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory
     return Media::AudioOutputFactory::create(Audio::OutputSession::create(audio_playback_group(m_id)));
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager()
+NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager(Media::PlaybackMode mode)
 {
-    return MediaClient::RemotePlaybackManager::create(audio_playback_group(m_id));
+    return MediaClient::RemotePlaybackManager::create(audio_playback_group(m_id), mode);
 }
 
 void PageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager& playback_manager)
