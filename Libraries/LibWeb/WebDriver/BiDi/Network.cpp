@@ -423,18 +423,27 @@ void network_fetch_stopped(FetchController& controller, StringView error_text)
 }
 
 // https://w3c.github.io/webdriver-bidi/#command-network-continueRequest
+// https://w3c.github.io/webdriver-bidi/#command-network-continueResponse
+// https://w3c.github.io/webdriver-bidi/#command-network-continueWithAuth
+// https://w3c.github.io/webdriver-bidi/#command-network-failRequest
+// https://w3c.github.io/webdriver-bidi/#command-network-provideResponse
 // https://w3c.github.io/webdriver-bidi/#update-the-response
 static ErrorOr<JsonValue, Error> continue_network_request_impl(StringView method, JsonObject const& params)
 {
     TRY(Network::validate_interception_parameters(method, params));
+
     // 1. Let blocked requests be session's blocked request map.
     // 2. Let request id be command parameters["request"].
     auto id = params.get_string("request"sv).release_value();
+
     // 3. If blocked requests does not contain request id then return error with error code no such request.
     auto it = blocked_requests().find(id);
     if (it == blocked_requests().end())
         return Error::from_code(ErrorCode::NoSuchRequest, "Blocked request not found"sv);
-    auto decision = TRY(network_decision_for_command(method, params, it->value.phase));
+
+    // 4. Let (request, phase, response) be blocked requests[request id].
+    auto phase = it->value.phase;
+    auto decision = TRY(network_decision_for_command(method, params, phase));
     resume_blocked_request(id, move(decision));
     return JsonValue {};
 }
