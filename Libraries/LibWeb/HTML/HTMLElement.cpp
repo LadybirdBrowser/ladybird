@@ -652,7 +652,7 @@ static void collect_select_rendered_text(DOM::Node const& node, Vector<RenderedT
             items.append(RequiredLineBreakCount { 1 });
             // AD-HOC: The spec calls for normal block boxes in options. Use their normalized text here, since the
             //         control renders labels rather than those boxes, and the label attribute isn't part of innerText.
-            items.append(option->text());
+            items.append(HTML::option_text(*option));
             items.append(RequiredLineBreakCount { 1 });
         } else if (is<HTMLOptGroupElement>(child)) {
             if (!inside_optgroup) {
@@ -723,7 +723,7 @@ static Vector<RenderedTextItem> rendered_text_collection_steps(Layout::BegunRead
     if (auto const* option = as_if<HTMLOptionElement>(node)) {
         items.clear();
         items.append(RequiredLineBreakCount { 1 });
-        items.append(option->text());
+        items.append(HTML::option_text(*option));
         items.append(RequiredLineBreakCount { 1 });
         return items;
     }
@@ -796,7 +796,7 @@ Utf16String HTMLElement::get_the_text_steps()
         return {};
 
     if (auto const* option = as_if<HTMLOptionElement>(*this))
-        return option->text();
+        return HTML::option_text(*option);
 
     // 2. Let results be a new empty list.
     Vector<RenderedTextItem> results;
@@ -1655,6 +1655,11 @@ static Optional<ARIA::Role> default_role_of_class(DOM::NodeClassId class_id)
     // https://www.w3.org/TR/html-aria/#el-optgroup
     case HTMLOptGroupElement:
         return ARIA::Role::group;
+    // https://www.w3.org/TR/html-aria/#el-option
+    // TODO: Only an option element that is in a list of options or that represents a suggestion in a datalist should
+    //       return option.
+    case HTMLOptionElement:
+        return ARIA::Role::option;
     // https://www.w3.org/TR/html-aria/#el-output
     case HTMLOutputElement:
         return ARIA::Role::status;

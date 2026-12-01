@@ -1263,7 +1263,7 @@ Web::WebDriver::Response WebDriverConnection::is_element_selected(String element
         // element is an option element
         else if (is<Web::HTML::HTMLOptionElement>(*element)) {
             // -> The result of element’s selectedness.
-            selected = static_cast<Web::HTML::HTMLOptionElement&>(*element).selected();
+            selected = Web::HTML::option_selectedness(static_cast<Web::HTML::HTMLOptionElement&>(*element));
         }
         // Otherwise
         //   -> False.
@@ -1647,16 +1647,16 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
             fire_an_event<Web::DOM::Event>(Web::HTML::EventNames::input, parent_node);
 
             // 2. Let previous selectedness be equal to element selectedness.
-            auto previous_selectedness = option_element.selected();
+            auto previous_selectedness = Web::HTML::option_selectedness(option_element);
 
             // 3. If element’s container has the multiple attribute, toggle the element’s selectedness state
             //    by setting it to the opposite value of its current selectedness.
             if (parent_node.has_value() && parent_node->has_attribute(Web::HTML::AttributeNames::multiple)) {
-                option_element.set_selected(!option_element.selected());
+                Web::HTML::option_set_selected(option_element, !Web::HTML::option_selectedness(option_element));
             }
             //    Otherwise, set the element’s selectedness state to true.
             else {
-                option_element.set_selected(true);
+                Web::HTML::option_set_selected(option_element, true);
             }
 
             // 4. If previous selectedness is false, fire a change event at parent node.

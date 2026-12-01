@@ -140,7 +140,10 @@ use crate::html::gauges;
 use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
+use crate::html::option;
+pub use crate::html::option::OptionMember;
 use crate::html::output;
+use crate::html::select;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
@@ -745,6 +748,191 @@ pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     button::set_member(&mut main_thread, element, member, value);
+}
+
+/// The member `member` of `this`, an option element.
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn option_member(this: &NodeCell, member: OptionMember) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    option::member(&main_thread, option, member)
+}
+
+/// Sets the member `member` of `this`, an option element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_option_member(this: &NodeCell, member: OptionMember, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    option::set_member(&mut main_thread, option, member, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn option_selected(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The selected getter steps are to return this's selectedness.
+    option::selectedness(option)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_option_selected(this: &NodeCell, selected: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    option::set_selected(&mut main_thread, option, selected);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-index
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn option_index(this: &NodeCell) -> i32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // The index IDL attribute must return the element's index.
+    option::index(option)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-form
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn option_form(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let form = option::form(option)?;
+    Some(cell_of(this, form))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_selected_index(this: &NodeCell) -> i32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::selected_index(select)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_select_selected_index(this: &NodeCell, index: i32) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::set_selected_index(&mut main_thread, select, index);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::value(&main_thread, select)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_select_value(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::set_value(&mut main_thread, select, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_type(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::type_(&main_thread, select)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_size(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::size(&main_thread, select)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_select_size(this: &NodeCell, size: u32) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    select::set_size(&mut main_thread, select, size);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control

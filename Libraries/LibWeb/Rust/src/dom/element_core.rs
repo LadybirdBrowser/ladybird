@@ -681,6 +681,13 @@ pub const BUTTON_TYPE_STATE_RESET: u8 = 1;
 pub const BUTTON_TYPE_STATE_BUTTON: u8 = 2;
 pub const BUTTON_TYPE_STATE_AUTO: u8 = 3;
 
+/// The selectedness of an option element, as a bit of the class state of the element, which Rust keeps.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-selectedness
+pub const OPTION_SELECTEDNESS: u8 = 1 << 0;
+/// The dirtiness of an option element, as a bit of the class state of the element, which Rust keeps.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-dirtiness
+pub const OPTION_DIRTINESS: u8 = 1 << 1;
+
 /// The state that names an element, which C++ embeds in DOM::Element as its only storage of it.
 /// https://dom.spec.whatwg.org/#concept-element
 #[derive(Trace)]
@@ -706,7 +713,8 @@ pub struct ElementCore {
     reflection_flags: Cell<u8>,
     /// A state of the element that its class keeps here: the type attribute state of an input element or a button
     /// element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes for an input element and Rust for a
-    /// button element as the state changes, or the flags of a label element, which Rust keeps.
+    /// button element as the state changes, or the flags of a label element or an option element, see OPTION_*, which
+    /// Rust keeps.
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     shadow_root: ShadowRootMember,

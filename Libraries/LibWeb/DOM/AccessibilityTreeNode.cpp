@@ -248,10 +248,10 @@ Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(El
             || element.get_attribute(ARIA::AttributeNames::aria_labelled_by).has_value();
         if (has_aria_name)
             text.name = MUST(element.accessible_name(document)).to_utf8();
-        else if (auto label = option->label(); !label.is_empty())
+        else if (auto label = HTML::option_idl_label(*option); !label.is_empty())
             text.name = label.to_utf8();
         else
-            text.name = option->text().to_utf8();
+            text.name = HTML::option_text(*option).to_utf8();
     } else if (auto const* group = as_if<HTML::HTMLOptGroupElement>(element)) {
         // Like an option, an optgroup only renders inside the popup, so accessible_name() comes back empty.
         if (auto label = group->attribute(HTML::AttributeNames::label); label.has_value())
@@ -903,7 +903,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             // role="option" element, carries it in aria-selected.
             // https://www.w3.org/TR/wai-aria-1.2/#aria-selected
             if (auto const* option = as_if<HTML::HTMLOptionElement>(element)) {
-                node_data.is_selected = option->selected();
+                node_data.is_selected = HTML::option_selectedness(*option);
             } else if (auto aria_selected = element.get_attribute(ARIA::AttributeNames::aria_selected); aria_selected.has_value()) {
                 node_data.is_selected = aria_selected.value() == "true"sv;
             }

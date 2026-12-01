@@ -9,9 +9,9 @@ interface HTMLSelectElement : HTMLElement {
     [CEReactions, Reflect] attribute boolean multiple;
     [CEReactions, Reflect] attribute DOMString name;
     [CEReactions, Reflect] attribute boolean required;
-    [CEReactions] attribute unsigned long size;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long size;
 
-    readonly attribute DOMString type;
+    [ImplementedIn=Rust] readonly attribute DOMString type;
 
     [SameObject] readonly attribute HTMLOptionsCollection options;
     [CEReactions] attribute unsigned long length;
@@ -23,8 +23,8 @@ interface HTMLSelectElement : HTMLElement {
     [FIXME, CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
 
     [SameObject] readonly attribute HTMLCollection selectedOptions;
-    attribute long selectedIndex;
-    attribute DOMString value;
+    [ImplementedIn=Rust] attribute long selectedIndex;
+    [ImplementedIn=Rust] attribute DOMString value;
 
     readonly attribute boolean willValidate;
     readonly attribute ValidityState validity;

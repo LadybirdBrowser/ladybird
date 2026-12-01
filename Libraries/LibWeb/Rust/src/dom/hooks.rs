@@ -555,6 +555,12 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(details: RawNodeRef, old_state_is_open: bool, new_state_is_open: bool) -> u64,
     /// See [`remove_task`].
     pub remove_task: unsafe extern "C" fn(task_id: u64),
+    /// See [`option_step`].
+    pub option_step: unsafe extern "C" fn(option: RawNodeRef, step: OptionStep),
+    /// See [`select_step`].
+    pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep),
+    /// See [`data_list_options_changed`].
+    pub data_list_options_changed: unsafe extern "C" fn(data_list: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -973,6 +979,71 @@ pub(crate) fn details_step(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+}
+
+/// A step that C++ takes for an option element, whose selectedness the style engine and the accessibility tree report,
+/// and whose label the rendering of its select element shows, see [`option_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionStep {
+    /// Tells the style engine, the selectedOptions collections, and the accessibility tree that the selectedness of
+    /// the option is now false.
+    SelectednessChangedToFalse,
+    /// Tells the style engine, the selectedOptions collections, and the accessibility tree that the selectedness of
+    /// the option is now true.
+    SelectednessChangedToTrue,
+    /// Has the rendering of the select elements of the option show its label, which may have changed.
+    LabelChanged,
+    /// Moves the rows of the option in the rendering of its old select element to that of its new cached nearest
+    /// ancestor select element.
+    SelectChanged,
+}
+
+/// Runs `step` for `option`, an option element.
+///
+/// Allocates where the step updates a shadow tree. Runs no script.
+#[inline]
+pub(crate) fn option_step(main_thread: &mut MainThread<'_>, option: NodeRef, step: OptionStep) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.option_step)(option, step) }
+}
+
+/// A step that C++ takes for a select element, whose selectedcontent elements, and whose rendering, C++ updates, see
+/// [`select_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectStep {
+    /// Clones the selected option of the element into its button, and restyles it, as whether it satisfies its
+    /// constraints may have changed.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#clone-selected-option-into-select-button
+    SelectionChanged,
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent
+    UpdateSelectedcontent,
+    /// Updates the selectedcontent of the element, and then takes the SelectionChanged step.
+    UpdateSelectedcontentAndSelectionChanged,
+    /// Has the shadow tree of the element show the list box or the drop-down box that it now renders as, or the
+    /// number of rows its list box now shows.
+    SizeAttributeChanged,
+    /// Has the shadow tree of the element show the list box or the drop-down box that it now renders as.
+    MultipleAttributeChanged,
+}
+
+/// Runs `step` for `select`, a select element.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, step: SelectStep) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.select_step)(select, step) }
+}
+
+/// Has the inputs that show the options of `data_list`, a datalist element, as suggestions show them as they are now.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn data_list_options_changed(main_thread: &mut MainThread<'_>, data_list: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.data_list_options_changed)(data_list) }
 }
 
 /// Queues an element task given the DOM manipulation task source and `details`, a details element, to fire an event
