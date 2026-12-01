@@ -4,8 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::OnceLock;
+
+use foldhash::fast::RandomState;
+use hashbrown::HashMap;
 
 use crate::geometry::{FloatPoint, FloatSize};
 use crate::matrix::AffineTransform;
@@ -41,22 +45,80 @@ pub struct GlyphRun {
     pub glyphs: crate::text_layout::GlyphBuffer,
 }
 
-struct GlyphOutlineSink<'a> {
-    geometry: &'a mut PathGeometry,
-    transforms: &'a [AffineTransform],
+const MAX_CACHED_GLYPH_OUTLINES: usize = 4096;
+
+struct CachedGlyphOutline {
+    verbs: Box<[PathVerb]>,
+    points: Box<[FloatPoint]>,
+    conic_weights: Box<[f32]>,
 }
 
-unsafe extern "C" fn append_glyph_outline(
+type GlyphOutlineCache = HashMap<(u64, u16), CachedGlyphOutline, RandomState>;
+
+thread_local! {
+    static GLYPH_OUTLINE_CACHE: RefCell<GlyphOutlineCache> = RefCell::new(HashMap::with_hasher(RandomState::default()));
+}
+
+struct GlyphOutlineCacheSink<'a> {
+    cache: &'a mut GlyphOutlineCache,
+    font_id: u64,
+    glyphs: &'a [crate::text_layout::DrawGlyph],
+}
+
+unsafe extern "C" fn insert_cached_glyph_outline(
     context: *mut c_void,
     glyph_index: usize,
     outline: *const ffi::PathGeometryData,
 ) {
-    // SAFETY: `context` is the sink that append_glyph_outlines() passes, and the outline is a live path for this
-    // synchronous call.
+    // SAFETY: `context` is the sink that populate_missing_glyph_outlines() passes, and the outline is a live path for
+    // this synchronous call.
     unsafe {
-        let sink = &mut *context.cast::<GlyphOutlineSink<'_>>();
-        let transform = sink.transforms[glyph_index];
-        (*outline).append_mapped_to(sink.geometry, |point| transform.map_point(point));
+        let sink = &mut *context.cast::<GlyphOutlineCacheSink<'_>>();
+        let (verbs, points, conic_weights) = (*outline).as_slices();
+        sink.cache.insert(
+            (sink.font_id, sink.glyphs[glyph_index].glyph_id),
+            CachedGlyphOutline {
+                verbs: verbs.into(),
+                points: points.into(),
+                conic_weights: conic_weights.into(),
+            },
+        );
+    }
+}
+
+fn populate_missing_glyph_outlines(
+    cache: &mut GlyphOutlineCache,
+    font: &crate::font::FontHandle,
+    glyphs: &[crate::text_layout::DrawGlyph],
+) {
+    let font_id = font.id().0;
+    if cache.len() >= MAX_CACHED_GLYPH_OUTLINES {
+        cache.clear();
+    }
+    let mut missing: Vec<crate::text_layout::DrawGlyph> = glyphs
+        .iter()
+        .filter(|glyph| !cache.contains_key(&(font_id, glyph.glyph_id)))
+        .copied()
+        .collect();
+    missing.sort_unstable_by_key(|glyph| glyph.glyph_id);
+    missing.dedup_by_key(|glyph| glyph.glyph_id);
+    if missing.is_empty() {
+        return;
+    }
+    let mut sink = GlyphOutlineCacheSink {
+        cache,
+        font_id,
+        glyphs: &missing,
+    };
+    // SAFETY: The handle keeps the font live, and the glyphs and the sink stay valid for the synchronous call.
+    unsafe {
+        ladybird_gfx_font_glyph_outlines(
+            font.as_raw(),
+            missing.as_ptr(),
+            missing.len(),
+            insert_cached_glyph_outline,
+            (&raw mut sink).cast(),
+        );
     }
 }
 
@@ -72,17 +134,19 @@ fn append_glyph_outlines(
     if glyphs.is_empty() {
         return;
     }
-    let mut sink = GlyphOutlineSink { geometry, transforms };
-    // SAFETY: The handle keeps the font live, and the glyphs and the sink stay valid for the synchronous call.
-    unsafe {
-        ladybird_gfx_font_glyph_outlines(
-            font.as_raw(),
-            glyphs.as_ptr(),
-            glyphs.len(),
-            append_glyph_outline,
-            (&raw mut sink).cast(),
-        );
-    }
+    let font_id = font.id().0;
+    GLYPH_OUTLINE_CACHE.with_borrow_mut(|cache| {
+        populate_missing_glyph_outlines(cache, font, glyphs);
+        for (glyph, transform) in glyphs.iter().zip(transforms) {
+            if let Some(outline) = cache.get(&(font_id, glyph.glyph_id))
+                && !outline.verbs.is_empty()
+            {
+                geometry.append_mapped_contours(&outline.verbs, &outline.points, &outline.conic_weights, |point| {
+                    transform.map_point(point)
+                });
+            }
+        }
+    });
 }
 
 /// How a path is stroked, as `Path::stroke_to_fill()` takes it.
@@ -263,20 +327,33 @@ impl Path {
     /// The outlines of the given glyphs, as one path.
     pub fn from_glyph_runs(runs: &[GlyphRun]) -> Path {
         let mut geometry = PathGeometry::new();
-        for run in runs {
-            if run.font.is_invisible() {
-                continue;
+        GLYPH_OUTLINE_CACHE.with_borrow_mut(|cache| {
+            for run in runs {
+                if run.font.is_invisible() || run.glyphs.is_empty() {
+                    continue;
+                }
+                let ascent = run.font.facts().ascent;
+                let font_id = run.font.id().0;
+                populate_missing_glyph_outlines(cache, &run.font, &run.glyphs);
+                for placed in run.glyphs.placed() {
+                    if let Some(outline) = cache.get(&(font_id, placed.glyph.glyph_id))
+                        && !outline.verbs.is_empty()
+                    {
+                        let dx = placed.x;
+                        let dy = placed.y + ascent;
+                        geometry.append_mapped_contours(
+                            &outline.verbs,
+                            &outline.points,
+                            &outline.conic_weights,
+                            |point| FloatPoint {
+                                x: point.x + dx,
+                                y: point.y + dy,
+                            },
+                        );
+                    }
+                }
             }
-            let ascent = run.font.facts().ascent;
-            let transforms: Vec<_> = run
-                .glyphs
-                .placed()
-                .map(|glyph| AffineTransform {
-                    values: [1.0, 0.0, 0.0, 1.0, glyph.x, glyph.y + ascent],
-                })
-                .collect();
-            append_glyph_outlines(&mut geometry, &run.font, &run.glyphs, &transforms);
-        }
+        });
         geometry.update_state_from_contours();
         Self::from_geometry(geometry)
     }
