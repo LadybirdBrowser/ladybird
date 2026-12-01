@@ -28,6 +28,9 @@ public:
     bool selected() const { return m_selected; }
     void set_selected(bool selected);
 
+    // Called once this selected track is in the element's list, which can have only one selected track.
+    void unselect_the_other_tracks_in_the_media_element(Badge<HTMLMediaElement>);
+
 private:
     VideoTrack(GC::Ref<HTMLMediaElement>, Media::Track const& track);
 

@@ -111,4 +111,33 @@ void VideoTrack::set_selected(bool selected)
     }
 }
 
+void VideoTrack::unselect_the_other_tracks_in_the_media_element(Badge<HTMLMediaElement>)
+{
+    VERIFY(m_selected);
+    GC::Ptr<VideoTrack> previously_selected_track;
+    for (auto video_track : media_element().video_tracks()->video_tracks()) {
+        if (video_track.ptr() == this || !video_track->m_selected)
+            continue;
+        previously_selected_track = video_track;
+        video_track->m_selected = false;
+    }
+
+    if (!previously_selected_track)
+        return;
+
+    // The other track's SourceBuffer list has no selected track in its stead, so that list's selection changed.
+    for (auto video_track_list : previously_selected_track->m_video_track_lists) {
+        if (m_video_track_lists.contains_slow(video_track_list))
+            continue;
+        media_element().queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(*this, video_track_list), [](auto& self, auto& video_track_list, HTMLMediaElement&) {
+            video_track_list->dispatch_event(create_event_for_element(self.media_element(), HTML::EventNames::change));
+        }));
+    }
+
+    // The other track's SourceBuffer may have been active only because of that track. Making this track's own
+    // SourceBuffer active is left to the algorithm that selected it.
+    if (auto previously_selected_track_source_buffer = previously_selected_track->source_buffer_in_attached_media_source())
+        media_element().attached_media_source()->selected_video_track_changed({}, previously_selected_track_source_buffer, nullptr);
+}
+
 }

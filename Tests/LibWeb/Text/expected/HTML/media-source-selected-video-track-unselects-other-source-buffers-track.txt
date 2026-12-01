@@ -1,0 +1,12 @@
+after the blue video: selected true, selectedIndex 0, videoWidth 160, active [blue]
+change at blueSourceBuffer.videoTracks
+removesourcebuffer at activeSourceBuffers
+addsourcebuffer at activeSourceBuffers
+after the red video: selected false, true, selectedIndex 1, videoWidth 64, active [red]
+change at video.videoTracks
+removesourcebuffer at activeSourceBuffers
+after removing the red video: selected false, selectedIndex -1, videoWidth 0, active []
+change at blueSourceBuffer.videoTracks
+change at video.videoTracks
+addsourcebuffer at activeSourceBuffers
+after selecting the blue video: selected true, selectedIndex 0, videoWidth 160, active [blue]
