@@ -4175,6 +4175,27 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static bool source_step(Node* element, RustFFI::SourceStep step, Node* source)
+    {
+        switch (step) {
+        case RustFFI::SourceStep::MediaElementNetworkStateIsEmpty:
+            return as<HTML::HTMLMediaElement>(*element).network_state() == HTML::HTMLMediaElement::NetworkState::Empty;
+        case RustFFI::SourceStep::InvokeResourceSelectionAlgorithm:
+            as<HTML::HTMLMediaElement>(*element).select_resource();
+            return false;
+        case RustFFI::SourceStep::CountRelevantMutationForImage:
+            as<HTML::HTMLImageElement>(*element).update_the_image_data(true);
+            return false;
+        case RustFFI::SourceStep::RepublishImageDimensionsFromSource: {
+            auto& image = as<HTML::HTMLImageElement>(*element);
+            if (&image.dimension_attribute_source() == source)
+                CSS::republish_presentational_hints(image);
+            return false;
+        }
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static bool bounding_client_rect_contains(Node* element, double x, double y)
     {
         return as<Element>(*element).get_bounding_client_rect().to_type<double>().contains(x, y);
@@ -4609,6 +4630,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .option_step = RustDOMHooks::option_step,
         .select_step = RustDOMHooks::select_step,
         .data_list_step = RustDOMHooks::data_list_step,
+        .source_step = RustDOMHooks::source_step,
     },
 };
 

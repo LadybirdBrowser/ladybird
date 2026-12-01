@@ -72,6 +72,7 @@ use crate::html::output;
 use crate::html::presentational_hints as html;
 use crate::html::select;
 use crate::html::selected_content;
+use crate::html::source;
 use crate::html::summary;
 use crate::html::template;
 use crate::html::text_area;
@@ -575,6 +576,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (
         NodeClassId::HTMLSlotElement,
         ElementSteps::NONE.with_payload(&slots::PAYLOAD),
+    ),
+    (
+        NodeClassId::HTMLSourceElement,
+        ElementSteps::NONE
+            .with_attribute_change_steps(source::attribute_change_steps)
+            .with_insertion_steps(source::insertion_steps)
+            .with_removing_steps(source::removing_steps)
+            .with_moving_steps(source::moving_steps),
     ),
     (
         NodeClassId::HTMLSummaryElement,

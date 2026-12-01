@@ -71,7 +71,7 @@
                     "HTML::HTMLSelectElement": {},
                     "HTML::HTMLSelectedContentElement": ["shell", "removing steps", "post-connection steps"],
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
-                    "HTML::HTMLSourceElement": {},
+                    "HTML::HTMLSourceElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "HTML::HTMLSpanElement": "shell",
                     "HTML::HTMLStyleElement": {},
                     "HTML::HTMLSummaryElement": ["non-IDL shell", "activation behavior"],
