@@ -188,8 +188,7 @@ impl SharedStorePin {
 /// Stores that a message keeps alive, until the last duplicate of its lifeline is closed.
 struct PinnedStores {
     /// The write end of the pipe, which only ever reports that the read end is gone.
-    // NB: Windows does not poll it yet, see take_pins_nothing_holds().
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg(unix)]
     write_end: std::io::PipeWriter,
     /// NB: Only dropped for what it keeps alive.
     _stores: Vec<SharedByMessage>,
@@ -226,8 +225,8 @@ fn take_pins_nothing_holds(pins: &mut Vec<PinnedStores>) -> Vec<PinnedStores> {
     .collect()
 }
 
-// FIXME: Find out on Windows when a pipe has lost its reader. Until then, the stores of a message stay for as long as
-//        the process does.
+// FIXME: Find out on Windows when the last duplicate of a lifeline is closed. Until then, the stores of a message stay
+//        for as long as the process does.
 #[cfg(windows)]
 fn take_pins_nothing_holds(_: &mut Vec<PinnedStores>) -> Vec<PinnedStores> {
     Vec::new()
@@ -242,6 +241,7 @@ pub fn release_stores_of_lost_messages() {
 }
 
 /// A new lifeline that keeps `stores` for as long as it, or a duplicate of it, is open anywhere.
+#[cfg(unix)]
 fn pin_stores_for_a_message(stores: Vec<SharedByMessage>) -> std::io::Result<SharedStoreLifeline> {
     release_stores_of_lost_messages();
     let (read_end, write_end) = std::io::pipe()?;
@@ -250,4 +250,33 @@ fn pin_stores_for_a_message(stores: Vec<SharedByMessage>) -> std::io::Result<Sha
         _stores: stores,
     });
     Ok(read_end.into())
+}
+
+/// A new lifeline that keeps `stores` for as long as it, or a duplicate of it, is open anywhere.
+///
+/// On Windows, nothing asks a lifeline whether its duplicates are gone yet, so all it has to be is a handle that can be
+/// duplicated and sent. It is an event without a name. A pipe has a name while it is made there, and a renderer runs in
+/// a sandbox that keeps it from making anything that has one.
+#[cfg(windows)]
+fn pin_stores_for_a_message(stores: Vec<SharedByMessage>) -> std::io::Result<SharedStoreLifeline> {
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+
+    unsafe extern "system" {
+        fn CreateEventW(
+            attributes: *const core::ffi::c_void,
+            manual_reset: i32,
+            initial_state: i32,
+            name: *const u16,
+        ) -> RawHandle;
+    }
+
+    release_stores_of_lost_messages();
+    // SAFETY: Every argument may be null or zero, which asks for an event that has no name and is not set.
+    let event = unsafe { CreateEventW(core::ptr::null(), 1, 0, core::ptr::null()) };
+    if event.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    pinned_stores().push(PinnedStores { _stores: stores });
+    // SAFETY: The event was just made, and nothing else owns it.
+    Ok(unsafe { SharedStoreLifeline::from_raw_handle(event) })
 }
