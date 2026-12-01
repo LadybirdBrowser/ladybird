@@ -106,12 +106,6 @@ impl WrappableMember {
         libgc_api::member::write_barrier(self.0.as_ptr(), compressed);
         self.0.set(compressed);
     }
-
-    /// Sets the field to null.
-    #[inline(always)]
-    pub(crate) fn clear(&self) {
-        self.0.set(0);
-    }
 }
 
 /// Traces the fields Rust defines of the event target `cell` that is no node: those of its EventTargetPrefix. Every

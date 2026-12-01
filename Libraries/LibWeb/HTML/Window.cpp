@@ -52,7 +52,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CloseWatcherManager.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/DocumentState.h>
@@ -378,7 +377,7 @@ void Window::visit_edges(JS::Cell::Visitor& visitor)
     visitor.visit(m_animation_frame_callback_driver);
     visitor.visit(m_idle_request_callbacks);
     visitor.visit(m_runnable_idle_callbacks);
-    visitor.visit(m_close_watcher_manager);
+    DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_cookie_store);
     visitor.visit(m_speech_synthesis);
     visitor.visit(m_locationbar);
@@ -394,6 +393,7 @@ void Window::finalize()
 {
     Base::finalize();
     WindowOrWorkerGlobalScopeMixin::finalize();
+    DOM::RustFFI::rust_html_close_watcher_manager_destroy(&m_close_watcher_manager);
 }
 
 Window::~Window() = default;
@@ -905,7 +905,7 @@ void Window::notify_about_user_activation()
     m_has_sticky_activation = true;
 
     // 5.4. Notify the close watcher manager about user activation given window.
-    close_watcher_manager()->notify_about_user_activation();
+    DOM::RustFFI::rust_html_notify_the_close_watcher_manager_about_user_activation(&m_close_watcher_manager);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#activation-notification
@@ -1514,14 +1514,6 @@ GC::Ref<Navigator> Window::navigator()
     if (!m_navigator)
         m_navigator = Navigator::create(*this);
     return GC::Ref { *m_navigator };
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
-GC::Ref<CloseWatcherManager> Window::close_watcher_manager()
-{
-    if (!m_close_watcher_manager)
-        m_close_watcher_manager = CloseWatcherManager::create();
-    return GC::Ref { *m_close_watcher_manager };
 }
 
 // https://cookiestore.spec.whatwg.org/#Window

@@ -24,6 +24,8 @@ use super::collection::CollectionScope;
 use super::element_steps::FfiPresentationalHint;
 use super::event::EventRef;
 use super::event::RawEventRef;
+use super::event_target::EventTargetRef;
+use super::event_target::RawEventTargetRef;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
@@ -36,6 +38,7 @@ use super::range::RangeCell;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::traversal::NodeFilterCall;
+use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::stage::MainThread;
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
@@ -584,10 +587,12 @@ pub struct ElementStepHooks {
         old_state_is_open: bool,
         source: RawNullableNodeRef,
     ) -> bool,
-    /// See [`establish_close_watcher`].
-    pub establish_close_watcher: unsafe extern "C" fn(element: RawNodeRef, kind: CloseWatcherKind) -> NonNull<c_void>,
-    /// See [`close_watcher_step`].
-    pub close_watcher_step: unsafe extern "C" fn(close_watcher: NonNull<c_void>, step: CloseWatcherStep),
+    /// See [`close_watcher_manager`].
+    pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManagerField>,
+    /// See [`window_step`].
+    pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
+    /// See [`fire_cancel_event`].
+    pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
     /// See [`dialog_step`].
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
     /// See [`top_layer_step`].
@@ -1264,61 +1269,52 @@ pub(crate) fn fire_beforetoggle_event(
     }
 }
 
-/// What a close watcher that C++ establishes for an element does, see [`establish_close_watcher`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseWatcherKind {
-    /// The popover close watcher of an element, whose cancelAction is to return true, whose closeAction is to call
-    /// rust_html_popover_close_watcher_closed() with the element, and whose getEnabledState is to return true.
-    /// https://html.spec.whatwg.org/multipage/popover.html#popover-close-watcher
-    Popover,
-    /// The close watcher of a dialog element, whose cancelAction given canPreventClose is to return the result of
-    /// firing an event named cancel at the dialog, with the cancelable attribute initialized to canPreventClose, whose
-    /// closeAction is to call rust_html_dialog_close_watcher_closed() with the dialog, and whose getEnabledState is to
-    /// return what rust_html_dialog_close_watcher_is_enabled() answers for the dialog.
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#set-the-dialog-close-watcher
-    Dialog,
+/// The close watcher manager field of `window`, a Window, see html/close_watcher.rs.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn close_watcher_manager(
+    main_thread: &mut MainThread<'_>,
+    window: EventTargetRef,
+) -> NonNull<CloseWatcherManagerField> {
+    // SAFETY: The callback is called on the main thread with a live window.
+    unsafe { (hooks(main_thread).element_steps.close_watcher_manager)(window) }
 }
 
-/// The result of establishing a close watcher given the relevant global object of `element`, which acts as `kind`
-/// says, as the start of its cell.
-/// https://html.spec.whatwg.org/multipage/interaction.html#establish-a-close-watcher
+/// A step that C++ takes for a Window, see [`window_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowStep {
+    /// Answers whether the associated Document of the window is fully active.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+    AssociatedDocumentIsFullyActive,
+    /// Answers whether the window has a navigable that has been destroyed, as that of a removed iframe is.
+    NavigableHasBeenDestroyed,
+    /// Answers whether the window has history-action activation.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
+    HasHistoryActionActivation,
+    /// Consumes history-action user activation given the window.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
+    ConsumeHistoryActionUserActivation,
+}
+
+/// Runs `step` for `window`, a Window, and answers what the step answers, or false.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn establish_close_watcher(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    kind: CloseWatcherKind,
-) -> NonNull<c_void> {
+pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetRef, step: WindowStep) -> bool {
+    // SAFETY: The callback is called on the main thread with a live window.
+    unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
+}
+
+/// Fires an event named cancel at `dialog`, a dialog element, with the cancelable attribute initialized to
+/// `cancelable`, and answers the result of firing it.
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRef, cancelable: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.establish_close_watcher)(element, kind) }
-}
-
-/// A step that C++ takes for a close watcher, see [`close_watcher_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseWatcherStep {
-    /// Destroys the close watcher.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-destroy
-    Destroy,
-    /// Requests to close the close watcher with false.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-request-close
-    RequestClose,
-}
-
-/// Runs `step` for the close watcher whose cell starts at `close_watcher`.
-///
-/// Can run script, allocate and change the tree where the step requests to close the close watcher. Destroying it runs
-/// no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn close_watcher_step(
-    main_thread: &mut MainThread<'_>,
-    close_watcher: NonNull<c_void>,
-    step: CloseWatcherStep,
-) {
-    // SAFETY: The callback is called on the main thread with a live close watcher.
-    unsafe { (hooks(main_thread).element_steps.close_watcher_step)(close_watcher, step) }
+    unsafe { (hooks(main_thread).element_steps.fire_cancel_event)(dialog, cancelable) }
 }
 
 /// A step that C++ takes for a details element, whose internal shadow tree C++ builds and styles, see [`details_step`].

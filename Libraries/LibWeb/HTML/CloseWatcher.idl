@@ -1,9 +1,9 @@
 // https://html.spec.whatwg.org/multipage/interaction.html#closewatcher
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface CloseWatcher : EventTarget {
     constructor(optional CloseWatcherOptions options = {});
 
-    [ImplementedAs=request_close_for_bindings] undefined requestClose();
+    undefined requestClose();
     undefined close();
     undefined destroy();
 

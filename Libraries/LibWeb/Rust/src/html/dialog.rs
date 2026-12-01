@@ -8,8 +8,8 @@
 //!
 //! A dialog element keeps its is modal flag in the class state of its core, where the style engine reads it for
 //! :modal, and the rest of its state in its payload. The open dialogs list and the dialog pointerdown target of a
-//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the focusing steps, the close watchers and the
-//! events, which the algorithms here reach through hooks.
+//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the focusing steps and the events, which the
+//! algorithms here reach through hooks.
 
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -25,8 +25,6 @@ use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
-use crate::dom::hooks::CloseWatcherKind;
-use crate::dom::hooks::CloseWatcherStep;
 use crate::dom::hooks::DialogStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::PopoverStep;
@@ -44,8 +42,9 @@ use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::top_layer;
-use crate::dom::trace::WrappableMember;
 use crate::html::button;
+use crate::html::close_watcher;
+use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::popover;
 use crate::html::popover::LightDismissEventType;
 use crate::html::presentational_hints::attribute;
@@ -62,12 +61,15 @@ const OPEN: usize = ak::utf16_short_string_raw("open").expect("open is a short s
 #[derive(Trace)]
 #[repr(C)]
 pub struct DialogCore {
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-close-watcher
-    close_watcher: WrappableMember,
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-request-close-source-element
     request_close_source_element: NodeMember,
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#previously-focused-element
     previously_focused_element: NodeMember,
+    /// Whether the close watcher is not null. The close watcher itself is the one of the element in the close watcher
+    /// manager of its window, see html/close_watcher.rs.
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-close-watcher
+    #[gc(untraced = "a flag holds no cells")]
+    has_close_watcher: Cell<bool>,
     /// Whether the old state of the dialog toggle task tracker is "open", rather than "closed".
     /// https://html.spec.whatwg.org/multipage/interaction.html#toggle-task-old-state
     #[gc(untraced = "a flag holds no cells")]
@@ -96,12 +98,12 @@ impl RustPayload for DialogCore {
     #[inline(always)]
     fn new() -> Self {
         Self {
-            // Each dialog element has a close watcher, which is a close watcher or null, initially null.
-            close_watcher: WrappableMember::null(),
             // Each dialog element has a request close source element, which is an Element or null, initially null.
             request_close_source_element: NodeMember::null(),
             // Each HTML element has a previously focused element which is null or an element, and it is initially null.
             previously_focused_element: NodeMember::null(),
+            // Each dialog element has a close watcher, which is a close watcher or null, initially null.
+            has_close_watcher: Cell::new(false),
             // When the element is created, it must be set to the empty string.
             return_value: UnsafeCell::new(ak::Utf16String::default()),
             // Each dialog element has a request close return value, which is a string or null, initially null.
@@ -433,7 +435,7 @@ fn show_a_modal_dialog(
     add_open_attribute(main_thread, subject);
 
     // 12. Assert: subject's close watcher is not null.
-    assert!(dialog_core(&subject).close_watcher.get().is_some());
+    assert!(dialog_core(&subject).has_close_watcher.get());
 
     // 13. Set is modal of subject to true.
     set_is_modal(main_thread, subject, true);
@@ -499,10 +501,7 @@ fn request_to_close_the_dialog(
 
     // 3. Assert: subject's close watcher is not null.
     let core = dialog_core(&subject);
-    let close_watcher = core
-        .close_watcher
-        .get()
-        .expect("an open, connected dialog has a close watcher");
+    assert!(core.has_close_watcher.get());
 
     // 4. Set subject's enable close watcher for request close to true.
     core.enable_close_watcher_for_request_close.set(true);
@@ -514,7 +513,7 @@ fn request_to_close_the_dialog(
     core.request_close_source_element.set(source.map(NodeRef::pointer));
 
     // 7. Request to close subject's close watcher with false.
-    hooks::close_watcher_step(main_thread, close_watcher, CloseWatcherStep::RequestClose);
+    close_watcher::request_to_close_for_element(main_thread, ElementCloseWatcher::Dialog, subject);
 
     // 8. Set subject's enable close watcher for request close to false.
     core.enable_close_watcher_for_request_close.set(false);
@@ -661,7 +660,7 @@ fn set_the_dialog_close_watcher(main_thread: &mut MainThread<'_>, dialog: NodeRe
     let core = dialog_core(&dialog);
 
     // 1. Assert: dialog's close watcher is null.
-    assert!(core.close_watcher.get().is_none());
+    assert!(!core.has_close_watcher.get());
 
     // 2. Assert: dialog has an open attribute and dialog's node document is fully active.
     assert!(has_open_attribute(main_thread, dialog));
@@ -674,10 +673,8 @@ fn set_the_dialog_close_watcher(main_thread: &mut MainThread<'_>, dialog: NodeRe
     //      request close source element.
     //    - getEnabledState being to return true if dialog's enable close watcher for request close is true or dialog's
     //      computed closed-by state is not None; otherwise false.
-    // NB: C++ establishes the close watcher, whose closeAction calls rust_html_dialog_close_watcher_closed(), and
-    //     whose getEnabledState calls rust_html_dialog_close_watcher_is_enabled().
-    let close_watcher = hooks::establish_close_watcher(main_thread, dialog, CloseWatcherKind::Dialog);
-    core.close_watcher.set(close_watcher);
+    close_watcher::establish_for_element(main_thread, ElementCloseWatcher::Dialog, dialog);
+    core.has_close_watcher.set(true);
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-setup-steps
@@ -710,12 +707,12 @@ fn run_dialog_cleanup_steps(main_thread: &mut MainThread<'_>, subject: NodeRef) 
 
     // 2. If subject's close watcher is not null, then:
     let core = dialog_core(&subject);
-    if let Some(close_watcher) = core.close_watcher.get() {
+    if core.has_close_watcher.get() {
         // 1. Destroy subject's close watcher.
-        hooks::close_watcher_step(main_thread, close_watcher, CloseWatcherStep::Destroy);
+        close_watcher::destroy_for_element(main_thread, ElementCloseWatcher::Dialog, subject);
 
         // 2. Set subject's close watcher to null.
-        core.close_watcher.clear();
+        core.has_close_watcher.set(false);
     }
 }
 
@@ -867,7 +864,7 @@ fn light_dismiss_open_dialogs(
         }
 
         // 7. Assert: topmostDialog's close watcher is not null.
-        assert!(dialog_core(&topmost_dialog).close_watcher.get().is_some());
+        assert!(dialog_core(&topmost_dialog).has_close_watcher.get());
 
         // 8. Request to close topmostDialog's close watcher with false.
         // NB: This requests to close the dialog with null and null, as its requestClose() method does, which enables
@@ -968,23 +965,14 @@ pub(crate) fn attribute_change_steps(
 /// The closeAction of the close watcher of `dialog`, which is to close the dialog given dialog, dialog's request close
 /// return value, and dialog's request close source element.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#set-the-dialog-close-watcher
-///
-/// # Safety
-///
-/// The element must be a live dialog element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_dialog_close_watcher_closed(dialog: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let dialog = unsafe { NodeRef::from_cell(dialog, &main_thread) };
+pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
     let core = dialog_core(&dialog);
     // SAFETY: Nothing writes the request close return value while it is read.
     let request_close_return_value = unsafe { (*core.request_close_return_value.get()).clone() };
     // SAFETY: The element keeps its request close source element alive.
     let request_close_source_element = unsafe { NodeRef::from_member(&core.request_close_source_element) };
     close_the_dialog(
-        &mut main_thread,
+        main_thread,
         dialog,
         request_close_return_value,
         request_close_source_element,
@@ -994,18 +982,9 @@ pub unsafe extern "C" fn rust_html_dialog_close_watcher_closed(dialog: &NodeCell
 /// The getEnabledState of the close watcher of `dialog`, which is to return true if dialog's enable close watcher for
 /// request close is true or dialog's computed closed-by state is not None; otherwise false.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#set-the-dialog-close-watcher
-///
-/// # Safety
-///
-/// The element must be a live dialog element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_dialog_close_watcher_is_enabled(dialog: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let dialog = unsafe { NodeRef::from_cell(dialog, &main_thread) };
+pub(crate) fn close_watcher_is_enabled(main_thread: &MainThread<'_>, dialog: NodeRef) -> bool {
     dialog_core(&dialog).enable_close_watcher_for_request_close.get()
-        || computed_closed_by_state(&main_thread, dialog) != ClosedByState::None
+        || computed_closed_by_state(main_thread, dialog) != ClosedByState::None
 }
 
 /// Runs light dismiss activities for a trusted pointer event of `event_type` whose target is `target`, and whose

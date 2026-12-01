@@ -18,7 +18,6 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Node.h>
 #include <LibWeb/Bindings/Sanitizer.h>
@@ -53,7 +52,6 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/LiveNodeList.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
@@ -75,7 +73,6 @@
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/FileAPI/FileList.h>
-#include <LibWeb/HTML/CloseWatcher.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -4011,79 +4008,33 @@ public:
         return element.dispatch_event(HTML::create_toggle_event(HTML::relevant_realm(element), HTML::EventNames::beforetoggle, { .cancelable = cancelable }, old_state, new_state, as_if<HTML::HTMLElement>(source)));
     }
 
-    static void* establish_close_watcher(Node* node, RustFFI::CloseWatcherKind kind)
+    static RustFFI::CloseWatcherManagerField* close_watcher_manager(EventTarget* window)
     {
-        auto& element = as<HTML::HTMLElement>(*node);
-        auto& realm = HTML::relevant_realm(element);
-        switch (kind) {
-        case RustFFI::CloseWatcherKind::Popover: {
-            // - cancelAction being to return true.
-            // NB: We simply don't add an event listener for the cancel action.
-            // - closeAction being to hide a popover given element, true, true, false, and null.
-            auto close_callback_function = JS::NativeFunction::create(
-                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM&) {
-                    RustFFI::rust_html_popover_close_watcher_closed(&self);
-                    return JS::js_undefined();
-                }),
-                0, Utf16FlyString {}, &realm);
-            auto close_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*close_callback_function, realm);
-            // - getEnabledState being to return true.
-            auto get_enabled_state = GC::create_function(GC::Heap::the(), [] { return true; });
+        return &as<HTML::Window>(*window).close_watcher_manager();
+    }
 
-            auto close_watcher = HTML::CloseWatcher::establish(*element.document().window(), move(get_enabled_state));
-            close_watcher->add_event_listener(HTML::EventNames::close, IDLEventListener::create(close_callback), {});
-            return close_watcher.ptr();
+    static bool window_step(EventTarget* target, RustFFI::WindowStep step)
+    {
+        auto& window = as<HTML::Window>(*target);
+        switch (step) {
+        case RustFFI::WindowStep::AssociatedDocumentIsFullyActive:
+            return window.associated_document().is_fully_active();
+        case RustFFI::WindowStep::NavigableHasBeenDestroyed: {
+            auto navigable = window.navigable();
+            return navigable && navigable->has_been_destroyed();
         }
-        case RustFFI::CloseWatcherKind::Dialog: {
-            // - cancelAction given canPreventClose being to return the result of firing an event named cancel at
-            //   dialog, with the cancelable attribute initialized to canPreventClose.
-            auto cancel_callback_function = JS::NativeFunction::create(
-                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM& vm) {
-                    auto* event = Bindings::event_from_callback_argument(vm);
-                    VERIFY(event);
-                    bool can_prevent_close = event->cancelable();
-                    auto should_continue = self.dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = can_prevent_close }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
-                    if (!should_continue)
-                        event->prevent_default();
-                    return JS::js_undefined();
-                }),
-                0, Utf16FlyString {}, &realm);
-            auto cancel_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*cancel_callback_function, realm);
-            // - closeAction being to close the dialog given dialog, dialog's request close return value, and dialog's
-            //   request close source element.
-            auto close_callback_function = JS::NativeFunction::create(
-                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM&) {
-                    RustFFI::rust_html_dialog_close_watcher_closed(&self);
-                    return JS::js_undefined();
-                }),
-                0, Utf16FlyString {}, &realm);
-            auto close_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*close_callback_function, realm);
-            // - getEnabledState being to return true if dialog's enable close watcher for request close is true or
-            //   dialog's computed closed-by state is not None; otherwise false.
-            auto get_enabled_state = GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& dialog) {
-                return RustFFI::rust_html_dialog_close_watcher_is_enabled(&dialog);
-            });
-
-            auto close_watcher = HTML::CloseWatcher::establish(*element.document().window(), move(get_enabled_state));
-            close_watcher->add_event_listener(HTML::EventNames::cancel, IDLEventListener::create(cancel_callback), {});
-            close_watcher->add_event_listener(HTML::EventNames::close, IDLEventListener::create(close_callback), {});
-            return close_watcher.ptr();
-        }
+        case RustFFI::WindowStep::HasHistoryActionActivation:
+            return window.has_history_action_activation();
+        case RustFFI::WindowStep::ConsumeHistoryActionUserActivation:
+            window.consume_history_action_user_activation();
+            return false;
         }
         VERIFY_NOT_REACHED();
     }
 
-    static void close_watcher_step(void* close_watcher, RustFFI::CloseWatcherStep step)
+    static bool fire_cancel_event(Node* dialog, bool cancelable)
     {
-        switch (step) {
-        case RustFFI::CloseWatcherStep::Destroy:
-            static_cast<HTML::CloseWatcher*>(close_watcher)->destroy();
-            return;
-        case RustFFI::CloseWatcherStep::RequestClose:
-            static_cast<HTML::CloseWatcher*>(close_watcher)->request_close(false);
-            return;
-        }
-        VERIFY_NOT_REACHED();
+        return dialog->dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = cancelable }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*dialog))));
     }
 
     static void dialog_step(Node* dialog, RustFFI::DialogStep step, bool flag)
@@ -4521,8 +4472,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_command_event = RustDOMHooks::fire_command_event,
         .popover_step = RustDOMHooks::popover_step,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
-        .establish_close_watcher = RustDOMHooks::establish_close_watcher,
-        .close_watcher_step = RustDOMHooks::close_watcher_step,
+        .close_watcher_manager = RustDOMHooks::close_watcher_manager,
+        .window_step = RustDOMHooks::window_step,
+        .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .dialog_step = RustDOMHooks::dialog_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .bounding_client_rect_contains = RustDOMHooks::bounding_client_rect_contains,

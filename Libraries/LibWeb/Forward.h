@@ -658,8 +658,6 @@ class CanvasRenderingContext2D;
 class CheckUnloadingCanceledState;
 class ClassicScript;
 class CloseEvent;
-class CloseWatcher;
-class CloseWatcherManager;
 class CustomElementDefinition;
 class CustomElementRegistry;
 class CustomStateSet;

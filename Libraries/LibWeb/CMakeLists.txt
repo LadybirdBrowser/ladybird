@@ -323,8 +323,6 @@ set(SOURCES
     HTML/CanvasRenderingContext2D.cpp
     HTML/CheckUnloadingCanceledState.cpp
     HTML/CloseEvent.cpp
-    HTML/CloseWatcher.cpp
-    HTML/CloseWatcherManager.cpp
     HTML/CommandEvent.cpp
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
