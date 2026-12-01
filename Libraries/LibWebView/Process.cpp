@@ -159,6 +159,18 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
         "__NV_"sv,
         "__VK_"sv,
     };
+    // Other programs of the user load what a driver's shader cache on disk holds.
+    static constexpr Array driver_shader_cache_prefixes {
+        "MESA_DISK_CACHE_"sv,
+        "MESA_GLSL_CACHE_"sv,
+        "MESA_SHADER_CACHE_"sv,
+        "__GL_SHADER_DISK_CACHE"sv,
+    };
+    static constexpr Array driver_shader_cache_settings {
+        "MESA_GLSL_CACHE_DISABLE=true"sv,
+        "MESA_SHADER_CACHE_DISABLE=true"sv,
+        "__GL_SHADER_DISK_CACHE=0"sv,
+    };
 
 #if defined(AK_OS_WINDOWS)
     // The system's own libraries read these to find the system, the directories of the user and what the machine is.
@@ -202,6 +214,7 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
     };
 #endif
 
+    auto uses_gpu_driver = first_is_one_of(type, ProcessType::Compositor, ProcessType::VideoDecoderServer);
     Vector<ByteString> environment;
     auto keep_if_allowed = [&](Core::Environment::Entry const& entry) {
         auto is_allowed = is_one_of(entry.name, allowed_names) || starts_with_one_of(entry.name, allowed_prefixes);
@@ -214,8 +227,10 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
             is_allowed |= is_one_of(entry.name, audio_names);
         if (type == ProcessType::CameraServer)
             is_allowed |= is_one_of(entry.name, camera_names);
-        if (type == ProcessType::Compositor || type == ProcessType::VideoDecoderServer)
+        if (uses_gpu_driver) {
             is_allowed |= starts_with_one_of(entry.name, gpu_prefixes);
+            is_allowed &= !starts_with_one_of(entry.name, driver_shader_cache_prefixes);
+        }
         if (is_allowed)
             environment.append(entry.full_entry);
     };
@@ -241,6 +256,10 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
     for (auto** variable = Core::Environment::raw_environ(); *variable; ++variable)
         keep_if_allowed(Core::Environment::Entry::from_chars(*variable));
 #endif
+    if (uses_gpu_driver) {
+        for (auto setting : driver_shader_cache_settings)
+            environment.append(setting);
+    }
     return environment;
 }
 
