@@ -49,9 +49,7 @@ constexpr bool AllocatedWithSystemAllocator<skgpu::VulkanExtensions> = true;
 
 namespace Gfx {
 
-#if defined(AK_OS_MACOS) || defined(USE_DIRECTX) || defined(USE_VULKAN)
 static constexpr size_t skia_resource_cache_limit = 96 * MiB;
-#endif
 static constexpr auto skia_deferred_cleanup_interval = AK::Duration::from_seconds(1);
 static constexpr auto skia_aggressive_cleanup_interval = AK::Duration::from_seconds(2);
 #ifdef AK_OS_MACOS
@@ -187,19 +185,27 @@ void SkiaBackendContext::perform_post_flush_cleanup()
     s_last_deferred_cleanup = now;
     context->performDeferredCleanup(skia_deferred_cleanup_resource_age);
 
-    size_t resource_bytes = 0;
-    context->getResourceCacheUsage(nullptr, &resource_bytes);
-    if (resource_bytes < skia_resource_cache_high_watermark)
-        return;
-
     if (s_last_aggressive_cleanup.has_value() && now - *s_last_aggressive_cleanup < skia_aggressive_cleanup_interval)
         return;
 
-    s_last_aggressive_cleanup = now;
-    context->performDeferredCleanup(std::chrono::milliseconds(0));
+    size_t resource_bytes = 0;
     context->getResourceCacheUsage(nullptr, &resource_bytes);
-    if (resource_bytes >= skia_resource_cache_critical_watermark)
+    if (resource_bytes >= skia_resource_cache_high_watermark) {
+        s_last_aggressive_cleanup = now;
+        context->performDeferredCleanup(std::chrono::milliseconds(0));
+        context->getResourceCacheUsage(nullptr, &resource_bytes);
+        if (resource_bytes >= skia_resource_cache_critical_watermark)
+            context->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
+        return;
+    }
+
+    // NB: During continuous video playback or animations, m_idle_cleanup_timer keeps resetting and never fires.
+    //     When the cache exceeds its target limit, purge unlocked scratch resources so transient GPU textures do not
+    //     accumulate while leaving hot scratch textures intact when usage is under budget.
+    if (resource_bytes > skia_resource_cache_limit) {
+        s_last_aggressive_cleanup = now;
         context->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
+    }
 }
 
 size_t SkiaBackendContext::resource_cache_bytes() const
