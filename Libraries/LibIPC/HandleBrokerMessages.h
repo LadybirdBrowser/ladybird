@@ -19,6 +19,8 @@ enum class HandleBrokerOperation : u8 {
     Redeem,
     ForgetChannel,
     Discard,
+    // Makes a pipe in the Browser and gives the requester both of its ends.
+    MakePipe,
 };
 
 // A handle is named by its value in the requester's process; the Browser copies it out of or into that process.
@@ -27,6 +29,8 @@ struct HandleBrokerRequest {
     HandleBrokerToken token { 0 };
     HandleBrokerChannel channel { 0 };
     Vector<u64> handle_values;
+    // The pipe that MakePipe makes.
+    HandleBroker::Pipe pipe { HandleBroker::Pipe::Duplex };
 };
 
 struct HandleBrokerResponse {

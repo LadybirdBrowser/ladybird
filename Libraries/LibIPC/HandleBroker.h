@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Error.h>
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
@@ -51,6 +52,17 @@ public:
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) = 0;
     virtual void forget_channel(HandleBrokerChannel) = 0;
     virtual void discard(HandleBrokerToken) = 0;
+
+    enum class Pipe : u8 {
+        // The two ends of one connection, as Core::System::duplex_pipe() makes them.
+        Duplex,
+        // What a transport tells its event loop through that it has something to read: the end that is read, and then
+        // the end that is written, as Core::System::pipe2() makes them.
+        ReadNotification,
+    };
+    // A pipe has a name while it is made, and a helper in a sandbox may not make anything that has a name. So the
+    // Browser makes the pipes that a helper connects its transports with, and the helper gets the two ends.
+    virtual ErrorOr<Array<int, 2>> make_pipe(Pipe) = 0;
 };
 
 class LocalHandleBroker final : public HandleBroker {
@@ -63,6 +75,7 @@ public:
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) override;
     virtual void forget_channel(HandleBrokerChannel) override;
     virtual void discard(HandleBrokerToken) override;
+    virtual ErrorOr<Array<int, 2>> make_pipe(Pipe) override;
 
     ErrorOr<HandleBrokerToken> park_on_behalf_of(pid_t owner, HandleBrokerChannel, Vector<Attachment>);
     void forget_channel_of(pid_t owner, HandleBrokerChannel);
@@ -91,6 +104,7 @@ public:
     virtual ErrorOr<Vector<Attachment>> redeem(HandleBrokerToken) override;
     virtual void forget_channel(HandleBrokerChannel) override;
     virtual void discard(HandleBrokerToken) override;
+    virtual ErrorOr<Array<int, 2>> make_pipe(Pipe) override;
 
 private:
     explicit HandleBrokerClient(FFI::RustBlockingChannel*);

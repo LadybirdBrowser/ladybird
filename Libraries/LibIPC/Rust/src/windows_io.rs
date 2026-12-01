@@ -12,37 +12,24 @@
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::io;
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_BROKEN_PIPE, ERROR_CONNECTION_ABORTED, ERROR_IO_PENDING, ERROR_NETNAME_DELETED, ERROR_NO_DATA,
-    ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    LocalFree, STATUS_PENDING, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, STATUS_PENDING, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Networking::WinSock::{
     FD_CLOSE, FD_READ, FD_WRITE, FIONBIO, FIONREAD, SOCKET, SOCKET_ERROR, WSAEnumNetworkEvents, WSAEventSelect,
     WSANETWORKEVENTS, ioctlsocket, recv, send,
 };
-use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-};
-use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser};
-use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
-    WriteFile,
-};
+use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows_sys::Win32::System::IO::{
     CancelIoEx, CreateIoCompletionPort, GetOverlappedResult, GetQueuedCompletionStatusEx, OVERLAPPED, OVERLAPPED_ENTRY,
     PostQueuedCompletionStatus,
 };
-use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_WAIT, PeekNamedPipe,
-};
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcess, GetCurrentProcessId, OpenProcessToken, WaitForSingleObject,
-};
+use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 use crate::windows_descriptor::last_socket_error;
 
@@ -503,140 +490,169 @@ pub(crate) fn socket_send(socket: SOCKET, bytes: &[u8]) -> io::Result<usize> {
     Ok(sent as usize)
 }
 
-struct LocalAllocation(*mut c_void);
-
-impl Drop for LocalAllocation {
-    fn drop(&mut self) {
-        unsafe { LocalFree(self.0) };
-    }
-}
-
-struct CurrentUserOnlySecurityAttributes {
-    descriptor: LocalAllocation,
-}
-
-impl CurrentUserOnlySecurityAttributes {
-    fn new() -> io::Result<Self> {
-        let mut token = std::ptr::null_mut();
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let token = Handle::new(token)?;
-        let mut size = 0;
-        unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &raw mut size) };
-        let mut user = vec![0u64; (size as usize).div_ceil(size_of::<u64>())];
-        if unsafe { GetTokenInformation(token.0, TokenUser, user.as_mut_ptr().cast(), size, &raw mut size) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let user = user.as_ptr().cast::<TOKEN_USER>();
-        let mut sid_string = std::ptr::null_mut();
-        if unsafe { ConvertSidToStringSidW((*user).User.Sid, &raw mut sid_string) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let sid_string = LocalAllocation(sid_string.cast());
-        let sid_length = (0..)
-            .take_while(|&index| unsafe { *sid_string.0.cast::<u16>().add(index) } != 0)
-            .count();
-        let sid = String::from_utf16_lossy(unsafe { ak::slice_from_raw_parts(sid_string.0.cast::<u16>(), sid_length) });
-        let descriptor_string = wide(&format!("D:P(A;;GA;;;{sid})"));
-        let mut descriptor = std::ptr::null_mut();
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                descriptor_string.as_ptr(),
-                SDDL_REVISION_1,
-                &raw mut descriptor,
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self {
-            descriptor: LocalAllocation(descriptor),
-        })
-    }
-
-    fn attributes(&self) -> SECURITY_ATTRIBUTES {
-        SECURITY_ATTRIBUTES {
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: self.descriptor.0,
-            bInheritHandle: 0,
-        }
-    }
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
 pub(crate) fn unpredictable_number() -> u64 {
     use std::hash::BuildHasher;
     std::collections::hash_map::RandomState::new().hash_one(())
 }
 
-pub(crate) const PIPE_BUFFER_SIZE: u32 = 1024 * 1024;
+/// The pipes that the tests of this crate connect their transports with. Anywhere else, the broker of the process
+/// makes every pipe, because a pipe has a name while it is made, and a process in a sandbox may not give anything one.
+#[cfg(any(test, feature = "local_handle_broker"))]
+mod local_pipe {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
-pub(crate) fn duplex_pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
-    let security = CurrentUserOnlySecurityAttributes::new()?;
-    let attributes = security.attributes();
-    let process_id = unsafe { GetCurrentProcessId() };
-    let name = wide(&format!(
-        "\\\\.\\pipe\\ladybird-{process_id}-{:016x}",
-        unpredictable_number()
-    ));
-
-    let server = unsafe {
-        CreateNamedPipeW(
-            name.as_ptr(),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
-            PIPE_BUFFER_SIZE,
-            PIPE_BUFFER_SIZE,
-            0,
-            &raw const attributes,
-        )
+    use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, LocalFree};
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
-    let server = Handle::new(server)?;
-    let client = unsafe {
-        CreateFileW(
-            name.as_ptr(),
-            GENERIC_READ_WRITE,
-            0,
-            &raw const attributes,
-            OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            std::ptr::null_mut(),
-        )
+    use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     };
-    let client = Handle::new(client)?;
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 
-    let connection = OverlappedSlot::new(Event::new_manual_reset()?);
-    if unsafe { ConnectNamedPipe(server.0, connection.prepare()) } == 0 {
-        let error = io::Error::last_os_error();
-        match error.raw_os_error().map(|code| code as u32) {
-            Some(ERROR_PIPE_CONNECTED) => {}
-            Some(ERROR_IO_PENDING) => {
-                wait_for_transfer(server.0, &connection)?;
-            }
-            _ => return Err(error),
+    use super::{Event, GENERIC_READ_WRITE, Handle, OverlappedSlot, unpredictable_number, wait_for_transfer};
+
+    struct LocalAllocation(*mut c_void);
+
+    impl Drop for LocalAllocation {
+        fn drop(&mut self) {
+            unsafe { LocalFree(self.0) };
         }
     }
 
-    let mut client_process_id = 0;
-    if unsafe { GetNamedPipeClientProcessId(server.0, &raw mut client_process_id) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if client_process_id != process_id {
-        return Err(io::Error::other("another process connected to our pipe"));
+    struct CurrentUserOnlySecurityAttributes {
+        descriptor: LocalAllocation,
     }
 
-    let server = std::mem::ManuallyDrop::new(server);
-    let client = std::mem::ManuallyDrop::new(client);
-    Ok(unsafe {
-        (
-            OwnedHandle::from_raw_handle(server.0),
-            OwnedHandle::from_raw_handle(client.0),
-        )
-    })
+    impl CurrentUserOnlySecurityAttributes {
+        fn new() -> io::Result<Self> {
+            let mut token = std::ptr::null_mut();
+            if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let token = Handle::new(token)?;
+            let mut size = 0;
+            unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &raw mut size) };
+            let mut user = vec![0u64; (size as usize).div_ceil(size_of::<u64>())];
+            if unsafe { GetTokenInformation(token.0, TokenUser, user.as_mut_ptr().cast(), size, &raw mut size) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let user = user.as_ptr().cast::<TOKEN_USER>();
+            let mut sid_string = std::ptr::null_mut();
+            if unsafe { ConvertSidToStringSidW((*user).User.Sid, &raw mut sid_string) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let sid_string = LocalAllocation(sid_string.cast());
+            let sid_length = (0..)
+                .take_while(|&index| unsafe { *sid_string.0.cast::<u16>().add(index) } != 0)
+                .count();
+            let sid =
+                String::from_utf16_lossy(unsafe { ak::slice_from_raw_parts(sid_string.0.cast::<u16>(), sid_length) });
+            let descriptor_string = wide(&format!("D:P(A;;GA;;;{sid})"));
+            let mut descriptor = std::ptr::null_mut();
+            if unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    descriptor_string.as_ptr(),
+                    SDDL_REVISION_1,
+                    &raw mut descriptor,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self {
+                descriptor: LocalAllocation(descriptor),
+            })
+        }
+
+        fn attributes(&self) -> SECURITY_ATTRIBUTES {
+            SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: self.descriptor.0,
+                bInheritHandle: 0,
+            }
+        }
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub(crate) const PIPE_BUFFER_SIZE: u32 = 1024 * 1024;
+
+    pub(crate) fn duplex_pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
+        let security = CurrentUserOnlySecurityAttributes::new()?;
+        let attributes = security.attributes();
+        let process_id = unsafe { GetCurrentProcessId() };
+        let name = wide(&format!(
+            "\\\\.\\pipe\\ladybird-{process_id}-{:016x}",
+            unpredictable_number()
+        ));
+
+        let server = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                PIPE_BUFFER_SIZE,
+                PIPE_BUFFER_SIZE,
+                0,
+                &raw const attributes,
+            )
+        };
+        let server = Handle::new(server)?;
+        let client = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ_WRITE,
+                0,
+                &raw const attributes,
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            )
+        };
+        let client = Handle::new(client)?;
+
+        let connection = OverlappedSlot::new(Event::new_manual_reset()?);
+        if unsafe { ConnectNamedPipe(server.0, connection.prepare()) } == 0 {
+            let error = io::Error::last_os_error();
+            match error.raw_os_error().map(|code| code as u32) {
+                Some(ERROR_PIPE_CONNECTED) => {}
+                Some(ERROR_IO_PENDING) => {
+                    wait_for_transfer(server.0, &connection)?;
+                }
+                _ => return Err(error),
+            }
+        }
+
+        let mut client_process_id = 0;
+        if unsafe { GetNamedPipeClientProcessId(server.0, &raw mut client_process_id) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if client_process_id != process_id {
+            return Err(io::Error::other("another process connected to our pipe"));
+        }
+
+        let server = std::mem::ManuallyDrop::new(server);
+        let client = std::mem::ManuallyDrop::new(client);
+        Ok(unsafe {
+            (
+                OwnedHandle::from_raw_handle(server.0),
+                OwnedHandle::from_raw_handle(client.0),
+            )
+        })
+    }
 }
+
+#[cfg(any(test, feature = "local_handle_broker"))]
+pub(crate) use local_pipe::duplex_pipe;
