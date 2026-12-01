@@ -28,6 +28,4 @@ u8 const* ipc_windows_message_bytes(IPC::RustWindowsMessage const*, size_t*);
 size_t ipc_windows_message_attachment_count(IPC::RustWindowsMessage const*);
 int ipc_windows_message_take_attachment(IPC::RustWindowsMessage*);
 void ipc_windows_message_destroy(IPC::RustWindowsMessage*);
-int ipc_windows_descriptor_clone(int);
-void ipc_windows_descriptor_close(int);
 }

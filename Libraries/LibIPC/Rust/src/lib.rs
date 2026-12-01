@@ -45,6 +45,8 @@ mod transport_mach_port;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod transport_socket;
 #[cfg(windows)]
+mod windows_descriptor;
+#[cfg(windows)]
 pub mod transport_windows;
 pub mod wire;
 

@@ -40,6 +40,7 @@ ALLOWED = {
     "Libraries/LibIPC/Rust/src/transport_socket.rs:IO_THREAD": "the IO thread of the socket transports that one copy of the crate makes; a transport stays with the thread of its copy, and registers its socket with that thread's poller under a token only that thread hands out, so a second copy that makes transports, as a test binary that also links LibIPC does, only costs a second thread",
     "Libraries/LibIPC/Rust/src/transport.rs:STARTING": "serializes the start of a shared IO thread, and is per copy of the crate with the thread",
     "Libraries/LibIPC/Rust/src/transport.rs:IS_SHARED_IO_THREAD": "per-thread marker of the shared IO thread of this copy of the crate, which only that copy's code reads",
+    "Libraries/LibIPC/Rust/src/windows_descriptor.rs:STARTED": "calls WSAStartup once for this copy of the crate; Winsock counts the startups of a process, so a second copy only counts one more",
     "Libraries/LibJS/Flap/src/low_ir/lowering.rs:LABELS": "per-thread scratch buffer; a second copy costs memory, never an answer",
     "Libraries/LibJS/JIT/Rust/src/asm/x86_64/sse.rs:FEATURES": "immutable CPU/OS feature cache; each copy computes the same supported instructions",
     "Libraries/LibJS/JIT/Rust/src/codegen/tests.rs:CALL_FUNCTION": "the fake Function.prototype.call of JIT unit tests, in the cargo test binary that has no runtime",

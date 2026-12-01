@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::Attachment;
 pub use crate::receive_queue::ReceivedMessage;
+pub use crate::windows_descriptor::OwnedDescriptor;
 
 unsafe extern "C" {
     fn ipc_windows_transport_adopt(descriptor: i32) -> *mut c_void;
@@ -39,50 +40,6 @@ unsafe extern "C" {
     fn ipc_windows_message_attachment_count(message: *const c_void) -> usize;
     fn ipc_windows_message_take_attachment(message: *mut c_void) -> i32;
     fn ipc_windows_message_destroy(message: *mut c_void);
-    fn ipc_windows_descriptor_clone(descriptor: i32) -> i32;
-    fn ipc_windows_descriptor_close(descriptor: i32);
-}
-
-/// An owned LibCore descriptor. These are native handles or sockets, not Microsoft CRT file descriptors.
-#[derive(Debug)]
-pub struct OwnedDescriptor(i32);
-
-impl OwnedDescriptor {
-    /// # Safety
-    /// The caller transfers sole ownership of a valid LibCore descriptor.
-    pub unsafe fn from_raw(descriptor: i32) -> Self {
-        Self(descriptor)
-    }
-
-    pub fn into_raw(self) -> i32 {
-        let descriptor = self.0;
-        std::mem::forget(self);
-        descriptor
-    }
-
-    pub fn try_clone(&self) -> io::Result<Self> {
-        // SAFETY: This owner keeps its descriptor live while C++ duplicates it.
-        let descriptor = unsafe { ipc_windows_descriptor_clone(self.0) };
-        if descriptor == -1 {
-            return Err(io::Error::other("could not duplicate the IPC descriptor"));
-        }
-        Ok(Self(descriptor))
-    }
-}
-
-impl Drop for OwnedDescriptor {
-    fn drop(&mut self) {
-        // SAFETY: This owner releases its descriptor exactly once, using the right close operation for sockets too.
-        unsafe { ipc_windows_descriptor_close(self.0) };
-    }
-}
-
-impl From<OwnedDescriptor> for std::fs::File {
-    fn from(descriptor: OwnedDescriptor) -> Self {
-        use std::os::windows::io::FromRawHandle;
-        // SAFETY: LibCore descriptors contain the native handle value, and this conversion transfers its ownership.
-        unsafe { Self::from_raw_handle(descriptor.into_raw() as isize as *mut c_void) }
-    }
 }
 
 pub struct TransportWindows {
@@ -121,7 +78,7 @@ impl TransportWindows {
         if !unsafe { ipc_windows_transport_pair(&raw mut native, &raw mut descriptor) } {
             return Err(io::Error::other("could not create a Windows IPC pipe"));
         }
-        Ok((Self::from_native(native)?, OwnedDescriptor(descriptor)))
+        Ok((Self::from_native(native)?, unsafe { OwnedDescriptor::from_raw(descriptor) }))
     }
 
     pub fn post_message(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) -> io::Result<()> {

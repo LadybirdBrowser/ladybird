@@ -143,16 +143,3 @@ void ipc_windows_message_destroy(IPC::RustWindowsMessage* message)
 {
     delete message;
 }
-
-int ipc_windows_descriptor_clone(int descriptor)
-{
-    auto clone = Core::System::dup(descriptor);
-    if (clone.is_error())
-        return -1;
-    return clone.release_value();
-}
-
-void ipc_windows_descriptor_close(int descriptor)
-{
-    (void)Core::System::close(descriptor);
-}
