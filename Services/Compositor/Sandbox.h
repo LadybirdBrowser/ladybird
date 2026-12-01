@@ -9,6 +9,11 @@
 #include <AK/Error.h>
 #include <AK/Platform.h>
 #include <AK/StringView.h>
+#include <Compositor/SandboxPolicy.h>
+
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+#    include <LibSandbox/Sandbox.h>
+#endif
 
 namespace Compositor {
 
@@ -18,6 +23,14 @@ namespace Compositor {
 [[nodiscard]] ErrorOr<void> restrict_filesystem(StringView resource_root);
 #endif
 
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+// Linux and macOS have a process confine itself, and each has the Compositor reach things of its own.
 [[nodiscard]] ErrorOr<void> apply_sandbox(StringView mach_server_name, StringView cache_path, StringView resource_root);
+#else
+[[nodiscard]] inline ErrorOr<void> apply_sandbox(StringView, StringView, StringView resource_root)
+{
+    return Sandbox::enter(sandbox_policy(resource_root));
+}
+#endif
 
 }

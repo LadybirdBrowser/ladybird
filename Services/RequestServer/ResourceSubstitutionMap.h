@@ -13,6 +13,7 @@
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
+#include <AK/Vector.h>
 #include <LibURL/URL.h>
 
 namespace RequestServer {
@@ -31,6 +32,8 @@ public:
 
     Optional<ResourceSubstitution const&> lookup(URL::URL const&) const;
     ErrorOr<void> for_each_substitution(Function<ErrorOr<void>(ResourceSubstitution const&)> const&) const;
+    // The files that requests are answered from, which the sandbox of this process has to let it read.
+    Vector<ByteString> file_paths() const;
 
 private:
     ResourceSubstitutionMap() = default;

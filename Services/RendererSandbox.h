@@ -7,12 +7,25 @@
 #pragma once
 
 #include <AK/Error.h>
+#include <AK/Platform.h>
 #include <AK/StringView.h>
+#include <Services/RendererSandboxPolicy.h>
+
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+#    include <LibSandbox/Sandbox.h>
+#    include <LibWebCommon/WebView/Utilities.h>
+#endif
 
 namespace RendererSandbox {
 
-// NB: No renderer reaches the audio stack: playback, capture and device enumeration all go through the
-//     AudioServer. On Linux, reaching the audio server would mean the whole UNIX socket namespace.
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+// Linux and macOS have a process confine itself, and each has a renderer reach things of its own.
 [[nodiscard]] ErrorOr<void> apply_sandbox(StringView mach_server_name);
+#else
+[[nodiscard]] inline ErrorOr<void> apply_sandbox(StringView)
+{
+    return Sandbox::enter(sandbox_policy(WebView::s_ladybird_resource_root));
+}
+#endif
 
 }

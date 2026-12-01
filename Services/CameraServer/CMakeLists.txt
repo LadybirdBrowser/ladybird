@@ -13,8 +13,8 @@ add_executable(CameraServer main.cpp)
 
 if (LINUX)
     target_sources(CameraServer PRIVATE SandboxLinux.cpp)
-else()
-    target_sources(CameraServer PRIVATE SandboxUnimplemented.cpp)
+elseif (APPLE)
+    target_sources(CameraServer PRIVATE SandboxMacOS.cpp)
 endif()
 
 add_dependencies(cameraserverservice

@@ -17,8 +17,6 @@ if (LINUX)
     list(APPEND SOURCES SandboxLinux.cpp)
 elseif (APPLE)
     list(APPEND SOURCES SandboxMacOS.cpp SystemTrustMacOS.cpp)
-else()
-    list(APPEND SOURCES SandboxUnimplemented.cpp)
 endif()
 
 set(GENERATED_SOURCES

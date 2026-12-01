@@ -9,6 +9,11 @@
 #include <AK/Error.h>
 #include <AK/Platform.h>
 #include <AK/StringView.h>
+#include <VideoDecoderServer/SandboxPolicy.h>
+
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+#    include <LibSandbox/Sandbox.h>
+#endif
 
 namespace VideoDecoderServer {
 
@@ -18,6 +23,14 @@ namespace VideoDecoderServer {
 [[nodiscard]] ErrorOr<void> restrict_filesystem(bool allow_gpu_driver);
 #endif
 
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+// Linux and macOS have a process confine itself, and each has the VideoDecoderServer reach things of its own.
 [[nodiscard]] ErrorOr<void> apply_sandbox(StringView mach_server_name);
+#else
+[[nodiscard]] inline ErrorOr<void> apply_sandbox(StringView)
+{
+    return Sandbox::enter(sandbox_policy());
+}
+#endif
 
 }

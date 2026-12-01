@@ -94,4 +94,13 @@ ErrorOr<void> ResourceSubstitutionMap::for_each_substitution(Function<ErrorOr<vo
     return {};
 }
 
+Vector<ByteString> ResourceSubstitutionMap::file_paths() const
+{
+    Vector<ByteString> paths;
+    paths.ensure_capacity(m_substitutions.size());
+    for (auto const& entry : m_substitutions)
+        paths.unchecked_append(entry.value.file_path);
+    return paths;
+}
+
 }
