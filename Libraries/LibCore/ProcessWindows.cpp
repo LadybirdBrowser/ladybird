@@ -141,17 +141,24 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
     // none, so an action takes the first matching stream that no earlier action took.
     Array<int, 3> standard_fds { STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO };
     Array<bool, 3> standard_handle_is_redirected {};
+    auto redirect_standard_stream = [&](int fd, HANDLE handle) {
+        for (size_t index : { 1uz, 2uz, 0uz }) {
+            if (fd != standard_fds[index] || standard_handle_is_redirected[index])
+                continue;
+            standard_handles[index] = handle;
+            standard_handle_is_redirected[index] = true;
+            return true;
+        }
+        return false;
+    };
+    // The files that are opened for the child, which stay open here until the child has its copies of them.
+    Vector<NonnullOwnPtr<File>> files_opened_for_child;
     for (auto const& file_action : options.file_actions) {
         TRY(file_action.visit(
             [&](FileAction::DupFd const& action) -> ErrorOr<void> {
                 auto handle = to_handle(action.write_fd);
-                for (size_t index : { 1uz, 2uz, 0uz }) {
-                    if (action.fd != standard_fds[index] || standard_handle_is_redirected[index])
-                        continue;
-                    standard_handles[index] = handle;
-                    standard_handle_is_redirected[index] = true;
+                if (redirect_standard_stream(action.fd, handle))
                     return {};
-                }
                 // A handle cannot be renumbered, but an inherited handle keeps its value in the child.
                 if (action.fd != action.write_fd)
                     return Error::from_string_literal("A handle can only reach a child process under its own value");
@@ -168,7 +175,16 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
                 TRY(inherited_handles.try_append(handle));
                 return {};
             },
-            [](auto const&) -> ErrorOr<void> {
+            [&](FileAction::OpenFile const& action) -> ErrorOr<void> {
+                // A handle gets whatever value the system gives it, so only a standard stream, which the child finds by
+                // what it is for, can be opened for the child.
+                auto file = TRY(File::open(action.path, action.mode));
+                if (!redirect_standard_stream(action.fd, to_handle(file->fd())))
+                    return Error::from_string_literal("Only a standard stream can be opened for a child process on Windows");
+                TRY(files_opened_for_child.try_append(move(file)));
+                return {};
+            },
+            [](FileAction::CloseFile const&) -> ErrorOr<void> {
                 return Error::from_string_literal("This file action is not supported on Windows");
             }));
     }
@@ -224,7 +240,8 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
     DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
     if (options.new_process_group)
         creation_flags |= CREATE_NEW_PROCESS_GROUP;
-
+    if (options.without_console)
+        creation_flags |= DETACHED_PROCESS;
 
     BOOL result = CreateProcessW(
         NULL,

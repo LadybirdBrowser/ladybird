@@ -31,6 +31,7 @@
 #    include <AK/Utf16View.h>
 #    include <AK/Windows.h>
 #    include <LibIPC/HandleBrokerServer.h>
+#    include <LibWebView/HelperOutputRelay.h>
 #endif
 
 namespace WebView {
@@ -295,16 +296,54 @@ static void apply_helper_spawn_options([[maybe_unused]] ProcessType type, Core::
     spawn_options.environment = Process::helper_process_environment(type);
 #endif
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    // A helper on the console of the Browser could read what is typed into that console, and type into it, whatever
+    // its sandbox keeps it from. The shell that started the Browser reads its commands from there.
+    spawn_options.without_console = true;
+#else
     // Helpers must not read the terminal or pipe that the Browser was started from.
     spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "/dev/null", .mode = Core::File::OpenMode::Read, .fd = STDIN_FILENO });
 #endif
 }
 
+#if defined(AK_OS_WINDOWS)
+// Gives a helper the standard streams that its launcher has not given it already. A helper has no console, so it can
+// only print to a console of the Browser through the Browser.
+// NB: Where the Browser has no standard streams of its own, a spawn tells them apart by the order they are given in:
+//     output, error, input. So this goes after whatever else redirects them, and gives them in that order.
+static void give_helper_its_other_standard_streams(Core::ProcessSpawnOptions& spawn_options)
+{
+    auto is_given = [&](int fd) {
+        return any_of(spawn_options.file_actions, [&](auto const& file_action) {
+            return file_action.visit(
+                [&](Core::FileAction::DupFd const& action) { return action.fd == fd; },
+                [](auto const&) { return false; });
+        });
+    };
+
+    auto output_is_given = is_given(STDOUT_FILENO);
+    auto error_is_given = is_given(STDERR_FILENO);
+    if (!output_is_given) {
+        if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Output); stream.has_value())
+            spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDOUT_FILENO });
+    }
+    if (!error_is_given) {
+        if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Error); stream.has_value())
+            spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDERR_FILENO });
+    }
+
+    // Helpers must not read the pipe that the Browser was started from.
+    spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Read, .fd = STDIN_FILENO });
+}
+#endif
+
 ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::ProcessSpawnOptions const& options)
 {
     auto spawn_options = options;
     apply_helper_spawn_options(type, spawn_options);
+#if defined(AK_OS_WINDOWS)
+    give_helper_its_other_standard_streams(spawn_options);
+#endif
     auto process = TRY(Core::Process::spawn(spawn_options));
 #if defined(AK_OS_MACOS)
     watch_with_process_reaper(process.pid());
@@ -337,6 +376,9 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
         spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stdout_pipe[1], .fd = STDOUT_FILENO });
         spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stderr_pipe[1], .fd = STDERR_FILENO });
     }
+#if defined(AK_OS_WINDOWS)
+    give_helper_its_other_standard_streams(spawn_options);
+#endif
 
     // NB: A helper that we fail to connect to is ended rather than left running untracked.
     Optional<Core::Process> process;
