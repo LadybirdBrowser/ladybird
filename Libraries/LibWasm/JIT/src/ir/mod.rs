@@ -726,7 +726,8 @@ ops! {
 
     // GC objects. A field or element is accessed with `Load`, `VectorLoad` and `Store` at its address, or at the
     // object with the field's offset where the data is inline.
-    /// args: instance, the module's type index. The `Rtt` of the type, which never changes.
+    /// args: instance, the offset of the type's identity in the instance's array of them. The `Rtt` of the type, which
+    /// never changes.
     Rtt: Fixed(1), Pure, "rtt";
     /// args: i32. The i31 reference of its low 31 bits.
     I31New: Fixed(1), Pure, "ref_i31";

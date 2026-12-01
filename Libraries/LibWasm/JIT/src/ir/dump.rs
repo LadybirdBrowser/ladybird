@@ -87,7 +87,7 @@ pub fn node_text(func: &Func, value: Value) -> String {
         )
         .unwrap(),
         Op::AtomicCompareExchange | Op::ElementAddress => write!(text, " size {}", 1 << node.flags).unwrap(),
-        Op::Rtt => write!(text, " type {}", node.args[1]).unwrap(),
+        Op::Rtt => write!(text, " type {}", node.args[1] / size_of::<u32>() as u32).unwrap(),
         Op::I31Get if node.flags != 0 => text.push_str(" signed"),
         Op::RefTest => write!(
             text,

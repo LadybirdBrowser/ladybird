@@ -42,16 +42,15 @@ impl Builder {
     /// Element `index` of the pointer array of the instance at `offset`, which never changes either.
     pub(super) fn instance_pointer(&mut self, func: &mut Func, offset: usize, index: u32, ty: Type) -> Value {
         let array = self.instance_field(func, offset);
-        self.pure(func, Node::new(Op::LoadPointer, ty, 0, [array, index * 8, 0]))
+        let offset = self.element_offset(index, size_of::<u64>(), 0);
+        self.pure(func, Node::new(Op::LoadPointer, ty, 0, [array, offset, 0]))
     }
 
     /// The store-wide identity of the module's type `type_index`.
     pub(super) fn type_identity(&mut self, func: &mut Func, type_index: u32) -> Value {
         let identities = self.instance_field(func, offset_of!(InstanceData, type_identities));
-        self.pure(
-            func,
-            Node::new(Op::LoadPointer, Type::I32, 4, [identities, type_index * 4, 0]),
-        )
+        let offset = self.element_offset(type_index, size_of::<u32>(), 0);
+        self.pure(func, Node::new(Op::LoadPointer, Type::I32, 4, [identities, offset, 0]))
     }
 
     /// The `TableData` of table `table`.
