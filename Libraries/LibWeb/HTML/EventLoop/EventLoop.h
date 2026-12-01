@@ -403,6 +403,10 @@ public:
 
     ~ForbidScript() { m_event_loop->allow_script({}); }
 
+    // Forbids script from one call until a later one, for a caller that cannot hold a ForbidScript across the two.
+    static void begin(EventLoop& event_loop) { event_loop.forbid_script({}); }
+    static void end(EventLoop& event_loop) { event_loop.allow_script({}); }
+
 private:
     GC::Ref<EventLoop> m_event_loop;
 };
