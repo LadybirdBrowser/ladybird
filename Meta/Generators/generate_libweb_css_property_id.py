@@ -252,9 +252,7 @@ WEB_API NonnullRefPtr<StyleValue const> property_initial_value(PropertyID);
 bool property_is_single_valued(PropertyID);
 bool property_is_list_valued(PropertyID);
 
-bool property_accepts_type(PropertyID, ValueType);
 WEB_API NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID);
-Optional<ValueType> property_resolves_percentages_relative_to(PropertyID);
 
 WEB_API bool property_is_shorthand(PropertyID);
 WEB_API bool property_is_legacy_shorthand(PropertyID);
@@ -311,7 +309,7 @@ struct Formatter<Web::CSS::PropertyID> : Formatter<Utf16FlyString> {
 """)
 
 
-def write_implementation_file(out: TextIO, properties: dict, logical_property_groups: dict, enum_names: list) -> None:
+def write_implementation_file(out: TextIO, properties: dict, logical_property_groups: dict) -> None:
     out.write("""
 #include <AK/Assertions.h>
 #include <AK/CharacterTypes.h>
@@ -562,45 +560,6 @@ bool property_is_list_valued(PropertyID property_id)
     }
 }
 
-bool property_accepts_type(PropertyID property_id, ValueType value_type)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        valid_types = value.get("valid-types")
-        if not valid_types:
-            continue
-        out.write(f"""
-    case PropertyID::{title_casify(name)}: {{
-        switch (value_type) {{
-""")
-        did_output_accepted_type = False
-        for type_entry in valid_types:
-            type_name = type_entry.split(" ")[0]
-            if type_name in enum_names:
-                continue
-            out.write(f"        case ValueType::{title_casify(type_name)}:\n")
-            did_output_accepted_type = True
-
-        if did_output_accepted_type:
-            out.write("            return true;\n")
-
-        out.write("""
-        default:
-            return false;
-        }
-    }
-""")
-
-    out.write("""
-    default:
-        return false;
-    }
-}
-
 NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID property_id)
 {
     switch (property_id) {
@@ -639,28 +598,6 @@ NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID prope
     default: {
         return { };
     }
-    }
-}
-
-Optional<ValueType> property_resolves_percentages_relative_to(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        resolved_type = value.get("percentages-resolve-to")
-        if resolved_type is None:
-            continue
-        out.write(f"""
-    case PropertyID::{title_casify(name)}:
-        return ValueType::{title_casify(resolved_type)};
-""")
-
-    out.write("""
-    default:
-        return {};
     }
 }
 """)
@@ -1159,8 +1096,6 @@ def main():
     verify_alphabetical(logical_property_groups, args.groups_json)
     verify_alphabetical(enums, args.enums_json)
 
-    enum_names = list(enums.keys())
-
     replace_logical_aliases(properties, logical_property_groups)
     populate_all_property_longhands(properties)
 
@@ -1175,7 +1110,7 @@ def main():
         write_header_file(f, properties, logical_property_groups)
 
     with open(args.implementation, "w", encoding="utf-8") as f:
-        write_implementation_file(f, properties, logical_property_groups, enum_names)
+        write_implementation_file(f, properties, logical_property_groups)
 
 
 if __name__ == "__main__":
