@@ -91,6 +91,11 @@ pub const TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT: u16 = 1 << 8;
 pub const TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE: u16 = 1 << 9;
 /// Whether an edit left a reveal of the cursor for the next rendering update.
 pub const TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL: u16 = 1 << 10;
+/// The checkedness of an input element before its legacy-pre-activation behavior ran.
+/// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
+pub const INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 11;
+/// The indeterminateness of an input element before its legacy-pre-activation behavior ran.
+pub const INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 12;
 
 // The directions of a selection, as C++'s HTML::SelectionDirection has them.
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction

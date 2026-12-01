@@ -77,7 +77,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 720);
+static_assert(sizeof(HTMLInputElement) <= 704);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -156,7 +156,7 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_color_well_element);
     visitor.visit(m_file_button);
     visitor.visit(m_file_label);
-    visitor.visit(m_legacy_pre_activation_behavior_checked_element_in_group);
+    visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
     visitor.visit(m_selected_files);
     visitor.visit(m_slider_runnable_track);
@@ -238,15 +238,8 @@ bool HTMLInputElement::indeterminate() const
 void HTMLInputElement::set_indeterminate(bool value)
 {
     // The indeterminate setter steps are to set this's indeterminateness to the given value.
-    if (has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE) == value)
-        return;
-    set_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE, value);
-    CSS::Invalidation::invalidate_style_after_indeterminate_state_change(*this, value);
-    // The accessibility tree reports this state, with nothing else about the element changing.
-    if (document().page().accessibility_interested())
-        document().invalidate_cached_accessibility_data(*this);
-    Painting::push_form_control_paint_facts(*this);
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    // NB: libweb_rust sets it, see Rust/src/html/radio_button_group.rs.
+    DOM::RustFFI::rust_html_input_set_indeterminateness(this, value);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-list
@@ -506,7 +499,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
 
         // INTEROP: Browsers do not fire input and change events at a radio button that was already checked before it
         //          was activated.
-        if (type_state() == TypeAttributeState::RadioButton && m_before_legacy_pre_activation_behavior_checked)
+        if (type_state() == TypeAttributeState::RadioButton && has_text_control_flag(DOM::RustFFI::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR))
             return {};
 
         // 2. Fire an event named input at the element with the bubbles and composed attributes initialized to true.
@@ -710,6 +703,14 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         // that of every member of its radio button group.
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
+        Painting::push_form_control_paint_facts(*this);
+        set_needs_repaint(InvalidateDisplayList::PaintCommands);
+        return false;
+    case DOM::RustFFI::InputStep::IndeterminatenessChanged:
+        CSS::Invalidation::invalidate_style_after_indeterminate_state_change(*this, flag);
+        // The accessibility tree reports this state, with nothing else about the element changing.
+        if (document().page().accessibility_interested())
+            document().invalidate_cached_accessibility_data(*this);
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
@@ -2370,66 +2371,20 @@ EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
     return EventResult::Handled;
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
+// NB: libweb_rust runs the legacy activation behaviors, see Rust/src/html/radio_button_group.rs.
 void HTMLInputElement::legacy_pre_activation_behavior()
 {
-    m_before_legacy_pre_activation_behavior_checked = checked();
-    m_before_legacy_pre_activation_behavior_indeterminate = indeterminate();
-
-    // 1. If this element's type attribute is in the Checkbox state, then set this element's checkedness to its
-    //    opposite value (i.e. true if it is false, false if it is true) and set this element's indeterminateness to
-    //    false.
-    if (type_state() == TypeAttributeState::Checkbox) {
-        set_checked(!checked());
-        set_indeterminate(false);
-    }
-
-    // 2. If this element's type attribute is in the Radio Button state, then get a reference to the element in this
-    //    element's radio button group that has its checkedness set to true, if any, and then set this element's
-    //    checkedness to true.
-    if (type_state() == TypeAttributeState::RadioButton) {
-        if (auto* element = DOM::RustFFI::rust_html_input_checked_element_in_radio_button_group(this))
-            m_legacy_pre_activation_behavior_checked_element_in_group = &as<HTMLInputElement>(*element);
-
-        set_checked(true);
-    }
+    DOM::RustFFI::rust_html_input_legacy_pre_activation_behavior(this);
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-canceled-activation-behavior
 void HTMLInputElement::legacy_cancelled_activation_behavior()
 {
-    // 1. If the element's type attribute is in the Checkbox state, then set the element's checkedness and the
-    //    element's indeterminateness back to the values they had before the legacy-pre-activation behavior was run.
-    if (type_state() == TypeAttributeState::Checkbox) {
-        set_checked(m_before_legacy_pre_activation_behavior_checked);
-        set_indeterminate(m_before_legacy_pre_activation_behavior_indeterminate);
-    }
-
-    // 2. If this element's type attribute is in the Radio Button state, then if the element to which a reference was
-    //    obtained in the legacy-pre-activation behavior, if any, is still in what is now this element' s radio button
-    //    group, if it still has one, and if so, set that element 's checkedness to true; or else, if there was no such
-    //    element, or that element is no longer in this element' s radio button group, or if this element no longer has
-    //    a radio button group, set this element's checkedness to false.
-    if (type_state() == TypeAttributeState::RadioButton) {
-        bool did_reselect_previous_element = false;
-        if (m_legacy_pre_activation_behavior_checked_element_in_group) {
-            auto& element_in_group = *m_legacy_pre_activation_behavior_checked_element_in_group;
-            if (DOM::RustFFI::rust_html_input_is_in_same_radio_button_group(this, &element_in_group)) {
-                element_in_group.set_checked(true);
-                did_reselect_previous_element = true;
-            }
-
-            m_legacy_pre_activation_behavior_checked_element_in_group = nullptr;
-        }
-
-        if (!did_reselect_previous_element)
-            set_checked(false);
-    }
+    DOM::RustFFI::rust_html_input_legacy_canceled_activation_behavior(this);
 }
 
 void HTMLInputElement::legacy_cancelled_activation_behavior_was_not_called()
 {
-    m_legacy_pre_activation_behavior_checked_element_in_group = nullptr;
+    DOM::RustFFI::rust_html_input_legacy_canceled_activation_behavior_was_not_run(this);
 }
 
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
