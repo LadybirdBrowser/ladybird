@@ -72,13 +72,6 @@ extern "C" fn web_css_begin_style_update_pass(_application: *mut HostStyleReacti
     unreachable!("no unit test applies style reactions");
 }
 #[unsafe(no_mangle)]
-extern "C" fn web_css_style_inheritance_parent(
-    _application: *mut HostStyleReactionApplication,
-    _element: *mut HostElement,
-) -> crate::css::style::reaction_application::FfiReactionElement {
-    unreachable!("no unit test applies style reactions");
-}
-#[unsafe(no_mangle)]
 extern "C" fn ladybird_utf16_string_unref(_raw: usize) {}
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_utf16_string_create_uninitialized(length: usize, has_latin1_storage: bool) -> usize {
