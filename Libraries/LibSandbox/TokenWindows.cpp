@@ -42,7 +42,7 @@ Confinement confinement_of(Policy const& policy)
 
 bool runs_on_a_restricted_token(Policy const& policy)
 {
-    static constexpr Array helpers_that_do_not_yet { "audio"sv, "camera"sv, "gpu"sv, "image"sv, "media"sv, "net"sv, "render"sv, "video"sv, "webrtc"sv };
+    static constexpr Array helpers_that_do_not_yet { "audio"sv, "camera"sv, "image"sv, "media"sv, "net"sv, "render"sv, "video"sv, "webrtc"sv };
     return !helpers_that_do_not_yet.contains_slow(policy.name);
 }
 
