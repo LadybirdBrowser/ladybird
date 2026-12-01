@@ -782,7 +782,6 @@ class OffscreenCanvasRenderingContext2D;
 class PluginArray;
 class PreloadEntry;
 struct PreloadKey;
-class RadioButtonGroupRegistry;
 class RadioNodeList;
 class RemoteNavigable;
 class RemoteWindow;

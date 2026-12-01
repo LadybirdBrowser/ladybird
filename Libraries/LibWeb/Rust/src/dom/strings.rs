@@ -83,7 +83,7 @@ impl FlyStringField {
     ///
     /// The field must be one that holds a live AK::Utf16FlyString, and nothing may borrow its code units.
     #[inline(always)]
-    pub(super) unsafe fn replace(&self, value: ak::Utf16FlyString) -> ak::Utf16FlyString {
+    pub(crate) unsafe fn replace(&self, value: ak::Utf16FlyString) -> ak::Utf16FlyString {
         // SAFETY: Guaranteed by the caller: the field holds a reference to a live string, which passes to the caller,
         //         and takes over the reference of `value`.
         unsafe { ak::Utf16FlyString::from_raw_owned(core::ptr::replace(self.0.get(), value.into_raw())) }

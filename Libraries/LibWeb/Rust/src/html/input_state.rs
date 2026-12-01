@@ -19,6 +19,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
+use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
@@ -43,6 +44,7 @@ use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::radio_button_group;
 use crate::html::text_control::INPUT_CHECKED;
 use crate::html::text_control::INPUT_DIRTY_CHECKEDNESS;
 use crate::html::text_control::INPUT_INDETERMINATE;
@@ -467,7 +469,7 @@ fn reset_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,
     let checked = has_attribute(as_element(main_thread, input), "checked");
-    hooks::input_step(main_thread, input, InputStep::SetCheckedness, checked);
+    radio_button_group::set_checkedness(main_thread, input, checked);
     text_control_core(&input).set(INPUT_DIRTY_CHECKEDNESS, false);
 }
 
@@ -597,8 +599,8 @@ fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u32) -> bool 
 }
 
 /// What `input` is suffering from among being missing, being too long and being too short, as the VALIDITY_* bits of
-/// html/constraint_validation.rs, but for being missing in the Radio Button and File Upload states, which C++ works out
-/// from the radio button group and the selected files it keeps.
+/// html/constraint_validation.rs, but for being missing in the File Upload state, which C++ works out from the selected
+/// files it keeps.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wanted: u16) -> u16 {
     let type_state = type_state(input);
@@ -606,6 +608,13 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
     let core = text_control_core(&input);
     let element = as_element(main_thread, input);
     let mut flags = 0;
+
+    if wanted & VALIDITY_VALUE_MISSING != 0
+        && type_state == INPUT_TYPE_STATE_RADIO_BUTTON
+        && radio_button_group::suffering_from_being_missing(main_thread, input)
+    {
+        flags |= VALIDITY_VALUE_MISSING;
+    }
 
     if wanted & VALIDITY_VALUE_MISSING != 0 && has_attribute(element, "required") {
         // https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type%3Dcheckbox)%3Asuffering-from-being-missing

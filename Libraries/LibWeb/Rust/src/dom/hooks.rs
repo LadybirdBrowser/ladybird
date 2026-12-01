@@ -945,8 +945,9 @@ pub(crate) fn constraint_flags(main_thread: &mut MainThread<'_>, element: NodeRe
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputStep {
-    /// Sets the checkedness of the target to the flag, and its dirty checkedness flag to true.
-    SetCheckedness,
+    /// Updates what shows the checkedness of the target, which just changed to the flag: its style, its accessibility
+    /// data and its painting.
+    CheckednessChanged,
     /// Empties the list of selected files of the target, where it has one.
     EmptySelectedFiles,
     /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode

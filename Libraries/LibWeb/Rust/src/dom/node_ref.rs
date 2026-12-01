@@ -86,6 +86,14 @@ pub struct NodeRef {
 /// passes and returns as C does, where a GC::Ref is a class that MSVC returns through a hidden pointer.
 pub type RawNodeRef = NodeRef;
 
+// SAFETY: A node reference is a pointer to the start of a live cell, which is never null.
+unsafe impl libgc_api::CellPointer for NodeRef {
+    #[inline(always)]
+    fn cell_address(self) -> NonNull<core::ffi::c_void> {
+        self.cell.cast()
+    }
+}
+
 impl<'a> From<Node<'a>> for NodeRef {
     /// The node a read handle names, to hold beyond the read.
     #[inline(always)]
@@ -135,7 +143,7 @@ impl NodeRef {
     ///
     /// `pointer` must name a live node, which the caller keeps alive for as long as the reference is held.
     #[inline(always)]
-    pub(super) unsafe fn from_pointer(pointer: NodePointer) -> Self {
+    pub(crate) unsafe fn from_pointer(pointer: NodePointer) -> Self {
         // SAFETY: Guaranteed by the caller.
         unsafe { Self::decode(pointer) }
     }

@@ -260,7 +260,6 @@ private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
     void type_attribute_changed(TypeAttributeState old_state, TypeAttributeState new_state);
-    RadioButtonGroupRegistry* radio_button_group_registry();
     void update_radio_button_group_registration();
     virtual void computed_properties_changed() override;
     virtual void prepare_for_style_computation() override { create_shadow_tree_if_needed(); }
@@ -328,6 +327,10 @@ private:
     Utf16String serialize_a_color_well_control_color(CSS::StyleValue const&) const;
 
     void update_text_input_decorations();
+
+    // NB: libweb_rust finds this as the first member of the element, see Rust/src/html/radio_button_group.rs.
+    DOM::RustFFI::RadioButtonGroupMembership m_radio_button_group_membership {};
+
     GC::Ptr<DOM::Element> m_placeholder_element;
     GC::Ptr<DOM::Element> m_search_clear_button;
     GC::Ptr<DOM::Text> m_placeholder_text_node;
@@ -393,9 +396,6 @@ private:
 
     Optional<DOM::DocumentLoadEventDelayer> m_load_event_delayer;
 
-    GC::Ptr<RadioButtonGroupRegistry> m_radio_button_group_registry;
-    Utf16FlyString m_radio_button_group_name;
-
     // https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
     bool m_before_legacy_pre_activation_behavior_checked { false };
     bool m_before_legacy_pre_activation_behavior_indeterminate { false };
@@ -409,10 +409,6 @@ private:
     bool m_has_uncommitted_changes { false };
 
     bool m_is_open { false };
-
-    void signal_a_type_change();
-
-    bool is_in_same_radio_button_group_as(HTML::HTMLInputElement const&) const;
 };
 
 }

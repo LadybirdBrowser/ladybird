@@ -66,7 +66,6 @@ inline DOM::Element* form_item(HTMLFormElement const& form, WebIDL::UnsignedLong
     return static_cast<DOM::Element*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_item(&form, index)));
 }
 
-RadioButtonGroupRegistry& ensure_radio_button_group_registry(HTMLFormElement&);
 GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement const&);
 bool form_has_invalid_associated_element(HTMLFormElement const&);
 Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> form_named_item_or_radio_node_list(HTMLFormElement const&, Utf16FlyString const& name);

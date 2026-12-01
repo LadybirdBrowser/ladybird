@@ -39,6 +39,7 @@ pub(crate) mod options_collection;
 pub(crate) mod output;
 pub(crate) mod popover;
 pub(crate) mod presentational_hints;
+pub(crate) mod radio_button_group;
 pub(crate) mod select;
 pub(crate) mod selected_content;
 pub(crate) mod summary;
