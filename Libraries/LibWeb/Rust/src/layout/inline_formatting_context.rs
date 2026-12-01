@@ -251,13 +251,150 @@ fn apply_text_overflow_to_line(line: &mut line_box::LineBoxData, context: &Inlin
         };
         apply_text_overflow_at_left_edge(line, context, ellipsis, left_edge, shift, available_inline_size);
     } else {
-        let right_edge = if is_placed {
-            line.placed_inline_start + available_inline_size
+        let line_start = if is_placed {
+            line.placed_inline_start
         } else {
-            available_inline_size
+            CssPixels::default()
         };
-        apply_text_overflow_at_right_edge(line, context, ellipsis, right_edge, available_inline_size);
+        let ellipsis = if line.direction != direction::RTL && !line.bidi_reordered && context.applies_middle_ellipsis()
+        {
+            match apply_text_overflow_in_the_middle(line, context, ellipsis, line_start, available_inline_size) {
+                Ok(()) => return,
+                Err(ellipsis) => ellipsis,
+            }
+        } else {
+            ellipsis
+        };
+        apply_text_overflow_at_right_edge(
+            line,
+            context,
+            ellipsis,
+            line_start + available_inline_size,
+            available_inline_size,
+        );
     }
+}
+
+/// INTEROP: A file input elides the name of its one selected file in the middle of its line rather than at its end,
+///          which keeps the name's extension in view. The content before the first text and after the last text on the
+///          line stays whole, and the text between keeps what fits of its start and end on either side of the
+///          ellipsis. Hands the ellipsis back where the line has no text to elide, other content between its texts, or
+///          no room for the ellipsis.
+fn apply_text_overflow_in_the_middle(
+    line: &mut line_box::LineBoxData,
+    context: &InlineFormattingContext<'_>,
+    ellipsis: TextOverflowEllipsis,
+    line_start: CssPixels,
+    available_inline_size: CssPixels,
+) -> Result<(), TextOverflowEllipsis> {
+    let order = line.fragment_indices_in_visual_order();
+    let is_text = |fragment: &line_box_fragment::LineBoxFragmentData| {
+        fragment.glyphs.is_some() && !fragment.is_atomic_inline && !fragment.is_fully_truncated
+    };
+    let (Some(first), Some(last)) = (
+        order.iter().position(|&index| is_text(&line.fragments[index])),
+        order.iter().rposition(|&index| is_text(&line.fragments[index])),
+    ) else {
+        return Err(ellipsis);
+    };
+    if !order[first..=last].iter().all(|&index| is_text(&line.fragments[index])) {
+        return Err(ellipsis);
+    }
+    let text_start = line.fragments[order[first]].inline_offset;
+    let text_end = {
+        let fragment = &line.fragments[order[last]];
+        fragment.inline_offset + fragment.inline_length
+    };
+    let static_inline_size = (text_start - line_start) + (line_start + line.inline_length - text_end);
+    let ellipsis_inline_size = ellipsis.inline_size();
+    let available_for_text = available_inline_size - static_inline_size - ellipsis_inline_size;
+    if available_for_text <= CssPixels::default() {
+        return Err(ellipsis);
+    }
+    let available_on_left = available_for_text / 2;
+    let available_on_right = available_for_text - available_on_left;
+
+    // NB: The fragment that the ellipsis follows keeps the clusters of its text that end within the room on the left.
+    let mut left = first;
+    while left < last {
+        let fragment = &line.fragments[order[left]];
+        if fragment.inline_offset + fragment.inline_length - text_start > available_on_left {
+            break;
+        }
+        left += 1;
+    }
+    // NB: The fragment that the ellipsis precedes keeps the clusters of its text that start within the room on the
+    //     right.
+    let mut right = last;
+    while right > left {
+        let fragment = &line.fragments[order[right]];
+        if text_end - fragment.inline_offset > available_on_right {
+            break;
+        }
+        right -= 1;
+    }
+
+    let left_index = order[left];
+    let right_fragment = {
+        let fragment = &line.fragments[order[right]];
+        let glyph_data = fragment.glyphs.as_ref().unwrap();
+        let min_text_start = (text_end - available_on_right - fragment.inline_offset).to_double() as f32;
+        let (kept, kept_extent) = glyphs_of_clusters_kept(&glyph_data.glyphs, |start, _| start >= min_text_start);
+        let kept_start = kept_extent.map_or(glyph_data.width, |(start, _)| start);
+        let mut right_fragment = fragment.clone();
+        let glyph_data = right_fragment.glyphs.as_mut().unwrap();
+        glyph_data.glyphs = kept;
+        glyph_data.glyphs.update_positions(|_, x, _| *x -= kept_start);
+        glyph_data.width -= kept_start;
+        glyph_data.derived_placements_end = None;
+        let kept_start_px = CssPixels::nearest_value_for_f32(kept_start);
+        right_fragment.inline_offset += kept_start_px;
+        right_fragment.inline_length -= kept_start_px;
+        right_fragment.has_text_overflow_ellipsis = false;
+        right_fragment
+    };
+
+    let original_left_inline_length = line.fragments[left_index].inline_length;
+    let left_fragment = &mut line.fragments[left_index];
+    let left_fragment_start = left_fragment.inline_offset;
+    let glyph_data = left_fragment.glyphs.as_mut().unwrap();
+    let max_text_end = (text_start + available_on_left - left_fragment_start).to_double() as f32;
+    let (kept, kept_extent) = glyphs_of_clusters_kept(&glyph_data.glyphs, |_, end| end <= max_text_end);
+    let kept_end = kept_extent.map_or(0.0, |(_, end)| end);
+    glyph_data.glyphs = kept;
+    glyph_data.width = kept_end;
+    glyph_data.derived_placements_end = None;
+    left_fragment.inline_length = CssPixels::nearest_value_for_f32(kept_end);
+    left_fragment.has_text_overflow_ellipsis = true;
+    let layout_node = left_fragment.layout_node;
+    let ellipsis_start = left_fragment.start + left_fragment.length_in_code_units;
+    let ellipsis_offset = left_fragment_start + left_fragment.inline_length;
+
+    // NB: What follows the ellipsis moves up to it.
+    let right_offset = ellipsis_offset + ellipsis_inline_size;
+    let shift = right_fragment.inline_offset - right_offset;
+    let right_fragment_start = line.fragments[order[right]].inline_offset;
+    line.note_text_overflow_elision(left_fragment_start, original_left_inline_length, None);
+    for &hidden in &order[left + 1..=right] {
+        hide_fragment_for_text_overflow(&mut line.fragments[hidden], context);
+    }
+    for &after in &order[right + 1..] {
+        line.fragments[after].inline_offset -= shift;
+    }
+    for marker in &mut line.static_position_markers {
+        if marker.inline_offset > right_fragment_start {
+            marker.inline_offset -= shift;
+        }
+    }
+    let mut right_fragment = right_fragment;
+    right_fragment.inline_offset = right_offset;
+    // NB: The fragments stay in logical order: What's left of the fragment the ellipsis precedes follows that
+    //     fragment, and the ellipsis follows the fragment it ends.
+    line.fragments.insert(order[right] + 1, right_fragment);
+    let ellipsis_fragment = ellipsis.into_fragment(context, line, layout_node, ellipsis_start, ellipsis_offset);
+    line.fragments.insert(left_index + 1, ellipsis_fragment);
+    line.inline_length -= shift;
+    Ok(())
 }
 
 /// Where a fragment's border box starts and ends on its line: The fragment of an atomic inline is its content box.
@@ -2217,6 +2354,20 @@ impl<'context> InlineFormattingContext<'context> {
 
     fn reset_parent_margin_state(&self) {
         self.parent.reset_margin_state();
+    }
+
+    /// Whether a text-overflow ellipsis takes the place of text in the middle of the lines, as the box asks that the
+    /// anonymous boxes between it and the containing block wrap the contents of.
+    fn applies_middle_ellipsis(&self) -> bool {
+        let mut node = self.containing_block;
+        while node != Node::INVALID {
+            let facts = self.facts(node);
+            if !facts.is_anonymous() {
+                return facts.applies_middle_ellipsis();
+            }
+            node = self.parent_node(node);
+        }
+        false
     }
 
     fn text_overflow_applies(&self) -> bool {

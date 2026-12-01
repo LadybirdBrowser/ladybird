@@ -1,0 +1,120 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 156 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 140 0+0+8] children: not-inline
+      BlockContainer <input> at [8,8] [0+0+0 150 0+0+634] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,8] flex-container(column) [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,8] flex-item [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,11 78.65625x14] baseline: 14
+            BlockContainer <button> at [17,11] inline-block [0+2+7 78.65625 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,11] flex-container(column) [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,11] flex-item [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 14, rect: [17,11 78.65625x14] baseline: 11
+                      "Select file..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [108.65625,11] [0+0+4 45.5 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 17, rect: [108.65625,11 17.1875x14] baseline: 11
+                  "No file selected."
+              frag 1 from TextNode start: 17, length: 3, rect: [125.84375,11 10.875x14] baseline: 11
+                  ""
+              frag 2 from TextNode start: 0, length: 17, rect: [136.71875,11 17.4375x14] baseline: 11
+                  "No file selected."
+              TextNode <#text> (not painted)
+      BlockContainer <input> at [8,28] [0+0+0 150 0+0+634] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,28] flex-container(column) [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,28] flex-item [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,31 86.4375x14] baseline: 14
+            BlockContainer <button> at [17,31] inline-block [0+2+7 86.4375 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,31] flex-container(column) [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,31] flex-item [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 15, rect: [17,31 86.4375x14] baseline: 11
+                      "Select files..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [116.4375,31] [0+0+4 29.609375 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 18, rect: [116.4375,31 8.5625x14] baseline: 11
+                  "No files selected."
+              frag 1 from TextNode start: 18, length: 3, rect: [125,31 10.875x14] baseline: 11
+                  ""
+              frag 2 from TextNode start: 0, length: 18, rect: [135.875,31 10.171875x14] baseline: 11
+                  "No files selected."
+              TextNode <#text> (not painted)
+      BlockContainer <input#one> at [8,48] [0+0+0 150 0+0+634] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,48] flex-container(column) [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,48] flex-item [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,51 78.65625x14] baseline: 14
+            BlockContainer <button> at [17,51] inline-block [0+2+7 78.65625 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,51] flex-container(column) [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,51] flex-item [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 14, rect: [17,51 78.65625x14] baseline: 11
+                      "Select file..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [108.65625,51] [0+0+4 43.21875 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 34, rect: [108.65625,51 18.546875x14] baseline: 11
+                  "a-file-with-a-rather-long-name.txt"
+              frag 1 from TextNode start: 34, length: 3, rect: [127.203125,51 10.875x14] baseline: 11
+                  ""
+              frag 2 from TextNode start: 0, length: 34, rect: [138.078125,51 13.796875x14] baseline: 11
+                  "a-file-with-a-rather-long-name.txt"
+              TextNode <#text> (not painted)
+      BlockContainer <input#two> at [8,68] [0+0+0 150 0+0+634] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,68] flex-container(column) [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,68] flex-item [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,71 86.4375x14] baseline: 14
+            BlockContainer <button> at [17,71] inline-block [0+2+7 86.4375 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,71] flex-container(column) [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,71] flex-item [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 15, rect: [17,71 86.4375x14] baseline: 11
+                      "Select files..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [116.4375,71] [0+0+4 26.703125 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 17, rect: [116.4375,71 26.703125x14] baseline: 11
+                  "2 files selected."
+              TextNode <#text> (not painted)
+      BlockContainer <input> at [8,88] [0+0+0 300 0+0+484] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,88] flex-container(column) [0+0+0 300 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,88] flex-item [0+0+0 300 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,91 78.65625x14] baseline: 14
+            BlockContainer <button> at [17,91] inline-block [0+2+7 78.65625 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,91] flex-container(column) [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,91] flex-item [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 14, rect: [17,91 78.65625x14] baseline: 11
+                      "Select file..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [108.65625,91] [0+0+4 106.890625 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 17, rect: [108.65625,91 106.890625x14] baseline: 11
+                  "No file selected."
+              TextNode <#text> (not painted)
+      BlockContainer <input#one-after-two> at [8,108] [0+0+0 150 0+0+634] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,108] flex-container(column) [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,108] flex-item [0+0+0 150 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,111 86.4375x14] baseline: 14
+            BlockContainer <button> at [17,111] inline-block [0+2+7 86.4375 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,111] flex-container(column) [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,111] flex-item [0+0+0 86.4375 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 15, rect: [17,111 86.4375x14] baseline: 11
+                      "Select files..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [116.4375,111] [0+0+4 37.859375 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 34, rect: [116.4375,111 13.1875x14] baseline: 11
+                  "a-file-with-a-rather-long-name.txt"
+              frag 1 from TextNode start: 34, length: 3, rect: [129.625,111 10.875x14] baseline: 11
+                  ""
+              frag 2 from TextNode start: 0, length: 34, rect: [140.5,111 13.796875x14] baseline: 11
+                  "a-file-with-a-rather-long-name.txt"
+              TextNode <#text> (not painted)
+      BlockContainer <input#line-breaks> at [8,128] [0+0+0 300 0+0+484] [0+0+0 20 0+0+0] [BFC] children: not-inline
+        BlockContainer <(anonymous)> at [8,128] flex-container(column) [0+0+0 300 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          BlockContainer <(anonymous)> at [8,128] flex-item [0+0+0 300 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
+            frag 0 from BlockContainer start: 0, length: 0, rect: [17,131 78.65625x14] baseline: 14
+            BlockContainer <button> at [17,131] inline-block [0+2+7 78.65625 7+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [17,131] flex-container(column) [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
+                BlockContainer <(anonymous)> at [17,131] flex-item [0+0+0 78.65625 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
+                  frag 0 from TextNode start: 0, length: 14, rect: [17,131 78.65625x14] baseline: 11
+                      "Select file..."
+                  TextNode <#text> (not painted)
+            InlineNode <label> at [108.65625,131] [0+0+4 169.734375 0+0+0] [0+0+0 14 0+0+0]
+              frag 0 from TextNode start: 0, length: 25, rect: [108.65625,131 169.734375x14] baseline: 11
+                  "line breaks in a name.txt"
+              TextNode <#text> (not painted)
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x156] (z-index: auto)

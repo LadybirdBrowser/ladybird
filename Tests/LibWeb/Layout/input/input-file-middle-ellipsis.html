@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<style>
+    input { display: block; width: 150px; }
+</style>
+<input type="file">
+<input type="file" multiple>
+<input type="file" id="one">
+<input type="file" id="two" multiple>
+<input type="file" style="width: 300px">
+<input type="file" id="one-after-two" multiple>
+<input type="file" id="line-breaks" style="width: 300px">
+<script>
+    function setFiles(input, names) {
+        const transfer = new DataTransfer();
+        for (const name of names)
+            transfer.items.add(new File(["x"], name));
+        input.files = transfer.files;
+    }
+    setFiles(document.getElementById("one"), ["a-file-with-a-rather-long-name.txt"]);
+    setFiles(document.getElementById("two"), ["first.txt", "second.txt"]);
+
+    // NB: One file that replaces two after layout is elided in the middle.
+    const oneAfterTwo = document.getElementById("one-after-two");
+    setFiles(oneAfterTwo, ["first.txt", "second.txt"]);
+    document.body.offsetWidth;
+    setFiles(oneAfterTwo, ["a-file-with-a-rather-long-name.txt"]);
+
+    // NB: The line breaks in a file name do not break the label's line.
+    setFiles(document.getElementById("line-breaks"), ["line\r\nbreaks\nin a name.txt"]);
+</script>

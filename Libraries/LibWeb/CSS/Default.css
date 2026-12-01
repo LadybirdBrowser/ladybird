@@ -125,6 +125,13 @@ select:is([multiple], [size]:not([size="0"], [size="1"])) {
     }
 }
 
+/* NB: A file input shows its button and the selected file's name on one line, and elides the name where it doesn't fit.
+ *     The ellipsis is !important so that no page can make up a file name with a custom text-overflow string. */
+input[type=file] {
+    white-space: pre;
+    text-overflow: ellipsis !important;
+}
+
 input[type=file]:enabled::file-selector-button:hover {
     background-color: -libweb-ButtonFaceHover;
 }

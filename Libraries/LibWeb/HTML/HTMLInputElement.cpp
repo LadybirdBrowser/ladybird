@@ -14,6 +14,7 @@
  */
 
 #include <AK/NeverDestroyed.h>
+#include <AK/Utf16StringBuilder.h>
 #include <LibCore/MimeData.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
@@ -356,6 +357,13 @@ Optional<regex::ECMAScriptRegex> HTMLInputElement::compiled_pattern_regular_expr
     if (anchored.is_error())
         return {};
     return anchored.release_value();
+}
+
+// NB: A file input elides the name of its one selected file, or the text that says no file is selected, in the middle
+//     of its line, which keeps the name's extension in view.
+bool HTMLInputElement::should_apply_middle_ellipsis() const
+{
+    return type_state() == TypeAttributeState::FileUpload && (!m_selected_files || m_selected_files->length() <= 1);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-files
@@ -1559,6 +1567,28 @@ void HTMLInputElement::create_file_input_shadow_tree()
     MUST(shadow_root->append_child(*m_file_label));
 }
 
+// NB: A file name can hold line breaks, which would start new lines in the label that shows it on one line. The label
+//     shows one space for each, or for a CR LF pair, while the file keeps its name.
+static Utf16String file_name_for_label(Utf16String const& name)
+{
+    static constexpr Array<u32, 7> line_breaks { '\n', '\v', '\f', '\r', 0x85, 0x2028, 0x2029 };
+    auto view = name.utf16_view();
+    if (!view.contains_any_of(line_breaks))
+        return name;
+
+    Utf16StringBuilder builder(view.length_in_code_units());
+    u32 previous_code_point = 0;
+    for (auto code_point : view) {
+        if (code_point == '\n' && previous_code_point == '\r') {
+            previous_code_point = code_point;
+            continue;
+        }
+        builder.append_code_point(line_breaks.contains_slow(code_point) ? ' ' : code_point);
+        previous_code_point = code_point;
+    }
+    return builder.to_string();
+}
+
 void HTMLInputElement::update_file_input_shadow_tree()
 {
     if (!m_file_button || !m_file_label)
@@ -1569,12 +1599,14 @@ void HTMLInputElement::update_file_input_shadow_tree()
 
     if (m_selected_files && m_selected_files->length() > 0) {
         if (m_selected_files->length() == 1)
-            m_file_label->string_replace_all(m_selected_files->item(0)->name());
+            m_file_label->string_replace_all(file_name_for_label(m_selected_files->item(0)->name()));
         else
             m_file_label->string_replace_all(Utf16String::formatted("{} files selected.", m_selected_files->length()));
     } else {
         m_file_label->string_replace_all(Utf16String::formatted("No {} selected.", files_label));
     }
+
+    CSS::record_element_replaced_content_input(*this);
 }
 
 static Optional<double> slider_fraction_at_position(DOM::Element& track, DOM::Element& thumb, CSSPixelPoint viewport_position)
