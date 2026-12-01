@@ -46,18 +46,20 @@ fn array_new_fixed(count: u32) -> Vec<u8> {
 }
 
 #[test]
-fn array_new_fixed_in_unreachable_code_takes_any_count_at_once() {
-    // Each of the 2^32 - 1 operands would be a pop of the polymorphic stack, which took seconds.
+fn array_new_fixed_in_unreachable_code_takes_at_most_10000_operands() {
     let mut code = vec![0x00];
-    code.extend(array_new_fixed(u32::MAX));
+    code.extend(array_new_fixed(10_000));
     code.push(0x0b);
-    let start = std::time::Instant::now();
     assert!(compile(&array_module(&code)).is_ok());
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+
+    let mut code = vec![0x00];
+    code.extend(array_new_fixed(10_001));
+    code.push(0x0b);
+    assert!(compile(&array_module(&code)).is_err());
 
     // The operands that are on the stack are still checked.
     let mut code = vec![0x00, 0x42, 0x00];
-    code.extend(array_new_fixed(u32::MAX));
+    code.extend(array_new_fixed(10_000));
     code.push(0x0b);
     assert!(compile(&array_module(&code)).is_err());
 }

@@ -65,6 +65,9 @@ pub const MAX_FUNCTION_LOCALS: usize = 50_000;
 // The maximum number of fields in a struct is 10,000.
 pub const MAX_STRUCT_FIELDS: usize = 10_000;
 
+// The maximum number of operands to array.new_fixed is 10,000.
+pub const MAX_ARRAY_NEW_FIXED_OPERANDS: u32 = 10_000;
+
 // AD-HOC: The specification does not limit the number of element segments. Compiled code reaches a segment at a
 //         constant offset from the first one, which this keeps small.
 pub const MAX_ELEMENT_SEGMENTS: u32 = 10_000_000;
