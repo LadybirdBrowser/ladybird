@@ -84,7 +84,7 @@ bool FormAssociatedElement::is_button() const
 Optional<Utf16String> FormAssociatedElement::optional_value_from_rust() const
 {
     if (auto raw = DOM::RustFFI::rust_html_optional_value(&form_associated_element_to_html_element()))
-        return Utf16String::from_raw(raw);
+        return Utf16String::adopt_raw(raw);
     return {};
 }
 
@@ -149,7 +149,7 @@ bool FormAssociatedElement::show_validation_message()
     auto navigable = document.navigable();
     if (!navigable || !document.is_fully_active() || !anchor.is_connected())
         return false;
-    auto message = Utf16String::from_raw(DOM::RustFFI::rust_html_validation_message_to_show(&element));
+    auto message = Utf16String::adopt_raw(DOM::RustFFI::rust_html_validation_message_to_show(&element));
     if (message.is_empty())
         return false;
     auto rect = anchor.get_bounding_client_rect();
