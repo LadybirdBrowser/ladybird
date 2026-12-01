@@ -596,8 +596,8 @@ public:
         return nullptr;
     }
 
-    ErrorOr<Utf16String> accessible_name(Document const&, ShouldComputeRole = ShouldComputeRole::Yes) const;
-    ErrorOr<Utf16String> accessible_description(Document const&) const;
+    ErrorOr<Utf16String> accessible_name(Document const&, ShouldComputeRole = ShouldComputeRole::Yes, bool* used_title = nullptr) const;
+    ErrorOr<Utf16String> accessible_description(Document const&, bool name_used_title) const;
 
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     Optional<Utf16String> lookup_namespace_uri(Optional<Utf16View> prefix) const;
@@ -695,7 +695,7 @@ protected:
 
     void build_accessibility_tree(AccessibilityTreeNode& parent);
 
-    ErrorOr<Utf16String> name_or_description(Layout::BegunRead const& read, NameOrDescription, Document const&, HashTable<UniqueNodeID>&, IsDescendant = IsDescendant::No, ShouldComputeRole = ShouldComputeRole::Yes) const;
+    ErrorOr<Utf16String> name_or_description(Layout::BegunRead const& read, NameOrDescription, Document const&, HashTable<UniqueNodeID>&, IsDescendant = IsDescendant::No, ShouldComputeRole = ShouldComputeRole::Yes, bool* used_title = nullptr) const;
     // The first ID token of an aria-labelledby or aria-describedby value that names an element in the document.
     static Optional<Utf16View> first_valid_id(Utf16View, Document const&);
 

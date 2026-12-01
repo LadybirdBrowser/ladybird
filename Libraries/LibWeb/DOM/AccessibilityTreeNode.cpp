@@ -113,9 +113,10 @@ void AccessibilityTreeNode::serialize_tree_as_json(JsonObjectSerializer<Utf16Str
         auto role = element->role_or_default();
         bool has_role = role.has_value() && !ARIA::is_abstract_role(*role);
 
-        auto name = MUST(element->accessible_name(document));
+        bool name_used_title = false;
+        auto name = MUST(element->accessible_name(document, ShouldComputeRole::Yes, &name_used_title));
         MUST(object.add("name"sv, name.utf16_view()));
-        auto description = MUST(element->accessible_description(document));
+        auto description = MUST(element->accessible_description(document, name_used_title));
         MUST(object.add("description"sv, description.utf16_view()));
 
         if (has_role)
@@ -240,6 +241,7 @@ static Optional<CSSPixelRect> text_bounding_client_rect(Document const& document
 Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(Element const& element, Document const& document)
 {
     Document::CachedAccessibleText text;
+    bool name_used_title = false;
     // aria-label and aria-labelledby win over an option's own label/text — and accessible_name() resolves them
     // even though the option has no layout node. For an option with neither, accessible_name() is unreliable
     // (the option renders only in a popup) — so fall back to its label attribute or text.
@@ -247,7 +249,7 @@ Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(El
         auto has_aria_name = element.get_attribute(ARIA::AttributeNames::aria_label).has_value()
             || element.get_attribute(ARIA::AttributeNames::aria_labelled_by).has_value();
         if (has_aria_name)
-            text.name = MUST(element.accessible_name(document)).to_utf8();
+            text.name = MUST(element.accessible_name(document, ShouldComputeRole::Yes, &name_used_title)).to_utf8();
         else if (auto label = HTML::option_idl_label(*option); !label.is_empty())
             text.name = label.to_utf8();
         else
@@ -257,11 +259,11 @@ Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(El
         if (auto label = group->attribute(HTML::AttributeNames::label); label.has_value())
             text.name = label->to_utf8();
     } else {
-        text.name = MUST(element.accessible_name(document)).to_utf8();
+        text.name = MUST(element.accessible_name(document, ShouldComputeRole::Yes, &name_used_title)).to_utf8();
     }
     if (auto trimmed = text.name.bytes_as_string_view().trim_whitespace(); trimmed != text.name.bytes_as_string_view())
         text.name = MUST(String::from_utf8(trimmed));
-    text.description = MUST(element.accessible_description(document)).to_utf8();
+    text.description = MUST(element.accessible_description(document, name_used_title)).to_utf8();
     return text;
 }
 
