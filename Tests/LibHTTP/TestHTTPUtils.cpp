@@ -255,6 +255,16 @@ TEST_CASE(extract_header_values)
         EXPECT_EQ(result, (Vector<ByteString> { "bb-8", "no" }));
     }
 
+    for (auto header : { "Content-Security-Policy"sv, "Content-Security-Policy-Report-Only"sv }) {
+        // One policy per list element, ASCII whitespace trimmed.
+        auto result = HTTP::Header { header, "default-src 'self'; img-src *, script-src 'nonce-abc' ,\fobject-src 'none'"sv }.extract_header_values();
+        EXPECT_EQ(result, (Vector<ByteString> { "default-src 'self'; img-src *", "script-src 'nonce-abc'", "object-src 'none'" }));
+
+        // Empty list elements are ignored, and a list of nothing else is not a failure.
+        result = HTTP::Header { header, ", ,"sv }.extract_header_values();
+        EXPECT_EQ(result, (Vector<ByteString> {}));
+    }
+
     // Other headers: returned as a single-element list regardless of content.
     auto result = HTTP::Header { "Content-Type"sv, "text/html; charset=utf-8"sv }.extract_header_values();
     EXPECT_EQ(result, (Vector<ByteString> { "text/html; charset=utf-8" }));
