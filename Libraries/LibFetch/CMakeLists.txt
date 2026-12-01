@@ -33,6 +33,7 @@ set(SOURCES
     Fetch/Infrastructure/NoSniffBlocking.cpp
     Fetch/Infrastructure/PortBlocking.cpp
     Fetch/Infrastructure/PreflightCache.cpp
+    HTML/PolicyContainerFromFetchResponse.cpp
     Loader/ContentBlocker.cpp
     Loader/GeneratedPagesLoader.cpp
     Loader/LoaderConfig.cpp
