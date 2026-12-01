@@ -10,6 +10,7 @@
 #include <AK/Array.h>
 #include <AK/Assertions.h>
 #include <AK/Atomic.h>
+#include <AK/AtomicRefCounted.h>
 #include <AK/Diagnostics.h>
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
@@ -134,9 +135,32 @@ static void dispatch_pending_signals()
     }
 }
 
-struct EventLoopWake final : CompletionPacket {
-    OwnHandle wait_packet;
-    OwnHandle wait_event;
+static CompletionPacket s_wake_packet { CompletionType::Wake };
+
+// What a thread wakes the event loop of another through: a packet posted to the completion port that the loop waits
+// on. It has a handle of its own to the port and outlives the state of the thread it wakes, so a wake that comes once
+// that thread is gone posts to a port that nothing waits on anymore, and not to a handle that was closed.
+struct ThreadWaker final : public AtomicRefCounted<ThreadWaker> {
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit ThreadWaker(HANDLE completion_port)
+    {
+        VERIFY(DuplicateHandle(GetCurrentProcess(), completion_port, GetCurrentProcess(), &port.handle, 0, FALSE, DUPLICATE_SAME_ACCESS));
+    }
+
+    void wake()
+    {
+        // A wake that the loop has yet to take wakes it for this one as well.
+        if (is_pending.exchange(true, AK::MemoryOrder::memory_order_acq_rel))
+            return;
+        if (PostQueuedCompletionStatus(port.handle, 0, reinterpret_cast<ULONG_PTR>(&s_wake_packet), nullptr))
+            return;
+        is_pending.store(false, AK::MemoryOrder::memory_order_release);
+        dbgln("Failed to wake an event loop: {}", Error::from_windows_error());
+    }
+
+    OwnHandle port;
+    Atomic<bool> is_pending { false };
 };
 
 // All timers of a thread share one waitable timer, armed for the earliest deadline. Own bookkeeping (rather than a
@@ -279,19 +303,11 @@ struct ThreadData {
 
     ThreadData()
         : master_timer(make<EventLoopMasterTimer>())
-        , wake_data(make<EventLoopWake>())
     {
-        wake_data->type = CompletionType::Wake;
-        wake_data->wait_event.handle = CreateEvent(NULL, FALSE, FALSE, NULL);
-
         // Consider a way for different event loops to have a different number of threads
         iocp.handle = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
         VERIFY(iocp.handle);
-
-        NTSTATUS status = g_system.NtCreateWaitCompletionPacket(&wake_data->wait_packet.handle, GENERIC_READ | GENERIC_WRITE, NULL);
-        VERIFY(NT_SUCCESS(status));
-        status = g_system.NtAssociateWaitCompletionPacket(wake_data->wait_packet.handle, iocp.handle, wake_data->wait_event.handle, wake_data.ptr(), NULL, 0, 0, NULL);
-        VERIFY(NT_SUCCESS(status));
+        waker = adopt_ref(*new ThreadWaker(iocp.handle));
 
         master_timer->type = CompletionType::Timer;
         // A high-resolution timer avoids rounding short deadlines up to the default ~16ms timer tick.
@@ -299,16 +315,13 @@ struct ThreadData {
         if (!master_timer->timer.handle)
             master_timer->timer.handle = CreateWaitableTimerExW(NULL, NULL, 0, TIMER_ALL_ACCESS);
         VERIFY(master_timer->timer.handle);
-        status = g_system.NtCreateWaitCompletionPacket(&master_timer->wait_packet.handle, GENERIC_READ | GENERIC_WRITE, NULL);
-        VERIFY(NT_SUCCESS(status));
-    }
-    ~ThreadData()
-    {
-        NTSTATUS status = g_system.NtCancelWaitCompletionPacket(wake_data->wait_packet.handle, TRUE);
+        NTSTATUS status = g_system.NtCreateWaitCompletionPacket(&master_timer->wait_packet.handle, GENERIC_READ | GENERIC_WRITE, NULL);
         VERIFY(NT_SUCCESS(status));
     }
 
     OwnHandle iocp;
+    // Every event loop of this thread is woken through this.
+    RefPtr<ThreadWaker> waker;
 
     // A handle to AFD that sockets are polled through, opened when the first socket is watched. Its polls complete to
     // the completion port with socket_poll_packet as their key.
@@ -339,9 +352,6 @@ struct ThreadData {
     // The deadline the master timer is currently armed for, to skip redundant SetWaitableTimer calls.
     Optional<MonotonicTime> armed_deadline;
     NonnullOwnPtr<EventLoopMasterTimer> master_timer;
-
-    // The wake completion packet is posted to the thread's event loop to wake it.
-    NonnullOwnPtr<EventLoopWake> wake_data;
 };
 
 static thread_local ThreadData* s_thread_data;
@@ -404,9 +414,8 @@ static void arm_master_timer(ThreadData& thread_data)
 }
 
 EventLoopImplementationWindows::EventLoopImplementationWindows()
-    : m_wake_event(ThreadData::the()->wake_data->wait_event.handle)
+    : m_waker(*ThreadData::the()->waker)
 {
-    VERIFY(m_wake_event);
 }
 
 EventLoopImplementationWindows::~EventLoopImplementationWindows()
@@ -648,9 +657,10 @@ static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& e
         return;
     }
     if (packet->type == CompletionType::Wake) {
-        auto* wake_data = static_cast<EventLoopWake*>(packet);
-        NTSTATUS status = g_system.NtAssociateWaitCompletionPacket(wake_data->wait_packet.handle, thread_data.iocp.handle, wake_data->wait_event.handle, wake_data, NULL, 0, 0, NULL);
-        VERIFY(NT_SUCCESS(status));
+        // NB: The events are processed once every packet that was taken has been handled. So, what a thread queued
+        //     before it found a wake still pending here is seen by this pump, and one that wakes the loop from here on
+        //     posts a packet of its own.
+        thread_data.waker->is_pending.store(false, AK::MemoryOrder::memory_order_release);
         return;
     }
     if (packet->type == CompletionType::Timer) {
@@ -753,7 +763,7 @@ void EventLoopImplementationWindows::quit(int code)
 
 void EventLoopImplementationWindows::wake()
 {
-    SetEvent(m_wake_event);
+    m_waker->wake();
 }
 
 static SOCKET base_socket(int fd)
