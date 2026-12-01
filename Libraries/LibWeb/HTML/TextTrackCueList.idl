@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#texttrackcuelist
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TextTrackCueList {
     readonly attribute unsigned long length;
     getter TextTrackCue (unsigned long index);
