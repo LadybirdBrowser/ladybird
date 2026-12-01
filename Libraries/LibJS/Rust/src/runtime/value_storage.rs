@@ -59,7 +59,10 @@ const _: () = {
 pub const MAX_CELL_CAPACITY: u32 = 1024;
 
 /// The capacities of the size classes of ValueStorage cells, ending in MAX_CELL_CAPACITY.
-pub const SIZE_CLASS_CAPACITIES: [u32; 17] = [
+pub const SIZE_CLASS_CAPACITIES: [u32; 20] = [
+    1,
+    2,
+    3,
     4,
     6,
     8,

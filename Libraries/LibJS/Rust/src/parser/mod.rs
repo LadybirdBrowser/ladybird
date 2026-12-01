@@ -82,11 +82,12 @@ static SOURCES_WITH_REPARSE_CONTEXT: Mutex<Vec<Weak<ScriptData>>> = Mutex::new(V
 
 /// How many collections the reparse context of a source stays around for without a function of the source being parsed
 /// again.
-const REPARSE_CONTEXT_IDLE_COLLECTIONS: u8 = 2;
+const REPARSE_CONTEXT_IDLE_COLLECTIONS: u8 = 1;
 
-/// Lets go of the reparse contexts that no function was parsed with for a few collections. A context holds every name
-/// of its source a second time, in tables sized for lookups, and most sources stop compiling functions once their page
-/// has loaded. The next function of such a source to be parsed again builds the context again.
+/// Lets go of the reparse contexts at the first collection after they were used, unless a compile job holds one. A
+/// context holds every name of its source a second time, in tables sized for lookups, and most sources stop
+/// compiling functions once their page has loaded. The next function of such a source to be parsed again builds the
+/// context again.
 pub(crate) fn release_idle_reparse_contexts() {
     let mut released = Vec::new();
     let mut sources = SOURCES_WITH_REPARSE_CONTEXT

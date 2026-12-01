@@ -1804,8 +1804,6 @@ mod tests {
         compile_with_enough_stack(&payload, false);
         assert!(payload.script.has_reparse_context());
         crate::parser::release_idle_reparse_contexts();
-        assert!(payload.script.has_reparse_context());
-        crate::parser::release_idle_reparse_contexts();
         assert!(!payload.script.has_reparse_context());
         compile_with_enough_stack(&payload, false);
         assert!(payload.script.has_reparse_context());

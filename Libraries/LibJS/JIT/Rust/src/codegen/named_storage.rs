@@ -7,7 +7,7 @@
 //! Growing the named property storage of objects in JIT code, for property
 //! additions the storage has no room for, like
 //! `Object::ensure_named_storage_capacity()`: a storage cell of the size
-//! class for twice the old capacity (or the new property count, if that is
+//! class for half again the old capacity (or the new property count, if that is
 //! more), allocated per the allocation contract (see `ArrayAllocationInfo`),
 //! with the old values copied over and the rest `undefined`. Storage cells
 //! never start a collection, so nothing can collect between the allocation
@@ -191,11 +191,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch32_imm(Condition::NotEqual, scratch, cell_kind as i32, fail);
         self.masm.bind(have_capacity);
 
-        // The size class for twice the old capacity, or the new property
+        // The size class for half again the old capacity, or the new property
         // count if that is more.
         self.masm
             .load32(capacity, &self.growth_save_address(1, return_address_bytes));
-        self.masm.add32(scratch, old_capacity, old_capacity);
+        self.masm.shr32_imm(scratch, old_capacity, 1);
+        self.masm.add32(scratch, scratch, old_capacity);
         let at_least_needed = self.masm.new_label();
         self.masm
             .branch32(Condition::AboveOrEqual, capacity, scratch, at_least_needed);
