@@ -38,7 +38,6 @@ WEB_API void dump_stacking_context_tree(Layout::BegunRead const&, StringBuilder&
 WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interactive);
 
 WEB_API Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document&);
-WEB_API bool rust_background_color_can_be_compositor_animated(Layout::Node const&);
 WEB_API Layout::RustFFI::FfiPhysicalOverflowDirections rust_physical_overflow_directions(Layout::Node const&);
 WEB_API void register_geometry_host(Layout::NodeArena&);
 WEB_API void rust_update_visual_viewport_transform(Layout::BegunRead const&, DOM::Document&);

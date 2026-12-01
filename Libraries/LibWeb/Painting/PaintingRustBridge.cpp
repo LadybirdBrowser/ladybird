@@ -202,14 +202,6 @@ static Layout::RustFFI::DocumentHost* document_host(DOM::Document const& documen
     return const_cast<DOM::Document&>(document).layout_node_arena().host();
 }
 
-bool rust_background_color_can_be_compositor_animated(Layout::Node const& layout_node)
-{
-    if (!has_committed_box(layout_node))
-        return false;
-    return Layout::RustFFI::render_state_background_color_can_be_compositor_animated(
-        layout_node.document_host(), committed_row_slot(layout_node));
-}
-
 Layout::RustFFI::FfiPhysicalOverflowDirections rust_physical_overflow_directions(Layout::Node const& box)
 {
     return Layout::RustFFI::render_state_physical_overflow_directions(box.document_host(), committed_row_slot(box));

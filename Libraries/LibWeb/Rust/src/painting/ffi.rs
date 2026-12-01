@@ -380,17 +380,19 @@ pub extern "C" fn render_state_physical_overflow_directions(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_background_color_can_be_compositor_animated(
+/// Whether the box is committed and its background color is one the compositor can animate.
+pub(crate) fn background_color_can_be_compositor_animated(
     host: &DocumentHost,
+    read: &crate::render_state::BegunRead,
     slot: NodeSlotId,
 ) -> bool {
-    read_arena(host, node_read(), slot, |arena, slot| {
-        crate::painting::record::paint::background_resolution::background_color_can_be_compositor_animated(
-            &arena.paintable_rows(),
-            slot,
-            crate::layout::viewport_propagation::root_background_source(arena),
-        )
+    read_arena(host, read, slot, |arena, slot| {
+        arena.paintable_rows().paintable_row_is_populated(slot)
+            && crate::painting::record::paint::background_resolution::background_color_can_be_compositor_animated(
+                &arena.paintable_rows(),
+                slot,
+                crate::layout::viewport_propagation::root_background_source(arena),
+            )
     })
 }
 
