@@ -18,6 +18,7 @@ enum class HandleBrokerOperation : u8 {
     Park,
     Redeem,
     ForgetChannel,
+    Discard,
 };
 
 // A handle is named by its value in the requester's process; the Browser copies it out of or into that process.

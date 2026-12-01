@@ -32,6 +32,7 @@ else()
         Attachment.cpp
         HandleBroker.cpp
         HandleBrokerServer.cpp
+        RustHandleBroker.cpp
         RustTransportWindows.cpp
         TransportWindows.cpp)
 endif()
