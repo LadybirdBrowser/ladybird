@@ -303,7 +303,7 @@ endpoint HubServer
     view_find_in_page_end(u64 view_id) =|
     view_report_website_issue(u64 view_id) =|
     view_request_accessibility_tree(u64 view_id) =|
-    view_perform_accessibility_action(u64 view_id, i64 node_id, String action) =|
+    view_perform_accessibility_action(u64 view_id, i64 node_id, String action, Optional<double> value) =|
     view_clear_node_picker(u64 view_id) =|
     view_node_picker_hover(u64 view_id, Web::DevicePixelPoint position) =|
     view_node_picker_pick(u64 view_id, Web::DevicePixelPoint position) =|

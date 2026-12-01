@@ -251,6 +251,12 @@ QAccessibleInterface* AccessibilityInterface::childAt(int x, int y) const
 void* AccessibilityInterface::interface_cast(QAccessible::InterfaceType type)
 {
     switch (type) {
+    case QAccessible::ValueInterface: {
+        auto const* data = node_data();
+        if (data && data->role == "slider"sv && data->details->value_numeric.has_value())
+            return static_cast<QAccessibleValueInterface*>(this);
+        break;
+    }
     case QAccessible::ActionInterface: {
         // Every node advertises setFocus (see actionNames), so every node must expose the Action interface — not just
         // the press-able roles — or Qt can't reach the advertised action.
@@ -683,6 +689,48 @@ QAccessible::State AccessibilityInterface::state() const
     }
 
     return accessible_state;
+}
+
+// QAccessibleValueInterface
+
+QVariant AccessibilityInterface::currentValue() const
+{
+    auto const* data = node_data();
+    if (data && data->details->value_numeric.has_value())
+        return *data->details->value_numeric;
+    return {};
+}
+
+QVariant AccessibilityInterface::minimumValue() const
+{
+    auto const* data = node_data();
+    if (data && data->details->value_minimum.has_value())
+        return *data->details->value_minimum;
+    return {};
+}
+
+QVariant AccessibilityInterface::maximumValue() const
+{
+    auto const* data = node_data();
+    if (data && data->details->value_maximum.has_value())
+        return *data->details->value_maximum;
+    return {};
+}
+
+QVariant AccessibilityInterface::minimumStepSize() const
+{
+    auto const* data = node_data();
+    if (data)
+        return data->details->value_step.value_or(0.0);
+    return {};
+}
+
+void AccessibilityInterface::setCurrentValue(QVariant const& value)
+{
+    bool ok = false;
+    auto number = value.toDouble(&ok);
+    if (ok && qIsFinite(number))
+        m_view->perform_accessibility_action(m_node_id, "set_value"_string, number);
 }
 
 // QAccessibleActionInterface

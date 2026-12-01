@@ -878,7 +878,13 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                 node_data.details.ensure().value_minimum = meter.minimum;
                 node_data.details.ensure().value_maximum = meter.maximum;
             } else if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
-                if (RustFFI::rust_html_input_value_as_number_applies(input)) {
+                if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range) {
+                    auto& details = node_data.details.ensure();
+                    details.value_numeric = RustFFI::rust_html_input_value_as_number(input);
+                    details.value_minimum = input->min();
+                    details.value_maximum = input->max();
+                    details.value_step = input->allowed_value_step();
+                } else if (RustFFI::rust_html_input_value_as_number_applies(input)) {
                     // NB: An input whose value is not a number, such as an empty one, has a NaN valueAsNumber.
                     if (auto number = RustFFI::rust_html_input_value_as_number(input); !isnan(number))
                         node_data.details.ensure().value_numeric = number;

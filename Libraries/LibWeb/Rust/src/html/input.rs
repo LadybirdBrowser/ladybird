@@ -1165,18 +1165,18 @@ pub unsafe extern "C" fn rust_html_input_maximum(input: &NodeCell) -> InputNumbe
     maximum(&main_thread, input).into()
 }
 
-/// Whether `input`, an input element, has an allowed value step, for C++.
+/// The allowed value step of `input`, an input element, for C++.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_has_allowed_value_step(input: &NodeCell) -> bool {
+pub unsafe extern "C" fn rust_html_input_allowed_value_step(input: &NodeCell) -> InputNumber {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let input = unsafe { NodeRef::from_cell(input, &main_thread) };
-    allowed_value_step(&main_thread, input).is_some()
+    allowed_value_step(&main_thread, input).into()
 }
 
 /// The result of the algorithm to convert a string to a number of `input`, an input element, on the string whose raw

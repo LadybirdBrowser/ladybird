@@ -1510,7 +1510,7 @@ void HTMLInputElement::step_for_range_key(bool is_down, i32 n)
 
 bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
 {
-    if (type_state() != TypeAttributeState::Range || !is_mutable() || !DOM::RustFFI::rust_html_input_has_allowed_value_step(this))
+    if (type_state() != TypeAttributeState::Range || !is_mutable() || !allowed_value_step().has_value())
         return false;
     if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
         return false;
@@ -1593,13 +1593,21 @@ void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_pos
     double maximum = *max();
     if (minimum > maximum)
         return;
-    auto value_before_move = value();
     // NB: Weight the bounds rather than scale maximum - minimum, which overflows for bounds near the double limits.
-    //     That gives a finite number, which setting valueAsNumber of an element in the Range state sets the value of
-    //     the element to the best representation of.
-    MUST(set_value(convert_number_to_string(minimum * (1 - *fraction) + maximum * *fraction)));
-    if (value() != value_before_move)
-        user_interaction_did_change_input_value();
+    set_slider_value_from_user(minimum * (1 - *fraction) + maximum * *fraction, CommitChange::No);
+}
+
+void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
+{
+    if (type_state() != TypeAttributeState::Range || !is_mutable() || !isfinite(number))
+        return;
+    auto previous_value = value();
+    MUST(set_value(convert_number_to_string(number)));
+    if (value() == previous_value)
+        return;
+    user_interaction_did_change_input_value();
+    if (commit == CommitChange::Yes && type_state() == TypeAttributeState::Range && m_has_uncommitted_changes)
+        commit_pending_changes();
 }
 
 void HTMLInputElement::end_slider_drag()
@@ -2303,6 +2311,11 @@ Optional<double> HTMLInputElement::max() const
     return optional_number(DOM::RustFFI::rust_html_input_maximum(this));
 }
 
+Optional<double> HTMLInputElement::allowed_value_step() const
+{
+    return optional_number(DOM::RustFFI::rust_html_input_allowed_value_step(this));
+}
+
 bool HTMLInputElement::is_valid_value_string(Utf16String const& value) const
 {
     return DOM::RustFFI::rust_html_input_is_valid_value_string(to_underlying(type_state()), Utf16String(value).into_raw());
@@ -2583,7 +2596,7 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
 //         events that such a change of the value fires.
 void HTMLInputElement::step_for_user_interaction(StepDirection direction, CommitChange commit_change)
 {
-    if (type_state() != TypeAttributeState::Number || !is_mutable() || !DOM::RustFFI::rust_html_input_has_allowed_value_step(this))
+    if (type_state() != TypeAttributeState::Number || !is_mutable() || !allowed_value_step().has_value())
         return;
 
     auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, direction == StepDirection::Down, 1, true);
