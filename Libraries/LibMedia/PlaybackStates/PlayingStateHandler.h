@@ -24,7 +24,7 @@ public:
     }
     virtual void on_exit() override
     {
-        manager().m_clock->pause();
+        manager().pause_clock();
     }
 
     virtual void play() override { }

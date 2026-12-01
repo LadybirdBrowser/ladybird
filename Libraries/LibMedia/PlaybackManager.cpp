@@ -17,8 +17,10 @@
 #include <LibMedia/Processors/AudioTimeStretchProcessor.h>
 #include <LibMedia/Producers/DecodedAudioProducer.h>
 #include <LibMedia/Producers/DecodedVideoProducer.h>
+#include <LibMedia/Sinks/AudioOutputSink.h>
 #include <LibMedia/Sinks/AudioPlaybackSink.h>
 #include <LibMedia/Sinks/DisplayingVideoSink.h>
+#include <LibMedia/Sinks/LiveAudioSink.h>
 #include <LibMedia/Sinks/VideoSink.h>
 #include <LibMedia/Track.h>
 #include <LibMediaCodecs/VideoFrame.h>
@@ -152,30 +154,8 @@ DecoderErrorOr<void> PlaybackManager::prepare_playback_from_demuxer(WeakPlayback
 
         self->set_up_producers();
 
-        if (!self->m_audio_sink && !self->m_audio_tracks.is_empty()) {
-            self->m_audio_mixer = MUST(AudioMixer::try_create());
-            self->m_audio_time_stretch_processor = MUST(AudioTimeStretchProcessor::try_create());
-            self->m_audio_sink = MUST(AudioPlaybackSink::try_create(
-                [self](PipelineStatus status, PipelineCheckpoint checkpoint) {
-                    if (!self)
-                        return;
-                    self->on_audio_sink_state_changed(status, checkpoint);
-                },
-                self->m_audio_output_factory));
-            MUST(self->m_audio_time_stretch_processor->connect_input(*self->m_audio_mixer));
-            MUST(self->m_audio_sink->connect_input(*self->m_audio_time_stretch_processor));
-            self->set_clock(*self->m_audio_sink);
-            self->m_audio_sink->set_volume(self->m_volume);
-            self->m_audio_sink->on_audio_output_error = [self](Error&& error) {
-                if (!self)
-                    return;
-                dbgln("Audio output initialization failed with error: {}", error);
-                self->m_audio_disabled_reason = MUST(String::formatted("{}", error));
-                self->disable_audio();
-            };
-            if (self->m_started)
-                self->m_audio_sink->start();
-        }
+        if (!self->m_audio_sink && !self->m_audio_tracks.is_empty())
+            self->create_audio_sink();
 
         AddedTracks added_tracks { .demuxer = demuxer, .audio_tracks = {}, .video_tracks = {} };
         for (size_t i = first_new_audio_index; i < self->m_audio_tracks.size(); i++)
@@ -183,24 +163,29 @@ DecoderErrorOr<void> PlaybackManager::prepare_playback_from_demuxer(WeakPlayback
         for (size_t i = first_new_video_index; i < self->m_video_tracks.size(); i++)
             added_tracks.video_tracks.append(self->m_video_tracks[i]);
         promise->resolve(move(added_tracks));
+        // Live media's state can come from its sources alone, with no sink to report it. The tracks that the source's
+        // user enables on its addition are counted.
+        if (self && self->m_mode == PlaybackMode::Live)
+            self->update_pipeline_state();
     });
 
     return {};
 }
 
-NonnullOwnPtr<PlaybackManager> PlaybackManager::create(NonnullRefPtr<AudioOutputFactory> audio_output_factory)
+NonnullOwnPtr<PlaybackManager> PlaybackManager::create(NonnullRefPtr<AudioOutputFactory> audio_output_factory, PlaybackMode mode)
 {
-    auto playback_manager = adopt_own(*new (nothrow) PlaybackManager(move(audio_output_factory)));
+    auto playback_manager = adopt_own(*new (nothrow) PlaybackManager(move(audio_output_factory), mode));
     playback_manager->m_handler = make<StartingStateHandler>(*playback_manager);
     playback_manager->m_handler->on_enter();
     return playback_manager;
 }
 
-PlaybackManager::PlaybackManager(NonnullRefPtr<AudioOutputFactory> audio_output_factory)
+PlaybackManager::PlaybackManager(NonnullRefPtr<AudioOutputFactory> audio_output_factory, PlaybackMode mode)
     : m_weak_link(make_ref_counted<WeakPlaybackManagerLink>(*this))
     , m_audio_output_factory(move(audio_output_factory))
     , m_clock(MUST(MonotonicMediaClock::try_create()))
     , m_time_reader(m_clock->time_reader())
+    , m_mode(mode)
 {
 }
 
@@ -214,7 +199,7 @@ PlaybackManager::~PlaybackManager()
         track_data.producer->set_error_handler(nullptr);
         track_data.producer->set_read_unblocked_handler(nullptr);
     }
-    m_clock->pause();
+    pause_clock();
     for (auto& track_data : m_video_track_datas) {
         if (track_data.handle.has_value())
             video_sink_registrations().remove(*track_data.handle);
@@ -419,7 +404,7 @@ PipelineStatus PlaybackManager::combined_pipeline_status() const
 {
     auto status = PipelineStatus::EndOfStream;
 
-    if (m_audio_sink != nullptr) {
+    if (has_audio_sink()) {
         status = select_combined_pipeline_status(status, m_audio_sink_status);
     } else {
         for (auto const& track_data : m_audio_track_datas) {
@@ -445,6 +430,9 @@ PipelineStatus PlaybackManager::combined_pipeline_status() const
         status = select_combined_pipeline_status(status, track_status);
     }
 
+    // Live media has nothing to wait for: what hasn't arrived plays as silence or as the frame before it.
+    if (m_mode == PlaybackMode::Live && (status == PipelineStatus::Pending || status == PipelineStatus::Blocked))
+        return PipelineStatus::HaveData;
     return status;
 }
 
@@ -455,7 +443,7 @@ void PlaybackManager::update_pipeline_state()
         if (status != m_last_traced_combined_status) {
             m_last_traced_combined_status = status;
             StringBuilder breakdown;
-            breakdown.appendff("audio sink {}{}", m_audio_sink_status, m_audio_sink ? "" : " (none)");
+            breakdown.appendff("audio sink {}{}", m_audio_sink_status, has_audio_sink() ? "" : " (none)");
             for (auto const& track_data : m_audio_track_datas)
                 breakdown.appendff(", audio track {} {}", track_data.track.identifier(), track_data.enabled ? "enabled" : "disabled");
             for (auto const& track_data : m_video_track_datas)
@@ -480,7 +468,7 @@ bool PlaybackManager::every_waiting_sink_has_reported_the_latest_checkpoint() co
         return reported_checkpoint < latest_checkpoint;
     };
 
-    if (m_audio_sink != nullptr && sink_is_behind(m_audio_sink_status, m_audio_sink_checkpoint))
+    if (has_audio_sink() && sink_is_behind(m_audio_sink_status, m_audio_sink_checkpoint))
         return false;
 
     for (auto const& track_data : m_video_track_datas) {
@@ -517,7 +505,7 @@ void PlaybackManager::reset_pipeline_state()
             continue;
         track_data.sink_status = PipelineStatus::Pending;
     }
-    m_audio_sink_status = m_audio_sink != nullptr ? PipelineStatus::Pending : PipelineStatus::HaveData;
+    m_audio_sink_status = has_audio_sink() ? PipelineStatus::Pending : PipelineStatus::HaveData;
 }
 
 void PlaybackManager::update_duration_from_scan_states()
@@ -638,7 +626,8 @@ void PlaybackManager::disable_audio()
     m_audio_mixer = nullptr;
     m_audio_time_stretch_processor = nullptr;
     m_audio_sink = nullptr;
-    set_clock(MUST(MonotonicMediaClock::try_create()));
+    if (m_mode == PlaybackMode::Default)
+        set_clock(MUST(MonotonicMediaClock::try_create()));
     on_audio_sink_state_changed(PipelineStatus::EndOfStream, 0);
 }
 
@@ -822,15 +811,22 @@ void PlaybackManager::release_video_edge(Badge<VideoPresentationServerConnection
     manager->detach_video_sink(handle);
 }
 
+// The sink pulls its input again, and reports what it finds then, even if that is what it reported before.
+void PlaybackManager::reseek_audio_sink_input()
+{
+    if (m_audio_sink)
+        m_audio_sink->reseek_input();
+}
+
 void PlaybackManager::enable_an_audio_track(Track const& track, ResumeEndedPlayback resume_ended_playback)
 {
     auto& track_data = get_audio_data_for_track(track);
     VERIFY(!track_data.enabled);
-    m_audio_sink_status = m_audio_sink != nullptr ? PipelineStatus::Pending : PipelineStatus::HaveData;
+    m_audio_sink_status = has_audio_sink() ? PipelineStatus::Pending : PipelineStatus::HaveData;
     track_data.producer->set_checkpoint(m_latest_checkpoint.load(AK::MemoryOrder::memory_order_relaxed));
     if (m_audio_mixer) {
         MUST(m_audio_mixer->connect_input(track_data.producer));
-        m_audio_sink->reseek_input_keeping_clock();
+        reseek_audio_sink_input();
     }
     track_data.enabled = true;
     apply_track_change_to_ended_state(resume_ended_playback);
@@ -842,10 +838,10 @@ void PlaybackManager::disable_an_audio_track(Track const& track)
 {
     auto& track_data = get_audio_data_for_track(track);
     VERIFY(track_data.enabled);
-    m_audio_sink_status = m_audio_sink != nullptr ? PipelineStatus::Pending : PipelineStatus::HaveData;
+    m_audio_sink_status = has_audio_sink() ? PipelineStatus::Pending : PipelineStatus::HaveData;
     if (m_audio_mixer) {
         m_audio_mixer->disconnect_input(track_data.producer);
-        m_audio_sink->reseek_input_keeping_clock();
+        reseek_audio_sink_input();
     }
     track_data.enabled = false;
     update_pipeline_state();
@@ -880,12 +876,14 @@ void PlaybackManager::seek_tracks_with_invalidated_data(Demuxer const& demuxer, 
         return track_data.demuxer.ptr() == &demuxer && track_data.enabled;
     });
     if (has_enabled_audio_track && m_audio_sink != nullptr)
-        m_audio_sink->reseek_input_keeping_clock();
+        m_audio_sink->reseek_input();
 }
 
 void PlaybackManager::seek_clock_and_video_sinks(AK::Duration timestamp)
 {
     m_clock->seek(timestamp);
+    if (m_audio_sink)
+        m_audio_sink->clock_seeked(timestamp);
 
     for (auto& track_data : m_video_track_datas) {
         if (track_data.video_sink == nullptr)
@@ -897,7 +895,66 @@ void PlaybackManager::seek_clock_and_video_sinks(AK::Duration timestamp)
 void PlaybackManager::resume_clock_and_notify_video_sinks()
 {
     m_clock->resume();
+    if (m_audio_sink)
+        m_audio_sink->clock_resumed();
     notify_video_sinks_of_clock_resumption();
+}
+
+void PlaybackManager::create_audio_sink()
+{
+    VERIFY(!m_audio_sink);
+    m_audio_mixer = MUST(AudioMixer::try_create());
+    auto on_state_changed = [self = weak()](PipelineStatus status, PipelineCheckpoint checkpoint) {
+        if (!self)
+            return;
+        self->on_audio_sink_state_changed(status, checkpoint);
+    };
+    if (m_mode == PlaybackMode::Live) {
+        // Live audio plays on the playback's clock instead of driving it, and always at the rate it was captured.
+        auto sink = MUST(LiveAudioSink::try_create(m_time_reader, move(on_state_changed), m_audio_output_factory));
+        MUST(sink->connect_input(*m_audio_mixer));
+        m_audio_sink = move(sink);
+    } else {
+        m_audio_time_stretch_processor = MUST(AudioTimeStretchProcessor::try_create());
+        auto sink = MUST(AudioPlaybackSink::try_create(move(on_state_changed), m_audio_output_factory));
+        MUST(m_audio_time_stretch_processor->connect_input(*m_audio_mixer));
+        MUST(sink->connect_input(*m_audio_time_stretch_processor));
+        set_clock(*sink);
+        m_audio_sink = move(sink);
+    }
+    m_audio_sink->set_volume(m_volume);
+    m_audio_sink->on_audio_output_error = [self = weak()](Error&& error) {
+        if (!self)
+            return;
+        dbgln("Audio output initialization failed with error: {}", error);
+        self->m_audio_disabled_reason = MUST(String::formatted("{}", error));
+        self->disable_audio();
+    };
+    if (m_started)
+        m_audio_sink->start();
+    if (is_playing())
+        m_audio_sink->clock_resumed();
+}
+
+void PlaybackManager::catch_up_with_live_media()
+{
+    VERIFY(m_mode == PlaybackMode::Live);
+    // What the sinks reported is from before, so it doesn't count until they have reported again.
+    reset_pipeline_state();
+    if (m_audio_sink)
+        m_audio_sink->reseek_input();
+    auto time = current_time();
+    for (auto& track_data : m_video_track_datas) {
+        if (track_data.video_sink != nullptr)
+            track_data.video_sink->seek(time, InvalidateHeldData::Yes);
+    }
+}
+
+void PlaybackManager::pause_clock()
+{
+    m_clock->pause();
+    if (m_audio_sink)
+        m_audio_sink->clock_paused();
 }
 
 void PlaybackManager::notify_video_sinks_of_clock_resumption()
@@ -1140,6 +1197,8 @@ void PlaybackManager::set_volume(double volume)
 
 void PlaybackManager::set_playback_rate(float rate)
 {
+    if (m_mode == PlaybackMode::Live)
+        return;
     auto clock_was_stopped_by_the_rate = m_playback_rate == 0.0f;
     m_playback_rate = rate;
     m_clock->set_playback_rate(rate);

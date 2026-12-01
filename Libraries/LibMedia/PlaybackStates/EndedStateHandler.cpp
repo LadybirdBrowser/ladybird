@@ -23,7 +23,7 @@ EndedStateHandler::~EndedStateHandler() = default;
 void EndedStateHandler::on_enter()
 {
     m_position_before_end = manager().m_time_reader.current_time();
-    manager().m_clock->pause();
+    manager().pause_clock();
 }
 
 AK::Duration EndedStateHandler::current_time() const

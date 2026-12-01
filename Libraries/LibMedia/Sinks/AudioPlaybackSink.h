@@ -21,11 +21,11 @@
 #include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Producers/AudioProducer.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
-#include <LibMedia/Sinks/AudioSink.h>
+#include <LibMedia/Sinks/AudioOutputSink.h>
 
 namespace Media {
 
-class MEDIA_API AudioPlaybackSink final : public AudioSink
+class MEDIA_API AudioPlaybackSink final : public AudioOutputSink
     , public MediaClock
     , public ThreadSafeWeakable<AudioPlaybackSink> {
 private:
@@ -39,24 +39,21 @@ public:
     virtual ErrorOr<void> connect_input(NonnullRefPtr<AudioProducer> const&) override;
     virtual void disconnect_input(NonnullRefPtr<AudioProducer> const&) override;
 
-    void start();
+    virtual void start() override;
 
     virtual MediaTimeReader time_reader() const override;
     virtual void resume() override;
     virtual void pause() override;
     virtual void seek(AK::Duration) override;
-    // Replaces the queued output with data read again from the input, without moving the clock.
-    void reseek_input_keeping_clock();
+    // The clock is this sink's own, so it stays where it is.
+    virtual void reseek_input() override;
     void reseek_input_continuing_at_output_frame(Optional<i64> output_frame);
 
     virtual void set_playback_rate(float) override;
 
-    void set_volume(double);
+    virtual void set_volume(double) override;
 
-    // Describes the stream that the output plays through, once it has been opened.
-    AudioOutputDebugInfo debug_info() const;
-
-    Function<void(Error&&)> on_audio_output_error;
+    virtual AudioOutputDebugInfo debug_info() const override;
 
 private:
     enum class StreamState {

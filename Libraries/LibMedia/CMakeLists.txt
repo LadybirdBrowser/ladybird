@@ -67,6 +67,7 @@ set(SOURCES
     RemoteVideoDecoder.cpp
     Sinks/AudioPlaybackSink.cpp
     Sinks/DisplayingVideoSink.cpp
+    Sinks/LiveAudioSink.cpp
     Sinks/RemoteVideoSink.cpp
     TimeRanges.cpp
     Track.cpp
