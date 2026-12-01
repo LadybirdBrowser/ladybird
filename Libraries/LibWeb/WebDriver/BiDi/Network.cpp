@@ -4,11 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Base64.h>
 #include <AK/JsonArray.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Random.h>
-#include <AK/StringBuilder.h>
 #include <AK/Time.h>
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
@@ -21,7 +19,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
-#include <LibWebCommon/Fetch/Infrastructure/URL.h>
 
 namespace Web::WebDriver::BiDi {
 
@@ -60,54 +57,11 @@ static void resume_blocked_request(String const& id, Fetch::Engine::NetworkDecis
         controller->resolve_network_interception(blocked->interception, move(decision));
 }
 
-static StringView phase_name(Fetch::Engine::NetworkPhase phase)
-{
-    switch (phase) {
-    case Fetch::Engine::NetworkPhase::BeforeRequestSent:
-        return "beforeRequestSent"sv;
-    case Fetch::Engine::NetworkPhase::ResponseStarted:
-        return "responseStarted"sv;
-    case Fetch::Engine::NetworkPhase::AuthRequired:
-        return "authRequired"sv;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static RefPtr<Fetch::Engine::NetworkConfiguration const> network_configuration(BiDiSessionState const& state)
-{
-    if (!state.is_active)
-        return nullptr;
-    if (state.network_default_headers.is_empty() && state.network_user_context_headers.is_empty() && state.network_navigable_headers.is_empty() && state.network_default_cache_behavior == "default"sv && state.network_navigable_cache_behavior.is_empty())
-        return nullptr;
-
-    auto configuration = make_ref_counted<Fetch::Engine::NetworkConfiguration>();
-    configuration->bypass_cache_by_default = state.network_default_cache_behavior == "bypass"sv;
-    for (auto const& [traversable, behavior] : state.network_navigable_cache_behavior)
-        configuration->bypass_cache_by_traversable.set(traversable, behavior == "bypass"sv);
-    configuration->default_headers = state.network_default_headers;
-    if (auto headers = state.network_user_context_headers.get("default"_string); headers.has_value())
-        configuration->default_user_context_headers = *headers;
-    configuration->traversable_headers = state.network_navigable_headers;
-    return configuration;
-}
-
 void network_session_state_changed()
 {
     auto const& state = session_state();
-    g_network_events_enabled = state.is_active && any_of(state.enabled_events, [](auto const& name) { return name.starts_with_bytes("network."sv); });
-
-    Vector<Fetch::Engine::NetworkPhase, 3> intercepted_phases;
-    if (g_network_events_enabled) {
-        for (auto phase : { Fetch::Engine::NetworkPhase::BeforeRequestSent, Fetch::Engine::NetworkPhase::ResponseStarted, Fetch::Engine::NetworkPhase::AuthRequired }) {
-            auto name = phase_name(phase);
-            auto has_intercept = any_of(state.network_intercepts, [&](auto const& intercept) { return intercept.phases.contains_slow(name); });
-            if (has_intercept && is_event_enabled(MUST(String::formatted("network.{}", name))))
-                intercepted_phases.append(phase);
-        }
-    }
-    auto& network_activity_observers = *HTML::surrounding_agent().network_activity_observers;
-    network_activity_observers.set_fetch_observation(g_network_events_enabled, intercepted_phases);
-    network_activity_observers.set_network_configuration(network_configuration(state));
+    g_network_events_enabled = network_events_enabled(state);
+    update_network_activity_observers(*HTML::surrounding_agent().network_activity_observers, state);
 
     if (!state.is_active) {
         // https://w3c.github.io/webdriver-bidi/#cleanup-the-session
@@ -226,106 +180,25 @@ static void forget_blocked_requests(FetchController& controller)
         end_network_interception(*state, *interception);
 }
 
-static NonnullRefPtr<FetchTimingInfo> timing_info_of(Fetch::Engine::Event::ObservedRequest const& request)
-{
-    auto timing_info = FetchTimingInfo::create(request.timing_seed);
-    if (request.network_phases.has_value())
-        timing_info->set_network_phases(*request.network_phases);
-    return timing_info;
-}
-
 // https://w3c.github.io/webdriver-bidi/#get-the-network-intercepts
 static JsonArray get_network_intercepts(ObservedRequestSource const& source, Fetch::Engine::Event::ObservedRequest const& request, StringView phase)
 {
-    JsonArray intercepts;
-    auto event_name = MUST(String::formatted("network.{}", phase));
-    if (session_state().network_intercepts.is_empty() || !is_event_enabled(event_name))
-        return intercepts;
+    if (session_state().network_intercepts.is_empty() || !is_event_enabled(MUST(String::formatted("network.{}", phase))))
+        return {};
     if (auto state = source.network_request(); state && ((phase == "beforeRequestSent"sv && state->before_request_sent.contains(request.redirect_count)) || (phase == "responseStarted"sv && state->response_started.contains(request.redirect_count))))
-        return intercepts;
+        return {};
     if (!source.controller().control_block().is_ongoing())
-        return intercepts;
+        return {};
     auto state = source.ensure_network_request(request);
     auto navigable = state ? navigable_of(*state) : nullptr;
     if (!navigable)
-        return intercepts;
-    auto context = network_context_id(*navigable);
-    auto scope = session_state().enabled_event_contexts.find(event_name);
-    if (scope == session_state().enabled_event_contexts.end() || (scope->value.has_value() && !scope->value->contains_slow(context)))
-        return intercepts;
-    // 5. For each intercept id → intercept of session intercepts:
-    for (auto const& intercept : session_state().network_intercepts) {
-        if (intercept.browsing_contexts.has_value() && !intercept.browsing_contexts->contains_slow(context))
-            continue;
-        if (!intercept.phases.contains_slow(phase))
-            continue;
-        if (intercept.url_patterns.is_empty() || any_of(intercept.url_patterns, [&](auto const& pattern) { return pattern.matches(request.url); }))
-            MUST(intercepts.append(intercept.id));
-    }
-    return intercepts;
+        return {};
+    return get_the_network_intercepts(session_state(), phase, network_context_id(*navigable), request.url);
 }
 
 NetworkRequest::NetworkRequest()
     : id(generate_random_uuid())
 {
-}
-
-// https://w3c.github.io/webdriver-bidi/#get-the-fetch-timings
-static JsonObject get_the_fetch_timings(FetchTimingInfo const& timings, HighResolutionTime::DOMHighResTimeStamp end_time, Optional<double> time_origin, double epoch_origin)
-{
-    JsonObject result;
-    result.set("timeOrigin"sv, epoch_origin);
-    auto convert = [&](double time) {
-        if (!time_origin.has_value() || time == 0)
-            return 0.0;
-        return HighResolutionTime::coarsen_time(time) - *time_origin;
-    };
-    auto connection = timings.final_connection_timing_info().value_or(ConnectionTimingInfo {});
-    result.set("requestTime"sv, convert(timings.start_time()));
-    result.set("redirectStart"sv, convert(timings.redirect_start_time()));
-    result.set("redirectEnd"sv, convert(timings.redirect_end_time()));
-    result.set("fetchStart"sv, convert(timings.post_redirect_start_time()));
-    result.set("dnsStart"sv, convert(connection.domain_lookup_start_time));
-    result.set("dnsEnd"sv, convert(connection.domain_lookup_end_time));
-    result.set("connectStart"sv, convert(connection.connection_start_time));
-    result.set("connectEnd"sv, convert(connection.connection_end_time));
-    result.set("tlsStart"sv, convert(connection.secure_connection_start_time));
-    result.set("requestStart"sv, convert(timings.final_network_request_start_time()));
-    result.set("responseStart"sv, convert(timings.final_network_response_start_time()));
-    result.set("responseEnd"sv, convert(end_time));
-    return result;
-}
-
-static JsonObject get_the_fetch_timings(Fetch::Engine::Event::ObservedRequest const& request, FetchTimingInfo const& timings, HighResolutionTime::DOMHighResTimeStamp end_time)
-{
-    if (!request.time_origin.has_value())
-        return get_the_fetch_timings(timings, end_time, {}, 0);
-    return get_the_fetch_timings(timings, end_time, request.time_origin, *request.time_origin - HighResolutionTime::estimated_monotonic_time_of_the_unix_epoch());
-}
-
-// https://w3c.github.io/webdriver-bidi/#get-the-request-data
-static JsonObject get_the_request_data(NetworkRequest const& state, Fetch::Engine::Event::ObservedRequest const& request, FetchTimingInfo const& timings, HighResolutionTime::DOMHighResTimeStamp end_time)
-{
-    JsonObject result;
-    result.set("request"sv, state.id);
-    result.set("url"sv, request.url.serialize());
-    result.set("method"sv, MUST(String::from_utf8(request.method.view())));
-    // NB: RequestServer sends one field per name, combining repeated values in order.
-    auto request_headers = HTTP::HeaderList::create(request.headers);
-    auto headers = HTTP::HeaderList::create();
-    for (auto const& header : *request_headers) {
-        if (!headers->contains(header.name))
-            headers->append({ header.name, request_headers->get(header.name).release_value() });
-    }
-    result.set("headers"sv, serialize_headers(headers));
-    // FIXME: Include the cookies attached by RequestServer.
-    result.set("cookies"sv, JsonArray {});
-    result.set("headersSize"sv, headers_size(headers));
-    result.set("bodySize"sv, request.body_size.has_value() ? JsonValue(*request.body_size) : JsonValue {});
-    result.set("destination"sv, request.destination);
-    result.set("initiatorType"sv, request.initiator_type.has_value() ? JsonValue(*request.initiator_type) : JsonValue {});
-    result.set("timings"sv, get_the_fetch_timings(request, timings, end_time));
-    return result;
 }
 
 // https://w3c.github.io/webdriver-bidi/#process-a-network-event
@@ -353,7 +226,7 @@ static JsonObject process_a_network_event(HTML::Navigable const& navigable, Netw
     if (auto cached = state.request_data.get(request.redirect_count); cached.has_value())
         request_data = *cached;
     else
-        request_data = get_the_request_data(state, request, timing_info, end_time);
+        request_data = get_the_request_data(state.id, request, timing_info, end_time);
     request_data.set("timings"sv, get_the_fetch_timings(request, timing_info, end_time));
     params.set("request"sv, move(request_data));
     params.set("timestamp"sv, UnixDateTime::now().milliseconds_since_epoch());
@@ -373,7 +246,7 @@ static void network_before_request_sent(ObservedRequestSource const& source, Fet
     // 4. Let redirect count be request's redirect count.
     // 5. Add redirect count to before request sent map[request].
     state->before_request_sent.set(request.redirect_count);
-    state->request_data.set(request.redirect_count, get_the_request_data(*state, request, timing_info, source.end_time()));
+    state->request_data.set(request.redirect_count, get_the_request_data(state->id, request, timing_info, source.end_time()));
     if (is_event_enabled("network.beforeRequestSent"sv))
         emit_event(*navigable, "network.beforeRequestSent"_string, process_a_network_event(*navigable, *state, request, timing_info, source.end_time(), intercepts));
 }
@@ -478,7 +351,7 @@ static void network_fetch_error(ObservedRequestSource const& source, Fetch::Engi
 static JsonArray block_network_request_if_intercepted(ObservedRequestSource const& source, Fetch::Engine::Event::ObservedRequest const& request, Fetch::Engine::NetworkPhase phase, Fetch::Engine::ContinuationId interception)
 {
     auto& controller = source.controller();
-    auto intercepts = g_network_events_enabled ? get_network_intercepts(source, request, phase_name(phase)) : JsonArray {};
+    auto intercepts = g_network_events_enabled ? get_network_intercepts(source, request, network_phase_name(phase)) : JsonArray {};
     auto state = source.network_request();
     // NB: A request has one block at a time, so a fetch whose request another fetch holds blocked goes on.
     if (intercepts.is_empty() || blocked_requests().contains(state->id)) {
@@ -518,7 +391,7 @@ void receive_network_activity(FetchController& controller, Fetch::Engine::Event:
         },
         [&](Fetch::Engine::Event::FetchNetworkActivity::RequestUpdated const&) {
             if (auto state = source.network_request())
-                state->request_data.set(request.redirect_count, get_the_request_data(*state, request, timing_info, source.end_time()));
+                state->request_data.set(request.redirect_count, get_the_request_data(state->id, request, timing_info, source.end_time()));
         },
         [&](Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted const& completed) {
             if (g_network_events_enabled)
@@ -561,43 +434,7 @@ static ErrorOr<JsonValue, Error> continue_network_request_impl(StringView method
     auto it = blocked_requests().find(id);
     if (it == blocked_requests().end())
         return Error::from_code(ErrorCode::NoSuchRequest, "Blocked request not found"sv);
-    auto phase = phase_name(it->value.phase);
-    if ((method == "network.continueRequest"sv && phase != "beforeRequestSent"sv)
-        || (method == "network.continueResponse"sv && phase == "beforeRequestSent"sv)
-        || (method == "network.continueWithAuth"sv && phase != "authRequired"sv)
-        || (method == "network.failRequest"sv && phase == "authRequired"sv))
-        return Error::from_code(ErrorCode::InvalidArgument, "Command does not apply to the blocked phase"sv);
-    auto overrides = TRY(Network::deserialize_interception_overrides(method, params));
-    Fetch::Engine::NetworkDecision decision = Fetch::Engine::ContinueFetch {};
-    if (method == "network.continueRequest"sv) {
-        // AD-HOC: The intercepted request goes on to HTTP-network fetch, so it keeps an HTTP(S) URL.
-        if (overrides.url.has_value() && !Fetch::Infrastructure::is_http_or_https_scheme(overrides.url->scheme()))
-            return Error::from_code(ErrorCode::InvalidArgument, "An intercepted HTTP request requires an HTTP(S) URL"sv);
-
-        if (params.has("url"sv) || params.has("method"sv) || params.has("headers"sv) || params.has("body"sv) || params.has("cookies"sv))
-            decision = Fetch::Engine::ModifyRequest { move(overrides.url), move(overrides.method), move(overrides.headers), move(overrides.cookie_header), move(overrides.body) };
-    } else if (method == "network.failRequest"sv) {
-        decision = Fetch::Engine::FailFetch {};
-    } else {
-        Fetch::Engine::ModifyResponse response {
-            .status = overrides.status.map([](u64 status) { return static_cast<u16>(status); }),
-            .reason = move(overrides.reason),
-            .headers = move(overrides.headers),
-            .set_cookie_values = move(overrides.set_cookie_values),
-        };
-        auto credentials = params.get_object("credentials"sv);
-        auto provides_credentials = phase == "authRequired"sv && credentials.has_value() && (method == "network.continueResponse"sv || params.get_string("action"sv) == "provideCredentials"sv);
-        if (method == "network.provideResponse"sv) {
-            decision = Fetch::Engine::ProvideResponse { move(response), move(overrides.body) };
-        } else if (provides_credentials) {
-            auto payload = MUST(String::formatted("{}:{}", *credentials->get_string("username"sv), *credentials->get_string("password"sv)));
-            decision = Fetch::Engine::Authenticate { ByteString::formatted("Basic {}", MUST(encode_base64(payload.bytes()))), move(response) };
-        } else if (method == "network.continueWithAuth"sv && params.get_string("action"sv) == "cancel"sv) {
-            decision = Fetch::Engine::CancelAuthentication {};
-        } else if (method == "network.continueResponse"sv) {
-            decision = move(response);
-        }
-    }
+    auto decision = TRY(network_decision_for_command(method, params, it->value.phase));
     resume_blocked_request(id, move(decision));
     return JsonValue {};
 }

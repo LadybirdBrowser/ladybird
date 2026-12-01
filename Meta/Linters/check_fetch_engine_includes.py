@@ -36,6 +36,7 @@ GENERATED_HEADERS = {
     "LibWebCommon/Export.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
     "LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h",
+    "LibWebCommon/WebDriver/BiDiCodecs.h",
 }
 
 CHECKED_SUFFIXES = {".cpp", ".h"}
