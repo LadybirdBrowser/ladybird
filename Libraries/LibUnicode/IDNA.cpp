@@ -21,7 +21,7 @@ ErrorOr<String> to_ascii(Utf8View domain_name, ToAsciiOptions const& options)
 
 ErrorOr<String> to_ascii(Utf16View domain_name, ToAsciiOptions const& options)
 {
-    if (domain_name.length_in_code_units() > static_cast<size_t>(NumericLimits<i32>::max()))
+    if (domain_name.length_in_code_units() > MAX_ICU_LENGTH)
         return Error::from_string_literal("Domain name is too long");
 
     u32 icu_options = 0;

@@ -28,7 +28,7 @@ static void apply_fullwidth_mapping_to(Utf16View const& string, UnicodeTextMappi
     while (source_offset < string.length_in_code_units()) {
         auto const source_end_offset = segmenter->next_boundary(source_offset).value_or(string.length_in_code_units());
         auto const source_length = source_end_offset - source_offset;
-        auto const destination_end_offset = transliterator->transliterate(text, destination_offset, destination_offset + source_length);
+        auto const destination_end_offset = transliterator->transliterate(text, icu_length(destination_offset), icu_length(destination_offset + source_length));
         auto const destination_length = destination_end_offset - destination_offset;
         if (source_length != destination_length) {
             output.append_edit(output.context,

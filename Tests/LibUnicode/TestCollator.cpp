@@ -388,3 +388,14 @@ TEST_CASE(search_keys_leave_contractions_to_the_collator)
         }
     }
 }
+
+TEST_CASE(text_longer_than_icu_supports)
+{
+    static constexpr size_t MAX_ICU_LENGTH = NumericLimits<i32>::max() - 16;
+
+    // The text is never read, since its length is rejected first.
+    auto text = Utf16View::from_latin1({ "foo", MAX_ICU_LENGTH + 1 }, true);
+
+    auto collator = create_search_collator();
+    EXPECT_DEATH("Comparing text that is too long for ICU", (void)collator->compare(text, u"foo"sv));
+}
