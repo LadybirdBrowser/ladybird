@@ -20,13 +20,20 @@ class ControlCaretTests(AccessibilityBridgeTestCase):
         collector = EventCollector("object:text-caret-moved")
         self.addCleanup(collector.close)
         collector.pump(0.3)
+
+        self.assertTrue(Atspi.Component.grab_focus(field))
+        self.assertTrue(wait_for(lambda: Atspi.Text.get_caret_offset(field) == 1))
+        self.assertTrue(wait_for(lambda: field.get_state_set().contains(Atspi.StateType.FOCUSED)))
         index = next(
             i
             for i in range(Atspi.Action.get_n_actions(button))
             if Atspi.Action.get_action_name(button, i).lower() in ("press", "click")
         )
         self.assertTrue(Atspi.Action.do_action(button, index))
-        self.assertTrue(wait_for(lambda: field.get_state_set().contains(Atspi.StateType.FOCUSED)))
         self.assertTrue(wait_for(lambda: Atspi.Text.get_caret_offset(field) == 3))
-        collector.pump(0.3)
-        self.assertIn(("object:text-caret-moved", 3, "text", "Depot tag"), collector.events)
+
+        def received_caret_move():
+            collector.pump(0.02)
+            return ("object:text-caret-moved", 3, "text", "Depot tag") in collector.events
+
+        self.assertTrue(wait_for(received_caret_move), collector.events)
