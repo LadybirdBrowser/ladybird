@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 10000px;
+    }
+</style>
+<script>
+    promiseTest(async () => {
+        scrollTo(0, 3000);
+        await animationFrame();
+        await animationFrame();
+        internals.synchronizeCompositor();
+        println(`before zoom: page ${scrollY}, compositor ${internals.compositorScrollState().scrollOffset.y}`);
+
+        // The compositor keeps the viewport where the page has it in CSS pixels as the zoom changes the scale.
+        internals.setBrowserZoom(2);
+        await animationFrame();
+        await animationFrame();
+        internals.synchronizeCompositor();
+        println(`after zoom: page ${scrollY}, compositor ${internals.compositorScrollState().scrollOffset.y}`);
+
+        internals.setBrowserZoom(1.1);
+        await animationFrame();
+        await animationFrame();
+        internals.synchronizeCompositor();
+        println(`after fractional zoom: page ${scrollY}, compositor ${internals.compositorScrollState().scrollOffset.y}`);
+
+        internals.setBrowserZoom(1);
+    });
+</script>
