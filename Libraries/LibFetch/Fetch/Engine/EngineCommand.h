@@ -70,8 +70,7 @@ struct TransportControl {
     };
     using Operation = Variant<StopTransport, ReleaseNavigationHold, ReleaseNavigationHoldUpTo>;
 
-    RequestId request_id;
-    TransportEpoch transport_epoch;
+    TransportId transport_id;
     Operation operation;
 };
 

@@ -25,7 +25,7 @@ public:
     virtual ~NetworkTransportHandle() override;
 
     [[nodiscard]] RequestId request_id() const { return RequestId { m_request->id() }; }
-    [[nodiscard]] TransportEpoch transport_epoch() const { return TransportEpoch { m_request->transport_epoch() }; }
+    [[nodiscard]] TransportId id() const { return m_id; }
 
     // The key another client adopts the request by, while this process holds its lease.
     [[nodiscard]] Optional<Requests::RequestTransferLeaseKey> const& transfer_lease() const { return m_request->transfer_lease(); }
@@ -60,6 +60,7 @@ private:
     [[nodiscard]] bool is_on_owner_thread() const { return m_owner_thread.is_current_thread(); }
     void post_transport_control(FetchExecutor&, auto operation);
 
+    TransportId const m_id;
     NonnullRefPtr<Requests::Request> m_request;
     AK::ThreadID m_owner_thread { AK::ThreadID::current() };
     bool m_stop_requested { false };

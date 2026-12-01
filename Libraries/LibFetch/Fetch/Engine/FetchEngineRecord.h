@@ -314,11 +314,8 @@ public:
     // unless main fetch has ended, a fetch with no preload candidate or a second resolution.
     void resolve_preload_wait(FetchId, RefPtr<Infrastructure::Response>);
 
-    // Records a network transport, which the agent's transport controls name by the id and transport epoch of its
-    // request.
     void add_network_transport(NetworkTransportHandle&, FetchBodyDeliveryGate&);
-    // Does nothing once the transport is gone. Reports to the agent a client the engine had no transport of, or a request
-    // id above every one it had for that client.
+    // Does nothing once the transport is gone. Reports to the agent a zero id, or an id above every one registered.
     void control_network_transport(Command::TransportControl const&);
 
     void remove(Badge<FetchEngineRecord>, FetchId);
@@ -343,13 +340,8 @@ private:
         WeakPtr<NetworkTransportHandle> handle;
         NonnullRefPtr<FetchBodyDeliveryGate> delivery_gate;
     };
-    // The network transports of the requests of one RequestServer client.
-    struct ClientNetworkTransports {
-        RequestId highest_request_id { 0 };
-        HashMap<RequestId, NetworkTransport> transports;
-    };
-    HashMap<TransportEpoch, ClientNetworkTransports> m_network_transports;
-    size_t m_network_transport_count { 0 };
+    HashMap<TransportId, NetworkTransport> m_network_transports;
+    TransportId m_highest_registered_transport_id { 0 };
     size_t m_network_transport_count_to_sweep_at { smallest_network_transport_count_to_sweep_at };
 };
 

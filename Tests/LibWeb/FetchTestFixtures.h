@@ -121,14 +121,14 @@ private:
     Destination m_destination;
 };
 
-inline ByteString describe_transport_control(Web::Fetch::Engine::Command::TransportControl::Operation const& operation, Web::Fetch::Engine::RequestId request_id, Web::Fetch::Engine::TransportEpoch transport_epoch)
+inline ByteString describe_transport_control(Web::Fetch::Engine::Command::TransportControl::Operation const& operation, Web::Fetch::Engine::TransportId transport_id)
 {
     using Web::Fetch::Engine::Command::TransportControl;
     auto description = operation.visit(
         [](TransportControl::StopTransport) { return ByteString { "stop transport"sv }; },
         [](TransportControl::ReleaseNavigationHold) { return ByteString { "release navigation hold"sv }; },
         [](TransportControl::ReleaseNavigationHoldUpTo const& release) { return ByteString::formatted("release navigation hold up to {}", release.byte_count); });
-    return ByteString::formatted("{} of request {} of epoch {}", description, request_id.value(), transport_epoch.value());
+    return ByteString::formatted("{} for transport {}", description, transport_id.value());
 }
 
 // Hands each event of a fetch on to the fetch's event sink, and records the ends of the fetch's bodies and of the fetch,
@@ -249,7 +249,7 @@ private:
             },
             [&](ResolveNetworkInterception const& resolve) { return ByteString::formatted("resolve network interception {}", fetch(resolve.fetch_id)); },
             [&](PreloadResponseResolved const& resolved) { return ByteString::formatted("preload response resolved {}", fetch(resolved.fetch_id)); },
-            [](TransportControl const& control) { return describe_transport_control(control.operation, control.request_id, control.transport_epoch); },
+            [](TransportControl const& control) { return describe_transport_control(control.operation, control.transport_id); },
             [](NavigationBodyAdopted const&) { return ByteString { "navigation body adopted"sv }; },
             [](AdoptNetworkTransport const&) { return ByteString { "adopt network transport"sv }; });
     }
