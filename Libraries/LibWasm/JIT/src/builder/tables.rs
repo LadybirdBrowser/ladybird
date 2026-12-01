@@ -37,15 +37,8 @@ impl Builder {
     /// The address of passive segment `index` in the instance's array of them at `offset`.
     pub(super) fn segment(&mut self, func: &mut Func, offset: usize, index: u32) -> Value {
         let segments = self.instance_field(func, offset);
-        self.pure(
-            func,
-            Node::new(
-                Op::Offset,
-                Type::Pointer,
-                0,
-                [segments, index * size_of::<Segment>() as u32, 0],
-            ),
-        )
+        let offset = self.element_offset(index, size_of::<Segment>(), 0);
+        self.pure(func, Node::new(Op::Offset, Type::Pointer, 0, [segments, offset, 0]))
     }
 
     /// A size or previous size of a memory or table of `address_type`, as a value of that type.
@@ -134,7 +127,7 @@ impl Builder {
                 };
                 let segments = self.instance_field(func, offset);
                 let zero = self.constant(func, Type::I64, 0);
-                let field = first * size_of::<Segment>() as u32 + offset_of!(Segment, length) as u32;
+                let field = self.element_offset(first, size_of::<Segment>(), offset_of!(Segment, length));
                 Self::append(func, Node::new(Op::WriteField, Type::None, 8, [segments, zero, field]));
             }
             misc::MEMORY_COPY => {
