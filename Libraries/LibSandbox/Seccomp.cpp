@@ -2102,7 +2102,7 @@ void SeccompPolicy::allow_filesystem_writes()
     SECCOMP_APPEND_ALLOW_SYSCALL_IF_DEFINED(*this, fchmod);
     SECCOMP_APPEND_ALLOW_SYSCALL_IF_DEFINED(*this, flock);
 #ifdef __NR_utimensat
-    // Landlock does not restrict timestamp changes. Mesa's shader cache attempts these,
+    // Landlock does not restrict timestamp changes. A driver that keeps a shader cache attempts these,
     // so return an ordinary error instead of terminating the process.
     append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_utimensat, 0, 1));
     append(SECCOMP_ERRNO(EPERM));
