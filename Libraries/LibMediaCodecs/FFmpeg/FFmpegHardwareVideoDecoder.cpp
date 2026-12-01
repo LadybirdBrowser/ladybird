@@ -283,7 +283,7 @@ DecoderErrorOr<void> FFmpegHardwareVideoDecoder::receive_coded_data(CodedFrame c
 
     TRY(replace_codec_context());
     result = decode_coded_frame(coded_frame, key);
-    if (result.is_error() && result.error().category() == DecoderErrorCategory::NotImplemented)
+    if (result.is_error() && (result.error().category() == DecoderErrorCategory::NotImplemented || result.error().category() == DecoderErrorCategory::Memory))
         return result;
     if (result.is_error() || m_codec_context_must_be_replaced)
         return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "The stream changes its format on a keyframe that a new decoder cannot start from"sv);
@@ -292,6 +292,8 @@ DecoderErrorOr<void> FFmpegHardwareVideoDecoder::receive_coded_data(CodedFrame c
 
 DecoderErrorOr<void> FFmpegHardwareVideoDecoder::decode_coded_frame(CodedFrame const& coded_frame, u64 key)
 {
+    wait_until_frames_decoding_are_fewer_than(maximum_frames_decoding());
+
     auto result = send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
     // FFmpeg takes no more until the frames it has decoded are taken out.
     if (result.is_error() && result.error().category() == DecoderErrorCategory::TryAgain) {
@@ -411,12 +413,16 @@ void FFmpegHardwareVideoDecoder::complete_frames_until_exit()
         m_frame_is_completing = false;
         auto completion = DecodeCompletion::ProducedNothing;
         if (decoding_frame.generation == m_generation) {
-            if (!output.has_value())
+            if (!output.has_value()) {
                 m_completed_end_of_stream = true;
-            else if (output->is_error())
-                m_decode_failure = output->release_error();
-            else
+            } else if (output->is_error()) {
+                // The first failure is the one that says whether another decoder can take the stream over.
+                if (!m_decode_failure.has_value())
+                    m_decode_failure = output->release_error();
+            } else if (!m_decode_failure.has_value()) {
+                // Frames after a failure would go out before it, skipping the failed frame.
                 m_outputs.append(output->release_value());
+            }
             completion = DecodeCompletion::ProducedOutput;
         }
         auto caller_needs_waking = completion == DecodeCompletion::ProducedOutput || m_decoding_frames.is_empty();
