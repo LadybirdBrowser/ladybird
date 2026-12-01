@@ -545,7 +545,8 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         select_fonts_at(font_size);
     }
     if (font_list->is_empty()) {
-        if (auto fallback_font_list = with_font_size_adjust([&] { return find_font(Utf16FlyString::from_fly_string(Platform::FontPlugin::the().generic_font_name(Platform::GenericFont::UiSansSerif)), FontFamilySource::SystemOnly); }))
+        // NB: When no family in the list matches, use the same generic family as the initial value of font-family.
+        if (auto fallback_font_list = with_font_size_adjust([&] { return find_generic_font(GenericFontFamily::Serif); }))
             font_list->extend(move(*fallback_font_list));
     }
     if (font_list->is_empty()) {
