@@ -19,17 +19,7 @@ namespace Web::CSS {
 
 class WEB_API UnresolvedStyleValue final : public StyleValue {
 public:
-    enum class SourceTextMode : u8 {
-        Trim,
-        TrimLeading,
-        Preserve,
-    };
-
-    static ValueComparingNonnullRefPtr<UnresolvedStyleValue const> create(Utf16String token_source, Parser::SubstitutionFunctionsPresence, SourceTextMode = SourceTextMode::Trim, bool contains_attr_tainted_values = false);
     virtual ~UnresolvedStyleValue() override = default;
-
-    bool contains_attr_tainted_values() const { return m_value->unresolved._0.pointer->contains_attr_tainted_values; }
-    RefPtr<StyleValue const> parsed_value() const { return wrap_rust_child_or_null(m_value->unresolved._0.pointer->parsed_value); }
 
 private:
     friend class StyleValue;
@@ -38,8 +28,6 @@ private:
         : StyleValue(Type::Unresolved, data)
     {
     }
-
-    static ValueComparingNonnullRefPtr<UnresolvedStyleValue const> create_internal(Utf16String token_source, Parser::SubstitutionFunctionsPresence, SourceTextMode, bool contains_attr_tainted_values, RefPtr<StyleValue const> parsed_value);
 };
 
 }

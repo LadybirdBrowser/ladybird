@@ -21,7 +21,6 @@ public:
     Angle percentage_of(Percentage const&) const;
 
     double to_degrees() const;
-    double to_radians() const;
 
     double raw_value() const { return m_value; }
     AngleUnit unit() const { return m_unit; }

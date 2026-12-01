@@ -6924,11 +6924,6 @@ pub(crate) fn parse_entire_css_primitive_from_source(
         .then(|| StyleValueArc::new(parsed))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_is_valid_animation_name_custom_ident(source: FfiUtf16View) -> bool {
-    source.units().is_some_and(is_valid_animation_name)
-}
-
 pub(crate) fn is_valid_animation_name(source: TokenizerInput<'_>) -> bool {
     is_valid_custom_ident_matching(
         |expected| {

@@ -218,9 +218,4 @@ void CustomPropertyData::for_each_property(Function<void(Utf16FlyString const&, 
     ComputedValuesFFI::rust_custom_property_store_for_each_entry(rust_store(), &callback, call_with_store_value);
 }
 
-bool CustomPropertyData::is_empty() const
-{
-    return ComputedValuesFFI::rust_custom_property_store_is_empty(rust_store());
-}
-
 }

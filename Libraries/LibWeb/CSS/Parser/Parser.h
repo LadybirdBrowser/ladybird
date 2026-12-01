@@ -114,8 +114,6 @@ public:
 
     Optional<Selector::PseudoElementSelector> parse_as_pseudo_element_selector(Utf16View, PseudoElementParsingMode = PseudoElementParsingMode::Selector);
 
-    Optional<RustQueryHandle> parse_as_supports(Utf16View);
-
     RefPtr<StyleValue const> parse_as_css_value(Utf16View, PropertyID);
     RefPtr<StyleValue const> parse_as_descriptor_value(Utf16View, AtRuleID, DescriptorNameAndID const&);
     RefPtr<StyleValue const> parse_primitive_value_from_source(ValueType, Utf16View, NumericRange const& = infinite_range);
@@ -194,6 +192,5 @@ Optional<CSS::SelectorList> parse_selector(CSS::Parser::ParsingParams const&, Ut
 Optional<CSS::Selector::PseudoElementSelector> parse_pseudo_element_selector(CSS::Parser::ParsingParams const&, Utf16View, CSS::Parser::PseudoElementParsingMode = CSS::Parser::PseudoElementParsingMode::Selector);
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const&, Utf16View, bool nested = false);
 WEB_API ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string);
-bool is_valid_animation_name_custom_ident(Utf16View);
 
 }

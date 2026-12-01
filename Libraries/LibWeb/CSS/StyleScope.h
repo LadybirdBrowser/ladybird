@@ -14,10 +14,10 @@
 #include <AK/RefPtr.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Animations/KeyframeSetHandle.h>
 #include <LibWeb/CSS/CascadeOrigin.h>
-#include <LibWeb/CSS/ContainerQuery.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/Selector.h>

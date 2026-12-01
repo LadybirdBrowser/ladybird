@@ -61,14 +61,4 @@ enum class ValueType : u8 {
     ViewTimelineInset
 };
 
-StringView value_type_to_string(ValueType);
-
 }
-
-template<>
-struct AK::Formatter<Web::CSS::ValueType> : Formatter<StringView> {
-    ErrorOr<void> format(FormatBuilder& builder, Web::CSS::ValueType type)
-    {
-        return Formatter<StringView>::format(builder, Web::CSS::value_type_to_string(type));
-    }
-};

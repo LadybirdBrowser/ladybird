@@ -25,7 +25,7 @@ use crate::css::dimension_units::{
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::arbitrary_substitution::SubstitutionFunctionsPresence;
 use crate::css::parser::arbitrary_substitution::collect_arbitrary_substitution_function_presence;
-use crate::css::parser::query_parser::{css_query_evaluate_supports, rust_parse_supports_condition};
+use crate::css::parser::query_parser::{parse_supports_condition_handle, supports_query_matches};
 use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax, rust_syntax_is_universal};
 use crate::css::parser::value_parser::{
     FfiParseStatus, FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, RandomFunctionIndex,
@@ -44,7 +44,7 @@ use crate::css::style_compute::{
 use crate::css::style_value::style_value_create_grid_track_size_list;
 use crate::css::style_value::{
     CalculatedPayload, RetainedNumericRangeByType, RetainedNumericRangeList, StyleValueBox, StyleValueData,
-    rust_style_value_create_value_list,
+    rust_style_value_create_value_list, unresolved_style_value_from_source,
 };
 pub use crate::css::style_value::{ReifiedUnresolvedSegment, RetainedStyleValueData as RetainedStyleValue};
 use crate::css::style_value_arc::StyleValueArc;
@@ -345,28 +345,10 @@ pub fn unresolved_style_value(text: &ak::Utf16String) -> Option<RetainedStyleVal
     let values = component_values_from_source(units.as_ref()).ok()?;
     let mut presence = SubstitutionFunctionsPresence::default();
     collect_arbitrary_substitution_function_presence(&values, &mut presence).ok()?;
-    // NB: This is the C++ enumerator UnresolvedStyleValue::SourceTextMode::Preserve.
-    const SOURCE_TEXT_MODE_PRESERVE: u8 = 2;
-    // SAFETY: The units are readable for their length, and no parsed value is handed over.
-    Some(unsafe {
-        RetainedStyleValue::from_raw(
-            crate::css::style_value::rust_style_value_create_unresolved_from_source(
-                core::ptr::null(),
-                units.as_ptr(),
-                units.len(),
-                SOURCE_TEXT_MODE_PRESERVE,
-                presence.attr,
-                presence.dashed_function,
-                presence.env,
-                presence.if_,
-                presence.inherit,
-                presence.var,
-                false,
-                core::ptr::null(),
-            )
-            .cast(),
-        )
-    })
+    Some(RetainedStyleValue::from_owned(unresolved_style_value_from_source(
+        units.as_ref().into(),
+        presence,
+    )))
 }
 
 impl RetainedStyleValue {
@@ -1153,19 +1135,6 @@ pub fn supports_condition_matches(condition_text: &ak::Utf16String) -> bool {
         random_function_index: Some(&random_function_index),
         ..Default::default()
     };
-    // SAFETY: The context and the text are live through the call.
-    let handle = unsafe {
-        rust_parse_supports_condition(
-            FfiUtf16View::from_input(condition_text.as_units().into()),
-            Some(&context),
-        )
-    };
-    if handle.is_null() {
-        return false;
-    }
-    // SAFETY: Parsing handed over a strong reference to a live handle.
-    let handle = unsafe { Arc::from_raw(handle) };
-    // NB: This is the C++ enumerator MatchResult::True.
-    const MATCH_RESULT_TRUE: u8 = 1;
-    css_query_evaluate_supports(Some(&handle)) == MATCH_RESULT_TRUE
+    parse_supports_condition_handle(condition_text.as_units().into(), &context)
+        .is_some_and(|handle| supports_query_matches(&handle))
 }

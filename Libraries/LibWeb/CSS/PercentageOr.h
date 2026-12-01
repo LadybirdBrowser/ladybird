@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Frequency.h>
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/Number.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
@@ -39,15 +38,6 @@ public:
     LengthPercentage(NonnullRefPtr<CalculatedStyleValue const> calculated)
         : m_value(StyleValueFFI::rust_style_value_retain(calculated->rust_style_value_data()))
     {
-    }
-
-    bool contains_percentage() const
-    {
-        if (is_percentage())
-            return true;
-        if (is_calculated())
-            return calculated()->contains_percentage();
-        return false;
     }
 
     Percentage percentage() const
@@ -133,8 +123,6 @@ public:
         return reinterpret_cast<LengthPercentage const&>(value);
     }
 
-    StyleValueFFI::StyleValueData const* leak_data() { return m_value.leak_data(); }
-
 private:
     explicit LengthPercentage(StyleValueFFI::StyleValueData const* data)
         : m_value(data)
@@ -171,20 +159,10 @@ public:
         return LengthPercentageOrAuto();
     }
 
-    static LengthPercentageOrAuto from_style_value(NonnullRefPtr<StyleValue const> const& style_value)
-    {
-        if (style_value->has_auto())
-            return LengthPercentageOrAuto::make_auto();
-
-        return LengthPercentage::from_style_value(style_value);
-    }
-
     bool is_auto() const { return !m_length_percentage.has_value(); }
     bool is_length() const { return m_length_percentage.has_value() && m_length_percentage->is_length(); }
     bool is_percentage() const { return m_length_percentage.has_value() && m_length_percentage->is_percentage(); }
     bool is_calculated() const { return m_length_percentage.has_value() && m_length_percentage->is_calculated(); }
-
-    bool contains_percentage() const { return m_length_percentage.has_value() && m_length_percentage->contains_percentage(); }
 
     LengthPercentage const& length_percentage() const { return m_length_percentage.value(); }
     Length length() const { return m_length_percentage->length(); }

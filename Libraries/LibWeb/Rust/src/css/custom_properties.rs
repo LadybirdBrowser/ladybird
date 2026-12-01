@@ -4799,19 +4799,6 @@ pub extern "C" fn rust_custom_property_store_own_count(store: &CustomPropertySto
     store.own_values.len()
 }
 
-/// Whether neither `store` nor any store it lies over holds a value.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_is_empty(store: &CustomPropertyStore) -> bool {
-    let mut current = Some(store);
-    while let Some(store) = current {
-        if !store.own_values.is_empty() {
-            return false;
-        }
-        current = store.parent.as_deref();
-    }
-    true
-}
-
 /// Whether `store` declares `name_raw` itself with a value equal to `data`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_declares_value(

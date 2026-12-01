@@ -905,7 +905,7 @@ fn shared_rule_tree_preserves_nested_declaration_lists() {
 
 #[test]
 fn container_conditions_own_names_and_queries_after_the_sheet_is_dropped() {
-    use crate::css::parser::query_parser::css_query_serialize_condition;
+    use crate::css::parser::query_parser::serialized_query_condition;
     let sheet =
         parse_shared_on_worker("@container 色😀 (width > 10px), 名前, style(--状態: 有効) { div { width: 13px } }");
     assert_eq!(sheet.roots.len(), 1);
@@ -918,16 +918,11 @@ fn container_conditions_own_names_and_queries_after_the_sheet_is_dropped() {
     assert!(entries[1].query.is_none());
     assert!(entries[2].name.is_none());
     assert!(entries[0].query.is_some());
-    unsafe {
-        let query = entries[2].query.as_deref();
-        let mut text = Vec::<u16>::new();
-        assert!(css_query_serialize_condition(
-            query,
-            (&raw mut text).cast(),
-            collect_text
-        ));
-        assert_eq!(text, utf16("style(--状態: 有効)"));
-    }
+    let query = entries[2].query.as_deref().unwrap();
+    assert_eq!(
+        serialized_query_condition(query).to_utf16().as_ref(),
+        utf16("style(--状態: 有効)")
+    );
 }
 
 #[test]

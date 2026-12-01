@@ -35,11 +35,6 @@ double Angle::to_degrees() const
     return ratio_between_units(m_unit, AngleUnit::Deg) * m_value;
 }
 
-double Angle::to_radians() const
-{
-    return ratio_between_units(m_unit, AngleUnit::Rad) * m_value;
-}
-
 Angle Angle::from_style_value(NonnullRefPtr<StyleValue const> const& style_value, Optional<Angle> percentage_basis)
 {
     if (style_value->is_angle())

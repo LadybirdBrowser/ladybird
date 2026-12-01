@@ -47,26 +47,6 @@ CalculationContext CalculatedStyleValue::calculation_context() const
     return context;
 }
 
-CalculationContext CalculationContext::for_property(PropertyNameAndID const& property)
-{
-    return for_property(property.id());
-}
-
-CalculationContext CalculationContext::for_property(PropertyID property_id)
-{
-    // FIXME: Handle registered custom properties, which may limit which types they accept.
-    return {
-        .percentages_resolve_as = property_resolves_percentages_relative_to(property_id),
-        .resolve_numbers_as_integers = property_accepts_type(property_id, ValueType::Integer),
-        .accepted_ranges_by_type = property_accepted_ranges_by_value_type(property_id),
-    };
-}
-
-// The Number::Type discriminants cross the boundary in the numeric leaf's unit slot; pin them.
-static_assert(to_underlying(Number::Type::Number) == 0);
-static_assert(to_underlying(Number::Type::IntegerWithExplicitSign) == 1);
-static_assert(to_underlying(Number::Type::Integer) == 2);
-
 // The C++ ValueType discriminants mirrored in the Rust range lookup; pin them.
 static_assert(to_underlying(ValueType::Angle) == 2);
 static_assert(to_underlying(ValueType::Flex) == 15);
@@ -208,12 +188,6 @@ Optional<double> CalculatedStyleValue::resolve_number(CalculationResolutionConte
         return result->value;
 
     return {};
-}
-
-bool CalculatedStyleValue::contains_percentage() const
-{
-    // The Rust mirror answers.
-    return StyleValueFFI::rust_calc_node_contains_percentage(m_value->calculated._0->rust_calculation.node);
 }
 
 }
