@@ -3325,6 +3325,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/attr_associated.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),
+            manifest_dir.join("src/html/html_element.rs"),
             manifest_dir.join("src/html/data_list.rs"),
             manifest_dir.join("src/html/dialog.rs"),
             manifest_dir.join("src/html/form_controls.rs"),

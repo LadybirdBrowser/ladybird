@@ -1945,28 +1945,6 @@ GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
     return title_element;
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-Utf16FlyString Document::dir() const
-{
-    // The dir IDL attribute on Document objects must reflect the dir content attribute of the html
-    // element, if any, limited to only known values. If there is no such element, then the
-    // attribute must return the empty string and do nothing on setting.
-    if (auto html = html_element())
-        return html->dir();
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-void Document::set_dir(Utf16View dir)
-{
-    // The dir IDL attribute on Document objects must reflect the dir content attribute of the html
-    // element, if any, limited to only known values. If there is no such element, then the
-    // attribute must return the empty string and do nothing on setting.
-    if (auto html = html_element())
-        html->set_dir(dir);
-}
-
 void Document::update_has_mutation_listener()
 {
     auto& page = this->page();

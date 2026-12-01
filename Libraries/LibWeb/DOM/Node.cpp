@@ -4041,6 +4041,11 @@ public:
         return dialog->dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = cancelable }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*dialog))));
     }
 
+    static bool is_editable_or_editing_host(Node* element)
+    {
+        return as<Element>(*element).is_editable_or_editing_host();
+    }
+
     static bool fullscreen_step(Node* node, RustFFI::FullscreenStep step, bool flag)
     {
         switch (step) {
@@ -4548,6 +4553,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
+        .is_editable_or_editing_host = RustDOMHooks::is_editable_or_editing_host,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,

@@ -154,6 +154,11 @@ pub use crate::html::form_submission::EntryListSerialization;
 pub use crate::html::form_submission::FormDataError;
 pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::gauges;
+use crate::html::html_element;
+pub use crate::html::html_element::HTMLElementBooleanMember;
+pub use crate::html::html_element::HTMLElementStringMember;
+pub use crate::html::html_element::Hidden;
+pub use crate::html::html_element::HiddenValue;
 use crate::html::hyperlink;
 use crate::html::label;
 use crate::html::legend;
@@ -854,6 +859,118 @@ pub unsafe fn dialog_element_request_close(this: &NodeCell, return_value: Option
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     dialog::request_close(&mut main_thread, element, return_value);
+}
+
+/// The member `member` of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::boolean_member(&mut main_thread, element, member)
+}
+
+/// Sets the member `member` of `this`, an HTML element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember, value: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::set_boolean_member(&mut main_thread, element, member, value);
+}
+
+/// The member `member` of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_string_member(this: &NodeCell, member: HTMLElementStringMember) -> &'static str {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::string_member(&main_thread, element, member)
+}
+
+/// Sets the member `member` of `this`, an HTML element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_html_element_string_member(this: &NodeCell, member: HTMLElementStringMember, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::set_string_member(&mut main_thread, element, member, value);
+}
+
+/// The dir IDL attribute of `this`, a document.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_dir(this: &NodeCell) -> &'static str {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::document_dir(&main_thread, document)
+}
+
+/// Sets the dir IDL attribute of `this`, a document, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_document_dir(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::set_document_dir(&mut main_thread, document, value);
+}
+
+/// The hidden IDL attribute of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_hidden(this: &NodeCell) -> Hidden {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::hidden(&main_thread, element)
+}
+
+/// Sets the hidden IDL attribute of `this`, an HTML element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_html_element_hidden(this: &NodeCell, value: HiddenValue) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::set_hidden(&mut main_thread, element, value);
 }
 
 /// The popover IDL attribute of `this`, an HTML element.

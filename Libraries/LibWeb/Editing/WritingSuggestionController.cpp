@@ -72,7 +72,7 @@ bool WritingSuggestionController::is_eligible(DOM::Node const& caret_container)
     auto const* html_element = as_if<HTML::HTMLElement>(*element);
     if (!html_element)
         html_element = element->first_ancestor_of_type<HTML::HTMLElement>();
-    if (html_element && html_element->writing_suggestions() == u"false"sv)
+    if (html_element && html_element->writing_suggestions_are_false())
         return false;
 
     // AD-HOC: The spec doesn't consider autocomplete. But a page that turns autocomplete off on a field likely doesn't

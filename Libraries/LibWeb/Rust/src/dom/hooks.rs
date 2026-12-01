@@ -593,6 +593,8 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_cancel_event`].
     pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
+    /// See [`is_editable_or_editing_host`].
+    pub is_editable_or_editing_host: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`fullscreen_step`].
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
@@ -1319,6 +1321,16 @@ pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetR
 pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRef, cancelable: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.fire_cancel_event)(dialog, cancelable) }
+}
+
+/// Whether `element` is editable or an editing host.
+/// https://html.spec.whatwg.org/multipage/interaction.html#editing-host
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn is_editable_or_editing_host(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.is_editable_or_editing_host)(element) }
 }
 
 /// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].
