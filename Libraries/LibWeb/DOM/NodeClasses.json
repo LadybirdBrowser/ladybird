@@ -59,7 +59,7 @@
                     "HTML::HTMLModElement": "shell",
                     "HTML::HTMLOListElement": "shell",
                     "HTML::HTMLOptGroupElement": "shell",
-                    "HTML::HTMLOptionElement": {},
+                    "HTML::HTMLOptionElement": ["shell", "inlines", "insertion steps", "removing steps", "moving steps", "children changed steps"],
                     "HTML::HTMLOutputElement": "shell",
                     "HTML::HTMLParagraphElement": "shell",
                     "HTML::HTMLParamElement": "shell",

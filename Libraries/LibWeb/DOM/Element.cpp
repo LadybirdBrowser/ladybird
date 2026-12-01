@@ -2507,7 +2507,7 @@ void Element::children_changed(ChildrenChangedMetadata const& metadata)
     // NB: Option labels include descendant text, so mutations below a wrapper must update their cached labels too.
     for (auto* ancestor = parent(); ancestor; ancestor = ancestor->parent()) {
         if (auto* option = as_if<HTML::HTMLOptionElement>(ancestor))
-            option->descendant_text_content_changed({});
+            HTML::HTMLSelectElement::update_option_selection_label(*option);
     }
 }
 
@@ -2689,7 +2689,7 @@ bool Element::matches_checked_pseudo_class() const
 
     // - option elements whose selectedness is true
     if (auto* option_element = as_if<HTML::HTMLOptionElement>(*this)) {
-        return option_element->selected();
+        return HTML::option_selectedness(*option_element);
     }
     return false;
 }
@@ -2708,7 +2708,7 @@ bool Element::matches_unchecked_pseudo_class() const
     }
 
     if (auto* option_element = as_if<HTML::HTMLOptionElement>(*this)) {
-        return !option_element->selected();
+        return !HTML::option_selectedness(*option_element);
     }
     return false;
 }
@@ -3302,7 +3302,7 @@ bool Element::is_actually_disabled() const
 
     // - an option element that is disabled or whose nearest ancestor select is disabled
     if (auto* option = as_if<HTML::HTMLOptionElement>(this))
-        return option->disabled() || nearest_ancestor_select_is_disabled();
+        return HTML::option_is_disabled(*option) || nearest_ancestor_select_is_disabled();
 
     // - a fieldset element that is a disabled fieldset
     if (is<HTML::HTMLFieldSetElement>(this))

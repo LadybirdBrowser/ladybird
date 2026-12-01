@@ -62,8 +62,10 @@ use crate::html::label;
 use crate::html::legend;
 use crate::html::map;
 use crate::html::meta;
+use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
+use crate::html::select;
 use crate::html::summary;
 use crate::html::template;
 use crate::html::title;
@@ -481,6 +483,17 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::NONE.with_attribute_change_steps(attribute_change_steps::optgroup),
     ),
     (
+        NodeClassId::HTMLOptionElement,
+        ElementSteps::NONE
+            .with_payload(&option::PAYLOAD)
+            .with_attribute_change_steps(option::attribute_change_steps)
+            .with_insertion_steps(option::insertion_steps)
+            .with_removing_steps(option::removing_steps)
+            .with_moving_steps(option::moving_steps)
+            .with_children_changed_steps(option::children_changed_steps)
+            .with_form_value(option::form_value),
+    ),
+    (
         NodeClassId::HTMLOutputElement,
         ElementSteps::NONE
             .with_payload(&output::PAYLOAD)
@@ -497,7 +510,13 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_attribute_change_steps(gauges::progress_attribute_change_steps)
             .with_insertion_steps(gauges::progress_insertion_steps),
     ),
-    (NodeClassId::HTMLSelectElement, html::SELECT),
+    (
+        NodeClassId::HTMLSelectElement,
+        html::SELECT
+            .with_attribute_change_steps(select::attribute_change_steps)
+            .with_reset_algorithm(select::reset_algorithm)
+            .with_form_value(select::form_value),
+    ),
     (
         NodeClassId::HTMLSlotElement,
         ElementSteps::NONE.with_payload(&slots::PAYLOAD),

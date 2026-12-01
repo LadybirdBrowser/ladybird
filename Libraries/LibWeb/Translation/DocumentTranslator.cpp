@@ -682,7 +682,7 @@ void DocumentTranslator::scan_options(DOM::Element& select)
     select.for_each_in_subtree_of_type<HTML::HTMLOptionElement>([&](HTML::HTMLOptionElement& option) {
         if (is_excluded(option))
             return TraversalDecision::Continue;
-        auto text = option.text();
+        auto text = HTML::option_text(option);
         if (!has_translatable_text(text) || m_written_text.get(option) == text)
             return TraversalDecision::Continue;
         auto& unit = this->unit(create_unit(UnitKind::OptionText));
@@ -853,12 +853,12 @@ void DocumentTranslator::apply(Unit& unit, Vector<Web::TranslationRun> const& ru
     }
     case UnitKind::OptionText: {
         auto& option = as<HTML::HTMLOptionElement>(*element);
-        if (option.text() != unit.original_text)
+        if (HTML::option_text(option) != unit.original_text)
             return;
         // An option without a value submits its text, so the text it had is kept as its value.
         if (!option.has_attribute(HTML::AttributeNames::value))
             option.set_attribute_value(HTML::AttributeNames::value, unit.original_text);
-        option.set_text(translated_text);
+        HTML::option_set_text(option, translated_text);
         m_written_text.set(option, move(translated_text));
         break;
     }

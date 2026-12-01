@@ -65,7 +65,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> OptionConstructor::construct(JS::Host
     }
 
     // 6. If selected is true, then set option's selectedness to true; otherwise set its selectedness to false (even if defaultSelected is true).
-    option_element->set_selected_internal(vm.argument(3).to_boolean());
+    DOM::RustFFI::rust_html_option_set_selectedness(option_element.ptr(), vm.argument(3).to_boolean());
 
     // 7. Return option.
     return GC::Ref<JS::Object> { *wrapped_option_element };

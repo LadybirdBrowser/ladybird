@@ -162,8 +162,8 @@ Optional<GC::RootVector<XHR::FormDataEntry>> construct_entry_list(HTMLFormElemen
         // 6. If the field element is a select element, then for each option element in the select element's list of options whose selectedness is true and that is not disabled, create an entry with name and the value of the option element, and append it to entry list.
         if (auto* select_element = as_if<HTMLSelectElement>(*control)) {
             for (auto const& option_element : select_element->list_of_options()) {
-                if (option_element->selected() && !option_element->disabled()) {
-                    entry_list.append(create_entry(name.view(), option_element->value()));
+                if (option_selectedness(*option_element) && !option_is_disabled(*option_element)) {
+                    entry_list.append(create_entry(name.view(), option_value(*option_element)));
                 }
             }
         }

@@ -2258,7 +2258,7 @@ void ConnectionFromClient::perform_accessibility_text_action(Web::PageId page_id
         // menuitem, etc.) selection lives in author-controlled aria-selected; forcing it from here would overwrite the
         // author's markup and desync it from the author's own model, so those are left to the page.
         if (auto* option = as_if<Web::HTML::HTMLOptionElement>(*node))
-            option->set_selected(offset_start != 0);
+            Web::HTML::option_set_selected(*option, offset_start != 0);
     } else if (action == "insert_text"sv || action == "delete_text"sv) {
         // Text editing on form fields. offset_start/end are character offsets into the element's current value. The
         // edit runs through the handlers keyboard input uses — handle_insert() and handle_delete() — so it honors a

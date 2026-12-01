@@ -1813,9 +1813,9 @@ void HTMLInputElement::update_slider_ticks()
             double minimum = *min();
             double maximum = *max();
             data_list->for_each_in_subtree_of_type<HTMLOptionElement>([&](HTMLOptionElement const& option) {
-                if (option.disabled())
+                if (option_is_disabled(option))
                     return TraversalDecision::Continue;
-                auto value = convert_string_to_number(option.value());
+                auto value = convert_string_to_number(option_value(option));
                 if (value.has_value() && *value >= minimum && *value <= maximum && maximum > minimum)
                     positions.append((*value - minimum) / (maximum - minimum) * 100);
                 return TraversalDecision::Continue;

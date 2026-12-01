@@ -169,12 +169,13 @@ WebIDL::Long HTMLOptionsCollection::selected_index() const
 {
     // The selectedIndex IDL attribute must act like the identically named attribute
     // on the select element on which the HTMLOptionsCollection is rooted.
-    return as<HTMLSelectElement>(*root()).selected_index();
+    return DOM::RustFFI::rust_html_select_selected_index(root().ptr());
 }
 
 WebIDL::ExceptionOr<void> HTMLOptionsCollection::set_selected_index(WebIDL::Long index)
 {
-    return as<HTMLSelectElement>(*root()).set_selected_index(index);
+    DOM::RustFFI::rust_html_select_set_selected_index(root().ptr(), index);
+    return {};
 }
 
 }

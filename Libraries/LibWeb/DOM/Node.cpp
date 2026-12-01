@@ -84,6 +84,7 @@
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
+#include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -2527,7 +2528,7 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
                                     builder.append(element.value());
                             } else if (is<HTML::HTMLSelectElement>(*node)) {
                                 auto const& element = static_cast<HTML::HTMLSelectElement const&>(*node);
-                                builder.append(element.value());
+                                builder.append(element.form_value());
                             } else
                                 builder.append(node->text_content().value());
                         } else if (role == ARIA::Role::listbox) {
@@ -2535,7 +2536,7 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
                             //     alternative of the chosen option.
                             if (is<HTML::HTMLSelectElement>(*node)) {
                                 auto const& element = static_cast<HTML::HTMLSelectElement const&>(*node);
-                                builder.append(element.value());
+                                builder.append(element.form_value());
                             }
                             auto children = node->children_as_vector();
                             for (auto& child : children) {
@@ -3943,6 +3944,21 @@ public:
         return task_id.value();
     }
 
+    static void option_step(Node* option, RustFFI::OptionStep step)
+    {
+        HTML::HTMLSelectElement::option_step(as<HTML::HTMLOptionElement>(*option), step);
+    }
+
+    static void select_step(Node* select, RustFFI::SelectStep step)
+    {
+        as<HTML::HTMLSelectElement>(*select).select_step(step);
+    }
+
+    static void data_list_options_changed(Node* data_list)
+    {
+        as<HTML::HTMLDataListElement>(*data_list).notify_inputs_using_this_as_suggestions_source();
+    }
+
     static void remove_task(u64 task_id)
     {
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
@@ -4222,6 +4238,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .details_step = RustDOMHooks::details_step,
         .queue_details_toggle_event_task = RustDOMHooks::queue_details_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
+        .option_step = RustDOMHooks::option_step,
+        .select_step = RustDOMHooks::select_step,
+        .data_list_options_changed = RustDOMHooks::data_list_options_changed,
     },
 };
 
