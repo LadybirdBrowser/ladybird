@@ -20,6 +20,14 @@ from harness import supports_interface  # noqa: E402
 class TableCellInterfaceTests(AccessibilityBridgeTestCase):
     FIXTURE = "tables.html"
 
+    def test_table_dimensions_and_spanning_cell(self):
+        (table,) = find_all_by_role(self.doc, "table")
+        self.assertTrue(supports_interface(table, "table"))
+        self.assertEqual((Atspi.Table.get_n_rows(table), Atspi.Table.get_n_columns(table)), (4, 2))
+        self.assertEqual(Atspi.Table.get_column_description(table, 1), "Age")
+        for col in (0, 1):
+            self.assertEqual(Atspi.Table.get_accessible_at(table, 3, col).get_name(), "Spans both columns")
+
     def test_table_cells_advertise_tablecell_interface(self):
         """<td>/<th> advertise TableCell interface."""
         cells = find_all_by_role(self.doc, "table cell")
@@ -70,8 +78,8 @@ class AriaGridTests(AccessibilityBridgeTestCase):
     gridcell's TableCell interface counts its row index within them.
 
     Atspi.TableCell.get_table() isn't checked: Qt's adaptor answers GetTable with a null reference unless the table
-    implements QAccessibleTableInterface (AtSpiAdaptor::tableCellInterface()), which the bridge doesn't — for a table
-    element either. Orca finds a cell's table by walking up to the table-role ancestor instead."""
+    implements QAccessibleTableInterface (AtSpiAdaptor::tableCellInterface()), which the bridge provides for native
+    tables. Orca finds a cell's table by walking up to the table-role ancestor instead."""
 
     FIXTURE = "grid.html"
 
@@ -113,6 +121,21 @@ class TableHeaderCellTests(AccessibilityBridgeTestCase):
         column = [header.get_name() for header in Atspi.TableCell.get_column_header_cells(cell)]
         row = [header.get_name() for header in Atspi.TableCell.get_row_header_cells(cell)]
         return column, row
+
+    def test_native_tables_with_grid_roles(self):
+        tables = {table.get_name(): table for table in find_all_by_role(self.doc, "table")}
+        for name in ("Native grid", "Native treegrid"):
+            with self.subTest(name=name):
+                table = tables[name]
+                self.assertTrue(supports_interface(table, "table"))
+                self.assertEqual((Atspi.Table.get_n_rows(table), Atspi.Table.get_n_columns(table)), (1, 2))
+                self.assertEqual(Atspi.Table.get_accessible_at(table, 0, 1).get_name(), "Second")
+
+    def test_table_dimensions_skip_hidden_rows(self):
+        table = next(t for t in find_all_by_role(self.doc, "table") if t.get_name() == "Hidden row")
+        self.assertEqual((Atspi.Table.get_n_rows(table), Atspi.Table.get_n_columns(table)), (2, 2))
+        self.assertEqual(Atspi.Table.get_accessible_at(table, 1, 1).get_name(), "Second value")
+        self.assertEqual(Atspi.Table.get_row_description(table, 1), "Shown second")
 
     def test_scoped_headers(self):
         self.assertEqual(self._header_names("7"), (["Count"], ["Pens"]))

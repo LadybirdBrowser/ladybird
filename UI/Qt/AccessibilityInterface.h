@@ -42,6 +42,7 @@ class AccessibilityInterface
     , public QAccessibleValueInterface
     , public QAccessibleActionInterface
     , public QAccessibleTextInterface
+    , public QAccessibleTableInterface
     , public QAccessibleTableCellInterface
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     , public QAccessibleAttributesInterface
@@ -107,6 +108,28 @@ public:
         int* startOffset, int* endOffset) const override;
     virtual QString textAfterOffset(int offset, QAccessible::TextBoundaryType boundaryType,
         int* startOffset, int* endOffset) const override;
+
+    // QAccessibleTableInterface
+    virtual QAccessibleInterface* caption() const override;
+    virtual QAccessibleInterface* summary() const override { return nullptr; }
+    virtual QAccessibleInterface* cellAt(int row, int column) const override;
+    virtual int rowCount() const override;
+    virtual int columnCount() const override;
+    virtual QString rowDescription(int row) const override;
+    virtual QString columnDescription(int column) const override;
+    virtual QList<QAccessibleInterface*> selectedCells() const override { return {}; }
+    virtual int selectedCellCount() const override { return 0; }
+    virtual QList<int> selectedRows() const override { return {}; }
+    virtual QList<int> selectedColumns() const override { return {}; }
+    virtual int selectedRowCount() const override { return 0; }
+    virtual int selectedColumnCount() const override { return 0; }
+    virtual bool isRowSelected(int) const override { return false; }
+    virtual bool isColumnSelected(int) const override { return false; }
+    virtual bool selectRow(int) override { return false; }
+    virtual bool selectColumn(int) override { return false; }
+    virtual bool unselectRow(int) override { return false; }
+    virtual bool unselectColumn(int) override { return false; }
+    virtual void modelChange(QAccessibleTableModelChangeEvent*) override { }
 
     // QAccessibleTableCellInterface
     virtual int columnExtent() const override;

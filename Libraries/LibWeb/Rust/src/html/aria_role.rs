@@ -498,7 +498,7 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
         // https://w3c.github.io/html-aam/#el-td-gridcell
         // https://w3c.github.io/html-aam/#el-th-gridcell
         // (ancestor table element has grid or treegrid role)
-        if matches!(role_or_default(main_thread, table), Some(Role::grid | Role::gridcell)) {
+        if matches!(role_or_default(main_thread, table), Some(Role::grid | Role::treegrid)) {
             return Some(Role::gridcell);
         }
         return None;
