@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <AK/Span.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/Forward.h>
@@ -44,13 +43,5 @@ Directive::Result initialization(Directive const&, Variant<GC::Ref<DOM::Document
 // as arguments, and is executed during § 4.2.4 Should navigation request of type be blocked by Content Security
 // Policy?. It returns "Allowed" unless otherwise specified.
 Directive::Result pre_navigation_check(Directive const&, Fetch::Infrastructure::Request&, Directive::NavigationType, Policy const&);
-
-// https://w3c.github.io/webappsec-csp/#directive-navigation-response-check
-// A navigation response check, which takes a request, a navigation type string ("form-submission" or "other"), a
-// response, a navigable, a check type string ("source" or "response"), and a policy as arguments, and is executed
-// during § 4.2.5 Should navigation response to navigation request of type in target be blocked by Content Security
-// Policy?. It returns "Allowed" unless otherwise specified.
-// NB: The navigable is given as the origins of its container documents, nearest first.
-Directive::Result navigation_response_check(Directive const&, Fetch::Infrastructure::Request const&, Directive::NavigationType, Fetch::Infrastructure::Response const&, ReadonlySpan<URL::Origin> target_container_document_origins, Directive::CheckType, Policy const&);
 
 }

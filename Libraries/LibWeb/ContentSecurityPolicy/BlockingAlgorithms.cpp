@@ -7,6 +7,7 @@
 
 #include <AK/AnyOf.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
+#include <LibFetch/ContentSecurityPolicy/HTMLIntegration.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -264,95 +265,40 @@ Directives::Directive::Result should_navigation_response_to_navigation_request_o
     RefPtr<Fetch::Infrastructure::Request> navigation_request,
     GC::Ref<Fetch::Infrastructure::ResponseView> navigation_response,
     PolicyList const& response_csp_list,
-    Directives::Directive::NavigationType navigation_type,
+    Directives::Directive::NavigationType,
     GC::Ref<HTML::LocalNavigable> target)
 {
-    // 1. Let result be "Allowed".
-    auto result = Directives::Directive::Result::Allowed;
-
     // FIXME: File spec issue stating that the request can be null (e.g. from a srcdoc resource).
     if (!navigation_request)
-        return result;
+        return Directives::Directive::Result::Allowed;
 
     auto client = Fetch::Fetching::resolve_client(*navigation_request);
 
-    // NB: Only frame-ancestors reads the target's container documents. Each is the next parent navigable's active
-    //     document, and a parent navigable answers for a document hosted in another process.
+    // NB: Only frame-ancestors has a navigation response check.
     auto has_frame_ancestors = any_of(response_csp_list.policies(), [](auto const& policy) {
         return policy->contains_directive_with_name(Directives::Names::FrameAncestors);
     });
+    if (!has_frame_ancestors)
+        return Directives::Directive::Result::Allowed;
+
+    // NB: Each container document is the next parent navigable's active document, and a parent navigable answers for
+    //     a document hosted in another process.
     Vector<URL::Origin> target_container_document_origins;
-    if (has_frame_ancestors) {
-        for (auto ancestor = target->parent(); ancestor; ancestor = ancestor->parent()) {
-            // AD-HOC: An ancestor whose document was destroyed has no active document, so its origin counts as opaque.
-            auto origin = ancestor->active_document_origin();
-            target_container_document_origins.append(origin.has_value() ? origin.release_value() : URL::Origin::create_opaque());
-        }
+    for (auto ancestor = target->parent(); ancestor; ancestor = ancestor->parent()) {
+        // AD-HOC: An ancestor whose document was destroyed has no active document, so its origin counts as opaque.
+        auto origin = ancestor->active_document_origin();
+        target_container_document_origins.append(origin.has_value() ? origin.release_value() : URL::Origin::create_opaque());
     }
 
-    // 2. For each policy of response CSP list:
-    for (auto const& policy : response_csp_list.policies()) {
-        // Spec Note: Some directives (like frame-ancestors) allow a response’s Content Security Policy to act on the navigation.
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. If directive’s navigation response check returns "Allowed" when executed upon navigation request, type, navigation response, target, "response", and policy skip to the next directive.
-            auto directive_result = Directives::navigation_response_check(directive, *navigation_request, navigation_type, navigation_response->record(), target_container_document_origins, Directives::Directive::CheckType::Response, policy);
-            if (directive_result == Directives::Directive::Result::Allowed)
-                continue;
-
-            // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global, policy, and directive on null, policy, and directive’s name.
-            // Spec Note: We use null for the global object, as no global exists: we haven’t processed the navigation to create a Document yet.
-            // FIXME: What should the realm be here?
-            // AD-HOC: Without a client of this process, target's active window's realm reports the violation.
-            auto& realm = client ? client->realm() : HTML::relevant_realm(*target->active_window());
-            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(nullptr, policy, directive.name().view().to_utf8_but_should_be_ported_to_utf16());
-
-            // 3. Set violation’s resource to navigation response’s URL.
-            if (navigation_response->url().has_value()) {
-                violation->set_resource(navigation_response->url().value());
-            } else {
-                violation->set_resource(Empty {});
-            }
-
-            // 4. Execute § 5.5 Report a violation on violation.
-            violation->report_a_violation(realm);
-
-            // 5. If policy’s disposition is "enforce", then set result to "Blocked".
-            if (policy->disposition() == Policy::Disposition::Enforce)
-                result = Directives::Directive::Result::Blocked;
-        }
-    }
-
-    // 3. For each policy of navigation request’s policy container’s CSP list:
-    auto request_policy_container = navigation_request->policy_container().get<NonnullRefPtr<HTML::PolicyContainer const>>();
-    for (auto const& policy : request_policy_container->csp_list.policies()) {
-        // Spec Note: NOTE: Some directives in the navigation request’s context (like frame-ancestors) need the response before acting on the navigation.
-        // 1. For each directive of policy:
-        for (auto const& directive : policy->directives()) {
-            // 1. If directive’s navigation response check returns "Allowed" when executed upon navigation request, type, navigation response, target, "source", and policy skip to the next directive.
-            auto directive_result = Directives::navigation_response_check(directive, *navigation_request, navigation_type, navigation_response->record(), target_container_document_origins, Directives::Directive::CheckType::Source, policy);
-            if (directive_result == Directives::Directive::Result::Allowed)
-                continue;
-
-            // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global, policy, and directive on navigation request’s client’s global object, policy, and directive’s name.
-            // NB: No directive's navigation response check acts on the navigation request's own policies.
-            auto& realm = client->realm();
-            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(client->global_object(), policy, directive.name().view().to_utf8_but_should_be_ported_to_utf16());
-
-            // 3. Set violation’s resource to navigation request’s URL.
-            violation->set_resource(navigation_request->url());
-
-            // 4. Execute § 5.5 Report a violation on violation.
-            violation->report_a_violation(realm);
-
-            // 5. If policy’s disposition is "enforce", then set result to "Blocked".
-            if (policy->disposition() == Policy::Disposition::Enforce)
-                result = Directives::Directive::Result::Blocked;
-        }
-    }
-
-    // 4. Return result.
-    return result;
+    auto const& navigation_response_url = navigation_response->url().value();
+    return should_navigation_response_to_navigation_request_of_type_in_target_be_blocked_by_content_security_policy(navigation_response_url, response_csp_list, target_container_document_origins, [&](NonnullRefPtr<Policy const> policy, Utf16FlyString const& directive_name) {
+        // FIXME: What should the realm be here?
+        // AD-HOC: Without a client of this process, target's active window's realm reports the violation.
+        auto& realm = client ? client->realm() : HTML::relevant_realm(*target->active_window());
+        auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(nullptr, policy, directive_name.view().to_utf8_but_should_be_ported_to_utf16());
+        violation->set_resource(navigation_response_url);
+        violation->report_a_violation(realm);
+    });
 }
 
 // NB: The content of a user agent shadow tree belongs to the user agent, not to the document and its policies. The
