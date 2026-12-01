@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<form id="form">
+    <input type="checkbox" name="checkbox" value="" checked>
+    <input type="radio" name="radio" value="" checked>
+</form>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const formData = new FormData(document.getElementById("form"));
+        println(`Checked checkbox with an empty value attribute submits: '${formData.get("checkbox")}'`);
+        println(`Checked radio button with an empty value attribute submits: '${formData.get("radio")}'`);
+    });
+</script>
