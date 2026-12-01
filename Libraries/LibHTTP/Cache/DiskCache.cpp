@@ -6,6 +6,7 @@
 
 #include <AK/Debug.h>
 #include <AK/Utf16String.h>
+#include <LibCore/DirIterator.h>
 #include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
 #include <LibFileSystem/FileSystem.h>
@@ -38,9 +39,14 @@ ErrorOr<Optional<DiskCache>> DiskCache::create(Mode mode, LexicalPath const& cac
 {
     auto cache_directory = directory_for(mode, cache_root);
 
-    // Start with a clean slate in test mode. The index is in-memory, but the cache files themselves are leftover.
-    if (mode == Mode::Testing)
-        remove(mode, cache_root);
+    // Start with a clean slate in test mode. The index is in-memory, but the cache files themselves are leftover. The
+    // directory itself stays, as whoever launched this process may have set it up for the sandbox of this process,
+    // and a new directory in its place would not be set up.
+    if (mode == Mode::Testing) {
+        Core::DirIterator leftovers { cache_directory.string(), Core::DirIterator::Flags::SkipParentAndBaseDir };
+        while (leftovers.has_next())
+            (void)FileSystem::remove(leftovers.next_full_path(), FileSystem::RecursionMode::Allowed);
+    }
 
     TRY(Core::Directory::create(cache_directory, Core::Directory::CreateDirectories::Yes));
 
