@@ -7,6 +7,7 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibRequests/CacheState.h>
@@ -182,7 +183,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     // The screenshot the Browser asked for won't be taken.
     did_cancel_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
 
-    did_get_internal_page_info(Web::PageId page_id, WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info) =|
+    did_get_internal_page_info(Web::PageId page_id, WebView::PageInfoType type, Optional<IPC::BufferCopiedOnReceipt> info) =|
     did_describe_owners_of_visual_context_nodes(Web::PageId page_id, u64 structural_epoch, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, Vector<String> owners) =|
 
     did_get_selected_text(Web::PageId page_id, u64 request_id, ByteString selection) =|

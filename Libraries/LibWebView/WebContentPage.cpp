@@ -1394,7 +1394,7 @@ void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId requ
     Application::the().web_content_did_cancel_screenshot(client(), request_id);
 }
 
-void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info)
+void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<IPC::BufferCopiedOnReceipt> info)
 {
     if (displays_tab())
         view().did_receive_internal_page_info({}, type, info);
