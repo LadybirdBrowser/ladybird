@@ -437,8 +437,13 @@ void StyleSheetState::set_disabled(bool disabled)
 
     // A disabled sheet contributes nothing, so its declarations have to be taken back wherever they
     // were winning, and given back when it comes round again.
-    for (auto& owner : owning_documents_or_shadow_roots())
-        record_stylesheet_conditions(*this, *owner, !disabled && native_media_list().matches());
+    GC::RootVector<GC::Ref<DOM::Node>> owners;
+    for (auto const& owner : owning_documents_or_shadow_roots())
+        owners.append(*owner);
+    for (auto const& owner : owners) {
+        if (owning_documents_or_shadow_roots().contains(owner))
+            record_stylesheet_conditions(*this, owner, !disabled && native_media_list().matches());
+    }
 
     if (!disabled) {
         if (document) {
@@ -477,6 +482,7 @@ StyleRuleCache const& StyleSheetState::rule_cache()
 
 void StyleSheetState::invalidate_owners()
 {
+    NonnullRefPtr protector { *this };
     auto previously_matched = m_native_sheet.media_state();
     m_native_sheet.reset_media_state();
     m_rule_cache = nullptr;
@@ -569,8 +575,13 @@ Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
 // `invalidate_owners` resets that baseline first and compares for itself.
 void StyleSheetState::record_conditions_for_owners()
 {
-    for (auto& owner : owning_documents_or_shadow_roots())
-        record_stylesheet_conditions(*this, *owner, native_media_list().matches() && !disabled());
+    GC::RootVector<GC::Ref<DOM::Node>> owners;
+    for (auto const& owner : owning_documents_or_shadow_roots())
+        owners.append(*owner);
+    for (auto const& owner : owners) {
+        if (owning_documents_or_shadow_roots().contains(owner))
+            record_stylesheet_conditions(*this, owner, native_media_list().matches() && !disabled());
+    }
 }
 
 bool StyleSheetState::evaluate_media_queries(DOM::Document const& document)
@@ -592,6 +603,7 @@ StyleSheetState::DocumentMediaState::~DocumentMediaState()
 
 bool StyleSheetState::evaluate_media_queries(DOM::Document const& document, Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation& result)
 {
+    NonnullRefPtr protector { *this };
     auto& mutable_document = const_cast<DOM::Document&>(document);
     mutable_document.flush_deferred_style_change_event();
     m_document_media_states.remove_all_matching([](auto const& state) { return !state->document; });
