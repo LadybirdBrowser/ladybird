@@ -717,6 +717,10 @@ test("non-ASCII input", () => {
     expect("2026-12-01T10:00:00.000Z").toBe(
         new Date("Tue Dec 01 2026 12:00:00 GMT+0200 (Itä-Euroopan normaaliaika)").toISOString()
     );
+
+    // A narrow no-break space separates date components as a space does.
+    expect(Date.parse("12/1/2026, 3:45:00\u202fPM")).toBe(Date.parse("12/1/2026, 3:45:00 PM"));
+    expect(Date.parse("Dec\u202f1\u202f2026")).toBe(Date.parse("Dec 1 2026"));
 });
 
 test("named month followed by three numbers", () => {
