@@ -25,6 +25,7 @@
 #include <LibDatabase/Forward.h>
 #include <LibDevTools/DevToolsDelegate.h>
 #include <LibDevTools/Forward.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Size.h>
@@ -422,10 +423,17 @@ public:
     // CPU-shared backing stores.
     void notify_compositor_gpu_presentation_unavailable();
 
-    // Runs the callback with the GPU that hardware decoders must output to for the Compositor to display their frames,
-    // if there is one, as soon as the Compositor has reported it.
-    using CompositorGpuDeviceIdentityCallback = Function<void(Optional<Gfx::GpuDeviceIdentity> const&)>;
-    void when_compositor_gpu_device_identity_is_known(CompositorGpuDeviceIdentityCallback);
+    // The GPU that hardware decoders must output to for the Compositor to display their frames, if there is one.
+    struct CompositorGpuDevice {
+        Optional<Gfx::GpuDeviceIdentity> identity;
+        // How other processes reach it, where the system has render nodes.
+        Optional<Gfx::DrmRenderNode> render_node;
+
+        bool operator==(CompositorGpuDevice const&) const = default;
+    };
+    // Runs the callback with that GPU as soon as the Compositor has reported it.
+    using CompositorGpuDeviceCallback = Function<void(CompositorGpuDevice const&)>;
+    void when_compositor_gpu_device_is_known(CompositorGpuDeviceCallback);
 
     // Calls back once the features are decided from this launch's probe rather than from cached facts.
     void when_platform_features_are_current(Function<void()>);
@@ -498,7 +506,7 @@ private:
 #if defined(AK_OS_WINDOWS)
     bool is_window_of_compositor_process(u64 window_handle);
 #endif
-    void compositor_reported_gpu_device_identity(Optional<Gfx::GpuDeviceIdentity>);
+    void compositor_reported_gpu_device(CompositorGpuDevice);
     void handle_compositor_process_death();
     void recover_compositor_process();
     void relaunch_compositor_process(bool counts_as_crash);
@@ -682,9 +690,9 @@ private:
     // IDs are never reused, so one from before a Compositor restart names no layer of the new process.
     u64 m_next_remote_layer_id { 1 };
     bool m_reported_compositor_gpu_presentation_unavailable { false };
-    // The last identity a Compositor reported, which outlives that Compositor until its replacement reports.
-    Optional<Optional<Gfx::GpuDeviceIdentity>> m_compositor_gpu_device_identity;
-    Vector<CompositorGpuDeviceIdentityCallback> m_callbacks_awaiting_compositor_gpu_device_identity;
+    // The last GPU a Compositor reported, which outlives that Compositor until its replacement reports.
+    Optional<CompositorGpuDevice> m_compositor_gpu_device;
+    Vector<CompositorGpuDeviceCallback> m_callbacks_awaiting_compositor_gpu_device;
     size_t m_compositor_restart_count { 0 };
     // Set when the Browser ends a Compositor to relaunch it with other features, which does not count as a crash.
     bool m_compositor_relaunch_is_planned { false };

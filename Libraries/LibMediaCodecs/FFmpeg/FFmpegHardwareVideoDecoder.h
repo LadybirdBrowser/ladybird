@@ -12,6 +12,7 @@
 #    include <AK/FixedArray.h>
 #    include <AK/HashMap.h>
 #    include <AK/Mutex.h>
+#    include <AK/NumericLimits.h>
 #    include <AK/Queue.h>
 #    include <LibMediaCodecs/CodecID.h>
 #    include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
@@ -97,6 +98,8 @@ protected:
     virtual void configure_codec_context(AVCodecContext&) { }
     // The frames context is described for the stream and decodes to NV12 or P010, and is initialized after this.
     virtual DecoderErrorOr<void> configure_frames_context(AVHWFramesContext&) = 0;
+    // The decoder takes no coded data while this many frames are decoding.
+    virtual size_t maximum_frames_decoding() const { return NumericLimits<size_t>::max(); }
     virtual u64 completion_value_of(AVFrame const&) const { return 0; }
     // Runs on the completion thread. The frame stays the decoding frame's to free unless this takes it.
     virtual DecoderErrorOr<DecodedOutput> complete_frame(DecodingFrame&) = 0;

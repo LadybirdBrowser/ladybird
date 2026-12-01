@@ -11,6 +11,10 @@ if (USE_VULKAN_DMABUF_IMAGES)
     list(APPEND SOURCES FFmpegDescription.cpp VulkanVideoDescription.cpp)
 endif()
 
+if (USE_VAAPI)
+    list(APPEND SOURCES VAAPIDescription.cpp)
+endif()
+
 add_executable(SystemProbe ${SOURCES})
 
 target_include_directories(SystemProbe PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)

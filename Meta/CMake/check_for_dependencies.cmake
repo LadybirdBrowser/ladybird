@@ -104,6 +104,20 @@ else()
     set(USE_VULKAN_DMABUF_IMAGES OFF CACHE BOOL "" FORCE)
 endif()
 
+# Video decoded through VA-API reaches the Compositor as dma-bufs, which it imports through Vulkan. Only libva's headers
+# are needed, since the library itself is loaded at runtime. AV1 needs VA-API 1.8, from libva 2.8.
+set(USE_VAAPI OFF CACHE BOOL "" FORCE)
+if (ENABLE_VAAPI AND USE_VULKAN_DMABUF_IMAGES AND LINUX AND NOT ANDROID)
+    pkg_check_modules(LIBVA IMPORTED_TARGET libva>=1.8 libva-drm>=1.8)
+    if (NOT LIBVA_FOUND)
+        message(FATAL_ERROR "Decoding video through VA-API needs the headers of libva 2.8 or newer, but pkg-config found no "
+            "libva.pc and libva-drm.pc of that version. Install libva's development package, or configure with "
+            "-DENABLE_VAAPI=OFF to build without VA-API.")
+    endif()
+    set(USE_VAAPI ON CACHE BOOL "" FORCE)
+    add_cxx_compile_definitions(USE_VAAPI=1)
+endif()
+
 find_package(CURL REQUIRED)
 find_package(ICU 78.3 EXACT REQUIRED COMPONENTS data i18n uc)
 find_package(OpenSSL REQUIRED)

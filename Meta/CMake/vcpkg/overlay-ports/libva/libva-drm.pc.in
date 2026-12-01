@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: va-drm
+Description: VA-API DRM headers, and a library that forwards to the system's libva-drm
+Version: @VA_API_VERSION@
+Requires: libva
+Cflags: -I${includedir}

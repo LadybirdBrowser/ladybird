@@ -16,8 +16,8 @@
 
 #include "TestMediaCommon.h"
 
-// Decodes test files through one hardware decoder. A machine whose GPU or driver cannot decode a stream skips its test,
-// so these only fail where decoding goes wrong.
+// Decodes test files through one hardware decoder. A machine whose GPU or driver cannot decode or export a stream
+// skips its test, so these only fail where decoding goes wrong.
 using HardwareDecoderFactory = Function<Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>>(Media::CodecID, ReadonlyBytes)>;
 
 struct HardwareDecodedFrame {
@@ -114,6 +114,53 @@ static inline Optional<HardwareDecoding> open_hardware_decoding(StringView accel
     return HardwareDecoding { decoder_result.release_value(), demuxer, track, 1, {} };
 }
 
+static inline size_t sample_count_of(StringView path)
+{
+    auto [demuxer, track] = open_video_track(path);
+    size_t count = 0;
+    while (true) {
+        auto sample = demuxer->get_next_sample_for_track(track);
+        if (sample.is_error()) {
+            EXPECT_EQ(sample.error().category(), Media::DecoderErrorCategory::EndOfStream);
+            return count;
+        }
+        count++;
+    }
+}
+
+// NVIDIA's VA-API driver exports each plane in a buffer of its own, which a decoder refuses to hand out.
+static inline bool skips_frames_the_driver_cannot_export(HardwareDecoding const& decoding, Media::DecoderError const& error)
+{
+    if (decoding.refused_sample.has_value() || error.category() != Media::DecoderErrorCategory::NotImplemented)
+        return false;
+    warnln("The driver cannot export the frames, skipping: {}", error.description());
+    return true;
+}
+
+static inline void expect_every_frame_exported(StringView acceleration_name, StringView path, Media::CodecID codec_id, HardwareDecoderFactory const& create_decoder, u8 bit_depth, u32 drm_format)
+{
+    auto decoding = open_hardware_decoding(acceleration_name, path, codec_id, create_decoder);
+    if (!decoding.has_value())
+        return;
+
+    Vector<HardwareDecodedFrame> frames;
+    auto error = decoding->decode_all(frames);
+    if (skips_frames_the_driver_cannot_export(*decoding, error))
+        return;
+    EXPECT_EQ(error.category(), Media::DecoderErrorCategory::EndOfStream);
+    EXPECT_EQ(frames.size(), sample_count_of(path));
+
+    for (size_t i = 0; i < frames.size(); i++) {
+        auto const& frame = frames[i];
+        if (i > 0)
+            EXPECT(frames[i - 1].timestamp < frame.timestamp);
+        EXPECT_EQ(frame.bit_depth, bit_depth);
+        EXPECT_EQ(frame.drm_format, drm_format);
+        EXPECT(frame.size.width() <= static_cast<u32>(frame.surface_size.width()));
+        EXPECT(frame.size.height() <= static_cast<u32>(frame.surface_size.height()));
+    }
+}
+
 static inline void expect_every_frame_across_a_size_change(StringView acceleration_name, StringView path, Media::CodecID codec_id, HardwareDecoderFactory const& create_decoder, size_t frame_count, Gfx::Size<u32> first_size, Gfx::Size<u32> second_size)
 {
     auto decoding = open_hardware_decoding(acceleration_name, path, codec_id, create_decoder);
@@ -122,6 +169,8 @@ static inline void expect_every_frame_across_a_size_change(StringView accelerati
 
     Vector<HardwareDecodedFrame> frames;
     auto error = decoding->decode_all(frames);
+    if (skips_frames_the_driver_cannot_export(*decoding, error))
+        return;
     EXPECT_EQ(error.category(), Media::DecoderErrorCategory::EndOfStream);
     EXPECT_EQ(frames.size(), frame_count);
 
@@ -152,6 +201,8 @@ static inline void expect_an_inter_frame_size_change_to_need_another_decoder(Str
 
     Vector<HardwareDecodedFrame> frames;
     auto error = decoding->decode_all(frames);
+    if (skips_frames_the_driver_cannot_export(*decoding, error))
+        return;
     EXPECT_EQ(error.category(), Media::DecoderErrorCategory::NotImplemented);
     // The keyframe decodes, and the inter-frame after it, which changes the size, is refused.
     EXPECT_EQ(decoding->refused_sample, 1u);
@@ -166,7 +217,10 @@ static inline void expect_the_high_dynamic_range_metadata_in_the_bitstream(Strin
     if (!decoding.has_value())
         return;
 
-    auto frame = MUST(decoding->next_frame());
+    auto frame_result = decoding->next_frame();
+    if (frame_result.is_error() && skips_frames_the_driver_cannot_export(*decoding, frame_result.error()))
+        return;
+    auto frame = MUST(move(frame_result));
     auto const& color_metadata = frame->color_metadata();
     EXPECT(color_metadata.content_light_level_information.has_value());
     if (color_metadata.content_light_level_information.has_value()) {
@@ -189,6 +243,8 @@ static inline void expect_scene_peaks_of_every_frame(StringView acceleration_nam
     while (true) {
         auto frame_result = decoding->next_frame();
         if (frame_result.is_error()) {
+            if (skips_frames_the_driver_cannot_export(*decoding, frame_result.error()))
+                return;
             EXPECT_EQ(frame_result.error().category(), Media::DecoderErrorCategory::EndOfStream);
             break;
         }

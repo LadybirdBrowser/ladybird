@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/JsonValue.h>
 #include <LibPlatformFeatures/SystemFacts.h>
 
@@ -29,7 +30,57 @@ static JsonObject ffmpeg_to_json(FFmpegFacts const& facts)
     object.set("avcodec_version"sv, facts.avcodec_version);
     object.set("avutil_version"sv, facts.avutil_version);
     object.set("has_vulkan_decoder_for_its_version"sv, facts.has_vulkan_decoder_for_its_version);
+    object.set("has_vaapi_decoder_for_its_version"sv, facts.has_vaapi_decoder_for_its_version);
     return object;
+}
+
+static JsonObject vaapi_decode_to_json(VAAPIDecodeFacts const& facts)
+{
+    JsonObject object;
+    object.set("decodes_8_bit"sv, facts.decodes_8_bit);
+    object.set("decodes_10_bit"sv, facts.decodes_10_bit);
+    return object;
+}
+
+static JsonObject vaapi_to_json(VAAPIFacts const& facts)
+{
+    JsonObject object;
+    object.set("vendor"sv, facts.vendor);
+    object.set("h264"sv, vaapi_decode_to_json(facts.h264));
+    object.set("h265"sv, vaapi_decode_to_json(facts.h265));
+    object.set("vp9"sv, vaapi_decode_to_json(facts.vp9));
+    object.set("av1"sv, vaapi_decode_to_json(facts.av1));
+    return object;
+}
+
+String FFmpegFacts::avcodec_version_string() const
+{
+    return MUST(String::formatted("{}.{}.{}", avcodec_version >> 16, (avcodec_version >> 8) & 0xff, avcodec_version & 0xff));
+}
+
+Optional<u32> VAAPIFacts::mesa_version() const
+{
+    static constexpr auto prefix = "Mesa Gallium driver "sv;
+    auto vendor_view = vendor.bytes_as_string_view();
+    if (!vendor_view.starts_with(prefix))
+        return {};
+    auto version = vendor_view.substring_view(prefix.length());
+    if (auto end = version.find_any_of(" -"sv); end.has_value())
+        version = version.substring_view(0, *end);
+
+    Array<u32, 3> parts {};
+    size_t part_count = 0;
+    for (auto part : version.split_view('.')) {
+        if (part_count == parts.size())
+            break;
+        auto number = part.to_number<u32>();
+        if (!number.has_value() || *number > 255)
+            return {};
+        parts[part_count++] = *number;
+    }
+    if (part_count < 2)
+        return {};
+    return packed_version(parts[0], parts[1], parts[2]);
 }
 
 Optional<StringView> OpenSSLFacts::openssl_version_from_curl_ssl_version(StringView ssl_version)
@@ -76,6 +127,8 @@ JsonObject SystemFacts::to_json() const
         gpu_object.set("av1"sv, video_decode_to_json(gpu->av1));
         object.set("gpu"sv, move(gpu_object));
     }
+    if (vaapi.has_value())
+        object.set("vaapi"sv, vaapi_to_json(*vaapi));
     if (bundled_ffmpeg.has_value())
         object.set("bundled_ffmpeg"sv, ffmpeg_to_json(*bundled_ffmpeg));
     if (system_ffmpeg.has_value())
@@ -135,6 +188,26 @@ static ErrorOr<FFmpegFacts> ffmpeg_from_json(JsonObject const& object)
     facts.avcodec_version = TRY(read_u32(object, "avcodec_version"sv));
     facts.avutil_version = TRY(read_u32(object, "avutil_version"sv));
     facts.has_vulkan_decoder_for_its_version = TRY(read_bool(object, "has_vulkan_decoder_for_its_version"sv));
+    facts.has_vaapi_decoder_for_its_version = TRY(read_bool(object, "has_vaapi_decoder_for_its_version"sv));
+    return facts;
+}
+
+static ErrorOr<VAAPIDecodeFacts> vaapi_decode_from_json(JsonObject const& object)
+{
+    VAAPIDecodeFacts facts;
+    facts.decodes_8_bit = TRY(read_bool(object, "decodes_8_bit"sv));
+    facts.decodes_10_bit = TRY(read_bool(object, "decodes_10_bit"sv));
+    return facts;
+}
+
+static ErrorOr<VAAPIFacts> vaapi_from_json(JsonObject const& object)
+{
+    VAAPIFacts facts;
+    facts.vendor = TRY(read_string(object, "vendor"sv));
+    facts.h264 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "h264"sv))));
+    facts.h265 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "h265"sv))));
+    facts.vp9 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "vp9"sv))));
+    facts.av1 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "av1"sv))));
     return facts;
 }
 
@@ -181,6 +254,8 @@ ErrorOr<SystemFacts> SystemFacts::from_json(JsonObject const& object)
         gpu.av1 = TRY(video_decode_from_json(*TRY(read_object(gpu_object, "av1"sv))));
         facts.gpu = move(gpu);
     }
+    if (object.has("vaapi"sv))
+        facts.vaapi = TRY(vaapi_from_json(*TRY(read_object(object, "vaapi"sv))));
     if (object.has("bundled_ffmpeg"sv))
         facts.bundled_ffmpeg = TRY(ffmpeg_from_json(*TRY(read_object(object, "bundled_ffmpeg"sv))));
     if (object.has("system_ffmpeg"sv))

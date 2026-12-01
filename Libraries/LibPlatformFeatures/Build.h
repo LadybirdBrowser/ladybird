@@ -21,9 +21,13 @@ struct Build {
     bool shares_vulkan_images { false };
     // H.264 and HEVC can be decoded through an FFmpeg the system has, rather than the bundled one.
     bool has_system_ffmpeg { false };
+    // Video can be decoded through VA-API.
+    bool has_vaapi { false };
 
     // Video decoded through Vulkan reaches the Compositor as shared images.
     constexpr bool decodes_video_through_vulkan() const { return shares_vulkan_images; }
+    // Video decoded through VA-API reaches the Compositor as dma-bufs, which it imports through Vulkan.
+    constexpr bool decodes_video_through_vaapi() const { return shares_vulkan_images && has_vaapi; }
 
     constexpr bool includes(Feature feature) const
     {
@@ -44,6 +48,15 @@ struct Build {
         case Feature::VulkanVideoSystemFFmpegH264:
         case Feature::VulkanVideoSystemFFmpegH265:
             return decodes_video_through_vulkan() && has_system_ffmpeg;
+        case Feature::VAAPIVideo:
+        case Feature::VAAPIVideoBundledFFmpeg:
+        case Feature::VAAPIVideoBundledFFmpegVP9:
+        case Feature::VAAPIVideoBundledFFmpegAV1:
+            return decodes_video_through_vaapi();
+        case Feature::VAAPIVideoSystemFFmpeg:
+        case Feature::VAAPIVideoSystemFFmpegH264:
+        case Feature::VAAPIVideoSystemFFmpegH265:
+            return decodes_video_through_vaapi() && has_system_ffmpeg;
         }
         VERIFY_NOT_REACHED();
     }
@@ -51,7 +64,7 @@ struct Build {
     // A build with every feature, so that tests can decide them all on any platform.
     static constexpr Build with_every_feature()
     {
-        return { .paints_through_vulkan = true, .shares_vulkan_images = true, .has_system_ffmpeg = true };
+        return { .paints_through_vulkan = true, .shares_vulkan_images = true, .has_system_ffmpeg = true, .has_vaapi = true };
     }
 };
 
@@ -75,12 +88,19 @@ constexpr bool has_system_ffmpeg = true;
 constexpr bool has_system_ffmpeg = false;
 #endif
 
+#ifdef USE_VAAPI
+constexpr bool has_vaapi = true;
+#else
+constexpr bool has_vaapi = false;
+#endif
+
 }
 
 constexpr Build this_build {
     .paints_through_vulkan = Detail::paints_through_vulkan,
     .shares_vulkan_images = Detail::shares_vulkan_images,
     .has_system_ffmpeg = Detail::has_system_ffmpeg,
+    .has_vaapi = Detail::has_vaapi,
 };
 
 }

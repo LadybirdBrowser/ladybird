@@ -545,7 +545,7 @@ void video_decoder_server_exited(u64 child_id, bool was_lost)
     s_launch_epochs_of_video_decoder_servers->remove(child_id);
 }
 
-ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_server_process(u64 owner_child_id, IsPrivate is_private, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity)
+ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_server_process(u64 owner_child_id, IsPrivate is_private, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity, Optional<Gfx::DrmRenderNode> gpu_render_node)
 {
     // The MediaServers decode in software instead until enough time has passed without losses.
     if (s_recent_video_decoder_server_losses->is_at_maximum(MonotonicTime::now_coarse()))
@@ -561,6 +561,10 @@ ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_ser
     if (gpu_device_identity.has_value()) {
         arguments.append("--gpu-device"sv);
         arguments.append(gpu_device_identity->to_byte_string());
+    }
+    if (gpu_render_node.has_value()) {
+        arguments.append("--gpu-render-node"sv);
+        arguments.append(gpu_render_node->to_byte_string());
     }
     arguments.append(ByteString::formatted("--platform-features={}", WebView::Application::the().platform_features_for(PlatformFeatures::FeatureProcess::VideoDecoderServer).to_byte_string()));
     if (auto server = mach_server_name(); server.has_value()) {
@@ -797,16 +801,16 @@ static void end_unresponsive_video_decoder_server(RefPtr<VideoDecoderServerContr
     controller = nullptr;
 }
 
-static ErrorOr<IPC::TransportHandle> connect_new_video_decoder_server_client(RefPtr<VideoDecoderServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity)
+static ErrorOr<IPC::TransportHandle> connect_new_video_decoder_server_client(RefPtr<VideoDecoderServerControlClient>& controller, u64 owner_child_id, IsPrivate is_private, Application::CompositorGpuDevice const& gpu_device)
 {
     if (!controller || !controller->is_open())
-        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device_identity));
+        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
 
     auto response = send_sync_to_helper<Messages::VideoDecoderServerControl::ConnectNewClient>(*controller);
     // A server exits once its one client has gone, which this process only notices later, so a server that is exiting
     // or still holds its old client can get the request. One that does not hand out a client is replaced by a new one.
     if (!response || !response->handle().has_value()) {
-        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device_identity));
+        controller = TRY(launch_video_decoder_server_process(owner_child_id, is_private, gpu_device.identity, gpu_device.render_node));
         response = send_sync_to_helper<Messages::VideoDecoderServerControl::ConnectNewClient>(*controller);
     }
     if (!response || !response->handle().has_value())
@@ -841,9 +845,9 @@ ErrorOr<MediaServerClientConnection> connect_new_media_server_client(RefPtr<Medi
             end_unresponsive_video_decoder_server(video_decoder_server->controller);
         };
         controller->on_request_video_decoder_server_connection = [video_decoder_server, owner_child_id, is_private](auto answer) {
-            Application::the().when_compositor_gpu_device_identity_is_known([video_decoder_server, owner_child_id, is_private, answer = move(answer)](auto const& gpu_device_identity) mutable {
-                Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device_identity, answer = move(answer)] {
-                    answer(connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device_identity));
+            Application::the().when_compositor_gpu_device_is_known([video_decoder_server, owner_child_id, is_private, answer = move(answer)](auto const& gpu_device) mutable {
+                Application::the().when_platform_features_are_current([video_decoder_server, owner_child_id, is_private, gpu_device, answer = move(answer)] {
+                    answer(connect_new_video_decoder_server_client(video_decoder_server->controller, owner_child_id, is_private, gpu_device));
                 });
             });
         };
