@@ -9,6 +9,10 @@ if (LINUX)
         GpuDriverPaths.cpp
         Seccomp.cpp
     )
+elseif (WIN32)
+    list(APPEND SOURCES
+        LaunchWindows.cpp
+    )
 endif()
 
 ladybird_lib(LibSandbox sandbox)
