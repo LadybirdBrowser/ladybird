@@ -13,12 +13,12 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace};
+use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value};
 
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, wrap};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::web_vtt::vtt_cue::VTTCue;
@@ -94,6 +94,10 @@ impl TextTrackCue {
 
     pub(crate) fn identifier(&self) -> Utf16String {
         self.identifier.borrow().clone()
+    }
+
+    pub(crate) fn identifier_is(&self, identifier: &Utf16String) -> bool {
+        *self.identifier.borrow() == *identifier
     }
 
     pub(crate) fn set_identifier(&self, identifier: Utf16String) {
@@ -233,6 +237,15 @@ impl Deref for AnyTextTrackCue {
                 cue.parent()
             }
         }
+    }
+}
+
+impl ToJs for AnyTextTrackCue {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        Ok(Value::from_object(match self {
+            Self::TextTrackCue(object) => wrap(cx, object),
+            Self::VTTCue(object) => wrap(cx, object),
+        }))
     }
 }
 
