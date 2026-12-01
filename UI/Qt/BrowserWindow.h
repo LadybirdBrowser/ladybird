@@ -172,6 +172,9 @@ public:
     // Closes a tab that isn't worth reopening, such as an empty tab that other tabs took the place of.
     void close_tab_without_keeping_it(int index);
     void discard_tab(Tab&);
+    // If the user may unload the tab, the views of the other tabs unloaded along with it.
+    Optional<Vector<u64>> other_tabs_to_unload_with(Tab&);
+    void unload_tab(Tab&);
 
     // Pinned tabs always fill the start of the strip: indices [0, pinned_tab_count()).
     int pinned_tab_count() const;

@@ -1281,6 +1281,70 @@ void BrowserWindow::discard_tab(Tab& tab)
     tab.deleteLater();
 }
 
+// The current tab is unloaded once another tab is selected, which must not be one the process also hosts, as the tab
+// would keep the process.
+// NB: An unloaded tab is never selected for this, as nothing tells which process it would load into.
+static Optional<int> tab_to_select_when_unloading(BrowserWindow& window, int index, Vector<u64> const& other_view_ids)
+{
+    auto is_hosted_elsewhere = [&](int candidate) {
+        auto* tab = window.tab_at(candidate);
+        return tab->is_loaded() && !other_view_ids.contains_slow(tab->view().view_id());
+    };
+    for (int distance = 1; distance < window.tab_count(); ++distance) {
+        if (index + distance < window.tab_count() && is_hosted_elsewhere(index + distance))
+            return index + distance;
+        if (index - distance >= 0 && is_hosted_elsewhere(index - distance))
+            return index - distance;
+    }
+    return {};
+}
+
+// A tab the process also hosts may be in any window, and is unloaded along with the tab the user picked.
+static bool other_tab_may_be_unloaded(u64 view_id)
+{
+    auto* view = RemoteView::find(view_id);
+    if (!view)
+        return false;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (!window)
+            continue;
+        if (auto* tab = window->tab_for_view(*view))
+            return tab != window->current_tab() && tab->may_be_discarded();
+    }
+    return false;
+}
+
+Optional<Vector<u64>> BrowserWindow::other_tabs_to_unload_with(Tab& tab)
+{
+    auto index = tab_index(&tab);
+    if (index < 0 || !tab.may_be_discarded())
+        return {};
+    auto other_view_ids = tab.view().other_tabs_to_unload_with();
+    if (!other_view_ids.has_value())
+        return {};
+    // NB: The Hub doesn't know which tabs the UI keeps, so a peer that declines its discard would keep the process.
+    for (auto view_id : *other_view_ids) {
+        if (!other_tab_may_be_unloaded(view_id))
+            return {};
+    }
+    if (&tab == m_current_tab && !tab_to_select_when_unloading(*this, index, *other_view_ids).has_value())
+        return {};
+    return other_view_ids;
+}
+
+// The user may unload a tab, and the other tabs of its process with it, to let the process exit. The Hub then discards
+// them like the tabs it discards itself.
+void BrowserWindow::unload_tab(Tab& tab)
+{
+    auto other_view_ids = other_tabs_to_unload_with(tab);
+    if (!other_view_ids.has_value())
+        return;
+    if (&tab == m_current_tab)
+        activate_tab(*tab_to_select_when_unloading(*this, tab_index(&tab), *other_view_ids));
+    tab.view().unload_by_user();
+}
+
 void BrowserWindow::move_tab(int old_index, int new_index)
 {
     auto* tab = m_tabs_container->tab(old_index);

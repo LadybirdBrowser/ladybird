@@ -246,6 +246,10 @@ public:
     Optional<u64> keep_state_for_discarding();
     void restore_state_of_discarded_tab(u64 discarded_tab_state_id);
     void decline_discard() { HubConnection::the().async_view_decline_discard(view_id()); }
+    // If the user may unload the tab, the views of the other tabs they unload along with it, so that its process can
+    // exit.
+    Optional<Vector<u64>> other_tabs_to_unload_with();
+    void unload_by_user() { HubConnection::the().async_view_unload_by_user(view_id()); }
     // NB: A tab may go away after the connection to the Hub, which takes the state along with it then.
     static void forget_state_of_discarded_tab(u64 discarded_tab_state_id)
     {

@@ -253,11 +253,18 @@ public:
         MemoryPressure,
         // The tab was hidden for long, without doing anything the user could notice.
         Inactivity,
+        // The user asked to unload the tab.
+        UserRequest,
     };
     bool may_be_discarded(DiscardReason, AK::Duration minimum_time_hidden, MonotonicTime now) const;
     DiscardBlockers discard_blockers(DiscardReason, MonotonicTime now) const;
     // Whether discarding the view would let a process exit, which is how its memory comes back.
     bool discarding_ends_a_process() const;
+    // If the user may unload this tab, the views of the other tabs that the process hosting its top-level document
+    // hosts too, which the user unloads along with it, so that the process can exit. None, if something keeps the
+    // process anyway, such as a tab that the user sees.
+    Optional<Vector<u64>> other_tabs_to_unload_by_user(MonotonicTime now) const;
+    void unload_by_user();
     void set_pinned(bool pinned);
     void set_current_tab_of_window(bool current_tab_of_window);
     // When the user last stopped seeing the view, if they don't see it now.
