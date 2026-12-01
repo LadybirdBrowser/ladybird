@@ -503,7 +503,7 @@ public:
     void inspect_storage(Web::StorageAPI::StorageEndpointType, u64 request_id);
     void inspect_accessibility_tree();
     void request_accessibility_tree();
-    void perform_accessibility_action(i64 node_id, String action);
+    void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {});
     void perform_accessibility_text_action(i64 node_id, String action, i32 offset_start, i32 offset_end, String text);
     void get_hovered_node_id();
     void start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent);

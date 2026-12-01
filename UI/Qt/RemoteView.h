@@ -180,7 +180,7 @@ public:
     bool can_view_source() const { return m_state.can_view_source; }
     void report_website_issue() { HubConnection::the().async_view_report_website_issue(view_id()); }
     void request_accessibility_tree() { HubConnection::the().async_view_request_accessibility_tree(view_id()); }
-    void perform_accessibility_action(i64 node_id, String action) { HubConnection::the().async_view_perform_accessibility_action(view_id(), node_id, move(action)); }
+    void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {}) { HubConnection::the().async_view_perform_accessibility_action(view_id(), node_id, move(action), value); }
     void clear_node_picker() { HubConnection::the().async_view_clear_node_picker(view_id()); }
     bool is_node_picker_active() const { return m_state.is_node_picker_active; }
     void node_picker_hover(Web::DevicePixelPoint device_pixel_point) { HubConnection::the().async_view_node_picker_hover(view_id(), move(device_pixel_point)); }

@@ -1394,10 +1394,10 @@ void ConnectionFromUI::view_request_accessibility_tree(u64 view_id)
     }
 }
 
-void ConnectionFromUI::view_perform_accessibility_action(u64 view_id, i64 node_id, String action)
+void ConnectionFromUI::view_perform_accessibility_action(u64 view_id, i64 node_id, String action, Optional<double> value)
 {
     if (auto* view = find_view(view_id)) {
-        view->perform_accessibility_action(node_id, action);
+        view->perform_accessibility_action(node_id, action, value);
         view->push_state_to_ui();
     }
 }

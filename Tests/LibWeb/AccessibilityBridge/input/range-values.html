@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8">
+<label>Mixer volume <input id="mixer" type="range" min="5" max="85" step="5" value="25"></label>
+<label>Default range <input type="range"></label>
+<label>Continuous range <input type="range" min="invalid" step="any" value="2.5"></label>
+<button id="events" autofocus>Events</button>
+<script>
+    for (const type of ["input", "change"])
+        mixer.addEventListener(type, event => { events.textContent += " " + event.type; });
+</script>

@@ -39,6 +39,7 @@ public:
 
 class AccessibilityInterface
     : public QAccessibleInterface
+    , public QAccessibleValueInterface
     , public QAccessibleActionInterface
     , public QAccessibleTextInterface
     , public QAccessibleTableCellInterface
@@ -73,6 +74,13 @@ public:
     virtual QRect rect() const override;
     virtual QAccessible::Role role() const override;
     virtual QAccessible::State state() const override;
+
+    // QAccessibleValueInterface
+    virtual QVariant currentValue() const override;
+    virtual QVariant minimumValue() const override;
+    virtual QVariant maximumValue() const override;
+    virtual QVariant minimumStepSize() const override;
+    virtual void setCurrentValue(QVariant const&) override;
 
     // QAccessibleActionInterface
     virtual QStringList actionNames() const override;

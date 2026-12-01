@@ -2397,9 +2397,9 @@ void ViewImplementation::request_accessibility_tree()
     page().async_request_accessibility_tree();
 }
 
-void ViewImplementation::perform_accessibility_action(i64 node_id, String action)
+void ViewImplementation::perform_accessibility_action(i64 node_id, String action, Optional<double> value)
 {
-    page().async_perform_accessibility_action(node_id, move(action));
+    page().async_perform_accessibility_action(node_id, move(action), value);
 }
 
 void ViewImplementation::perform_accessibility_text_action(i64 node_id, String action, i32 offset_start,

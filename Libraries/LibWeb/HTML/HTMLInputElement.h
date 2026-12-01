@@ -126,6 +126,9 @@ public:
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
     void show_the_picker_if_applicable();
     bool handle_date_time_field_key(UIEvents::KeyCode, u32 modifiers, u32 code_point);
+    Optional<double> min() const;
+    Optional<double> max() const;
+    Optional<double> allowed_value_step() const;
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
     void start_slider_drag(CSSPixelPoint viewport_position);
     void activate_last_date_time_field();
@@ -187,6 +190,7 @@ public:
         No,
         Yes,
     };
+    void set_slider_value_from_user(double, CommitChange);
     void step_for_user_interaction(StepDirection, CommitChange);
     bool before_stepping_by_user_interaction(Utf16String const& value_as_string);
 
@@ -287,8 +291,6 @@ private:
     Optional<double> convert_string_to_number(Utf16View input) const;
     Utf16String convert_number_to_string(double input) const;
 
-    Optional<double> min() const;
-    Optional<double> max() const;
     bool is_valid_value_string(Utf16String const&) const;
     void step_for_range_key(bool is_down, i32 n);
 
