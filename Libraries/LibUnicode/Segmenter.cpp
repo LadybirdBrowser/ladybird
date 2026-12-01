@@ -516,7 +516,7 @@ public:
         auto view = m_segmented_text.get<String>().bytes_as_string_view();
 
         UText utext = UTEXT_INITIALIZER;
-        utext_openUTF8(&utext, view.characters_without_null_termination(), static_cast<i64>(view.length()), &status);
+        utext_openUTF8(&utext, view.characters_without_null_termination(), icu_length(view.length()), &status);
         verify_icu_success(status);
 
         m_segmenter->setText(&utext, status);
@@ -533,10 +533,7 @@ public:
         }
 
         // NB: Latin-1 that is not ASCII is segmented as UTF-16, so that the boundaries are code unit offsets.
-        if (text.has_latin1_storage())
-            m_segmented_text = icu_string(text);
-        else
-            m_segmented_text = icu::UnicodeString { text.utf16_span().data(), static_cast<i32>(text.length_in_code_units()) };
+        m_segmented_text = icu_string_copy(text);
         m_segmenter->setText(m_segmented_text.get<icu::UnicodeString>());
     }
 
@@ -612,21 +609,20 @@ public:
 private:
     i32 align_boundary(size_t boundary)
     {
-        auto icu_boundary = static_cast<i32>(boundary);
-
         return m_segmented_text.visit(
             [&](String const& text) {
                 if (boundary >= text.byte_count())
-                    return static_cast<i32>(text.byte_count());
+                    return icu_length(text.byte_count());
 
+                auto icu_boundary = icu_length(boundary);
                 U8_SET_CP_START(text.bytes().data(), 0, icu_boundary);
                 return icu_boundary;
             },
             [&](icu::UnicodeString const& text) {
-                if (icu_boundary >= text.length())
+                if (boundary >= static_cast<size_t>(text.length()))
                     return text.length();
 
-                return text.getChar32Start(icu_boundary);
+                return text.getChar32Start(icu_length(boundary));
             },
             [](Empty) -> i32 { VERIFY_NOT_REACHED(); });
     }

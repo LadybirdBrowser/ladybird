@@ -183,7 +183,7 @@ Optional<Utf16String> LocaleData::canonicalize(StringView locale)
 static NonnullOwnPtr<icu::LocaleDisplayNames> create_display_names(icu::Locale const& locale, UDisplayContext dialect_handling)
 {
     Array contexts { dialect_handling, UDISPCTX_NO_SUBSTITUTE };
-    return adopt_own(*icu::LocaleDisplayNames::createInstance(locale, contexts.data(), static_cast<i32>(contexts.size())));
+    return adopt_own(*icu::LocaleDisplayNames::createInstance(locale, contexts.data(), icu_length(contexts.size())));
 }
 
 icu::LocaleDisplayNames& LocaleData::standard_display_names()
@@ -317,9 +317,9 @@ UCharIterator icu_string_iterator(Utf16View const& string)
     UCharIterator iterator;
 
     if (string.has_ascii_storage())
-        uiter_setUTF8(&iterator, string.ascii_span().data(), static_cast<i32>(string.length_in_code_units()));
+        uiter_setUTF8(&iterator, string.ascii_span().data(), icu_length(string.length_in_code_units()));
     else
-        uiter_setString(&iterator, string.utf16_span().data(), static_cast<i32>(string.length_in_code_units()));
+        uiter_setString(&iterator, string.utf16_span().data(), icu_length(string.length_in_code_units()));
 
     return iterator;
 }

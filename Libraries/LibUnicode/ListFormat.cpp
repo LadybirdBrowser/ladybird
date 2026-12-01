@@ -107,7 +107,7 @@ private:
 
         auto icu_list = icu_string_list(list);
 
-        auto formatted_list = m_formatter->formatStringsToValue(icu_list.data(), static_cast<i32>(icu_list.size()), status);
+        auto formatted_list = m_formatter->formatStringsToValue(icu_list.data(), icu_length(icu_list.size()), status);
         if (icu_failure(status))
             return {};
 
