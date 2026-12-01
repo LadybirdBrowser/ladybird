@@ -4,16 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteString.h>
 #include <AK/Format.h>
 #include <AK/ScopeGuard.h>
 #include <LibGfx/GBMAllocation.h>
 #include <dlfcn.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#ifdef AK_OS_LINUX
-#    include <sys/sysmacros.h>
-#endif
 #include <unistd.h>
 
 namespace Gfx {
@@ -41,7 +35,7 @@ struct GBMFunctions {
 
 struct OpenGBMDevice {
     GBMFunctions const& functions;
-    dev_t render_node;
+    DrmRenderNode render_node;
     GBMDevice* device;
 };
 
@@ -70,21 +64,13 @@ static ErrorOr<GBMFunctions> load_gbm_functions()
     return functions;
 }
 
-static ErrorOr<OpenGBMDevice> open_gbm_device(dev_t render_node)
+static ErrorOr<OpenGBMDevice> open_gbm_device(DrmRenderNode render_node)
 {
     static auto const functions = load_gbm_functions();
     if (functions.is_error())
         return Error::copy(functions.error());
 
-    auto path = ByteString::formatted("/dev/dri/renderD{}", minor(render_node));
-    int fd = open(path.characters(), O_RDWR | O_CLOEXEC);
-    if (fd < 0)
-        return Error::from_errno(errno);
-    struct stat render_node_stat {};
-    if (fstat(fd, &render_node_stat) < 0 || render_node_stat.st_rdev != render_node) {
-        close(fd);
-        return Error::from_string_literal("The render node is not at its usual path");
-    }
+    int fd = TRY(render_node.open());
 
     // NB: The device keeps using the descriptor for as long as it lives, which is as long as the process.
     auto* device = functions.value().gbm_create_device(fd);
@@ -95,7 +81,7 @@ static ErrorOr<OpenGBMDevice> open_gbm_device(dev_t render_node)
     return OpenGBMDevice { .functions = functions.value(), .render_node = render_node, .device = device };
 }
 
-ErrorOr<LinuxDmaBufHandle> allocate_scanout_capable_linux_dmabuf(dev_t render_node, IntSize size, u32 drm_format, ReadonlySpan<u64> modifiers)
+ErrorOr<LinuxDmaBufHandle> allocate_scanout_capable_linux_dmabuf(DrmRenderNode render_node, IntSize size, u32 drm_format, ReadonlySpan<u64> modifiers)
 {
     // NB: A process allocates from the one GPU it renders on.
     static auto const gbm = open_gbm_device(render_node);
