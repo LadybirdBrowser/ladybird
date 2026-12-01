@@ -382,6 +382,7 @@ private:
     GC::Ptr<DOM::Element> m_slider_ticks_element;
     Vector<double> m_slider_tick_positions;
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
+    void slider_value_did_change(CommitChange);
     void end_slider_drag();
     GC::Ptr<DOM::IDLEventListener> m_slider_drag_mousemove_listener;
     GC::Ptr<DOM::IDLEventListener> m_slider_drag_mouseup_listener;
