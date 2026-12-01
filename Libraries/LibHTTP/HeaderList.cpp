@@ -6,12 +6,24 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
 #include <AK/GenericLexer.h>
 #include <AK/HashTable.h>
 #include <AK/StringUtils.h>
 #include <LibHTTP/HeaderList.h>
 
 namespace HTTP {
+
+NonnullRefPtr<HeaderList const> HeaderList::with_normalized_values() const
+{
+    if (all_of(m_headers, [](auto const& header) { return is_header_value(header.value); }))
+        return *this;
+
+    auto normalized_headers = create();
+    for (auto const& header : m_headers)
+        normalized_headers->append_with_normalized_name({ header.name, normalize_header_value(header.value) });
+    return normalized_headers;
+}
 
 NonnullRefPtr<HeaderList> HeaderList::create(Vector<Header> headers)
 {
