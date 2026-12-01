@@ -1536,7 +1536,7 @@ bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
     }
 
     if (value() != value_before_key)
-        user_interaction_did_change_input_value();
+        slider_value_did_change(CommitChange::Yes);
     return true;
 }
 
@@ -1603,8 +1603,12 @@ void HTMLInputElement::set_slider_value_from_user(double number, CommitChange co
         return;
     auto previous_value = value();
     MUST(set_value(convert_number_to_string(number)));
-    if (value() == previous_value)
-        return;
+    if (value() != previous_value)
+        slider_value_did_change(commit);
+}
+
+void HTMLInputElement::slider_value_did_change(CommitChange commit)
+{
     user_interaction_did_change_input_value();
     if (commit == CommitChange::Yes && type_state() == TypeAttributeState::Range && m_has_uncommitted_changes)
         commit_pending_changes();
@@ -1623,7 +1627,6 @@ void HTMLInputElement::end_slider_drag()
 
 void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString const& input_type, Optional<Utf16String> const& data)
 {
-    // NB: Range interactions bypass text editing; keep their pending change for focus loss.
     if (type_state() == TypeAttributeState::Range)
         m_has_uncommitted_changes = true;
 

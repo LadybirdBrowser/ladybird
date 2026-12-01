@@ -102,13 +102,13 @@ Pass	Untouched input type=button: no change after becoming disabled
 Pass	Untouched input type=button: no change after becoming inert
 Pass	Programmatic text input value: no change after becoming hidden
 Pass	User-edited text input: one change after becoming hidden
-Pass	User-edited range input: one change after becoming hidden
+Pass	Keyboard-stepped range input: no duplicate change after becoming hidden
 Pass	Programmatic text input value: no change after becoming disabled
 Pass	User-edited text input: one change after becoming disabled
-Pass	User-edited range input: one change after becoming disabled
+Pass	Keyboard-stepped range input: no duplicate change after becoming disabled
 Pass	Programmatic text input value: no change after becoming inert
 Pass	User-edited text input: one change after becoming inert
-Pass	User-edited range input: one change after becoming inert
+Pass	Keyboard-stepped range input: no duplicate change after becoming inert
 Pass	Text input removal discards its pending change before reinsertion
 Pass	Changing an edited input to hidden discards its pending change
 Pass	Textarea undo after a committed edit creates a new pending change

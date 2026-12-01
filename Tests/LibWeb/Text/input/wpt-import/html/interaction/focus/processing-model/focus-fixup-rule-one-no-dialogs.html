@@ -277,12 +277,12 @@ for (const [reason, make_nonfocusable] of input_focus_fixup_reasons) {
     const previous_value = Number(input.value);
     await new test_driver.Actions().keyDown("\uE014").keyUp("\uE014").send();
     assert_greater_than(Number(input.value), previous_value, "ArrowRight changes the range value");
-    assert_equals(changes.length, 0, "The range edit remains pending before focus loss");
+    assert_equals(changes.length, 1, "The arrow key commits the range edit");
     make_nonfocusable(input, container);
     await after_focus_fixup_rendering();
     assert_equals(document.activeElement, document.body, "Focus is fixed up after rendering");
-    assert_equals(changes.length, 1, "An edited range preserves its focus-loss commit");
-  }, `User-edited range input: one change after becoming ${reason}`);
+    assert_equals(changes.length, 1, "Focus loss must not repeat the committed change");
+  }, `Keyboard-stepped range input: no duplicate change after becoming ${reason}`);
 }
 
 promise_test(async t => {

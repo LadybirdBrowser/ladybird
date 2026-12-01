@@ -7,7 +7,8 @@
         const text = document.getElementById("text");
         const range = document.getElementById("range");
         let step = "";
-        range.addEventListener("input", () => println(`${step}: input value=${range.value}`));
+        for (const type of ["input", "change"])
+            range.addEventListener(type, () => println(`${step}: ${type} value=${range.value}`));
 
         const press = (label, target, key, modifiers = internals.MOD_NONE) => {
             step = label;
