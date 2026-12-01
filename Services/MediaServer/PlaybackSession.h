@@ -50,18 +50,12 @@ public:
     // While reporting, the manager's description of the playback is sent to the renderer at an interval.
     void set_reports_debug_info(bool);
 
-    // Whether the ID has been used for a live source, which an ended source's ID still counts as.
-    bool has_live_source(u64 source_id) const { return m_live_sources.contains(source_id) || m_ended_live_sources.contains(source_id); }
-    // The sources that have not ended.
-    size_t live_source_count() const { return m_live_sources.size(); }
-    // Every source the session has had, ended or not.
-    size_t live_source_id_count() const { return m_live_sources.size() + m_ended_live_sources.size(); }
     void add_live_audio_source(u64 source_id, Audio::SampleSpecification, Utf16String const& label);
     void add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize);
-    // These answer whether the source exists and holds that kind of media.
-    bool add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
-    bool add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data);
+    void add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
+    void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data);
     void end_live_source(u64 source_id);
+    void remove_live_source(u64 seek_request_id, u64 source_id);
 
     void create_source_buffer(u64 source_buffer_id);
     void destroy_source_buffer(u64 source_buffer_id);
@@ -138,9 +132,8 @@ private:
     HashMap<u64, MediaStreamSource> m_media_stream_sources;
     HashMap<u64, SourceBuffer> m_source_buffers;
     u64 m_next_source_buffer_instance_id { 1 };
+    // A source stays here until the renderer removes it, even one that could not be added to playback.
     HashMap<u64, NonnullRefPtr<Media::LiveDemuxer>> m_live_sources;
-    // What an ended source held, so that media sent to it before the client heard it had ended is still expected.
-    HashMap<u64, Media::TrackType> m_ended_live_sources;
 };
 
 }

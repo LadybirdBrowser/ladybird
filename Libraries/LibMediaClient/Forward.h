@@ -14,6 +14,7 @@ namespace MediaClient {
 static constexpr size_t MAX_CODED_BYTES_PER_MESSAGE = 4 * MiB;
 
 class Client;
+class RemoteLiveSource;
 class RemoteMediaStream;
 class RemotePlaybackManager;
 class RemoteSourceBuffer;
