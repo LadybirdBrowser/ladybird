@@ -80,6 +80,7 @@ use super::node_core::NodeType;
 use super::node_core::ParentNodeCore;
 use super::node_core::TextCore;
 use super::slots::ShadowRootCore;
+use crate::css::style::pipeline::Record;
 
 /// The prefix `P` of the object whose cell starts at `cell`, read for `'a`.
 ///
@@ -463,6 +464,21 @@ impl ElementPrefix {
                 && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
                 && self.inline_style.holds([0])
                 && self.lang_value.holds([0])
+        }
+    }
+
+    /// The record DOM::Element::m_installed_style, a CSS::InstalledStyle, holds a reference to, or none while it holds
+    /// no style.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be that of a live element C++ constructed, or whose prefix Rust made, on which C++ installs no
+    /// style during the borrow.
+    pub(super) unsafe fn installed_style(&self) -> Option<&Record> {
+        // SAFETY: Guaranteed by the caller: the member is a pointer to a record the element keeps alive, or null.
+        unsafe {
+            let [record] = self.installed_style.read();
+            core::ptr::with_exposed_provenance::<Record>(record as usize).as_ref()
         }
     }
 

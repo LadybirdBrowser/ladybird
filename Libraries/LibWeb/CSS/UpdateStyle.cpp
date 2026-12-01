@@ -250,7 +250,7 @@ void StyleEngineFFI::web_css_sample_undisplayed_animations_for_read(StyleReactio
 }
 
 // What the style engine reads of an element it applies a reaction to.
-static StyleEngineFFI::FfiReactionElement describe_reaction_element(DOM::Document const& document, DOM::Element* element)
+static StyleEngineFFI::FfiReactionElement describe_reaction_element(DOM::Element* element)
 {
     if (!element)
         return {};
@@ -258,21 +258,14 @@ static StyleEngineFFI::FfiReactionElement describe_reaction_element(DOM::Documen
     return {
         .element = element,
         .style_node = element->style_node_id().value(),
-        .connected = element->is_connected() && &element->document() == &document,
         .has_style = element->has_style(),
-        .style_record = element->style_record_identity().value(),
         .display_none = box_values && display_from_ffi_display(box_values->display).is_none(),
     };
 }
 
 StyleEngineFFI::FfiReactionElement StyleEngineFFI::web_css_style_reaction_element(StyleReactionApplication* application, u32 style_node)
 {
-    return describe_reaction_element(*application->document, application->document->style_computer().element_for_style_node(style_node).ptr());
-}
-
-StyleEngineFFI::FfiReactionElement StyleEngineFFI::web_css_style_inheritance_parent(StyleReactionApplication* application, DOM::Element* element)
-{
-    return describe_reaction_element(*application->document, const_cast<DOM::Element*>(element->element_to_inherit_style_from({}).ptr()));
+    return describe_reaction_element(application->document->style_computer().element_for_style_node(style_node).ptr());
 }
 
 // Swaps in the styles of a style installation, which the render side installed in the layout arena, and performs
@@ -769,8 +762,8 @@ static StyleEngineFFI::FfiReactionElement first_element_of_inheritance_chain(DOM
 {
     auto& element = const_cast<DOM::Element&>(abstract_element.element());
     if (abstract_element.pseudo_element().has_value())
-        return describe_reaction_element(element.document(), const_cast<DOM::Element*>(element.element_to_inherit_style_from(abstract_element.pseudo_element()).ptr()));
-    return describe_reaction_element(element.document(), &element);
+        return describe_reaction_element(const_cast<DOM::Element*>(element.element_to_inherit_style_from(abstract_element.pseudo_element()).ptr()));
+    return describe_reaction_element(&element);
 }
 
 static bool update_style_for_element(Layout::BegunRead const& read, DOM::Document& document, DOM::AbstractElement const& abstract_element, StyleUpdateMode mode)

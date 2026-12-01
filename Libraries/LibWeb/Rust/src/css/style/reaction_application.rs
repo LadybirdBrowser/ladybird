@@ -15,7 +15,13 @@ use super::engine_calls::{has_deferred_element_style_input, with_engine};
 use super::pipeline::install::{StyleInstallation, StyleSwap};
 use super::pipeline::main_effects::InstalledElementEffects;
 use super::publication::PendingDemandInput;
+use crate::css::computed_value_views::ComputedValuesView;
+use crate::dom::element::Element;
+use crate::dom::node::{Node, NodeCell};
 use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!();
 
 /// A `Web::DOM::Element`, which Rust names by pointer only.
 #[repr(C)]
@@ -50,12 +56,22 @@ pub struct FfiReactionElement {
     /// The host's element, or null where no element has the style node.
     pub element: HostElementPtr,
     pub style_node: u32,
-    /// Whether the element is connected to the document whose reactions are applied.
-    pub connected: bool,
     pub has_style: bool,
-    pub style_record: u64,
     /// Whether the style the element holds has display:none.
     pub display_none: bool,
+}
+
+impl From<Element<'_>> for FfiReactionElement {
+    fn from(element: Element<'_>) -> Self {
+        let style = element.installed_style();
+        let node = element.node();
+        Self {
+            element: HostElementPtr(std::ptr::from_ref(node.cell()).cast_mut().cast()),
+            style_node: node.core().style_node_id().map_or(0, StyleNodeID::raw),
+            has_style: style.is_some(),
+            display_none: style.is_some_and(|style| ComputedValuesView::of(&style.payloads).display().is_none()),
+        }
+    }
 }
 
 /// How a targeted style update of an element reads its style.
@@ -102,10 +118,6 @@ pub struct FfiStyleReactionCounts {
 }
 
 unsafe extern "C" {
-    fn web_css_style_inheritance_parent(
-        application: *mut HostStyleReactionApplication,
-        element: *mut HostElement,
-    ) -> FfiReactionElement;
     fn web_css_run_style_update(application: *mut HostStyleReactionApplication, flown: bool);
     fn web_css_has_pending_style_update(application: *mut HostStyleReactionApplication) -> bool;
     fn web_css_note_style_update_has_reactions(application: *mut HostStyleReactionApplication);
@@ -134,6 +146,7 @@ unsafe extern "C" {
 struct Application<'a> {
     host: &'a DocumentHost,
     read: &'a BegunRead,
+    main_thread: &'a MainThread<'a>,
     host_application: *mut HostStyleReactionApplication,
 }
 
@@ -319,9 +332,12 @@ pub unsafe extern "C" fn style_engine_update_style(
     host_application: *mut HostStyleReactionApplication,
     drains_flown_transaction: bool,
 ) -> FfiStyleReactionCounts {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
     let application = Application {
         host,
         read,
+        main_thread: &main_thread,
         host_application,
     };
     update_style(application, drains_flown_transaction)
@@ -350,8 +366,12 @@ impl Application<'_> {
     fn inheritance_chain(self, first: FfiReactionElement) -> impl Iterator<Item = FfiReactionElement> {
         let present = |element: FfiReactionElement| (!element.element.is_null()).then_some(element);
         std::iter::successors(present(first), move |element| {
-            // SAFETY: The host lends its application for the call, and the element is live while it is read.
-            present(unsafe { web_css_style_inheritance_parent(self.host_application, element.element.0) })
+            // SAFETY: The host's element starts with its node, and is live and unchanged while it is read.
+            let element = unsafe { Node::from_cell(&*element.element.0.cast::<NodeCell>(), self.main_thread) };
+            element
+                .as_element()?
+                .element_to_inherit_style_from()
+                .map(FfiReactionElement::from)
         })
     }
 
@@ -478,9 +498,12 @@ pub unsafe extern "C" fn style_engine_read_settled_inheritance_chain(
     first: FfiReactionElement,
     mode: FfiStyleUpdateMode,
 ) -> FfiTargetedStyleAnswer {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
     let application = Application {
         host,
         read,
+        main_thread: &main_thread,
         host_application,
     };
     application.read_settled_inheritance_chain(first, mode)
@@ -503,9 +526,12 @@ pub unsafe extern "C" fn style_engine_update_style_for_inheritance_chain(
     mode: FfiStyleUpdateMode,
     embedding_document_layout_was_stale: bool,
 ) -> FfiTargetedStyleAnswer {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
     let application = Application {
         host,
         read,
+        main_thread: &main_thread,
         host_application,
     };
     application.update_style_for_inheritance_chain(first, mode, embedding_document_layout_was_stale)

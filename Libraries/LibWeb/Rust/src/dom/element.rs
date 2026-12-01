@@ -12,6 +12,7 @@ use super::node::Node;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::strings::FlyStringField;
+use crate::css::style::pipeline::Record;
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
 /// handle that is an element.
@@ -74,6 +75,26 @@ impl<'a> Element<'a> {
     #[inline(always)]
     pub fn attributes(self) -> &'a [Attribute] {
         self.core().attributes()
+    }
+
+    /// The element's style inherits from the slot the element is assigned to, or else from its parent or the host of
+    /// the shadow root it is a child of.
+    pub(crate) fn element_to_inherit_style_from(self) -> Option<Element<'a>> {
+        if let Some(slot) = self.node.follow(self.core().assigned_slot()) {
+            return slot.as_element();
+        }
+        let parent = self.node.parent()?;
+        if parent.is_shadow_root() {
+            return parent.host()?.as_element();
+        }
+        parent.as_element()
+    }
+
+    /// The record of the style the element installed, or none while it holds no style.
+    pub(crate) fn installed_style(self) -> Option<&'a Record> {
+        // SAFETY: Every element starts with an ElementPrefix, which Element.cpp asserts, and C++ installs no style while
+        //         the DOM does not change.
+        unsafe { prefix_of::<ElementPrefix, _>(self.node.cell()).installed_style() }
     }
 
     /// The filter of the attribute local names and classes of the element and its descendants, see ElementCore.
