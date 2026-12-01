@@ -39,6 +39,7 @@ private:
     NonnullRefPtr<Core::ProcessFileAccess const> m_readable_paths;
     // The tokens that the helper is launched with.
     HelperTokens m_tokens;
+    Confinement m_confinement { Confinement::Limited };
 };
 
 }
@@ -164,8 +165,34 @@ static ErrorOr<void> have_libraries_loaded_on_the_first_thread(HANDLE process)
     return {};
 }
 
+// A helper is at the desktop of the user like every other process there, whatever its token is refused. It could read
+// what is on the clipboard and put something there, tell the windows of other programs what to do, and change how the
+// system looks and behaves for the user. A job can keep its processes from all of that. The helpers that are kept
+// from it are the ones in lockdown, which have no use for the desktop. The others reach devices through it.
+//
+// The system does not let a job that does this be inside another job, and a helper is inside every job that the
+// Browser is in, as it is where a debugger, a terminal or a CI runner started the Browser in one. Whether that is so
+// cannot be told before the helper is in its job, so this is done then, and where it cannot be done, the helper goes
+// without.
+static void keep_helper_from_the_desktop(HANDLE job)
+{
+    JOBOBJECT_BASIC_UI_RESTRICTIONS restrictions {};
+    restrictions.UIRestrictionsClass = JOB_OBJECT_UILIMIT_HANDLES
+        | JOB_OBJECT_UILIMIT_READCLIPBOARD
+        | JOB_OBJECT_UILIMIT_WRITECLIPBOARD
+        | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+        | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+        | JOB_OBJECT_UILIMIT_GLOBALATOMS
+        | JOB_OBJECT_UILIMIT_DESKTOP
+        | JOB_OBJECT_UILIMIT_EXITWINDOWS;
+    (void)SetInformationJobObject(job, JobObjectBasicUIRestrictions, &restrictions, sizeof(restrictions));
+}
+
 ErrorOr<void> WindowsLaunchSandbox::did_create_suspended_process(void* process, void* first_thread)
 {
+    if (m_confinement == Confinement::Lockdown)
+        keep_helper_from_the_desktop(m_attributes.job);
+
     TRY(have_libraries_loaded_on_the_first_thread(process));
 
     if (!SetThreadToken(&first_thread, m_tokens.initial.get()))
@@ -191,11 +218,12 @@ ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy
     auto readable_paths = TRY(readable_paths_of(policy));
     auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox(move(readable_paths))));
     sandbox->m_attributes.job = TRY(create_job(policy));
+    sandbox->m_confinement = confinement_of(policy);
     sandbox->m_tokens = TRY(create_tokens_for_helper(policy));
     sandbox->m_attributes.primary_token = sandbox->m_tokens.primary.get();
 
     // NB: A helper in lockdown opens nothing by name, whatever is written on it. The Browser opens its files.
-    if (confinement_of(policy) != Confinement::Lockdown)
+    if (sandbox->m_confinement != Confinement::Lockdown)
         TRY(mark_paths_for_helper(policy, sandbox->m_tokens));
     keep_helpers_from_this_process();
     sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation();
