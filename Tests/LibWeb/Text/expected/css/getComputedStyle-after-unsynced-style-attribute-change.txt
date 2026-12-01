@@ -1,0 +1,2 @@
+before: 784px
+after: 50px

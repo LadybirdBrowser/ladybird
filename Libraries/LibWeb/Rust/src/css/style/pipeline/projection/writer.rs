@@ -181,6 +181,36 @@ impl ProjectionWriter {
             || self.inline_declarations_written
     }
 
+    /// Whether the unpublished writes in this writer may affect any element in `chain` (an element and its
+    /// ancestors up to the document root), assuming the document has no `:has()` relational selectors.
+    #[must_use]
+    pub(in crate::css::style) fn unpublished_writes_may_affect_chain(&self, chain: &[u32]) -> bool {
+        if self.catalogs_written || self.host_facts_written || self.inline_declarations_written {
+            return true;
+        }
+        for &node in &self.written.nodes {
+            let slot = node.element_slot();
+            if chain.contains(&(slot as u32)) {
+                return true;
+            }
+            if self.shadows.get(slot).is_some_and(Option::is_some) {
+                return true;
+            }
+            let old_parent = self.published.get(slot).and_then(|row| row.links.parent);
+            let new_parent = self.rows.get(slot).and_then(|row| row.links.parent);
+            if old_parent.is_none() && new_parent.is_none() {
+                return true;
+            }
+            if old_parent.is_some_and(|parent| chain.contains(&(parent.element_slot() as u32))) {
+                return true;
+            }
+            if new_parent.is_some_and(|parent| chain.contains(&(parent.element_slot() as u32))) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Publish the rows as written: the barrier the render owner takes them at. The elements that left the tree are
     /// retired and forgotten as their departure is published.
     pub(in crate::css::style) fn publish(&mut self) -> ProjectionPublication {

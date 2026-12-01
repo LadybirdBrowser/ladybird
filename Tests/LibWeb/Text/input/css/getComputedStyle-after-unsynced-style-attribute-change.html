@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<style>
+    [style*="red"] .target { width: 50px; }
+</style>
+<div id="ancestor"><div class="target" id="target"></div></div>
+<ul id="list"><li>one</li></ul>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        println(`before: ${getComputedStyle(target).width}`);
+
+        document.getElementById("ancestor").style.outlineColor = "red";
+        document.getElementById("list").innerHTML = "<li>two</li><li>three</li>";
+        println(`after: ${getComputedStyle(target).width}`);
+    });
+</script>
