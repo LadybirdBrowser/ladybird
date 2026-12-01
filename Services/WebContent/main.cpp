@@ -303,6 +303,8 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
     // them from reading their files.
     TRY(Media::FFmpeg::load_bundled_ffmpeg());
 
+    Core::CrashHandler::refresh_loaded_images();
+
     if (!disable_sandbox)
         TRY(RendererSandbox::apply_sandbox(mach_server_name));
 
