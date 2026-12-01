@@ -672,6 +672,11 @@ void FontComputer::unregister_font_face(NonnullRefPtr<FontFaceState> face)
 
 void FontComputer::synchronize_font_face_order(Vector<NonnullRefPtr<FontFaceState>> const& font_source_order)
 {
+    begin_font_face_change_batch();
+    ScopeGuard finish_font_face_change_batch = [&] {
+        end_font_face_change_batch();
+    };
+
     for (auto& entry : m_font_faces) {
         if (entry.value.size() < 2)
             continue;
