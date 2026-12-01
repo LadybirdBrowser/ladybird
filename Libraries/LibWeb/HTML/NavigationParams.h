@@ -90,6 +90,9 @@ struct NavigationParams : GC::Cell {
     // AD-HOC: The browsing context obtained for the new Document when the response arrived.
     GC::Ptr<BrowsingContext> browsing_context;
 
+    // AD-HOC: The unsafe shared current time from before navigable's active document unloaded.
+    Optional<double> unsafe_navigation_start_time;
+
     // AD-HOC: The id of the new Window's environment when there is no reserved environment. The UI process learns it
     //         before the Document is created.
     Optional<EnvironmentId> environment_id;

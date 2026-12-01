@@ -2976,6 +2976,7 @@ GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> nav
     //    navigationParams.
     // AD-HOC: Obtained now, as navigable's active document is unloaded before the document is created.
     navigation_params->browsing_context = obtain_a_browsing_context_to_use_for_a_navigation_response(*navigation_params);
+    navigation_params->unsafe_navigation_start_time = HighResolutionTime::unsafe_shared_current_time();
 
     // AD-HOC: The UI process learns the id of the new Window's environment before the document is created.
     if (!navigation_params->reserved_environment && !navigation_params->environment_id.has_value())
