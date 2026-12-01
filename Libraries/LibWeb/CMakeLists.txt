@@ -368,7 +368,6 @@ set(SOURCES
     HTML/HTMLOrSVGScriptElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLSelectElement.cpp
-    HTML/HTMLSourceElement.cpp
     HTML/HTMLStyleElement.cpp
     HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp
@@ -955,6 +954,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLQuoteElement.h
         HTML/HTMLSelectedContentElement.h
         HTML/HTMLSlotElement.h
+        HTML/HTMLSourceElement.h
         HTML/HTMLSpanElement.h
         HTML/HTMLSummaryElement.h
         HTML/HTMLTableCaptionElement.h

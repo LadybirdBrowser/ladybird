@@ -639,6 +639,8 @@ pub struct ElementStepHooks {
     pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep),
     /// See [`data_list_step`].
     pub data_list_step: unsafe extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
+    /// See [`source_step`].
+    pub source_step: unsafe extern "C" fn(element: RawNodeRef, step: SourceStep, source: RawNodeRef) -> bool,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1675,6 +1677,37 @@ pub enum TopLayerStep {
 pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: TopLayerStep) -> bool {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.top_layer_step)(node, step) }
+}
+
+/// A step that C++ takes for an element that a source element affects, see [`source_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceStep {
+    /// Whether the element, a media element, has a networkState of NETWORK_EMPTY.
+    MediaElementNetworkStateIsEmpty,
+    /// Invokes the resource selection algorithm of the element, a media element.
+    InvokeResourceSelectionAlgorithm,
+    /// Counts a relevant mutation for the element, an img element.
+    /// https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
+    CountRelevantMutationForImage,
+    /// Republishes the presentational hints of the element, an img element, where the source element is the source of
+    /// its dimension attributes.
+    RepublishImageDimensionsFromSource,
+}
+
+/// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step
+/// that asks.
+///
+/// Can allocate. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn source_step(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    step: SourceStep,
+    source: NodeRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live elements.
+    unsafe { (hooks(main_thread).element_steps.source_step)(element, step, source) }
 }
 
 /// A step that C++ takes for a dialog element, see [`dialog_step`].
