@@ -17,6 +17,8 @@ if (LINUX)
     list(APPEND SOURCES SandboxLinux.cpp)
 elseif (APPLE)
     list(APPEND SOURCES SandboxMacOS.cpp SystemTrustMacOS.cpp)
+elseif (WIN32)
+    list(APPEND SOURCES SystemTrustWindows.cpp)
 endif()
 
 set(GENERATED_SOURCES
@@ -43,6 +45,8 @@ target_link_libraries(requestserverservice PRIVATE OpenSSL::Crypto OpenSSL::SSL)
 
 if (WIN32)
     ladybird_windows_bin(RequestServer CONSOLE)
+    # The certificates that the system trusts are read from its certificate stores.
+    target_link_libraries(requestserverservice PRIVATE crypt32)
 endif()
 
 if (${CMAKE_SYSTEM_NAME} MATCHES "SunOS")
