@@ -31,7 +31,12 @@ target_link_libraries(cameraserverservice PRIVATE LibCamera LibCore LibIPC LibTh
 
 # The platform backends: the only code in the tree that opens a camera.
 if (NOT APPLE AND NOT WIN32)
-    pkg_check_modules(PIPEWIRE IMPORTED_TARGET libpipewire-0.3)
+    if (LINUX AND NOT ANDROID)
+        pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+    else()
+        pkg_check_modules(PIPEWIRE IMPORTED_TARGET libpipewire-0.3)
+    endif()
+
     if (PIPEWIRE_FOUND)
         target_sources(cameraserverservice PRIVATE PipeWireCameraBackend.cpp)
         target_compile_definitions(cameraserverservice PRIVATE CAMERASERVER_PLATFORM_BACKEND=1)
