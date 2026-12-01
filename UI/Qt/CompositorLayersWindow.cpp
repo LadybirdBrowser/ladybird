@@ -32,9 +32,12 @@ namespace Ladybird {
 namespace {
 
 enum Column {
+    Number,
     Layer,
+    RasterSpace,
     Elements,
     Holds,
+    ShownByWindowServer,
     Rastered,
 };
 
@@ -43,7 +46,8 @@ constexpr int StackPositionRole = Qt::UserRole + 2;
 constexpr int TilesRasteredSinceResetRole = Qt::UserRole + 3;
 constexpr int REFRESH_INTERVAL_IN_MILLISECONDS = 150;
 constexpr int SWATCH_SIZE = 12;
-constexpr int INITIAL_WIDTH_OF_LAYER_COLUMN = 280;
+constexpr int INITIAL_WIDTH_OF_LAYER_COLUMN = 200;
+constexpr int INITIAL_WIDTH_OF_RASTER_SPACE_COLUMN = 180;
 constexpr int MAXIMUM_VISIBLE_DETAIL_LINE_COUNT = 10;
 
 QIcon swatch_of(u32 rgb)
@@ -53,7 +57,7 @@ QIcon swatch_of(u32 rgb)
     return QIcon(pixmap);
 }
 
-// Sorts the layer column by where each layer is in the stack, and the rastered column by how many tiles were rastered.
+// Sorts the number column by where each layer is in the stack, and the rastered column by how many tiles were rastered.
 class LayerItem final : public QTreeWidgetItem {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -63,8 +67,8 @@ public:
     virtual bool operator<(QTreeWidgetItem const& other) const override
     {
         switch (treeWidget()->sortColumn()) {
-        case Layer:
-            return data(Layer, StackPositionRole).toInt() < other.data(Layer, StackPositionRole).toInt();
+        case Number:
+            return data(Number, StackPositionRole).toInt() < other.data(Number, StackPositionRole).toInt();
         case Rastered:
             return data(Rastered, TilesRasteredSinceResetRole).toULongLong() < other.data(Rastered, TilesRasteredSinceResetRole).toULongLong();
         default:
@@ -106,6 +110,12 @@ QString name_of_node(Compositing::CompositorLayerNodeDescription const& node)
     return QString("%1%2").arg(node.kind == Compositing::VisualContextNodeKind::Spatial ? 's' : 'e').arg(node.index);
 }
 
+// What the names of the layers above it and the dump call the layer.
+QString number_of_layer(Compositing::CompositorLayerDescription const& layer)
+{
+    return QString("L%1").arg(layer.index);
+}
+
 QString elements_of_layer(Compositing::CompositorLayerDescription const& layer)
 {
     QStringList elements;
@@ -127,6 +137,13 @@ QString nodes_of_layer_with_elements(Compositing::CompositorLayerDescription con
     return lines.join('\n');
 }
 
+QString whether_window_server_shows_layer(Compositing::CompositorLayerDescription const& layer)
+{
+    if (!layer.why_window_server_does_not_show_it.has_value())
+        return "Yes";
+    return QString("No: %1").arg(qstring_from_ak_string(*layer.why_window_server_does_not_show_it));
+}
+
 bool note_mentions_node(QString const& note, QString const& name_of_node)
 {
     return note.contains(QRegularExpression(QString("\\b%1\\b").arg(name_of_node)));
@@ -139,7 +156,7 @@ CompositorLayersWindow::CompositorLayersWindow(Source source)
     , m_source(AK::move(source))
 {
     setWindowTitle("Compositor Layers");
-    resize(720, 560);
+    resize(1240, 560);
 
     m_pick_button = new QPushButton("Pick on Page", this);
     m_pick_button->setCheckable(true);
@@ -165,8 +182,8 @@ CompositorLayersWindow::CompositorLayersWindow(Source source)
     style_of_layer_tree->setParent(this);
     m_layer_tree->setStyle(style_of_layer_tree);
 #endif
-    m_layer_tree->setColumnCount(4);
-    m_layer_tree->setHeaderLabels({ "Layer", "Elements", "Holds", "Rastered" });
+    m_layer_tree->setColumnCount(7);
+    m_layer_tree->setHeaderLabels({ "#", "Layer", "Raster Space", "Elements", "Holds", "Shown by Window Server", "Rastered" });
     m_layer_tree->setRootIsDecorated(false);
     m_layer_tree->setUniformRowHeights(true);
     // Each selected layer shows its tiles over the page.
@@ -174,13 +191,17 @@ CompositorLayersWindow::CompositorLayersWindow(Source source)
     m_layer_tree->setMouseTracking(true);
     m_layer_tree->viewport()->installEventFilter(this);
     m_layer_tree->header()->setStretchLastSection(false);
+    m_layer_tree->header()->setSectionResizeMode(Number, QHeaderView::ResizeToContents);
     m_layer_tree->header()->setSectionResizeMode(Layer, QHeaderView::Interactive);
+    m_layer_tree->header()->setSectionResizeMode(RasterSpace, QHeaderView::Interactive);
     m_layer_tree->header()->setSectionResizeMode(Elements, QHeaderView::Stretch);
     m_layer_tree->header()->setSectionResizeMode(Holds, QHeaderView::ResizeToContents);
+    m_layer_tree->header()->setSectionResizeMode(ShownByWindowServer, QHeaderView::ResizeToContents);
     m_layer_tree->header()->setSectionResizeMode(Rastered, QHeaderView::ResizeToContents);
     m_layer_tree->setColumnWidth(Layer, INITIAL_WIDTH_OF_LAYER_COLUMN);
+    m_layer_tree->setColumnWidth(RasterSpace, INITIAL_WIDTH_OF_RASTER_SPACE_COLUMN);
     m_layer_tree->setSortingEnabled(true);
-    m_layer_tree->sortByColumn(Layer, Qt::DescendingOrder);
+    m_layer_tree->sortByColumn(Number, Qt::DescendingOrder);
 
     // The details and the summaries show text from other processes. Do not read that text as markup. The details of a
     // layer can run long, so they scroll within a few lines.
@@ -207,15 +228,15 @@ CompositorLayersWindow::CompositorLayersWindow(Source source)
     layout->addWidget(m_tile_highlight_legend);
 
     QObject::connect(m_layer_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
-        if (column != Layer)
+        if (column != Number)
             return;
-        auto layer_id = item->data(Layer, LayerIDRole).toULongLong();
-        m_source.set_layer_hidden_in_active_tab(layer_id, item->checkState(Layer) == Qt::Unchecked);
+        auto layer_id = item->data(Number, LayerIDRole).toULongLong();
+        m_source.set_layer_hidden_in_active_tab(layer_id, item->checkState(Number) == Qt::Unchecked);
     });
     QObject::connect(m_layer_tree, &QTreeWidget::itemSelectionChanged, this, [this] { tell_tab_of_selected_layers(); });
     QObject::connect(m_layer_tree, &QTreeWidget::currentItemChanged, this, [this] { show_details_of_selected_layer(); });
     QObject::connect(m_layer_tree, &QTreeWidget::itemEntered, this, [this](QTreeWidgetItem* item, int) {
-        set_hovered_layer(item->data(Layer, LayerIDRole).toULongLong());
+        set_hovered_layer(item->data(Number, LayerIDRole).toULongLong());
     });
     QObject::connect(m_pick_button, &QPushButton::toggled, this, [this](bool checked) {
         set_picks_layer_on_page(checked);
@@ -310,7 +331,7 @@ Vector<u64> CompositorLayersWindow::ids_of_selected_layers() const
 {
     Vector<u64> layer_ids;
     for (auto const* item : m_layer_tree->selectedItems())
-        layer_ids.append(item->data(Layer, LayerIDRole).toULongLong());
+        layer_ids.append(item->data(Number, LayerIDRole).toULongLong());
     quick_sort(layer_ids);
     return layer_ids;
 }
@@ -335,7 +356,7 @@ void CompositorLayersWindow::show_only_selected_layers()
     {
         QSignalBlocker block_hide_requests_for_each_row(m_layer_tree);
         for (auto const& [layer_id, item] : m_item_by_layer_id)
-            item->setCheckState(Layer, layer_ids.contains_slow(layer_id) ? Qt::Checked : Qt::Unchecked);
+            item->setCheckState(Number, layer_ids.contains_slow(layer_id) ? Qt::Checked : Qt::Unchecked);
     }
     m_source.show_only_layers_in_active_tab(AK::move(layer_ids));
 }
@@ -345,7 +366,7 @@ void CompositorLayersWindow::show_all_layers()
     {
         QSignalBlocker block_hide_requests_for_each_row(m_layer_tree);
         for (auto const& [layer_id, item] : m_item_by_layer_id)
-            item->setCheckState(Layer, Qt::Checked);
+            item->setCheckState(Number, Qt::Checked);
     }
     m_source.show_all_layers_in_active_tab();
 }
@@ -413,19 +434,26 @@ void CompositorLayersWindow::refresh()
             if (!item) {
                 item = new LayerItem(m_layer_tree);
                 item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-                item->setData(Layer, LayerIDRole, QVariant::fromValue<qulonglong>(layer.id));
+                item->setData(Number, LayerIDRole, QVariant::fromValue<qulonglong>(layer.id));
                 item->setTextAlignment(Rastered, Qt::AlignRight | Qt::AlignVCenter);
                 m_item_by_layer_id.set(layer.id, item);
             }
             auto name = qstring_from_ak_string(layer.name);
-            item->setData(Layer, StackPositionRole, static_cast<int>(position));
-            item->setCheckState(Layer, layer.hidden ? Qt::Unchecked : Qt::Checked);
-            item->setIcon(Layer, swatch_of(layer.rgb_of_outline));
+            item->setData(Number, StackPositionRole, static_cast<int>(position));
+            item->setCheckState(Number, layer.hidden ? Qt::Unchecked : Qt::Checked);
+            item->setIcon(Number, swatch_of(layer.rgb_of_outline));
+            item->setText(Number, number_of_layer(layer));
             item->setText(Layer, name);
             item->setToolTip(Layer, name);
+            auto raster_space = qstring_from_ak_string(layer.raster_space);
+            item->setText(RasterSpace, raster_space);
+            item->setToolTip(RasterSpace, raster_space);
             item->setText(Elements, elements_of_layer(layer));
             item->setToolTip(Elements, nodes_of_layer_with_elements(layer));
             item->setText(Holds, qstring_from_ak_string(layer.details));
+            auto shown_by_window_server = whether_window_server_shows_layer(layer);
+            item->setText(ShownByWindowServer, shown_by_window_server);
+            item->setToolTip(ShownByWindowServer, shown_by_window_server);
             item->setData(Rastered, TilesRasteredSinceResetRole, QVariant::fromValue<qulonglong>(layer.tiles_rastered_since_reset));
             item->setText(Rastered, layer.tiles_rastered_since_reset == 0 ? QString {} : QString::number(layer.tiles_rastered_since_reset));
             item->setToolTip(Rastered, qstring_from_ak_string(layer.raster_causes_since_reset));
@@ -467,7 +495,7 @@ void CompositorLayersWindow::show_details_of_selected_layer()
     auto const* current_item = m_layer_tree->currentItem();
     auto selected_items = m_layer_tree->selectedItems();
     auto const* item = current_item && current_item->isSelected() ? current_item : (selected_items.isEmpty() ? nullptr : selected_items.first());
-    auto const* layer = item ? shown_layer_with_id(item->data(Layer, LayerIDRole).toULongLong()) : nullptr;
+    auto const* layer = item ? shown_layer_with_id(item->data(Number, LayerIDRole).toULongLong()) : nullptr;
     if (!layer) {
         lines.append("Select layers, or pick one on the page, to see their tiles and the elements that made them. Cmd-click or Shift-click selects more than one.");
         if (!notes.isEmpty()) {
@@ -477,13 +505,15 @@ void CompositorLayersWindow::show_details_of_selected_layer()
     } else {
         if (selected_items.size() > 1)
             lines.append(QString("%1 layers selected; this one was clicked last:").arg(selected_items.size()));
-        lines.append(qstring_from_ak_string(layer->name));
+        lines.append(QString("%1 %2").arg(number_of_layer(*layer), qstring_from_ak_string(layer->name)));
+        lines.append("Raster space: " + qstring_from_ak_string(layer->raster_space));
         if (!layer->nodes.is_empty()) {
-            lines.append("Nodes its name mentions:");
+            lines.append("Nodes its name or raster space mentions:");
             for (auto const& line : nodes_of_layer_with_elements(*layer).split('\n'))
                 lines.append("  " + line);
         }
         lines.append("Holds: " + qstring_from_ak_string(layer->details));
+        lines.append("Shown by the window server: " + whether_window_server_shows_layer(*layer));
         auto raster_causes = qstring_from_ak_string(layer->raster_causes_since_reset);
         lines.append(QString("Tiles rastered since reset: %1%2").arg(layer->tiles_rastered_since_reset).arg(raster_causes.isEmpty() ? QString {} : QString(" (%1)").arg(raster_causes)));
         auto rect = layer->visible_rect_in_viewport;

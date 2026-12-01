@@ -262,6 +262,8 @@ struct CachedRasterSpaceGeometry {
 #[derive(Clone)]
 struct NameOfLayerForOverlay {
     name: Rc<str>,
+    name_without_index_and_raster_space: Rc<str>,
+    raster_space: Rc<str>,
     nodes_named: Rc<[NamedVisualContextNode]>,
 }
 
@@ -1517,6 +1519,8 @@ impl ContextPresenting {
         let mut names_of_layers = stack_of_frames.names_of_layers_for_overlay.borrow_mut();
         let name_not_shown = NameOfLayerForOverlay {
             name: Rc::from(""),
+            name_without_index_and_raster_space: Rc::from(""),
+            raster_space: Rc::from(""),
             nodes_named: Rc::default(),
         };
         let why_context_shows_no_media = self.why_window_server_shows_no_media_of_this_context(env);
@@ -1586,14 +1590,24 @@ impl ContextPresenting {
                         },
                     },
                 };
-                let NameOfLayerForOverlay { name, nodes_named } = if name_is_shown_by_layer[position] {
+                let NameOfLayerForOverlay {
+                    name,
+                    name_without_index_and_raster_space,
+                    raster_space,
+                    nodes_named,
+                } = if name_is_shown_by_layer[position] {
                     names_of_layers
                         .entry(layer_index)
                         .or_insert_with(|| {
                             let node_namer = NodeNamesFromIndicesNotingNodes::default();
                             let name = Rc::from(stack.name_of_layer(layer_index, &node_namer));
+                            let name_without_index_and_raster_space =
+                                Rc::from(stack.name_of_layer_without_index_and_raster_space(layer_index, &node_namer));
+                            let raster_space = Rc::from(stack.name_of_raster_space_of_layer(layer_index, &node_namer));
                             NameOfLayerForOverlay {
                                 name,
+                                name_without_index_and_raster_space,
+                                raster_space,
                                 nodes_named: Rc::from(node_namer.nodes_named.into_inner()),
                             }
                         })
@@ -1612,7 +1626,10 @@ impl ContextPresenting {
                 };
                 ModelLayer {
                     identity: compositing.identity,
+                    layer_index,
                     name,
+                    name_without_index_and_raster_space,
+                    raster_space,
                     nodes_named,
                     hidden: hidden_by_layer[position],
                     space_to_frame,
