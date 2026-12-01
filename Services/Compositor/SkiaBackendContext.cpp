@@ -50,14 +50,18 @@ constexpr bool AllocatedWithSystemAllocator<skgpu::VulkanExtensions> = true;
 namespace Gfx {
 
 #if defined(AK_OS_MACOS) || defined(USE_DIRECTX) || defined(USE_VULKAN)
-static constexpr size_t skia_resource_cache_limit = 256 * MiB;
+static constexpr size_t skia_resource_cache_limit = 96 * MiB;
 #endif
 static constexpr auto skia_deferred_cleanup_interval = AK::Duration::from_seconds(1);
-static constexpr auto skia_aggressive_cleanup_interval = AK::Duration::from_seconds(5);
+static constexpr auto skia_aggressive_cleanup_interval = AK::Duration::from_seconds(2);
+#ifdef AK_OS_MACOS
 static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(5);
-static constexpr auto skia_idle_cleanup_delay = AK::Duration::from_seconds(6);
-static constexpr auto skia_resource_cache_high_watermark = 384 * MiB;
-static constexpr auto skia_resource_cache_critical_watermark = 512 * MiB;
+#else
+static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(1);
+#endif
+static constexpr auto skia_idle_cleanup_delay = AK::Duration::from_seconds(1);
+static constexpr auto skia_resource_cache_high_watermark = 144 * MiB;
+static constexpr auto skia_resource_cache_critical_watermark = 192 * MiB;
 
 static auto& main_thread_context()
 {
@@ -166,13 +170,7 @@ void SkiaBackendContext::perform_post_flush_cleanup()
     static thread_local Optional<MonotonicTime> s_last_deferred_cleanup;
     static thread_local Optional<MonotonicTime> s_last_aggressive_cleanup;
 
-    auto const now = MonotonicTime::now();
-    if (s_last_deferred_cleanup.has_value() && now - *s_last_deferred_cleanup < skia_deferred_cleanup_interval)
-        return;
-
-    s_last_deferred_cleanup = now;
-    context->performDeferredCleanup(skia_deferred_cleanup_resource_age);
-
+    // NB: Every flush restarts the idle timer, before the throttle below, so that it only fires once rendering stops.
     if (!m_idle_cleanup_timer) {
         m_idle_cleanup_timer = Core::Timer::create_single_shot(skia_idle_cleanup_delay, [this] {
             auto& context = *sk_context();
@@ -182,10 +180,18 @@ void SkiaBackendContext::perform_post_flush_cleanup()
     }
     m_idle_cleanup_timer->restart();
 
+    auto const now = MonotonicTime::now();
+    if (s_last_deferred_cleanup.has_value() && now - *s_last_deferred_cleanup < skia_deferred_cleanup_interval)
+        return;
+
+    s_last_deferred_cleanup = now;
+    context->performDeferredCleanup(skia_deferred_cleanup_resource_age);
+
     size_t resource_bytes = 0;
     context->getResourceCacheUsage(nullptr, &resource_bytes);
     if (resource_bytes < skia_resource_cache_high_watermark)
         return;
+
     if (s_last_aggressive_cleanup.has_value() && now - *s_last_aggressive_cleanup < skia_aggressive_cleanup_interval)
         return;
 
