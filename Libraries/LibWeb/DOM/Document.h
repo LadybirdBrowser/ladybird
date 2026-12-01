@@ -344,17 +344,6 @@ struct UnloadOfReplacedDocument {
 
 using PolicyControlledFeature = PermissionsPolicy::PolicyControlledFeature;
 
-struct PendingFullscreenEvent {
-    enum class Type {
-        Change,
-        Error,
-    } type;
-    GC::Ref<Element> element;
-    Fullscreen::RequestType request_type;
-
-    void visit_edges(GC::Cell::Visitor&) const;
-};
-
 // NB: libweb_rust allocates, traces and destroys every document, and makes the prefix of each, over which C++
 //     constructs the rest, see Rust/src/dom/node_objects.rs.
 class WEB_API Document
@@ -1630,12 +1619,14 @@ public:
     //     reads while the top layer does not change.
     ReadonlySpan<GC::Member<Node>> top_layer_elements() const
     {
-        if (!(m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS))
+        if (!has_top_layer_elements())
             return {};
         size_t count = 0;
         auto const* elements = RustFFI::rust_dom_top_layer_elements(this, &count);
         return { elements, count };
     }
+
+    bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
 
     // Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
     void append_pending_top_layer_membership_change(Element& element) { m_elements_with_pending_top_layer_membership_change.append(element); }
@@ -1835,9 +1826,10 @@ public:
     void add_render_blocking_element(GC::Ref<Element>);
     void remove_render_blocking_element(GC::Ref<Element>);
 
+    // NB: libweb_rust keeps the fullscreen state of documents and elements, see Rust/src/dom/fullscreen.rs.
     // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
     void run_fullscreen_steps();
-    void append_pending_fullscreen_change(PendingFullscreenEvent::Type type, GC::Ref<Element> element, Fullscreen::RequestType request_type);
+    void append_pending_fullscreen_change(RustFFI::PendingFullscreenEventType type, GC::Ref<Element> element, Fullscreen::RequestType request_type);
 
     void fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type);
     GC::Ptr<Element> fullscreen_element() const;
@@ -2699,9 +2691,6 @@ private:
         HashTable<UniqueNodeID> explicitly_set_elements;
     };
     mutable GC::WeakHashMap<Node, ElementsReferencedFromAria> m_elements_referenced_from_aria;
-
-    // https://fullscreen.spec.whatwg.org/#list-of-pending-fullscreen-events
-    Vector<PendingFullscreenEvent> m_pending_fullscreen_events;
 
     // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     GC::Ptr<Element> m_picture_in_picture_element;

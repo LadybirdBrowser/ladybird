@@ -593,6 +593,10 @@ pub struct ElementStepHooks {
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_cancel_event`].
     pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
+    /// See [`fullscreen_step`].
+    pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
+    /// See [`fullscreen_node`].
+    pub fullscreen_node: unsafe extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
     /// See [`dialog_step`].
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
     /// See [`top_layer_step`].
@@ -1315,6 +1319,73 @@ pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetR
 pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRef, cancelable: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.fire_cancel_event)(dialog, cancelable) }
+}
+
+/// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullscreenStep {
+    /// Has the style engine respond to the fullscreen flag of the element, which changed to the flag, and, where it
+    /// was set and the element is the Picture-in-Picture element, exits Picture-in-Picture.
+    /// https://w3c.github.io/picture-in-picture/#fullscreen
+    FullscreenFlagChanged,
+    /// Unsets the iframe fullscreen flag of the element, if it is an iframe element.
+    /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag
+    UnsetIframeFullscreenFlag,
+    /// Answers whether the element is an iframe element whose iframe fullscreen flag is set.
+    IframeFullscreenFlagIsSet,
+    /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
+    RequestRenderingUpdate,
+    /// Fires an event named fullscreenchange, or webkitfullscreenchange where the flag is true, with its bubbles and
+    /// composed attributes set to true, at the node.
+    FireChangeEvent,
+    /// Fires an event named fullscreenerror, or webkitfullscreenerror where the flag is true, with its bubbles and
+    /// composed attributes set to true, at the node.
+    FireErrorEvent,
+    /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise, resizing where
+    /// the flag is true.
+    /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
+    RunRemainingExitStepsInParallel,
+}
+
+/// Runs `step` for `node`, with `flag`, and answers what the step answers, or false.
+///
+/// Can run script, allocate and change the tree where the step fires an event. The other steps run no script, and
+/// leave the tree as it is.
+#[inline]
+pub(crate) fn fullscreen_step(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    step: FullscreenStep,
+    flag: bool,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.fullscreen_step)(node, step, flag) }
+}
+
+/// A node that C++ finds for the fullscreen algorithms in Rust, see [`fullscreen_node`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullscreenNode {
+    /// The container of the node navigable of the document, or null.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
+    ContainerOfNodeNavigable,
+    /// The active document of the top-level traversable of the node navigable of the document, where this process
+    /// holds it, or null.
+    TopLevelDocument,
+}
+
+/// The node that `which` names for `node`, or none.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn fullscreen_node(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    which: FullscreenNode,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.fullscreen_node)(node, which) }.into()
 }
 
 /// A step that C++ takes for a details element, whose internal shadow tree C++ builds and styles, see [`details_step`].

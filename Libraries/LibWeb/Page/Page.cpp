@@ -1176,7 +1176,7 @@ GC::Ptr<HTML::LocalNavigable> Page::fullscreen_element_and_its_containers(GC::Re
         doc.fullscreen_element_within_doc(fullscreen_element, request_type);
 
         // 5. Append (fullscreenchange, element) to doc's list of pending fullscreen events.
-        doc.append_pending_fullscreen_change(DOM::PendingFullscreenEvent::Type::Change, fullscreen_element, request_type);
+        doc.append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, fullscreen_element, request_type);
     }
 
     // NB: The walk stops at the navigable whose container another process holds. That process runs these steps for
@@ -1209,7 +1209,7 @@ void Page::unfullscreen_descendant_documents(Vector<GC::Root<HTML::Navigable>> c
 
         // 1. Append (fullscreenchange, descendantDoc's fullscreen element) to descendantDoc's list of pending
         //    fullscreen events.
-        descendant_doc->append_pending_fullscreen_change(DOM::PendingFullscreenEvent::Type::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
+        descendant_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
 
         // 2. Unfullscreen descendantDoc.
         descendant_doc->unfullscreen();
@@ -2953,7 +2953,7 @@ void Page::process_pending_fullscreen_operations()
                     // 10. If error is true:
                     if (enter.error != DOM::RequestFullscreenError::False) {
                         // 1. Append (fullscreenerror, this) to pendingDoc's list of pending fullscreen events.
-                        enter.pending_doc->append_pending_fullscreen_change(DOM::PendingFullscreenEvent::Type::Error, enter.element, enter.request_type);
+                        enter.pending_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Error, enter.element, enter.request_type);
 
                         // 2. Reject promise with a TypeError exception and terminate these steps.
                         if (enter.promise)
@@ -3037,7 +3037,7 @@ void Page::process_pending_fullscreen_operations()
 
                     // 1. Append (fullscreenchange, exitDoc's fullscreen element) to exitDoc's list of pending
                     //    fullscreen events.
-                    exit_doc->append_pending_fullscreen_change(DOM::PendingFullscreenEvent::Type::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
+                    exit_doc->append_pending_fullscreen_change(DOM::RustFFI::PendingFullscreenEventType::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
 
                     // 2. If resize is true, unfullscreen exitDoc.
                     if (exit.resize)

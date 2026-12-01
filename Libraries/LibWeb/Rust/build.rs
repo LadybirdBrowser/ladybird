@@ -3290,6 +3290,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/event.rs"),
             manifest_dir.join("src/dom/event_listeners.rs"),
             manifest_dir.join("src/dom/event_target.rs"),
+            manifest_dir.join("src/dom/fullscreen.rs"),
             manifest_dir.join("src/dom/hooks.rs"),
             manifest_dir.join("src/dom/insert.rs"),
             manifest_dir.join("src/dom/links.rs"),

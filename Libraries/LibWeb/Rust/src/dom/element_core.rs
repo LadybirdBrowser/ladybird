@@ -674,6 +674,11 @@ pub const ELEMENT_EXTRA_IN_TOP_LAYER: u8 = 1 << 2;
 /// layout read.
 /// https://drafts.csswg.org/css-position-4/#render-in-the-top-layer
 pub const ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER: u8 = 1 << 3;
+/// The fullscreen flag of the element, which Rust keeps, see fullscreen.rs, and the style engine reads.
+/// https://fullscreen.spec.whatwg.org/#fullscreen-flag
+pub const ELEMENT_EXTRA_FULLSCREEN: u8 = 1 << 4;
+/// Whether the element was last made fullscreen through the prefixed API, which Rust keeps, see fullscreen.rs.
+pub const ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST: u8 = 1 << 5;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.

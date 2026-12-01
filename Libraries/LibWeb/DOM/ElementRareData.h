@@ -84,7 +84,6 @@ struct Element::RareData
     // The edges the most recent relative scroll of this element's scrolling box went toward, as scroll-state(scrolled)
     // reads them.
     u8 last_relative_scroll_direction { 0 };
-    Fullscreen::RequestType fullscreen_request_type { Fullscreen::RequestType::Standard };
 
     // https://w3c.github.io/webappsec-csp/#is-element-nonceable
     // AD-HOC: We need to know the element had a duplicate attribute when it was created from the HTML parser.

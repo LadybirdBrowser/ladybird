@@ -92,6 +92,7 @@
 #include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
+#include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLInsertion.h>
@@ -109,6 +110,7 @@
 #include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -133,7 +135,9 @@
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGTitleElement.h>
 #include <LibWeb/Selection/Selection.h>
@@ -4037,6 +4041,75 @@ public:
         return dialog->dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = cancelable }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*dialog))));
     }
 
+    static bool fullscreen_step(Node* node, RustFFI::FullscreenStep step, bool flag)
+    {
+        switch (step) {
+        case RustFFI::FullscreenStep::FullscreenFlagChanged: {
+            auto& element = as<Element>(*node);
+            CSS::record_element_state_changed(element, CSS::PseudoClass::Fullscreen, flag);
+
+            // https://w3c.github.io/picture-in-picture/#fullscreen
+            // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs
+            // these steps:
+            // AD-HOC: These steps are from the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260.
+            if (flag && element.is_picture_in_picture_element()) {
+                // 1. Let doc be the Picture-in-Picture element's node document.
+                auto& document = element.document();
+
+                // 2. Enqueue the following steps to doc's picture-in-picture parallel queue:
+                //    1. Run the exit Picture-in-Picture algorithm given doc and null.
+                document.page().picture_in_picture_controller().enqueue_exit(document, nullptr);
+            }
+            return false;
+        }
+        case RustFFI::FullscreenStep::UnsetIframeFullscreenFlag:
+            if (auto* iframe_element = as_if<HTML::HTMLIFrameElement>(*node))
+                iframe_element->set_iframe_fullscreen_flag(false);
+            return false;
+        case RustFFI::FullscreenStep::IframeFullscreenFlagIsSet: {
+            auto* iframe_element = as_if<HTML::HTMLIFrameElement>(*node);
+            return iframe_element && iframe_element->iframe_fullscreen_flag();
+        }
+        case RustFFI::FullscreenStep::RequestRenderingUpdate: {
+            auto& document = as<Document>(*node);
+            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+            document.page().client().request_frame_for(document);
+            return false;
+        }
+        case RustFFI::FullscreenStep::FireChangeEvent:
+            node->dispatch_event(Event::create_bubbling_composed(
+                flag ? HTML::EventNames::webkitfullscreenchange : HTML::EventNames::fullscreenchange,
+                HighResolutionTime::current_high_resolution_time(relevant_global_object(node->document()))));
+            return false;
+        case RustFFI::FullscreenStep::FireErrorEvent:
+            node->dispatch_event(Event::create_bubbling_composed(
+                flag ? HTML::EventNames::webkitfullscreenerror : HTML::EventNames::fullscreenerror,
+                HighResolutionTime::current_high_resolution_time(relevant_global_object(node->document()))));
+            return false;
+        case RustFFI::FullscreenStep::RunRemainingExitStepsInParallel: {
+            auto& document = as<Document>(*node);
+            document.page().enqueue_fullscreen_exit(document, flag, nullptr, {});
+            return false;
+        }
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static Node* fullscreen_node(Node* node, RustFFI::FullscreenNode which)
+    {
+        auto& document = as<Document>(*node);
+        auto navigable = document.navigable();
+        switch (which) {
+        case RustFFI::FullscreenNode::ContainerOfNodeNavigable:
+            return navigable ? navigable->container().ptr() : nullptr;
+        case RustFFI::FullscreenNode::TopLevelDocument:
+            if (auto* traversable = as_if<HTML::LocalTraversableNavigable>(navigable->top_level_traversable().ptr()))
+                return traversable->active_document().ptr();
+            return nullptr;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static void dialog_step(Node* dialog, RustFFI::DialogStep step, bool flag)
     {
         auto& element = as<HTML::HTMLElement>(*dialog);
@@ -4475,6 +4548,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
+        .fullscreen_step = RustDOMHooks::fullscreen_step,
+        .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .bounding_client_rect_contains = RustDOMHooks::bounding_client_rect_contains,

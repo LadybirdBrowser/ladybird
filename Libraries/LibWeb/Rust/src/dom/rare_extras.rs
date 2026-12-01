@@ -9,8 +9,8 @@
 //! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), and behind one
 //! more pointer, the state that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs),
 //! the explicitly set attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover
-//! lists of documents (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), and the top
-//! layers of documents (see top_layer.rs). Most nodes have none of these, so a node spends no more than the one pointer
+//! lists of documents (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top
+//! layers of documents (see top_layer.rs), and the lists of pending fullscreen events of documents (see fullscreen.rs). Most nodes have none of these, so a node spends no more than the one pointer
 //! of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
@@ -23,6 +23,7 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 
 use super::collection::CachedCollections;
+use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
@@ -75,6 +76,8 @@ pub(crate) struct RarerExtras {
     pub(crate) dialog_lists: DialogListsField,
     /// The top layer and the pending top layer removals of a document.
     pub(crate) top_layer: TopLayerField,
+    /// The list of pending fullscreen events of a document.
+    pub(crate) pending_fullscreen_events: PendingFullscreenEventsField,
 }
 
 impl RareExtras {
@@ -104,6 +107,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.popover_lists.trace(visitor);
                 rarer.dialog_lists.trace(visitor);
                 rarer.top_layer.trace(visitor);
+                rarer.pending_fullscreen_events.trace(visitor);
             }
         }
     }

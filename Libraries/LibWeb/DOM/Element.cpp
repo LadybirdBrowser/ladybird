@@ -2487,7 +2487,10 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
     }
 
     play_or_cancel_animations_after_display_property_change();
-    exit_fullscreen_on_element_removal();
+    // NB: An element with its fullscreen flag set is in the top layer, so a document without top layer elements holds
+    //     no such element.
+    if (document().has_top_layer_elements())
+        RustFFI::rust_dom_fullscreen_removing_steps(this);
 
     if (has_style()) {
         Layout::ForcedReadScope read { document() };
@@ -3510,43 +3513,6 @@ void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenReq
 void Element::webkit_request_fullscreen()
 {
     request_fullscreen(nullptr, FullscreenRequester::Bindings, Fullscreen::RequestType::WebKit);
-}
-
-// https://fullscreen.spec.whatwg.org/#removing-steps
-void Element::exit_fullscreen_on_element_removal()
-{
-    // 1. Let document be removedNode’s node document.
-    auto& document = this->document();
-
-    // OPTIMIZATION: An element with its fullscreen flag set is in the top layer, so without a fullscreen element
-    //               the document holds no such element.
-    if (!document.fullscreen_element())
-        return;
-
-    // 2. Let nodes be removedNode’s shadow-including inclusive descendants that have their fullscreen flag set, in
-    //    shadow-including tree order.
-    // 3. For each node in nodes:
-    for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        auto* element = as_if<Element>(node);
-        if (!element)
-            return TraversalDecision::Continue;
-
-        if (!element->is_fullscreen_element())
-            return TraversalDecision::Continue;
-
-        // 1. If node is document’s fullscreen element, exit fullscreen document.
-        if (document.fullscreen_element().ptr() == element)
-            document.exit_fullscreen(nullptr);
-        // 2. Otherwise, unfullscreen node.
-        else
-            document.unfullscreen_element(*element);
-
-        // 3. If document’s top layer contains node, remove from the top layer immediately given node
-        if (element->in_top_layer())
-            RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element);
-
-        return TraversalDecision::Continue;
-    });
 }
 
 // https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
@@ -6522,53 +6488,15 @@ WebIDL::ExceptionOr<void> Element::request_pointer_lock(PointerLockOptions const
 // Otherwise, if this element is slotted somewhere, it will return the slot.
 // Otherwise, it will return the parent or shadow host element of this element.
 //
-// The slot case is specified in https://drafts.csswg.org/css-shadow-1/#slots-in-shadow-tree:
-// NOTE: A non-obvious result of assigning elements to slots is that they inherit from the slot they're assigned to.
-//       Their original light tree parent, and any deeper slots that their slot gets assigned to, don't affect
-//       inheritance.
-// `:fullscreen` is a fact about the element, and the flag is the only thing that decides it.
-void Element::set_fullscreen_flag(bool is_fullscreen)
-{
-    if (m_fullscreen_flag == is_fullscreen)
-        return;
-    m_fullscreen_flag = is_fullscreen;
-    CSS::record_element_state_changed(*this, CSS::PseudoClass::Fullscreen, is_fullscreen);
-
-    // https://w3c.github.io/picture-in-picture/#fullscreen
-    // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs these
-    // steps:
-    // AD-HOC: These steps are from the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260.
-    if (is_fullscreen && is_picture_in_picture_element()) {
-        // 1. Let doc be the Picture-in-Picture element's node document.
-        auto& document = this->document();
-
-        // 2. Enqueue the following steps to doc's picture-in-picture parallel queue:
-        //    1. Run the exit Picture-in-Picture algorithm given doc and null.
-        document.page().picture_in_picture_controller().enqueue_exit(document, nullptr);
-    }
-}
-
 bool Element::is_picture_in_picture_element() const
 {
     return document().picture_in_picture_element().ptr() == this;
 }
 
-void Element::set_fullscreen_request_type(Fullscreen::RequestType request_type)
-{
-    if (request_type == Fullscreen::RequestType::Standard) {
-        if (auto* rare_data = element_rare_data())
-            rare_data->fullscreen_request_type = request_type;
-        return;
-    }
-    ensure_element_rare_data().fullscreen_request_type = request_type;
-}
-
-Fullscreen::RequestType Element::fullscreen_request_type() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->fullscreen_request_type : Fullscreen::RequestType::Standard;
-}
-
+// The slot case is specified in https://drafts.csswg.org/css-shadow-1/#slots-in-shadow-tree:
+// NOTE: A non-obvious result of assigning elements to slots is that they inherit from the slot they're assigned to.
+//       Their original light tree parent, and any deeper slots that their slot gets assigned to, don't affect
+//       inheritance.
 GC::Ptr<Element const> Element::element_to_inherit_style_from(Optional<CSS::PseudoElement> pseudo_element) const
 {
     if (pseudo_element.has_value())
