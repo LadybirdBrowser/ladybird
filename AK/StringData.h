@@ -110,6 +110,7 @@ private:
     explicit StringData(size_t byte_count)
         : m_byte_count(byte_count)
     {
+        VERIFY(byte_count <= NumericLimits<u32>::max());
     }
 
     StringData(StringData const& superstring, size_t start, size_t byte_count)
