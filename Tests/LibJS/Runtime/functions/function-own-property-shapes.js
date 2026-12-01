@@ -122,15 +122,20 @@ describe("own property keys and descriptors", () => {
             static async staticAsync() {}
             async asyncMethod(a, b) {}
             *generatorMethod() {}
+            async *asyncGeneratorMethod() {}
             static staticField = () => {};
             field = async () => {};
         }
+        expect(Object.getPrototypeOf(C.staticAsync)).toBe(AsyncFunctionPrototype);
         expect(Reflect.ownKeys(C.staticAsync)).toEqual(["length", "name"]);
         expectLengthAndName(C.staticAsync, 0, "staticAsync");
+        expect(Object.getPrototypeOf(C.prototype.asyncMethod)).toBe(AsyncFunctionPrototype);
         expect(Reflect.ownKeys(C.prototype.asyncMethod)).toEqual(["length", "name"]);
         expectLengthAndName(C.prototype.asyncMethod, 2, "asyncMethod");
+        expect(Object.getPrototypeOf(C.prototype.generatorMethod)).toBe(GeneratorFunctionPrototype);
         expect(Reflect.ownKeys(C.prototype.generatorMethod)).toEqual(["length", "name", "prototype"]);
         expectLengthAndName(C.prototype.generatorMethod, 0, "generatorMethod");
+        expect(Object.getPrototypeOf(C.prototype.asyncGeneratorMethod)).toBe(AsyncGeneratorFunctionPrototype);
         expect(Reflect.ownKeys(C.staticField)).toEqual(["length", "name"]);
         expectLengthAndName(C.staticField, 0, "staticField");
         const instance = new C();
