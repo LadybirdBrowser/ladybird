@@ -31,6 +31,11 @@ bool url_matches_about_srcdoc(URL::URL const& url)
         && !url.host().has_value();
 }
 
+bool is_url_of_an_about_page_of_the_browser(URL::URL const& url)
+{
+    return url.scheme() == "about"sv && !url_matches_about_blank(url) && !url_matches_about_srcdoc(url);
+}
+
 // NB: Steps 2 to 5 of determining the origin, so that step 1 can ask for the origin this document would have had
 //     if it were not sandboxed.
 static URL::Origin determine_the_origin_ignoring_sandboxing(Optional<URL::URL const&> url, Optional<URL::Origin> source_origin)

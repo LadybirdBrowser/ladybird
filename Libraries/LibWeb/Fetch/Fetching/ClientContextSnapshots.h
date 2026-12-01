@@ -28,6 +28,8 @@ namespace Web::Fetch::Fetching {
 
 [[nodiscard]] WEB_API Infrastructure::Request::ClientType request_client(HTML::FetchClient const&);
 
+[[nodiscard]] bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const&);
+
 [[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject&);
 [[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::RemoteEnvironmentSettings const&);
 [[nodiscard]] WEB_API NonnullRefPtr<Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client_context(HTML::Environment const&);

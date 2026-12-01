@@ -18,5 +18,6 @@ WEBCOMMON_API URL::Origin determine_the_origin(Optional<URL::URL const&>, Sandbo
 
 WEBCOMMON_API bool url_matches_about_blank(URL::URL const& url);
 WEBCOMMON_API bool url_matches_about_srcdoc(URL::URL const& url);
+WEBCOMMON_API bool is_url_of_an_about_page_of_the_browser(URL::URL const& url);
 
 }
