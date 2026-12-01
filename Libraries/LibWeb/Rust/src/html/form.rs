@@ -159,8 +159,6 @@ pub struct FormCore {
     rel_list: WrappableMember,
     /// The HTMLFormControlsCollection of the elements IDL attribute, from the first time it is read.
     elements: WrappableMember,
-    /// The RadioButtonGroupRegistry of the radio buttons whose form owner is the form, which C++ allocates.
-    radio_button_group_registry: WrappableMember,
     /// Whether default_button_for_style was set yet.
     #[gc(untraced = "a flag holds no cells")]
     default_button_for_style_initialized: Cell<bool>,
@@ -183,7 +181,6 @@ impl RustPayload for FormCore {
         Self {
             rel_list: WrappableMember::null(),
             elements: WrappableMember::null(),
-            radio_button_group_registry: WrappableMember::null(),
             default_button_for_style_initialized: Cell::new(false),
             past_names: PastNamesField(Cell::new(core::ptr::null_mut())),
             default_button_for_style: Cell::new(None),
@@ -1326,37 +1323,6 @@ pub unsafe extern "C" fn rust_html_form_default_button_state_maybe_changed(
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     default_button_state_maybe_changed(&mut main_thread, form, Some(element), was_default);
-}
-
-/// The RadioButtonGroupRegistry of `form`, as the start of its cell, or null where it has none yet, for C++.
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_radio_button_group_registry(form: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    form_core(form)
-        .radio_button_group_registry
-        .get()
-        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
-}
-
-/// Gives `form` the RadioButtonGroupRegistry whose cell starts at `registry`, which C++ allocated for it.
-///
-/// # Safety
-///
-/// The form and the registry must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_set_radio_button_group_registry(form: &NodeCell, registry: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { form_ref(form, &main_thread) };
-    form_core(form).radio_button_group_registry.set(registry);
 }
 
 /// Sets the planned navigation of `form` to the task whose id is `task_id`, or to null where it is 0, for C++.

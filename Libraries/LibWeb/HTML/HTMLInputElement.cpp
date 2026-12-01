@@ -54,7 +54,6 @@
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/RadioButtonGroupRegistry.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
@@ -121,6 +120,9 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
     static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
     static_assert(offsetof(HTMLInputElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
+    // NB: libweb_rust finds the RadioButtonGroupMembership of the element after the pointer to the text node and the
+    //     ImageProvider and AutocompleteElement bases, see Rust/src/html/radio_button_group.rs.
+    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + 4 * sizeof(void*));
 #pragma GCC diagnostic pop
 }
 
@@ -155,7 +157,7 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_file_button);
     visitor.visit(m_file_label);
     visitor.visit(m_legacy_pre_activation_behavior_checked_element_in_group);
-    visitor.visit(m_radio_button_group_registry);
+    visitor.visit(m_radio_button_group_membership.scope);
     visitor.visit(m_selected_files);
     visitor.visit(m_slider_runnable_track);
     visitor.visit(m_slider_progress_element);
@@ -221,44 +223,8 @@ CSS::ElementBoxKind HTMLInputElement::box_kind() const
 
 void HTMLInputElement::set_checked(bool checked)
 {
-    // The dirty checkedness flag must be initially set to false when the element is created,
-    // and must be set to true whenever the user interacts with the control in a way that changes the checkedness.
-    set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, true);
-    if (has_text_control_flag(DOM::RustFFI::INPUT_CHECKED) == checked)
-        return;
-
-    set_text_control_flag(DOM::RustFFI::INPUT_CHECKED, checked);
-    // The accessibility tree reports this state, with nothing else about the element changing.
-    if (document().page().accessibility_interested())
-        document().invalidate_cached_accessibility_data(*this);
-
-    CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
-
-    // Checkedness decides value-missing validity: for a checkbox its own, and for a radio button
-    // that of every member of its radio button group.
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    Painting::push_form_control_paint_facts(*this);
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    // NB: The registry unchecks the other members of the group and republishes their validity. The tree walks
-    //     below are a fallback for radio buttons that have no registry.
-    if (m_radio_button_group_registry) {
-        m_radio_button_group_registry->checked_state_changed(m_radio_button_group_name, *this);
-    } else if (type_state() == TypeAttributeState::RadioButton && name().has_value() && !name()->is_empty()) {
-        root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](auto& element) {
-            if (&element != this && is_in_same_radio_button_group_as(element))
-                CSS::Invalidation::invalidate_style_after_validity_change(element);
-            return TraversalDecision::Continue;
-        });
-        if (checked) {
-            root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](auto& element) {
-                if (element.checked() && &element != this && is_in_same_radio_button_group_as(element))
-                    element.set_checked(false);
-                return TraversalDecision::Continue;
-            });
-        }
-    }
+    // NB: libweb_rust sets the checkedness and keeps the radio button groups, see Rust/src/html/radio_button_group.rs.
+    DOM::RustFFI::rust_html_input_set_checkedness(this, checked);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
@@ -733,8 +699,19 @@ Utf16String HTMLInputElement::value() const
 bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
 {
     switch (step) {
-    case DOM::RustFFI::InputStep::SetCheckedness:
-        set_checked(flag);
+    case DOM::RustFFI::InputStep::CheckednessChanged:
+        // The accessibility tree reports this state, with nothing else about the element changing.
+        if (document().page().accessibility_interested())
+            document().invalidate_cached_accessibility_data(*this);
+
+        CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
+
+        // Checkedness decides value-missing validity: for a checkbox its own, and for a radio button
+        // that of every member of its radio button group.
+        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+
+        Painting::push_form_control_paint_facts(*this);
+        set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
     case DOM::RustFFI::InputStep::EmptySelectedFiles:
         if (m_selected_files)
@@ -1915,8 +1892,8 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     } else if (name == HTML::AttributeNames::name) {
         update_radio_button_group_registration();
     } else if (name == HTML::AttributeNames::required) {
-        if (m_radio_button_group_registry && old_value.has_value() != value.has_value())
-            m_radio_button_group_registry->required_state_changed(m_radio_button_group_name, *this);
+        if (m_radio_button_group_membership.scope && old_value.has_value() != value.has_value())
+            DOM::RustFFI::rust_html_input_radio_button_required_state_changed(this);
     }
 
     // AD-HOC: A change to any of these attributes can change whether the element satisfies its constraints, and
@@ -1999,7 +1976,8 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
         create_shadow_tree_if_needed();
 
     // 5. Signal a type change for the element. (The Radio Button state uses this, in particular.)
-    signal_a_type_change();
+    // NB: libweb_rust runs the steps of the Radio Button state, see Rust/src/html/radio_button_group.rs.
+    DOM::RustFFI::rust_html_input_signal_a_type_change(this);
 
     // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
     m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
@@ -2022,27 +2000,6 @@ void HTMLInputElement::computed_properties_changed()
 {
     create_shadow_tree_if_needed();
     update_shadow_tree();
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio):signal-a-type-change
-void HTMLInputElement::signal_a_type_change()
-{
-    // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio)
-    // When any of the following phenomena occur, if the element's checkedness state is true after the occurrence,
-    // the checkedness state of all the other elements in the same radio button group must be set to false:
-    // ...
-    // - A type change is signalled for the element.
-    // NB: Registering the element with its new radio button group has already unchecked the other members of the
-    //     group. The tree walk below is a fallback for radio buttons that have no registry.
-    if (m_radio_button_group_registry)
-        return;
-    if (type_state() == TypeAttributeState::RadioButton && checked()) {
-        root().for_each_in_inclusive_subtree_of_type<HTMLInputElement>([&](auto& element) {
-            if (element.checked() && &element != this && is_in_same_radio_button_group_as(element))
-                element.set_checked(false);
-            return TraversalDecision::Continue;
-        });
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-src
@@ -2357,43 +2314,13 @@ Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) cons
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(this, Utf16String::from_utf16(value).into_raw()));
 }
 
-RadioButtonGroupRegistry* HTMLInputElement::radio_button_group_registry()
-{
-    // NB: A radio button group is scoped to the members' common form owner when they have one, and to the root of
-    //     the tree that contains them otherwise. Radio buttons in a detached subtree that is neither a shadow tree
-    //     nor the tree containing their form owner have no registry.
-    if (type_state() != TypeAttributeState::RadioButton)
-        return nullptr;
-    if (!name().has_value() || name()->is_empty())
-        return nullptr;
-    auto& root = this->root();
-    if (auto* form = this->form()) {
-        if (&form->root() != &root)
-            return nullptr;
-        return &HTML::ensure_radio_button_group_registry(*form);
-    }
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(root))
-        return &shadow_root->ensure_radio_button_group_registry();
-    if (auto* document = as_if<DOM::Document>(root))
-        return &document->ensure_radio_button_group_registry();
-    return nullptr;
-}
-
 void HTMLInputElement::update_radio_button_group_registration()
 {
-    auto* registry = radio_button_group_registry();
-    auto group_name = registry ? name().value() : Utf16FlyString {};
-    if (registry == m_radio_button_group_registry.ptr() && group_name == m_radio_button_group_name)
+    // NB: libweb_rust keeps the radio button groups, see Rust/src/html/radio_button_group.rs. An element that is not a
+    //     radio button and is registered with no group has nothing to update.
+    if (type_state() != TypeAttributeState::RadioButton && !m_radio_button_group_membership.scope)
         return;
-
-    if (m_radio_button_group_registry)
-        m_radio_button_group_registry->remove_button(m_radio_button_group_name, *this);
-    m_radio_button_group_registry = registry;
-    m_radio_button_group_name = move(group_name);
-    if (m_radio_button_group_registry)
-        m_radio_button_group_registry->add_button(m_radio_button_group_name, *this);
-
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
+    DOM::RustFFI::rust_html_input_update_radio_button_group_registration(this);
 }
 
 void HTMLInputElement::inserted()
@@ -2443,29 +2370,6 @@ EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
     return EventResult::Handled;
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#radio-button-group
-bool HTMLInputElement::is_in_same_radio_button_group_as(HTML::HTMLInputElement const& other) const
-{
-    auto non_empty_equals = [](auto const& value_a, auto const& value_b) {
-        return !value_a.is_empty() && value_a == value_b;
-    };
-    // The radio button group that contains an input element a also contains all the
-    // other input elements b that fulfill all of the following conditions:
-    return (
-        // - Both a and b are in the same tree.
-        &root() == &other.root()
-        // - The input element b's type attribute is in the Radio Button state.
-        && type_state() == other.type_state()
-        && other.type_state() == HTMLInputElement::TypeAttributeState::RadioButton
-        // - Either a and b have the same form owner, or they both have no form owner.
-        && form() == other.form()
-        // - They both have a name attribute, their name attributes are not empty, and the
-        // value of a's name attribute equals the value of b's name attribute.
-        && name().has_value()
-        && other.name().has_value()
-        && non_empty_equals(name().value(), other.name().value()));
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
 void HTMLInputElement::legacy_pre_activation_behavior()
 {
@@ -2484,17 +2388,8 @@ void HTMLInputElement::legacy_pre_activation_behavior()
     //    element's radio button group that has its checkedness set to true, if any, and then set this element's
     //    checkedness to true.
     if (type_state() == TypeAttributeState::RadioButton) {
-        if (m_radio_button_group_registry) {
-            m_legacy_pre_activation_behavior_checked_element_in_group = m_radio_button_group_registry->checked_button(m_radio_button_group_name);
-        } else {
-            root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](auto& element) {
-                if (element.checked() && is_in_same_radio_button_group_as(element)) {
-                    m_legacy_pre_activation_behavior_checked_element_in_group = &element;
-                    return TraversalDecision::Break;
-                }
-                return TraversalDecision::Continue;
-            });
-        }
+        if (auto* element = DOM::RustFFI::rust_html_input_checked_element_in_radio_button_group(this))
+            m_legacy_pre_activation_behavior_checked_element_in_group = &as<HTMLInputElement>(*element);
 
         set_checked(true);
     }
@@ -2519,7 +2414,7 @@ void HTMLInputElement::legacy_cancelled_activation_behavior()
         bool did_reselect_previous_element = false;
         if (m_legacy_pre_activation_behavior_checked_element_in_group) {
             auto& element_in_group = *m_legacy_pre_activation_behavior_checked_element_in_group;
-            if (is_in_same_radio_button_group_as(element_in_group)) {
+            if (DOM::RustFFI::rust_html_input_is_in_same_radio_button_group(this, &element_in_group)) {
                 element_in_group.set_checked(true);
                 did_reselect_previous_element = true;
             }
@@ -2870,25 +2765,8 @@ bool HTMLInputElement::is_focusable() const
 //     Rust/src/html/input_state.rs.
 bool HTMLInputElement::suffering_from_being_missing() const
 {
-    bool has_checkedness_false_for_all_elements_in_group = true;
-    bool has_required_element_in_group = false;
+    // NB: libweb_rust works out being missing in the other states, see Rust/src/html/input_state.rs.
     switch (type_state()) {
-    case TypeAttributeState::RadioButton:
-        // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type%3Dradio)%3Asuffering-from-being-missing
-        // If an element in the radio button group is required, and all of the input elements in the radio button group
-        // have a checkedness that is false, then the element is suffering from being missing.
-        if (m_radio_button_group_registry)
-            return m_radio_button_group_registry->group_is_suffering_from_being_missing(m_radio_button_group_name);
-        root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](auto& element) {
-            if (is_in_same_radio_button_group_as(element)) {
-                if (element.checked())
-                    has_checkedness_false_for_all_elements_in_group = false;
-                if (element.has_attribute(HTML::AttributeNames::required))
-                    has_required_element_in_group = true;
-            }
-            return TraversalDecision::Continue;
-        });
-        return has_checkedness_false_for_all_elements_in_group && has_required_element_in_group;
     case TypeAttributeState::FileUpload:
         // https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
         // If the element is required and the list of selected files is empty, then the element is suffering from being missing.

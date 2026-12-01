@@ -36,6 +36,7 @@ use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
+use crate::html::radio_button_group::RadioButtonGroupsField;
 use crate::stage::MainThread;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
@@ -83,6 +84,8 @@ pub(crate) struct RarerExtras {
     /// The custom validity error message of a submittable element, and the validity flags and the validation message
     /// of a form-associated custom element.
     pub(crate) constraint_validation: ConstraintValidationState,
+    /// The radio button groups of a form, document or shadow root.
+    pub(crate) radio_button_groups: RadioButtonGroupsField,
 }
 
 impl RareExtras {
@@ -113,6 +116,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.dialog_lists.trace(visitor);
                 rarer.top_layer.trace(visitor);
                 rarer.pending_fullscreen_events.trace(visitor);
+                rarer.radio_button_groups.trace(visitor);
             }
         }
     }

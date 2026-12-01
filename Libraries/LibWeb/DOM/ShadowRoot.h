@@ -93,8 +93,6 @@ public:
     bool keep_custom_element_registry_null() const { return m_keep_custom_element_registry_null; }
     void set_keep_custom_element_registry_null(bool value) { m_keep_custom_element_registry_null = value; }
 
-    HTML::RadioButtonGroupRegistry& ensure_radio_button_group_registry();
-
     // NB: The buffers of the core are freed when the cell is swept, not when it is finalized, as the C++ members that
     //     held them were, so that the finalizer of another dead cell can still read them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~ShadowRoot() override;
@@ -171,8 +169,6 @@ private:
 
     // https://dom.spec.whatwg.org/#shadowroot-keep-custom-element-registry-null
     bool m_keep_custom_element_registry_null { false };
-
-    GC::Member<HTML::RadioButtonGroupRegistry> m_radio_button_group_registry;
 
 public:
     using DocumentShadowRootList = IntrusiveList<&ShadowRoot::m_list_node>;

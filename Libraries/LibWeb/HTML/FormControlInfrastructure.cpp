@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/HTMLFormControlsCollection.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/RadioButtonGroupRegistry.h>
 #include <LibWeb/HTML/RadioNodeList.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/XHR/FormData.h>
@@ -134,15 +133,6 @@ u64 plan_form_navigation(HTMLFormElement& form, DOM::RustFFI::FormNavigation con
         MUST(target_navigable->navigate({ .url = url, .source_document = self.document(), .document_resource = post_resource, .response = nullptr, .exceptions_enabled = false, .history_handling = history_handling, .form_data_entry_list = GC::RootVector<XHR::FormDataEntry> { move(entry_list) }, .referrer_policy = referrer_policy, .user_involvement = user_involvement, .source_element = submitter }));
     }));
     return task_id.value();
-}
-
-RadioButtonGroupRegistry& ensure_radio_button_group_registry(HTMLFormElement& form)
-{
-    if (auto* registry = DOM::RustFFI::rust_html_form_radio_button_group_registry(&form))
-        return *static_cast<RadioButtonGroupRegistry*>(registry);
-    auto registry = GC::Heap::the().allocate<RadioButtonGroupRegistry>();
-    DOM::RustFFI::rust_html_form_set_radio_button_group_registry(&form, registry.ptr());
-    return *registry;
 }
 
 // https://html.spec.whatwg.org/multipage/forms.html#category-submit
