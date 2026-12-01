@@ -157,7 +157,20 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
         "__NV_"sv,
         "__VK_"sv,
     };
+    // Other programs of the user load what a driver's shader cache on disk holds.
+    static constexpr Array driver_shader_cache_prefixes {
+        "MESA_DISK_CACHE_"sv,
+        "MESA_GLSL_CACHE_"sv,
+        "MESA_SHADER_CACHE_"sv,
+        "__GL_SHADER_DISK_CACHE"sv,
+    };
+    static constexpr Array driver_shader_cache_settings {
+        "MESA_GLSL_CACHE_DISABLE=true"sv,
+        "MESA_SHADER_CACHE_DISABLE=true"sv,
+        "__GL_SHADER_DISK_CACHE=0"sv,
+    };
 
+    auto uses_gpu_driver = first_is_one_of(type, ProcessType::Compositor, ProcessType::VideoDecoderServer);
     Vector<ByteString> environment;
     for (auto** variable = Core::Environment::raw_environ(); *variable; ++variable) {
         auto entry = Core::Environment::Entry::from_chars(*variable);
@@ -169,10 +182,16 @@ Vector<ByteString> Process::helper_process_environment(ProcessType type)
             is_allowed |= audio_names.contains_slow(entry.name);
         if (type == ProcessType::CameraServer)
             is_allowed |= camera_names.contains_slow(entry.name);
-        if (type == ProcessType::Compositor || type == ProcessType::VideoDecoderServer)
+        if (uses_gpu_driver) {
             is_allowed |= any_of(gpu_prefixes, [&](auto prefix) { return entry.name.starts_with(prefix); });
+            is_allowed &= !any_of(driver_shader_cache_prefixes, [&](auto prefix) { return entry.name.starts_with(prefix); });
+        }
         if (is_allowed)
             environment.append(entry.full_entry);
+    }
+    if (uses_gpu_driver) {
+        for (auto setting : driver_shader_cache_settings)
+            environment.append(setting);
     }
     return environment;
 }
