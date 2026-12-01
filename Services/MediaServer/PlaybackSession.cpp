@@ -17,11 +17,11 @@ namespace MediaServer {
 
 namespace Commands = Media::MediaSourceExtensions::Commands;
 
-PlaybackSession::PlaybackSession(ConnectionFromClient& connection, u64 id, Audio::PlaybackGroupId audio_group)
+PlaybackSession::PlaybackSession(ConnectionFromClient& connection, u64 id, Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode)
     : m_connection(connection)
     , m_id(id)
     , m_audio_output_session(Audio::OutputSession::create(audio_group))
-    , m_manager(Media::PlaybackManager::create(Media::AudioOutputFactory::create(m_audio_output_session)))
+    , m_manager(Media::PlaybackManager::create(Media::AudioOutputFactory::create(m_audio_output_session), mode))
 {
     m_manager->on_playback_state_change = [this] {
         report_playback_state();

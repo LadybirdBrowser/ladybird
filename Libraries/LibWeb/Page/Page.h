@@ -38,6 +38,7 @@
 #include <LibIPC/Forward.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMedia/Forward.h>
+#include <LibMedia/PlaybackMode.h>
 #include <LibMediaClient/Forward.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
@@ -1127,7 +1128,7 @@ public:
 
     // Every audio context and media element gets its own, which plays its sound for this page.
     virtual NonnullRefPtr<Media::AudioOutputFactory> create_audio_output_factory();
-    virtual NonnullOwnPtr<MediaClient::RemotePlaybackManager> create_media_playback_manager();
+    virtual NonnullOwnPtr<MediaClient::RemotePlaybackManager> create_media_playback_manager(Media::PlaybackMode = Media::PlaybackMode::Default);
     // A media element adopted from another page's document plays its sound for this page from then on.
     virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager&);
     // Every microphone track captures through its own, for this page.

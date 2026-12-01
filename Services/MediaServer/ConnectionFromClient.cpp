@@ -344,7 +344,7 @@ PlaybackSession* ConnectionFromClient::find_playback_session(u64 session_id)
     return it->value.ptr();
 }
 
-void ConnectionFromClient::create_playback_session(u64 session_id, Audio::PlaybackGroupId audio_group)
+void ConnectionFromClient::create_playback_session(u64 session_id, Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode)
 {
     if (!verify_renderer_role())
         return;
@@ -352,7 +352,7 @@ void ConnectionFromClient::create_playback_session(u64 session_id, Audio::Playba
         did_misbehave("Duplicate playback session ID");
         return;
     }
-    m_playback_sessions.set(session_id, make<PlaybackSession>(*this, session_id, audio_group));
+    m_playback_sessions.set(session_id, make<PlaybackSession>(*this, session_id, audio_group, mode));
 }
 
 void ConnectionFromClient::destroy_playback_session(u64 session_id)

@@ -32,7 +32,7 @@ class PlaybackSession {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    PlaybackSession(ConnectionFromClient&, u64 id, Audio::PlaybackGroupId audio_group);
+    PlaybackSession(ConnectionFromClient&, u64 id, Audio::PlaybackGroupId audio_group, Media::PlaybackMode);
     ~PlaybackSession();
 
     u64 id() const { return m_id; }

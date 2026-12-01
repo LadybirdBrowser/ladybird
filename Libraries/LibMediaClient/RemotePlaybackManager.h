@@ -26,6 +26,7 @@
 #include <LibMedia/MediaTime.h>
 #include <LibMedia/MediaTimeline.h>
 #include <LibMedia/PlaybackDebugInfo.h>
+#include <LibMedia/PlaybackMode.h>
 #include <LibMedia/PlaybackStates/AvailableData.h>
 #include <LibMedia/PlaybackStates/PlaybackState.h>
 #include <LibMedia/SeekMode.h>
@@ -48,7 +49,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     // The audio plays as part of the group.
-    static NonnullOwnPtr<RemotePlaybackManager> create(Audio::PlaybackGroupId audio_group);
+    static NonnullOwnPtr<RemotePlaybackManager> create(Audio::PlaybackGroupId audio_group, Media::PlaybackMode = Media::PlaybackMode::Default);
     static NonnullOwnPtr<RemotePlaybackManager> create_without_media_server();
     ~RemotePlaybackManager();
 
@@ -82,9 +83,6 @@ public:
     using AddMediaSourcePromise = Core::Promise<AddedTracks, Media::DecoderError>;
     NonnullRefPtr<AddMediaSourcePromise> add_media_source(RemoteMediaStream&);
     void remove_media_source(RemoteSourceBuffer const&);
-
-    // Live playback stays open for new sources, even when it has none.
-    void set_is_live();
 
     // A live source is one track of media that is handed over as it is produced, such as a MediaStreamTrack. What
     // arrives plays at the position playback has reached, rather than at a time of its own.
