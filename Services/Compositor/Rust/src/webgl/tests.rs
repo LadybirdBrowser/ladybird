@@ -7,7 +7,7 @@
 use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId, VideoSinkHandle};
 use libcompositing_rust::webgl::ImageSource;
 use libcompositing_rust::webgl::SHARED_DATA_REGION_OFFSET;
-use libcompositing_rust::webgl::vocabulary::{commands, sync_calls};
+use libcompositing_rust::webgl::vocabulary::{CommandType, commands, sync_calls};
 use libcompositing_rust::webgl::wire::{
     Command, DataSpan, InlineData, Record, SyncReply, WireStruct, encode_sync_request, resolve_data_span,
 };
@@ -15,7 +15,7 @@ use libgfx_rust::{IntRect, IntSize};
 
 use super::gl::recording;
 use super::host::{ContextOptions, ImageConversionOutcome};
-use super::replay::ReplayError;
+use super::replay::{ReplayError, has_only_pixel_data};
 use super::testing::{FakeHost, TestMemory, record, reset, take_calls};
 use super::{WebGLContexts, gl_constants::*};
 use crate::host::WebContentClientId;
@@ -273,28 +273,25 @@ fn data_that_may_be_null_is_either_there_or_empty() {
     );
 }
 
-struct BufferDataCall {
+struct DataCall {
     data_address: usize,
     first_byte: u8,
     executed_flush_sequence_number: u64,
 }
 
 thread_local! {
-    static BUFFER_DATA_CALLS: core::cell::RefCell<Vec<BufferDataCall>> = const { core::cell::RefCell::new(Vec::new()) };
+    static DATA_CALLS: core::cell::RefCell<Vec<DataCall>> = const { core::cell::RefCell::new(Vec::new()) };
     static SHARED_COMMAND_BUFFER_START: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
-unsafe extern "system" fn buffer_data_that_notes_where_its_data_is(
-    _: u32,
-    _: isize,
-    data: *const core::ffi::c_void,
-    _: u32,
-) {
+/// # Safety
+///
+/// `data` holds at least one byte, and a test that sets the start of a shared command buffer holds the buffer.
+unsafe fn push_data_call(data: *const core::ffi::c_void) {
     let shared_command_buffer_start = SHARED_COMMAND_BUFFER_START.get();
-    // SAFETY: The replayer passes data that holds the bytes of the call, and a test that sets the start of a shared
-    //         command buffer holds the buffer.
+    // SAFETY: Guaranteed by the caller.
     let call = unsafe {
-        BufferDataCall {
+        DataCall {
             data_address: data as usize,
             first_byte: data.cast::<u8>().read(),
             executed_flush_sequence_number: if shared_command_buffer_start == 0 {
@@ -304,15 +301,64 @@ unsafe extern "system" fn buffer_data_that_notes_where_its_data_is(
             },
         }
     };
-    BUFFER_DATA_CALLS.with_borrow_mut(|calls| calls.push(call));
+    DATA_CALLS.with_borrow_mut(|calls| calls.push(call));
 }
 
-fn contexts_that_note_where_buffer_data_is(host: &FakeHost) -> (WebGLContexts, CanvasId) {
+unsafe extern "system" fn buffer_data_that_notes_where_its_data_is(
+    _: u32,
+    _: isize,
+    data: *const core::ffi::c_void,
+    _: u32,
+) {
+    // SAFETY: The replayer passes data that holds the bytes of the call.
+    unsafe { push_data_call(data) };
+}
+
+unsafe extern "system" fn uniform1iv_that_notes_where_its_data_is(_: i32, _: i32, value: *const i32) {
+    // SAFETY: The replayer passes data that holds the bytes of the call.
+    unsafe { push_data_call(value.cast()) };
+}
+
+unsafe extern "system" fn compressed_tex_image_2d_that_notes_where_its_data_is(
+    _: u32,
+    _: i32,
+    _: u32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    data: *const core::ffi::c_void,
+) {
+    // SAFETY: The replayer passes data that holds the bytes of the call.
+    unsafe { push_data_call(data) };
+}
+
+unsafe extern "system" fn tex_image_2d_that_notes_where_its_data_is(
+    _: u32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+    _: i32,
+    pixels: *const core::ffi::c_void,
+) {
+    // SAFETY: The replayer passes data that holds the bytes of the call.
+    unsafe { push_data_call(pixels) };
+}
+
+fn contexts_that_note_where_data_is(host: &FakeHost) -> (WebGLContexts, CanvasId) {
     reset();
-    BUFFER_DATA_CALLS.take();
+    DATA_CALLS.take();
     SHARED_COMMAND_BUFFER_START.set(0);
     let mut gl = recording::functions();
     gl.buffer_data = buffer_data_that_notes_where_its_data_is;
+    gl.uniform1iv = uniform1iv_that_notes_where_its_data_is;
+    gl.compressed_tex_image2d_robust_angle = compressed_tex_image_2d_that_notes_where_its_data_is;
+    gl.tex_image2d_robust_angle = tex_image_2d_that_notes_where_its_data_is;
     let mut contexts = WebGLContexts::with_gl_functions(gl);
     let canvas_id = contexts.create(host, CLIENT, options(false)).unwrap().canvas_id;
     (contexts, canvas_id)
@@ -333,21 +379,68 @@ fn buffer_data_of(bytes: &[u8]) -> Vec<u8> {
     )
 }
 
-#[test]
-fn a_large_upload_is_passed_to_gl_where_webcontent_wrote_it() {
-    let host = FakeHost::default();
-    let (mut contexts, canvas_id) = contexts_that_note_where_buffer_data_is(&host);
-    let records = [
-        buffer_data_of(&[9; 64]),
-        buffer_data_of(&vec![7; 64 * 1024]),
-        buffer_data_of(&[5; 64]),
-    ];
+fn uniform1iv_of(values: &[i32]) -> Vec<u8> {
+    let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+    let data = InlineData::Bytes(&bytes);
+    record_of(
+        &commands::Uniform1iv {
+            location: 0,
+            count: values.len() as i32,
+            value: DataSpan::following::<commands::Uniform1iv>(data),
+        },
+        data,
+    )
+}
+
+fn compressed_tex_image_2d_of(bytes: &[u8]) -> Vec<u8> {
+    let data = InlineData::Bytes(bytes);
+    record_of(
+        &commands::CompressedTexImage2DRobustANGLE {
+            target: GL_TEXTURE_2D,
+            image_size: bytes.len() as i32,
+            buf_size: bytes.len() as i32,
+            data: DataSpan::following::<commands::CompressedTexImage2DRobustANGLE>(data),
+            ..commands::CompressedTexImage2DRobustANGLE::ZEROED
+        },
+        data,
+    )
+}
+
+fn tex_image_2d_with_pixels(pixels: &[u8], span: DataSpan) -> Vec<u8> {
+    record_of(
+        &commands::TexImage2DRobustANGLE {
+            target: GL_TEXTURE_2D,
+            internalformat: GL_RGBA as i32,
+            width: (pixels.len() / 4) as i32,
+            height: 1,
+            format: GL_RGBA,
+            r#type: GL_UNSIGNED_BYTE,
+            buf_size: span.size as i32,
+            has_pixels: true,
+            pixels: span,
+            ..commands::TexImage2DRobustANGLE::ZEROED
+        },
+        InlineData::Bytes(pixels),
+    )
+}
+
+fn tex_image_2d_of(pixels: &[u8]) -> Vec<u8> {
+    let span = DataSpan::following::<commands::TexImage2DRobustANGLE>(InlineData::Bytes(pixels));
+    tex_image_2d_with_pixels(pixels, span)
+}
+
+fn replay_and_take_data_placements(
+    contexts: &mut WebGLContexts,
+    host: &FakeHost,
+    canvas_id: CanvasId,
+    records: &[Vec<u8>],
+) -> Vec<(u8, bool)> {
     let commands = TestMemory::new(&records.concat());
     let written = commands.bytes().as_ptr_range();
     let written = written.start as usize..written.end as usize;
     contexts
         .execute_commands(
-            &host,
+            host,
             CLIENT,
             canvas_id,
             Some(&commands),
@@ -355,41 +448,79 @@ fn a_large_upload_is_passed_to_gl_where_webcontent_wrote_it() {
             &[],
         )
         .unwrap();
-    let calls = BUFFER_DATA_CALLS.take();
-    let placements: Vec<(u8, bool)> = calls
+    DATA_CALLS
+        .take()
         .iter()
         .map(|call| (call.first_byte, written.contains(&call.data_address)))
+        .collect()
+}
+
+#[test]
+fn a_large_texture_upload_is_passed_to_gl_where_webcontent_wrote_it() {
+    let host = FakeHost::default();
+    let (mut contexts, canvas_id) = contexts_that_note_where_data_is(&host);
+    let records = [
+        tex_image_2d_of(&[9; 64]),
+        tex_image_2d_of(&vec![7; 64 * 1024]),
+        tex_image_2d_of(&[5; 64]),
+    ];
+    assert_eq!(
+        replay_and_take_data_placements(&mut contexts, &host, canvas_id, &records),
+        [(9, false), (7, true), (5, false)]
+    );
+}
+
+#[test]
+fn large_data_that_is_not_pixel_values_is_copied_before_gl_reads_it() {
+    let host = FakeHost::default();
+    let (mut contexts, canvas_id) = contexts_that_note_where_data_is(&host);
+    let records = [
+        buffer_data_of(&vec![7; 64 * 1024]),
+        uniform1iv_of(&vec![3; 16 * 1024]),
+        compressed_tex_image_2d_of(&vec![5; 64 * 1024]),
+    ];
+    assert_eq!(
+        replay_and_take_data_placements(&mut contexts, &host, canvas_id, &records),
+        [(7, false), (3, false), (5, false)]
+    );
+}
+
+#[test]
+fn only_uncompressed_texture_uploads_are_replayed_where_webcontent_wrote_them() {
+    let commands_with_only_pixel_data: Vec<CommandType> = (0..=u16::MAX)
+        .filter_map(CommandType::from_number)
+        .filter(|&command_type| has_only_pixel_data(command_type))
         .collect();
-    assert_eq!(placements, [(9, false), (7, true), (5, false)]);
+    assert_eq!(
+        commands_with_only_pixel_data,
+        [
+            CommandType::TexImage2DRobustANGLE,
+            CommandType::TexImage3DRobustANGLE,
+            CommandType::TexSubImage2DRobustANGLE,
+            CommandType::TexSubImage3DRobustANGLE,
+        ]
+    );
 }
 
 #[test]
 fn the_data_of_a_large_upload_lies_inside_its_record() {
     let host = FakeHost::default();
-    let (mut contexts, canvas_id) = contexts_that_note_where_buffer_data_is(&host);
-    let bytes = vec![7; 64 * 1024];
-    let data = InlineData::Bytes(&bytes);
-    let span = DataSpan::following::<commands::BufferData>(data);
-    let record = record_of(
-        &commands::BufferData {
-            target: GL_ARRAY_BUFFER,
-            size: bytes.len() as i64 + 4096,
-            has_data: true,
-            data: DataSpan {
-                size: span.size + 4096,
-                ..span
-            },
-            usage: GL_STATIC_DRAW,
-            ..commands::BufferData::ZEROED
+    let (mut contexts, canvas_id) = contexts_that_note_where_data_is(&host);
+    let pixels = vec![7; 64 * 1024];
+    let span = DataSpan::following::<commands::TexImage2DRobustANGLE>(InlineData::Bytes(&pixels));
+    let record = tex_image_2d_with_pixels(
+        &pixels,
+        DataSpan {
+            size: span.size + 4096,
+            ..span
         },
-        data,
     );
     let commands = TestMemory::new(&record);
     assert_eq!(
         contexts.execute_commands(&host, CLIENT, canvas_id, Some(&commands), record.len() as u64, &[]),
         Err(ReplayError("WebGL data span lies outside its payload"))
     );
-    assert!(BUFFER_DATA_CALLS.take().is_empty());
+    assert!(DATA_CALLS.take().is_empty());
 }
 
 #[test]
@@ -420,19 +551,21 @@ fn only_the_records_that_webcontent_wrote_into_a_command_buffer_are_replayed() {
 #[test]
 fn a_shared_command_buffer_is_given_back_once_its_records_are_replayed() {
     let host = FakeHost::default();
-    let (mut contexts, canvas_id) = contexts_that_note_where_buffer_data_is(&host);
-    let record = buffer_data_of(&vec![7; 64 * 1024]);
+    let (mut contexts, canvas_id) = contexts_that_note_where_data_is(&host);
+    let record = tex_image_2d_of(&vec![7; 64 * 1024]);
     let mut shared = vec![0_u8; SHARED_DATA_REGION_OFFSET + record.len()];
     shared[SHARED_DATA_REGION_OFFSET..].copy_from_slice(&record);
     let shared = Box::new(TestMemory::new(&shared));
-    let shared_start = shared.bytes().as_ptr();
+    let shared_bytes = shared.bytes().as_ptr_range();
+    let shared_start = shared_bytes.start;
     SHARED_COMMAND_BUFFER_START.set(shared_start as usize);
     contexts.set_command_buffer(CLIENT, canvas_id, Some(shared)).unwrap();
     contexts
         .execute_commands_from_shared_buffer(&host, CLIENT, canvas_id, 0, record.len() as u64, 42, &[])
         .unwrap();
-    let calls = BUFFER_DATA_CALLS.take();
+    let calls = DATA_CALLS.take();
     assert_eq!(calls.len(), 1);
+    assert!(shared_bytes.contains(&(calls[0].data_address as *const u8)));
     assert_eq!(calls[0].executed_flush_sequence_number, 0);
     // SAFETY: The test owns the memory, which the context holds.
     assert_eq!(unsafe { shared_start.cast::<u64>().read() }, 42);

@@ -280,13 +280,6 @@ fn data_pointer(argument: &Argument, bytes: &str) -> String {
     }
 }
 
-fn opaque_data_pointer(argument: &Argument, data: &str) -> String {
-    match element_type(argument) {
-        Some(element) => format!("typed_opaque_data::<{element}>({data})?"),
-        None => format!("{data}.pointer.cast()"),
-    }
-}
-
 /// Resolves the data of an argument that points at some, and answers what the GL function is passed for it.
 fn write_data_resolution(out: &mut String, function: &Function, argument: &Argument) -> Result<String, String> {
     let field = field_name(argument);
@@ -296,12 +289,30 @@ fn write_data_resolution(out: &mut String, function: &Function, argument: &Argum
         argument.name
     );
     let factors = size_factors(function, argument, "command")?;
-    if argument.is_nullable {
+    if has_only_pixel_data(function) {
         writeln!(
             out,
             "        let {field}_data = if command.has_{field} {{
-            let data = if command.{field}.size != 0 {{ self.opaque_data(payload, command.{field})? }} else {{ OpaqueData::EMPTY }};
+            let data = if command.{field}.size != 0 {{ self.pixel_data(payload, command.{field})? }} else {{ PixelData::EMPTY }};
             if !size_matches(data.size, {factors}) {{
+                return Err({mismatch});
+            }}
+            if command.{field}.size != 0 {{ data.pointer.cast() }} else {{ core::ptr::null() }}
+        }} else {{
+            if command.{field}.size != 0 {{
+                return Err(ReplayError(\"{name}.{} has data although it has none\"));
+            }}
+            core::ptr::null()
+        }};",
+            argument.name
+        )
+        .unwrap();
+    } else if argument.is_nullable {
+        writeln!(
+            out,
+            "        let {field}_data = if command.has_{field} {{
+            let bytes = if command.{field}.size != 0 {{ data_span(payload, command.{field})? }} else {{ &[] }};
+            if !size_matches(bytes.len(), {factors}) {{
                 return Err({mismatch});
             }}
             if command.{field}.size != 0 {{ {} }} else {{ core::ptr::null() }}
@@ -311,19 +322,19 @@ fn write_data_resolution(out: &mut String, function: &Function, argument: &Argum
             }}
             core::ptr::null()
         }};",
-            opaque_data_pointer(argument, "data"),
+            data_pointer(argument, "bytes"),
             argument.name
         )
         .unwrap();
     } else {
         writeln!(
             out,
-            "        let {field}_opaque_data = self.opaque_data(payload, command.{field})?;
-        if !size_matches({field}_opaque_data.size, {factors}) {{
+            "        let {field}_bytes = data_span(payload, command.{field})?;
+        if !size_matches({field}_bytes.len(), {factors}) {{
             return Err({mismatch});
         }}
         let {field}_data = {};",
-            opaque_data_pointer(argument, &format!("{field}_opaque_data"))
+            data_pointer(argument, &format!("{field}_bytes"))
         )
         .unwrap();
     }
@@ -652,33 +663,55 @@ pub fn write_replayer(functions: &[Function]) -> Result<String, String> {
     }
     out.push_str("}\n\n");
 
-    let commands_with_only_opaque_data: Vec<String> = functions
-        .iter()
-        .filter(|function| function.category == Category::Command && has_only_opaque_data(function))
-        .map(|function| format!("CommandType::{}", function.command_name()))
-        .collect();
-    out.push_str("pub fn only_gl_reads_the_data_of(command_type: CommandType) -> bool {\n");
-    if commands_with_only_opaque_data.is_empty() {
-        out.push_str("    let _ = command_type;\n    false\n");
-    } else {
-        writeln!(
-            out,
-            "    matches!(command_type, {})",
-            commands_with_only_opaque_data.join(" | ")
-        )
-        .unwrap();
+    let mut commands_with_only_pixel_data = Vec::new();
+    for name in FUNCTIONS_WITH_ONLY_PIXEL_DATA {
+        let function = functions
+            .iter()
+            .find(|function| function.name == name)
+            .ok_or_else(|| format!("{name} is listed as a function with only pixel data, but it is no GL function"))?;
+        if !passes_only_a_nullable_buffer_of_bytes(function) {
+            return Err(unsupported(
+                function,
+                "it is listed as a function with only pixel data, but its data is not one nullable buffer of bufSize bytes",
+            ));
+        }
+        commands_with_only_pixel_data.push(format!("CommandType::{}", function.command_name()));
     }
-    out.push_str("}\n");
+    writeln!(
+        out,
+        "pub fn has_only_pixel_data(command_type: CommandType) -> bool {{\n    matches!(command_type, {})\n}}",
+        commands_with_only_pixel_data.join(" | ")
+    )
+    .unwrap();
     Ok(out)
 }
 
-fn has_only_opaque_data(function: &Function) -> bool {
-    let reads_its_data = function
-        .arguments
-        .iter()
-        .any(|argument| argument.is_string || (argument.is_object && argument.is_const_pointer()));
-    let has_data_that_write_data_resolution_resolves = function.arguments.iter().any(|argument| {
-        !argument.is_string && !argument.is_offset && !argument.is_object && argument.payload.is_some()
-    });
-    has_data_that_write_data_resolution_resolves && !reads_its_data
+/// The GL functions that read large data where WebContent wrote it. WebContent can change that data while GL reads it,
+/// so list a function only if its data holds nothing but the values of pixels.
+const FUNCTIONS_WITH_ONLY_PIXEL_DATA: [&str; 4] = [
+    "glTexImage2DRobustANGLE",
+    "glTexImage3DRobustANGLE",
+    "glTexSubImage2DRobustANGLE",
+    "glTexSubImage3DRobustANGLE",
+];
+
+fn has_only_pixel_data(function: &Function) -> bool {
+    FUNCTIONS_WITH_ONLY_PIXEL_DATA.contains(&function.name.as_str())
+}
+
+fn passes_only_a_nullable_buffer_of_bytes(function: &Function) -> bool {
+    let mut pointers = function.arguments.iter().filter(|argument| argument.is_pointer());
+    let (Some(buffer), None) = (pointers.next(), pointers.next()) else {
+        return false;
+    };
+    function.category == Category::Command
+        && buffer.is_const_pointer()
+        && buffer.pointee_cpp_type().replace("const", "").trim() == "void"
+        && buffer.payload.as_deref() == Some("bufSize")
+        && buffer.is_nullable
+        && buffer.host_override.is_none()
+        && !buffer.is_string
+        && !buffer.is_object
+        && !buffer.is_offset
+        && !buffer.is_out
 }
