@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<div id="host"><span id="slotted">text</span></div>
+<ul id="list"><li>one</li></ul>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = `<style>.green { color: rgb(0, 128, 0); }</style><slot class="red"></slot>`;
+        const slotted = document.getElementById("slotted");
+        println(`before: ${getComputedStyle(slotted).color}`);
+
+        shadow.querySelector("slot").className = "green";
+        document.getElementById("list").innerHTML = "<li>two</li><li>three</li>";
+        println(`after: ${getComputedStyle(slotted).color}`);
+    });
+</script>

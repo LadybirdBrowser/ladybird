@@ -94,9 +94,15 @@ void StyleEngine::list_arrival(DOM::Node& node)
     if (m_arrivals_unlisted)
         return;
     if (m_listed_arrivals.size() == max_listed_arrivals) {
-        m_arrivals_unlisted = true;
-        m_listed_arrivals.clear();
-        return;
+        m_listed_arrivals.remove_all_matching([](auto const& weak_node) {
+            auto pointer = weak_node.ptr();
+            return !pointer || !pointer->is_connected() || !pointer->style_arrival_pending();
+        });
+        if (m_listed_arrivals.size() == max_listed_arrivals) {
+            m_arrivals_unlisted = true;
+            m_listed_arrivals.clear();
+            return;
+        }
     }
     m_listed_arrivals.append(GC::Weak<DOM::Node> { node });
 }
@@ -554,6 +560,41 @@ Vector<StyleNodeID> StyleEngine::viewport_dependent_style_nodes(Layout::BegunRea
 bool StyleEngine::has_recorded_input() const
 {
     return m_pending_arrival_count > 0 || StyleEngineFFI::style_engine_has_staged_input(host());
+}
+
+bool StyleEngine::pending_arrivals_cannot_affect_chain(Layout::BegunRead const& read, ReadonlySpan<u32> chain_style_nodes) const
+{
+    if (m_arrivals_unlisted || m_may_have_waiting_children
+        || !m_nodes_with_pending_initial_features.is_empty()
+        || !m_nodes_awaiting_preparation_for_style_computation.is_empty())
+        return false;
+    auto chain_contains = [&](DOM::Node const& node) {
+        auto id = node.style_node_id();
+        return id != 0 && chain_style_nodes.contains_slow(id.value());
+    };
+    // NB: An arrival can change whether its parent is :empty, which a sibling combinator reads from the parent's
+    //     following siblings and their subtrees.
+    Vector<u32, 8> parents_whose_emptiness_may_move_the_chain;
+    for (auto const& weak_node : m_listed_arrivals) {
+        auto node = weak_node.ptr();
+        if (!node || !node->is_connected() || !node->style_arrival_pending())
+            continue;
+        if (is<DOM::ShadowRoot>(node->root()))
+            return false;
+        auto const* parent = node->parent_or_shadow_host();
+        if (!parent)
+            return false;
+        if (chain_contains(*node) || chain_contains(*parent))
+            return false;
+        auto const* grandparent = parent->parent_element().ptr();
+        if (!grandparent || !chain_contains(*grandparent))
+            continue;
+        if (parent->style_node_id() == 0)
+            return false;
+        parents_whose_emptiness_may_move_the_chain.append(parent->style_node_id().value());
+    }
+    return parents_whose_emptiness_may_move_the_chain.is_empty()
+        || !StyleEngineFFI::style_engine_any_element_read_emptiness(host(), &read, parents_whose_emptiness_may_move_the_chain.data(), parents_whose_emptiness_may_move_the_chain.size());
 }
 
 void StyleEngine::submit_recorded_input()

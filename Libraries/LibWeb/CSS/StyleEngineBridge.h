@@ -378,6 +378,8 @@ public:
     // since.
     bool may_have_waiting_children() const { return m_may_have_waiting_children; }
     void set_may_have_waiting_children(bool value) { m_may_have_waiting_children = value; }
+    // Whether no pending arrival can affect the style of an element in the chain, given by its elements' style nodes.
+    [[nodiscard]] bool pending_arrivals_cannot_affect_chain(Layout::BegunRead const&, ReadonlySpan<u32> chain_style_nodes) const;
     // A rule a style update compiled can move the keys the waiting children were looked at against, and the
     // children have to be looked at again before the update ends.
     void note_waiting_arrivals_if_keys_moved(Layout::BegunRead const&);

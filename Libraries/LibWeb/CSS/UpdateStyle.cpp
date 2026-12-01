@@ -793,6 +793,71 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
             return answer_style_read(abstract_element, answer);
     }
 
+    // OPTIMIZATION: Even when another subtree in the document has pending arrivals or departures (for example,
+    //               replacing innerHTML of a list before calling getComputedStyle() or focus() on an element
+    //               outside that list), a targeted read can still be answered directly from the element's settled
+    //               installed style when the document has no `:has()` selectors, no global invalidators are pending,
+    //               and no pending arrival or unpublished write touches the element's ancestor chain or its children,
+    //               nor moves whether a preceding sibling of the chain that a selector read as :empty is empty.
+    // NB: A departure is an unpublished projection write of the departed element and of its sibling neighbors, so a
+    //     departure that could move a match in the chain is seen through its old parent or its neighbor there.
+    if (mode != StyleUpdateMode::Normal
+        && !abstract_element.pseudo_element().has_value()
+        && document.has_completed_style_update()
+        && !is<DOM::ShadowRoot>(abstract_element.element().root())) {
+        auto& style_computer = document.style_computer();
+        auto& style_engine = style_computer.style_engine();
+        if (!document.has_dirty_style_attributes()
+            && !document.has_unreported_style_attributes_to_report()
+            && !document.has_assigned_slot_change_notes()
+            && !document.needs_highlight_style_update()
+            && !document.needs_media_rule_evaluation()
+            && !document.needs_animated_style_update()
+            && !document.counter_style_scopes_need_update()
+            && style_computer.viewport_rect_for_style_environment() == document.viewport_rect()
+            && non_author_stylesheets_are_recorded(document)
+            && !style_engine.has_flown_style_update()
+            && !StyleEngineFFI::style_engine_has_deferred_element_style_inputs(style_engine.host(), &read)
+            && embedding_document_chain_has_no_pending_style_or_layout_work(document)) {
+            Vector<u32, 16> chain_style_ids;
+            bool chain_settled = true;
+            bool target_is_display_none = false;
+            for (DOM::Element const* current = &abstract_element.element(); current; current = current->parent_element().ptr()) {
+                // NB: A child of a shadow host inherits through the slot it is assigned to in the host's shadow tree,
+                //     which this walk of the light tree does not see, so its read takes the slow path.
+                auto const* parent = current->parent_element().ptr();
+                auto id = current->style_node_id();
+                auto const& installed = current->installed_style();
+                if ((parent && parent->is_shadow_host()) || id == 0 || !installed || has_flag(installed.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree)) {
+                    chain_settled = false;
+                    break;
+                }
+                auto const* groups = installed.groups();
+                if (!groups) {
+                    chain_settled = false;
+                    break;
+                }
+                auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display);
+                if (display.is_none()) {
+                    if (current == &abstract_element.element()) {
+                        target_is_display_none = true;
+                    } else {
+                        chain_settled = false;
+                        break;
+                    }
+                }
+                chain_style_ids.append(id.value());
+            }
+            if (chain_settled
+                && !StyleEngineFFI::style_engine_unpublished_writes_may_affect_chain(style_engine.host(), chain_style_ids.data(), chain_style_ids.size())
+                && (!document.descendant_style_arrival_pending() || style_engine.pending_arrivals_cannot_affect_chain(read, chain_style_ids))) {
+                if (mode == StyleUpdateMode::StopAtDisplayNone && target_is_display_none)
+                    return false;
+                return true;
+            }
+        }
+    }
+
     // A read of an element in a display:none subtree may be answered by the children waiting to arrive there.
     auto const& read_element = abstract_element.element();
     auto read_may_need_waiting_children = document.descendant_style_arrival_pending()
