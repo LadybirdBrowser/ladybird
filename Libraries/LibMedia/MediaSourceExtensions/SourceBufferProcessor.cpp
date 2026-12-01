@@ -1043,6 +1043,7 @@ ErrorOr<void> encode(Encoder& encoder, Media::MediaSourceExtensions::PublishedSt
     TRY(encoder.encode(state.buffered_bytes));
     TRY(encoder.encode(state.capacity_bytes));
     TRY(encoder.encode(state.evictable_bytes));
+    TRY(encoder.encode(state.evictable_bytes_position));
     return {};
 }
 
@@ -1069,6 +1070,7 @@ ErrorOr<Media::MediaSourceExtensions::PublishedState> decode(Decoder& decoder)
     state.buffered_bytes = TRY(decoder.decode<u64>());
     state.capacity_bytes = TRY(decoder.decode<u64>());
     state.evictable_bytes = TRY(decoder.decode<u64>());
+    state.evictable_bytes_position = TRY(decoder.decode<AK::Duration>());
     return state;
 }
 

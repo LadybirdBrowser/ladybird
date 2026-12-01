@@ -418,7 +418,9 @@ Optional<Media::MediaSourceExtensions::PublishedState> PlaybackSession::source_b
 Media::MediaSourceExtensions::PublishedState PlaybackSession::published_state_for_renderer(SourceBuffer const& source_buffer) const
 {
     auto state = source_buffer.processor->published_state();
-    state.evictable_bytes = source_buffer.processor->evictable_bytes(m_manager->current_time());
+    auto current_time = m_manager->current_time();
+    state.evictable_bytes = source_buffer.processor->evictable_bytes(current_time);
+    state.evictable_bytes_position = current_time;
     return state;
 }
 

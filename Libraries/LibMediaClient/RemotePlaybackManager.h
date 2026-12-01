@@ -111,6 +111,9 @@ public:
     Media::PlaybackState state() const;
     Media::AvailableData available_data() const { return m_available_data; }
     // Whether the playback state can only change through further input, such as more data or a seek.
+    // Until the server reports where a seek landed, current_time() returns the requested timestamp, which a fast
+    // seek may move earlier.
+    bool knows_where_latest_seek_landed() const { return !m_seek_is_beginning; }
     bool playback_state_is_settled() const;
     Media::BufferedRanges buffered_time_ranges() const;
     // This is never more than one range, and that range may start and end at the same time.
