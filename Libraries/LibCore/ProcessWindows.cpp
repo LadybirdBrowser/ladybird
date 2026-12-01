@@ -11,6 +11,7 @@
 #include <AK/Array.h>
 #include <AK/Assertions.h>
 #include <AK/ByteBuffer.h>
+#include <AK/QuickSort.h>
 #include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <AK/Utf16View.h>
@@ -46,10 +47,80 @@ static ErrorOr<HANDLE> duplicate_inheritable_handle(HANDLE handle)
     return duplicate;
 }
 
+// Quotes an argument so that the C runtime of the child reads it back as it is. Backslashes stand for themselves, except
+// in front of a quote: there, each pair of them is one backslash, and one more makes the quote part of the argument.
+static void append_quoted_argument(StringBuilder& builder, StringView argument)
+{
+    builder.append('"');
+    size_t pending_backslashes = 0;
+    for (auto character : argument) {
+        if (character == '\\') {
+            ++pending_backslashes;
+            continue;
+        }
+        if (character == '"') {
+            builder.append_repeated('\\', pending_backslashes * 2 + 1);
+        } else {
+            builder.append_repeated('\\', pending_backslashes);
+        }
+        pending_backslashes = 0;
+        builder.append(character);
+    }
+    // The backslashes that end the argument are followed by the closing quote.
+    builder.append_repeated('\\', pending_backslashes * 2);
+    builder.append('"');
+}
+
+static ErrorOr<Vector<wchar_t>> command_line_for(ProcessSpawnOptions const& options)
+{
+    StringBuilder builder;
+    // NB: The system finds the program by the first token, which it reads up to its closing quote. A name without a
+    //     directory would be searched for, so it is given the current one where no search is asked for.
+    if (!options.search_for_executable_in_path && !options.executable.find_any_of("\\/:"sv).has_value())
+        builder.appendff("\"./{}\"", options.executable);
+    else
+        builder.appendff("\"{}\"", options.executable);
+
+    for (auto const& argument : options.arguments) {
+        builder.append(' ');
+        append_quoted_argument(builder, argument);
+    }
+    return to_wide_string(builder.string_view());
+}
+
+// The environment of a process is a run of NAME=value strings, each ended by a null, with another null after the last.
+static ErrorOr<Vector<wchar_t>> environment_block_for(Vector<ByteString> const& environment)
+{
+    Vector<Vector<wchar_t>> entries;
+    TRY(entries.try_ensure_capacity(environment.size()));
+    for (auto const& entry : environment)
+        entries.unchecked_append(TRY(to_wide_string(entry)));
+
+    // NB: A name may begin with an equals sign, as the names do that the command interpreter keeps the current directory
+    //     of each drive under.
+    auto name_length = [](Vector<wchar_t> const& entry) {
+        for (size_t index = 1; index + 1 < entry.size(); ++index) {
+            if (entry[index] == L'=')
+                return static_cast<int>(index);
+        }
+        return static_cast<int>(entry.size() - 1);
+    };
+    // The system looks a variable up in a block that is sorted by name, without regard to case.
+    quick_sort(entries, [&](auto const& a, auto const& b) {
+        return CompareStringOrdinal(a.data(), name_length(a), b.data(), name_length(b), TRUE) == CSTR_LESS_THAN;
+    });
+
+    Vector<wchar_t> block;
+    for (auto const& entry : entries)
+        TRY(block.try_append(entry.data(), entry.size()));
+    if (entries.is_empty())
+        TRY(block.try_append(L'\0'));
+    TRY(block.try_append(L'\0'));
+    return block;
+}
+
 ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 {
-    // FIXME: Pass a custom environment to CreateProcess.
-    VERIFY(!options.environment.has_value());
     // FIXME: Start the process in the sandbox it is given.
     VERIFY(!options.sandbox);
 
@@ -114,19 +185,14 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         has_standard_handles = true;
     }
 
-    StringBuilder builder;
-    if (!options.search_for_executable_in_path && !options.executable.find_any_of("\\/:"sv).has_value())
-        builder.appendff("\"./{}\" ", options.executable);
-    else
-        builder.appendff("\"{}\" ", options.executable);
+    auto command_line = TRY(command_line_for(options));
 
-    for (auto arg : options.arguments)
-        builder.appendff("\"{}\" ", arg);
+    // Without an environment of its own, the child inherits the one of this process.
+    Vector<wchar_t> environment;
+    if (options.environment.has_value())
+        environment = TRY(environment_block_for(*options.environment));
 
-    builder.append('\0');
-    ByteBuffer command_line = TRY(builder.to_byte_buffer());
-
-    STARTUPINFOEXA startup_info = {};
+    STARTUPINFOEXW startup_info = {};
     startup_info.StartupInfo.cb = sizeof(startup_info);
     if (has_standard_handles) {
         startup_info.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
@@ -155,14 +221,19 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 
     PROCESS_INFORMATION process_info = {};
 
-    BOOL result = CreateProcessA(
+    DWORD creation_flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
+    if (options.new_process_group)
+        creation_flags |= CREATE_NEW_PROCESS_GROUP;
+
+
+    BOOL result = CreateProcessW(
         NULL,
-        (char*)command_line.data(),
+        command_line.data(),
         NULL, // process security attributes
         NULL, // primary thread security attributes
         !inherited_handles.is_empty(),
-        EXTENDED_STARTUPINFO_PRESENT | (options.new_process_group ? CREATE_NEW_PROCESS_GROUP : 0),
-        NULL, // use parent's environment
+        creation_flags,
+        options.environment.has_value() ? environment.data() : nullptr,
         NULL, // working directory
         &startup_info.StartupInfo,
         &process_info);
