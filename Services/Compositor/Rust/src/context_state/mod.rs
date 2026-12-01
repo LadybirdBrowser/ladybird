@@ -28,6 +28,7 @@ use crate::scroll_fling_controller::ScrollFlingController;
 use crate::scroll_snap_controller::{ScrollSnapController, SnapScrollStart, StepDecision};
 use crate::scrollbar_controller::{Drag, ScrollbarController};
 use crate::wheel_gesture_routing::{ResolvedLatch, WheelGestureIdAllocator, WheelGestureRouting};
+use libcompositing_rust::css_pixels::CssPixels;
 use libcompositing_rust::display_list::commands::EffectNodeIndex;
 use libcompositing_rust::display_list::layers::UnvalidatedLayerPlan;
 use libcompositing_rust::display_list::replay::layer_filter_cache_key;
@@ -192,6 +193,19 @@ pub struct ScreenshotInputs {
     pub frame_inputs: FrameInputs,
     /// Whether a scrollbar fade changed for the screenshot, which a frame then presents on screen.
     pub scrollbar_fades_changed: bool,
+}
+
+/// An offset in device pixels at `from_scale` device pixels per CSS pixel, taken to `to_scale` through the CSS pixels
+/// the main thread holds offsets in, so that it comes out as the main thread would give it at that scale.
+fn device_offset_at_another_scale(offset: FloatPoint, from_scale: f64, to_scale: f64) -> FloatPoint {
+    let take = |value: f32| {
+        let css_value = CssPixels::nearest_value_for(value as f64 / from_scale);
+        css_value.to_float() * to_scale as f32
+    };
+    FloatPoint {
+        x: take(offset.x),
+        y: take(offset.y),
+    }
 }
 
 struct ActiveSmoothScrollAnimation {
@@ -821,11 +835,28 @@ impl ContextState {
             .did_install_scrolling_state(&self.async_scroll_tree);
         self.scroll_snap_controller
             .did_install_scrolling_state(&self.async_scroll_tree);
-        if self.async_scroll_tree.device_pixels_per_css_pixel() != device_pixels_per_css_pixel_before {
+        let device_pixels_per_css_pixel = self.async_scroll_tree.device_pixels_per_css_pixel();
+        let rescaled_scroll_offsets_of_known_nodes;
+        let scroll_offsets_of_known_nodes = if device_pixels_per_css_pixel != device_pixels_per_css_pixel_before {
             for &stable_node_id in scroll_offsets_of_known_nodes.keys() {
                 self.scroll_snap_controller.did_move_scroller(stable_node_id);
             }
-        }
+            // The offsets kept and those of running scrolls are in device pixels of the scale before: a box keeps where
+            // it is in CSS pixels, as the main thread has it, when a zoom changes the scale.
+            let to_scale = |offset| {
+                device_offset_at_another_scale(offset, device_pixels_per_css_pixel_before, device_pixels_per_css_pixel)
+            };
+            for running in &mut self.smooth_scroll_animations {
+                running.animation.take_to_scale(device_pixels_per_css_pixel, to_scale);
+            }
+            rescaled_scroll_offsets_of_known_nodes = scroll_offsets_of_known_nodes
+                .iter()
+                .map(|(&stable_node_id, &offset)| (stable_node_id, to_scale(offset)))
+                .collect::<HashMap<_, _>>();
+            &rescaled_scroll_offsets_of_known_nodes
+        } else {
+            scroll_offsets_of_known_nodes
+        };
         if let Some(offset) = self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes) {
             async_scrolling_viewport_rect.x = offset.x as i32;
             async_scrolling_viewport_rect.y = offset.y as i32;

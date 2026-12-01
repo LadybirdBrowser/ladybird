@@ -25,6 +25,12 @@ pub type AsyncScrollOperationID = u64;
 
 impl AsyncScrollOffset {
     pub fn merge_later_scroll(&mut self, later: &Self) {
+        // The offset and the delta are in the device pixels per CSS pixel of the report, which a zoom changes.
+        if later.device_pixels_per_css_pixel != self.device_pixels_per_css_pixel {
+            let scale = later.device_pixels_per_css_pixel / self.device_pixels_per_css_pixel;
+            self.last_relative_scroll_delta = self.last_relative_scroll_delta.scaled(scale as f32);
+            self.device_pixels_per_css_pixel = later.device_pixels_per_css_pixel;
+        }
         self.compositor_scroll_offset = later.compositor_scroll_offset;
         // The last of the main thread's scroll requests for the box that the compositor applied before it reported this.
         self.applied_scroll_request_id = later.applied_scroll_request_id;

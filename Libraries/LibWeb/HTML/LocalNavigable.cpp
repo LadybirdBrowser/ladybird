@@ -6116,7 +6116,7 @@ void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScroll
     for (auto const& started_user_scroll : async_scroll_updates.started_user_scrolls)
         adopt_started_user_scroll(*document, started_user_scroll);
 
-    auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
+    auto page_device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
     bool adopted_any_scroll_offset = false;
     for (auto const& async_scroll_offset : async_scroll_updates.scroll_offsets) {
         auto& user_input_scroll_count = m_compositor_user_input_scroll_counts.ensure(async_scroll_offset.stable_node_id);
@@ -6131,6 +6131,9 @@ void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScroll
         if (async_scroll_offset.applied_scroll_request_id < last_scroll_request_id_for(async_scroll_offset.stable_node_id))
             continue;
 
+        auto device_pixels_per_css_pixel = async_scroll_offset.device_pixels_per_css_pixel;
+        if (!isfinite(device_pixels_per_css_pixel) || device_pixels_per_css_pixel <= 0)
+            device_pixels_per_css_pixel = page_device_pixels_per_css_pixel;
         auto css_scroll_offset = async_scroll_offset_to_css_pixels(async_scroll_offset.compositor_scroll_offset, device_pixels_per_css_pixel);
         bool has_in_flight_smooth_scroll = false;
         for (auto const& pending_operation : m_pending_async_scroll_operations) {
