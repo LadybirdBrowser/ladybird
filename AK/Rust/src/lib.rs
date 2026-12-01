@@ -16,6 +16,13 @@ pub mod perf_map;
 mod region;
 mod row_block;
 mod scope_guard;
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    target_pointer_width = "64",
+    not(miri)
+))]
+pub mod secondary_stack;
 mod slice;
 pub mod stack;
 mod string_conversions;
