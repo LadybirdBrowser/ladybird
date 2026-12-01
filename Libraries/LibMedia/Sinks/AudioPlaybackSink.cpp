@@ -733,7 +733,7 @@ void AudioPlaybackSink::pause_playback_stream()
         });
 }
 
-void AudioPlaybackSink::reseek_input_keeping_clock()
+void AudioPlaybackSink::reseek_input()
 {
     // A seek whose stream is still stopping has yet to read its data, so it can simply read the new data instead.
     if (m_seek_target_awaiting_discard.has_value()) {

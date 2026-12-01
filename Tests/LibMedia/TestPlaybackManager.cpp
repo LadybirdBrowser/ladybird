@@ -184,7 +184,7 @@ TEST_CASE(debug_info_describes_each_track_under_its_demuxer)
 TEST_CASE(a_live_source_plays_as_it_is_given_audio)
 {
     auto& loop = never_destroyed_event_loop();
-    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null());
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
 
     Audio::SampleSpecification sample_specification { 48'000, Audio::ChannelMap::mono() };
     auto live_source = Media::LiveDemuxer::create_for_audio(1, sample_specification);
@@ -273,6 +273,46 @@ TEST_CASE(media_source_removed_while_being_added_is_abandoned)
     EXPECT(spin_until(loop, [&] { return added_again; }, AK::Duration::from_seconds(2)));
     EXPECT(!settled);
     EXPECT_EQ(manager->audio_tracks().size(), 1u);
+}
+
+// Live media plays in real time whether or not any of it arrives.
+TEST_CASE(a_live_playback_keeps_time_without_data)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+
+    auto live_source = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    if (manager->audio_tracks().is_empty()) {
+        FAIL("Expected an audio track");
+        return;
+    }
+    manager->enable_an_audio_track(manager->audio_tracks()[0], Media::PlaybackManager::ResumeEndedPlayback::No);
+    manager->start();
+    manager->play();
+    // With no media arriving, nothing else wakes the loop to look at the time.
+    auto poll = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    poll->start();
+
+    EXPECT(spin_until(loop, [&] { return manager->current_time() >= AK::Duration::from_milliseconds(300); }, AK::Duration::from_seconds(5)));
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+
+    // The rate of live media can't be changed.
+    manager->set_playback_rate(2.0f);
+    // Each read of the clock is bracketed by the wall clock, so that a stall between them can't fail a correct clock.
+    auto wall_clock_before_first_read = MonotonicTime::now();
+    auto before = manager->current_time();
+    auto wall_clock_after_first_read = MonotonicTime::now();
+    spin_until(loop, [] { return false; }, AK::Duration::from_milliseconds(200));
+    auto wall_clock_before_second_read = MonotonicTime::now();
+    auto elapsed = manager->current_time() - before;
+    auto wall_clock_after_second_read = MonotonicTime::now();
+    EXPECT(elapsed <= wall_clock_after_second_read - wall_clock_before_first_read + AK::Duration::from_milliseconds(5));
+    EXPECT(elapsed + AK::Duration::from_milliseconds(5) >= wall_clock_before_second_read - wall_clock_after_first_read);
+
+    live_source->end();
 }
 
 }

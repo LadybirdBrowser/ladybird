@@ -13,6 +13,8 @@ namespace Media {
 
 void PausedStateHandler::play()
 {
+    if (manager().m_mode == PlaybackMode::Live)
+        manager().catch_up_with_live_media();
     manager().replace_state_handler<PlayingStateHandler>();
 }
 

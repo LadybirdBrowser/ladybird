@@ -346,7 +346,7 @@ TEST_CASE(audio_playback_sink_reseeks_its_input_from_the_written_output_without_
     EXPECT(pump_until(loop, [&] { return time_reader.current_time() > AK::Duration::from_milliseconds(300); }));
 
     auto time_before_reseeking = time_reader.current_time();
-    sink->reseek_input_keeping_clock();
+    sink->reseek_input();
     auto time_after_reseeking = time_reader.current_time();
 
     // The input continues the written output, at the media time that the written blocks reached by that frame.

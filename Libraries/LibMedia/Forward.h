@@ -14,6 +14,7 @@ namespace Media {
 class AudioDecoder;
 class AudioMixer;
 class AudioOutputFactory;
+class AudioOutputSink;
 class AudioPlaybackSink;
 class AudioProducer;
 class AudioSink;
@@ -24,6 +25,7 @@ class DisplayingVideoSink;
 class FrameQueueItem;
 class FrameScanTimeline;
 class IncrementallyPopulatedStream;
+class LiveAudioSink;
 class MediaStream;
 class MediaStreamCursor;
 class MediaClock;

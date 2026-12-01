@@ -29,6 +29,7 @@
 #include <LibMedia/MediaTimeline.h>
 #include <LibMedia/PipelineStatus.h>
 #include <LibMedia/PlaybackDebugInfo.h>
+#include <LibMedia/PlaybackMode.h>
 #include <LibMedia/PlaybackStates/Forward.h>
 #include <LibMedia/PlaybackStates/PlaybackState.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
@@ -72,7 +73,7 @@ public:
     static Optional<TimeRanges::Range> seekable_time_range(TimeRanges const& buffered, MediaTimeline const&);
     static BufferedRanges buffered_time_ranges_of_sources(ReadonlySpan<CombinedScanState> enabled_sources, MediaTimeline const&);
 
-    static NonnullOwnPtr<PlaybackManager> create(NonnullRefPtr<AudioOutputFactory>);
+    static NonnullOwnPtr<PlaybackManager> create(NonnullRefPtr<AudioOutputFactory>, PlaybackMode = PlaybackMode::Default);
     ~PlaybackManager();
 
     AK::Duration duration() const { return m_timeline.duration; }
@@ -201,19 +202,25 @@ private:
     };
     using AudioTrackDatas = Vector<AudioTrackData, EXPECTED_AUDIO_TRACK_COUNT>;
 
-    explicit PlaybackManager(NonnullRefPtr<AudioOutputFactory>);
+    PlaybackManager(NonnullRefPtr<AudioOutputFactory>, PlaybackMode);
 
     WeakPlaybackManager weak();
 
     void apply_track_change_to_ended_state(ResumeEndedPlayback);
+    void reseek_audio_sink_input();
     void seek_clock_and_video_sinks(AK::Duration);
     void seek_tracks_with_invalidated_data(Demuxer const&, TimeRanges const& invalidated_ranges);
     void resume_clock_and_notify_video_sinks();
+    void pause_clock();
+    // Live media resumes with what is being captured now, not with what was captured before the pause.
+    void catch_up_with_live_media();
+    bool has_audio_sink() const { return m_audio_sink != nullptr; }
     void notify_video_sinks_of_clock_resumption();
 
     void set_clock(NonnullRefPtr<MediaClock> const&);
     // Timeline position for synchronizing newly arrived live media.
     AK::Duration live_edge() const;
+    void create_audio_sink();
     void disable_audio();
     PlaybackDebugInfo debug_info() const;
 
@@ -308,6 +315,7 @@ private:
     float m_playback_rate { 1.0f };
     double m_volume { 1.0 };
 
+    PlaybackMode m_mode { PlaybackMode::Default };
     bool m_started { false };
 
     Vector<NonnullRefPtr<Demuxer>> m_demuxers;
@@ -323,7 +331,7 @@ private:
 
     RefPtr<AudioMixer> m_audio_mixer;
     RefPtr<AudioTimeStretchProcessor> m_audio_time_stretch_processor;
-    RefPtr<AudioPlaybackSink> m_audio_sink;
+    RefPtr<AudioOutputSink> m_audio_sink;
     AudioTracks m_audio_tracks;
     AudioTrackDatas m_audio_track_datas;
 
