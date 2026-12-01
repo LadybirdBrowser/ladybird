@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/File.h>
+#include <LibDatabase/Database.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/Settings.h>
 #include <UI/Qt/StringUtils.h>
@@ -31,9 +32,10 @@ struct BrowserSession {
                 page += " " + document.visibilityState;
             const storage = localStorage.length === 0 ? "empty localStorage" : `localStorage.session=${localStorage.getItem("session")}`;
             console.log(`[${page} ${storage}] test page`);
-            if (page === "setup") {
+            // Reloading keeps the URL, so a restored session opens this page whenever the browser exits.
+            if (page === "setup" && localStorage.length === 0) {
                 localStorage.session = "regular";
-                location.replace("?saved");
+                location.reload();
             }
         };</script>)"sv));
 
@@ -55,10 +57,35 @@ struct BrowserSession {
         environment.insert("ASAN_OPTIONS", environment.value("ASAN_OPTIONS") + ":strict_string_checks=0");
 #endif
         browser.setProcessEnvironment(environment);
-        // Let the saved page read the value back before a test can kill the browser.
+        // Let the reloaded page read the value back before a test can kill the browser.
         browser.start(LADYBIRD_EXECUTABLE, options + QStringList { page_url + "setup" });
-        expect_pages({ "setup empty localStorage", "saved localStorage.session=regular" });
+        expect_pages({ "setup empty localStorage", "setup localStorage.session=regular" });
+        wait_for_setup_page_in_history();
         return {};
+    }
+
+    // The page logs on its own, while the UI hears of the tab's URL from the Hub. The Hub reports the tab's session
+    // history before the visit, so once the UI has recorded the visit, it holds the URL to save for the tab.
+    void wait_for_setup_page_in_history()
+    {
+        auto data_directory = profile.filePath("data");
+        EXPECT(QTest::qWaitFor([&] {
+            if (!QFileInfo::exists(data_directory + "/History.db"))
+                return false;
+            auto visited = [&]() -> ErrorOr<bool> {
+                auto database = TRY(Database::Database::create(ak_byte_string_from_qstring(data_directory), "History"sv));
+                auto statement = TRY(database->prepare_statement("SELECT 1 FROM History WHERE url LIKE '%?setup';"sv));
+                bool found = false;
+                TRY(database->try_execute_statement(statement, [&](auto) -> ErrorOr<void> {
+                    found = true;
+                    return {};
+                }));
+                return found;
+            }();
+            // The browser may still be creating the database.
+            return !visited.is_error() && visited.value();
+        },
+            15'000));
     }
 
     void expect_pages(QList<QByteArray> const& expected)
@@ -122,7 +149,7 @@ TEST_CASE(private_launch_restores_saved_tabs_in_a_regular_window)
 
     // After a clean exit the saved tab gets its regular storage and the private URL starts empty.
     session.browser.start(LADYBIRD_EXECUTABLE, session.options + QStringList { "--new-window", "--private", session.page_url + "after-restart" });
-    session.expect_pages({ "saved localStorage.session=regular", "after-restart empty localStorage" });
+    session.expect_pages({ "setup localStorage.session=regular", "after-restart empty localStorage" });
 }
 
 TEST_CASE(private_launch_after_a_crash_opens_a_regular_recovery_window)
