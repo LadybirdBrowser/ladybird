@@ -462,7 +462,7 @@ private:
 
         if (number_view.has_ascii_storage()) {
             auto bytes = number_view.ascii_bytes();
-            return { {}, { reinterpret_cast<char const*>(bytes.data()), static_cast<i32>(bytes.size()) } };
+            return { {}, { reinterpret_cast<char const*>(bytes.data()), icu_length(bytes.size()) } };
         }
 
         DecimalStringPiece result;
