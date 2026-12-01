@@ -802,10 +802,10 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulationReque
             }
 
             if (output && output->download_handled) {
-                // NB: The UI process ended the recorded load and its transaction when the download adopted this
-                //     population's response body.
                 navigable->set_ongoing_navigation({});
                 navigable->set_delaying_load_events(false);
+                // NB: The UI process ignores this for a navigation it has already ended.
+                navigable->page().client().navigation_population_failed(navigable->id(), navigation_id);
                 return;
             }
 
