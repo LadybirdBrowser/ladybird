@@ -696,11 +696,7 @@ impl ResolvedValueBox<'_> {
             return self.computed(property);
         }
         let used_size = if self.style.box_sizing() == box_sizing::BORDER_BOX {
-            let mut size = FfiCssPixelSize::default();
-            crate::layout::script_entries::layout_script_paintable_unbroken_border_box_size(
-                self.host, self.node, &mut size,
-            );
-            size
+            crate::layout::script_entries::paintable_unbroken_border_box_size(self.host, self.node)
         } else {
             content_size(self.host, self.node)
         };

@@ -543,18 +543,13 @@ pub extern "C" fn layout_script_paintable_box_fragment_count(host: &DocumentHost
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_unbroken_border_box_size(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelSize,
-) {
-    *out = read_rows(host, |arena| {
+pub(crate) fn paintable_unbroken_border_box_size(host: &DocumentHost, slot: NodeSlotId) -> FfiCssPixelSize {
+    read_rows(host, |arena| {
         if !arena.paintable_row_is_populated(slot) {
             return FfiCssPixelSize::default();
         }
         crate::painting::paintable_geometry::unbroken_border_box_size(arena, slot)
-    });
+    })
 }
 
 /// Whether the forced break `forced_break` ends an empty line of `block`.

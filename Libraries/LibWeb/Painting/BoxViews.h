@@ -37,7 +37,6 @@ WEB_API CSSPixelRect absolute_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_padding_box_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_border_box_rect(Layout::Node const&);
 WEB_API CSSPixelRect border_box_rect_of_fragments(Layout::Node const&);
-WEB_API CSSPixelSize unbroken_border_box_size(Layout::Node const&);
 WEB_API size_t box_fragment_count(Layout::Node const&);
 WEB_API CSSPixelPoint absolute_position(Layout::Node const&);
 WEB_API CSSPixelSize content_size(Layout::Node const&);
@@ -55,7 +54,6 @@ WEB_API bool visible_for_hit_testing(Layout::Node const&);
 WEB_API bool has_stacking_context(Layout::Node const&);
 WEB_API CSS::Display display(Layout::Node const&);
 WEB_API bool is_positioned(Layout::Node const&);
-WEB_API CSS::StyleRecordID style_record_identity(Layout::Node const&);
 WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
 WEB_API bool is_viewport_paintable(Layout::Node const&);
 WEB_API bool is_paintable_with_lines(Layout::Node const&);
@@ -80,7 +78,6 @@ WEB_API CSSPixelPoint presented_scroll_offset(Layout::Node const&, CSSPixelPoint
 WEB_API bool has_accumulated_visual_context(Layout::Node const&);
 WEB_API Compositing::ContextRef accumulated_visual_context(Layout::Node const&);
 WEB_API Compositing::ContextRef accumulated_visual_context_for_descendants(Layout::Node const&);
-WEB_API Compositing::SpatialNodeIndex own_scroll_node_index(Layout::Node const&);
 
 WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
 WEB_API Vector<Layout::RustFFI::FfiSvgTextCharacterCell> svg_text_character_cells(Layout::Node const&);

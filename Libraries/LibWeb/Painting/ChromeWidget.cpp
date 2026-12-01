@@ -19,14 +19,6 @@ ChromeWidgetRegistry::~ChromeWidgetRegistry()
     clear();
 }
 
-RefPtr<ResizeHandle> ChromeWidgetRegistry::resize_handle(Compositing::RustFFI::NodeSlotId slot) const
-{
-    auto resize_handle = m_resize_handles.find(slot.index);
-    if (resize_handle == m_resize_handles.end())
-        return nullptr;
-    return resize_handle->value;
-}
-
 NonnullRefPtr<ResizeHandle> ChromeWidgetRegistry::get_or_create_resize_handle(Layout::NodeArena& arena, Compositing::RustFFI::NodeSlotId slot)
 {
     return m_resize_handles.ensure(slot.index, [&] { return ResizeHandle::create(arena, slot); });

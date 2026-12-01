@@ -265,35 +265,6 @@ Length::ResolutionContext Length::ResolutionContext::for_document(DOM::Document 
     };
 }
 
-Length::ResolutionContext Length::ResolutionContext::for_layout_node(Layout::NodeWithStyle const& node)
-{
-    auto const& read = node.held_read();
-    Layout::NodeWithStyle const* root_layout_node;
-    DOM::Element const* subject_element = nullptr;
-
-    if (is<DOM::Document>(node.dom_node())) {
-        root_layout_node = &node;
-    } else {
-        auto const* root_element = node.document().document_element();
-        VERIFY(root_element);
-        // NB: Called during CSS length resolution, which may happen during style recalculation.
-        VERIFY(root_element->unsafe_layout_node(read));
-        root_layout_node = root_element->unsafe_layout_node(read);
-    }
-
-    if (auto const* dom_node = node.dom_node(); dom_node && is<DOM::Element>(*dom_node))
-        subject_element = &as<DOM::Element>(*dom_node);
-
-    return Length::ResolutionContext {
-        .viewport_rect = node.navigable()->viewport_rect(),
-        .font_metrics = { node.font_size_for_lengths(), node.first_available_font().pixel_metrics(), node.line_height() },
-        .root_font_metrics = { root_layout_node->font_size_for_lengths(), root_layout_node->first_available_font().pixel_metrics(), node.line_height() },
-        .subject_inline_axis_is_horizontal = inline_axis_is_horizontal(node.writing_mode()),
-        .subject_is_pseudo_element = node.is_generated_for_pseudo_element(),
-        .subject_element = subject_element,
-    };
-}
-
 CSSPixels Length::to_px(ResolutionContext const& context) const
 {
     return CSSPixels::nearest_value_for(to_px_without_rounding(context));
