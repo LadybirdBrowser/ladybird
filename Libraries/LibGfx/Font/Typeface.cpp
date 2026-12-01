@@ -12,6 +12,7 @@
 #include <AK/Diagnostics.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
+#include <LibCore/File.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/FontTable.h>
@@ -378,13 +379,24 @@ ErrorOr<NonnullRefPtr<Gfx::Typeface const>> decode(Decoder& decoder)
         auto ttc_index = TRY(decoder.decode<u32>());
         if (!font_data.is_valid())
             return Error::from_string_literal("Typeface IPC data contained invalid font data");
-        return TRY(Gfx::Typeface::try_load_from_anonymous_buffer(move(font_data), ttc_index));
+        if (font_data.size() > Gfx::FFI::MAX_FONT_DATA_SIZE)
+            return Error::from_string_literal("Typeface IPC data contained too much font data");
+        // The sender can still write to the buffer it sent.
+        return TRY(Gfx::Typeface::try_load_from_anonymous_buffer(TRY(font_data.snapshot()), ttc_index));
     }
     case Gfx::Typeface::FontDataFormat::MappedFile: {
         auto file_path = TRY(decoder.decode<String>());
         auto ttc_index = TRY(decoder.decode<u32>());
 
-        auto typeface = TRY(Gfx::Typeface::try_load_from_mapped_file(TRY(Core::MappedFile::map(file_path)), ttc_index));
+        // The sender can also write to a file that it names.
+        auto file = TRY(Core::File::open(file_path, Core::File::OpenMode::Read));
+        auto size = TRY(file->size());
+        if (size > Gfx::FFI::MAX_FONT_DATA_SIZE)
+            return Error::from_string_literal("Typeface IPC data named a font file that is too large");
+        auto font_data = TRY(Core::AnonymousBuffer::create_with_size(size));
+        TRY(file->read_until_filled({ font_data.data<u8>(), font_data.size() }));
+
+        auto typeface = TRY(Gfx::Typeface::try_load_from_anonymous_buffer(move(font_data), ttc_index));
         typeface->set_file_path(move(file_path));
         return typeface;
     }
