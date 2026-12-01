@@ -1218,9 +1218,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_picture_in_picture_element);
     visitor.visit(m_top_layer_pending_removals);
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
-    visitor.visit(m_showing_auto_popover_list);
-    visitor.visit(m_showing_hint_popover_list);
-    visitor.visit(m_popover_pointerdown_target);
     visitor.visit(m_open_dialogs_list);
     visitor.visit(m_dialog_pointerdown_target);
     visitor.visit(m_console_client);
@@ -10404,23 +10401,6 @@ void Document::process_pending_top_layer_layout_changes(Layout::BegunRead const&
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
 }
 
-// https://html.spec.whatwg.org/multipage/popover.html#topmost-auto-popover
-GC::Ptr<HTML::HTMLElement> Document::topmost_auto_or_hint_popover()
-{
-    // To find the topmost auto or hint popover given a Document document, perform the following steps. They return an HTML element or null.
-
-    // 1. If document's showing hint popover list is not empty, then return document's showing hint popover list's last element.
-    if (!m_showing_hint_popover_list.is_empty())
-        return m_showing_hint_popover_list.last();
-
-    // 2. If document's showing auto popover list is not empty, then return document's showing auto popover list's last element.
-    if (!m_showing_auto_popover_list.is_empty())
-        return m_showing_auto_popover_list.last();
-
-    // 3. Return null.
-    return {};
-}
-
 Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensitivity case_sensitivity)
 {
     return find_matching_text(query, case_sensitivity, {}, false);
@@ -10610,24 +10590,11 @@ void Document::fullscreen_element_within_doc(GC::Ref<Element> element, Fullscree
     //        by the fullscreen spec. Since the new algorithm takes 4 parameters, with the new "popover list", we must
     //        also account for the auto popover list.
     //        See: https://github.com/whatwg/fullscreen/issues/245
-    auto const get_hide_until = [&](auto const& popover_list) {
-        return HTML::HTMLElement::topmost_popover_ancestor(element, popover_list, nullptr, HTML::IsPopover::No);
-    };
-
     // 1. Let hideUntil be the result of running topmost popover ancestor given element, null, and false.
-    auto hide_until = get_hide_until(showing_hint_popover_list());
-
-    if (hide_until == nullptr)
-        hide_until = get_hide_until(showing_auto_popover_list());
-
-    Variant<GC::Ptr<HTML::HTMLElement>, GC::Ptr<Document>> hide_until_argument { hide_until };
-
     // 2. If hideUntil is null, then set hideUntil to element’s node document.
-    if (hide_until == nullptr)
-        hide_until_argument = GC::Ptr { element->document() };
-
     // 3. Run hide all popovers until given hideUntil, false, and true.
-    HTML::HTMLElement::hide_all_popovers_until(hide_until_argument, HTML::FocusPreviousElement::No, HTML::FireEvents::Yes);
+    // NB: libweb_rust takes these steps, see Rust/src/html/popover.rs.
+    RustFFI::rust_html_hide_all_popovers_until_topmost_popover_ancestor(element.ptr());
 
     // 4. Set element’s fullscreen flag.
     element->set_fullscreen_flag(true);

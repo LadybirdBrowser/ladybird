@@ -18,6 +18,7 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
+#include <LibJS/Runtime/NativeFunction.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Node.h>
 #include <LibWeb/Bindings/Sanitizer.h>
@@ -74,6 +75,7 @@
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/FileAPI/FileList.h>
+#include <LibWeb/HTML/CloseWatcher.h>
 #include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -143,6 +145,7 @@
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XLink/AttributeNames.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -3963,22 +3966,82 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool popover_step(Node* popover, RustFFI::PopoverStep step, Node* invoker)
+    static Node* popover_step(Node* node, RustFFI::PopoverStep step, Node* argument)
     {
-        auto& element = as<HTML::HTMLElement>(*popover);
         switch (step) {
-        case RustFFI::PopoverStep::IsShowing:
-            return element.popover_visibility_state() == HTML::HTMLElement::PopoverVisibilityState::Showing;
-        case RustFFI::PopoverStep::CheckValidityExpectingShowing:
-            return MUST(element.check_popover_validity(HTML::ExpectedToBeShowing::Yes, HTML::ThrowExceptions::No, nullptr, HTML::IgnoreDomState::No));
-        case RustFFI::PopoverStep::CheckValidityExpectingHidden:
-            return MUST(element.check_popover_validity(HTML::ExpectedToBeShowing::No, HTML::ThrowExceptions::No, nullptr, HTML::IgnoreDomState::No));
-        case RustFFI::PopoverStep::Show:
-            MUST(element.show_popover(HTML::ThrowExceptions::No, as<HTML::HTMLElement>(*invoker)));
-            return false;
-        case RustFFI::PopoverStep::Hide:
-            MUST(element.hide_popover(HTML::FocusPreviousElement::Yes, HTML::FireEvents::Yes, HTML::ThrowExceptions::No, HTML::IgnoreDomState::No, as<HTML::HTMLElement>(*invoker)));
-            return false;
+        case RustFFI::PopoverStep::IsInTopLayer:
+            return as<Element>(*node).in_top_layer() ? node : nullptr;
+        case RustFFI::PopoverStep::AddToTopLayer:
+            node->document().add_an_element_to_the_top_layer(as<Element>(*node));
+            return nullptr;
+        case RustFFI::PopoverStep::RequestRemovalFromTopLayer:
+            node->document().request_an_element_to_be_remove_from_the_top_layer(as<Element>(*node));
+            return nullptr;
+        case RustFFI::PopoverStep::RemoveFromTopLayerImmediately:
+            node->document().remove_an_element_from_the_top_layer_immediately(as<Element>(*node));
+            return nullptr;
+        case RustFFI::PopoverStep::SetImplicitAnchorElement:
+            as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
+            return nullptr;
+        case RustFFI::PopoverStep::RunPopoverFocusingSteps:
+            HTML::run_popover_focusing_steps(as<HTML::HTMLElement>(*node));
+            return nullptr;
+        case RustFFI::PopoverStep::FocusedArea:
+            return as<Document>(*node).focused_area().ptr();
+        case RustFFI::PopoverStep::RunFocusingStepsWithoutScrolling:
+            HTML::run_focusing_steps(node, nullptr, HTML::FocusTrigger::Other, HTML::ScrollIntoView::No);
+            return nullptr;
+        case RustFFI::PopoverStep::VisibilityStateChangedToShowing:
+        case RustFFI::PopoverStep::VisibilityStateChangedToHidden:
+            CSS::record_element_state_changed(as<Element>(*node), CSS::PseudoClass::PopoverOpen, step == RustFFI::PopoverStep::VisibilityStateChangedToShowing);
+            return nullptr;
+        case RustFFI::PopoverStep::DialogIsModal:
+            return as<HTML::HTMLDialogElement>(*node).is_modal() ? node : nullptr;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static bool fire_beforetoggle_event(Node* node, bool cancelable, bool old_state_is_open, Node* source)
+    {
+        auto& element = as<HTML::HTMLElement>(*node);
+        auto old_state = old_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
+        auto new_state = old_state_is_open ? "closed"_utf16_fly_string : "open"_utf16_fly_string;
+        return element.dispatch_event(HTML::create_toggle_event(HTML::relevant_realm(element), HTML::EventNames::beforetoggle, { .cancelable = cancelable }, old_state, new_state, as_if<HTML::HTMLElement>(source)));
+    }
+
+    static void* establish_close_watcher(Node* node, RustFFI::CloseWatcherKind kind)
+    {
+        auto& element = as<HTML::HTMLElement>(*node);
+        auto& realm = HTML::relevant_realm(element);
+        switch (kind) {
+        case RustFFI::CloseWatcherKind::Popover: {
+            // - cancelAction being to return true.
+            // NB: We simply don't add an event listener for the cancel action.
+            // - closeAction being to hide a popover given element, true, true, false, and null.
+            auto close_callback_function = JS::NativeFunction::create(
+                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM&) {
+                    RustFFI::rust_html_popover_close_watcher_closed(&self);
+                    return JS::js_undefined();
+                }),
+                0, Utf16FlyString {}, &realm);
+            auto close_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*close_callback_function, realm);
+            // - getEnabledState being to return true.
+            auto get_enabled_state = GC::create_function(GC::Heap::the(), [] { return true; });
+
+            auto close_watcher = HTML::CloseWatcher::establish(*element.document().window(), move(get_enabled_state));
+            close_watcher->add_event_listener(HTML::EventNames::close, IDLEventListener::create(close_callback), {});
+            return close_watcher.ptr();
+        }
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static void close_watcher_step(void* close_watcher, RustFFI::CloseWatcherStep step)
+    {
+        switch (step) {
+        case RustFFI::CloseWatcherStep::Destroy:
+            static_cast<HTML::CloseWatcher*>(close_watcher)->destroy();
+            return;
         }
         VERIFY_NOT_REACHED();
     }
@@ -4056,18 +4119,23 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static u64 queue_details_toggle_event_task(Node* details, bool old_state_is_open, bool new_state_is_open)
+    static u64 queue_toggle_event_task(Node* node, RustFFI::ToggleTaskTracker tracker, bool old_state_is_open, bool new_state_is_open, Node* source)
     {
-        auto& element = as<HTML::HTMLElement>(*details);
+        auto& element = as<HTML::HTMLElement>(*node);
         auto old_state = old_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
         auto new_state = new_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
-        auto task_id = element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, old_state, new_state), [](auto& self, auto& old_state, auto& new_state) {
+        GC::Ptr<HTML::HTMLElement> source_element = as_if<HTML::HTMLElement>(source);
+        auto task_id = element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, old_state, new_state, source_element, tracker), [](auto& self, auto& old_state, auto& new_state, auto& source, auto tracker) {
+            // NB: These are the steps of the task that queuing a details toggle event task and queuing a popover
+            //     toggle event task queue. The source is null for a details element.
             // 1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
-            //    oldState and the newState attribute initialized to newState.
-            self.dispatch_event(HTML::create_toggle_event(HTML::relevant_realm(self), HTML::EventNames::toggle, {}, old_state, new_state, nullptr));
+            //    oldState, the newState attribute initialized to newState, and the source attribute initialized to
+            //    source.
+            self.dispatch_event(HTML::create_toggle_event(HTML::relevant_realm(self), HTML::EventNames::toggle, {}, old_state, new_state, source));
 
-            // 2. Set element's details toggle task tracker to null.
-            RustFFI::rust_html_details_toggle_task_ran(&self);
+            // 2. Set element's popover toggle task tracker to null.
+            // NB: libweb_rust sets the details or popover toggle task tracker that `tracker` names to null.
+            RustFFI::rust_html_toggle_task_ran(&self, tracker);
         }));
         return task_id.value();
     }
@@ -4385,8 +4453,11 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_controls_collection_item = RustDOMHooks::form_controls_collection_item,
         .command_step = RustDOMHooks::command_step,
         .popover_step = RustDOMHooks::popover_step,
+        .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
+        .establish_close_watcher = RustDOMHooks::establish_close_watcher,
+        .close_watcher_step = RustDOMHooks::close_watcher_step,
         .details_step = RustDOMHooks::details_step,
-        .queue_details_toggle_event_task = RustDOMHooks::queue_details_toggle_event_task,
+        .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
         .option_step = RustDOMHooks::option_step,
         .select_step = RustDOMHooks::select_step,

@@ -8,8 +8,9 @@
 //! target attributes of buttons, https://html.spec.whatwg.org/multipage/popover.html#the-popover-target-attributes
 //!
 //! A button element keeps its type attribute state as the class state of its core, see dom/element_core.rs, and its
-//! explicitly set attr-elements in its rare extras, see attr_associated.rs. The popover algorithms, the form
-//! submission and reset, and the command event stay in C++, which the activation behavior reaches through hooks.
+//! explicitly set attr-elements in its rare extras, see attr_associated.rs. The popover algorithms are in popover.rs.
+//! The form submission and reset, and the command event stay in C++, which the activation behavior reaches through
+//! hooks.
 
 use ak::Utf16StringUnits;
 
@@ -25,7 +26,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::CommandStep;
-use crate::dom::hooks::PopoverStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -40,6 +40,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::submit_button_state_changed;
+use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
@@ -383,36 +384,34 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         if command_is(&command, "hide-popover") {
             // 1. Let validity be the result of running check popover validity given target, true, and null. If this
             //    throws an exception, catch it, and let validity be false.
-            let validity =
-                hooks::popover_step(main_thread, target, PopoverStep::CheckValidityExpectingShowing, element);
+            let validity = popover::is_valid_popover(main_thread, target, true);
 
             // 2. If validity is true, then run the hide popover algorithm given target, true, true, false, and
             //    element.
             if validity {
-                hooks::popover_step(main_thread, target, PopoverStep::Hide, element);
+                popover::hide_popover_from(main_thread, target, element);
             }
         }
         // 8. Otherwise, if command is in the Toggle Popover state:
         else if command_is(&command, "toggle-popover") {
             // 1. Let validity be the result of running check popover validity given target, false, and null. If this
             //    throws an exception, catch it, and let validity be false.
-            let validity = hooks::popover_step(main_thread, target, PopoverStep::CheckValidityExpectingHidden, element);
+            let validity = popover::is_valid_popover(main_thread, target, false);
 
             // 2. If validity is true, then run the show popover algorithm given target, false, and element.
             if validity {
-                hooks::popover_step(main_thread, target, PopoverStep::Show, element);
+                popover::show_popover_from(main_thread, target, element);
             }
             // 3. Otherwise:
             else {
                 // 1. Let validity be the result of running check popover validity given target, true, and null. If
                 //    this throws an exception, catch it, and let validity be false.
-                let validity =
-                    hooks::popover_step(main_thread, target, PopoverStep::CheckValidityExpectingShowing, element);
+                let validity = popover::is_valid_popover(main_thread, target, true);
 
                 // 2. If validity is true, then run the hide popover algorithm given target, true, true, false, and
                 //    element.
                 if validity {
-                    hooks::popover_step(main_thread, target, PopoverStep::Hide, element);
+                    popover::hide_popover_from(main_thread, target, element);
                 }
             }
         }
@@ -420,11 +419,11 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         else if command_is(&command, "show-popover") {
             // 1. Let validity be the result of running check popover validity given target, false, and null. If this
             //    throws an exception, catch it, and let validity be false.
-            let validity = hooks::popover_step(main_thread, target, PopoverStep::CheckValidityExpectingHidden, element);
+            let validity = popover::is_valid_popover(main_thread, target, false);
 
             // 2. If validity is true, then run the show popover algorithm given target, false, and element.
             if validity {
-                hooks::popover_step(main_thread, target, PopoverStep::Show, element);
+                popover::show_popover_from(main_thread, target, element);
             }
         }
         // 10. Otherwise, if this standard defines command steps for target's local name, then run the corresponding
@@ -528,7 +527,7 @@ pub(crate) fn popover_target_attribute_activation_behavior(
     let action = attribute(as_element(main_thread, node), "popovertargetaction").map(|value| value.units());
     let is_show_action = action.is_some_and(|action| equals_ignoring_case(action, "show"));
     let is_hide_action = action.is_some_and(|action| equals_ignoring_case(action, "hide"));
-    let is_showing = hooks::popover_step(main_thread, popover, PopoverStep::IsShowing, node);
+    let is_showing = popover::is_showing(popover);
     if is_show_action && is_showing {
         return;
     }
@@ -539,17 +538,17 @@ pub(crate) fn popover_target_attribute_activation_behavior(
     // 6. If popover's popover visibility state is showing, then run the hide popover algorithm given popover, true,
     //    true, false, and node.
     if is_showing {
-        hooks::popover_step(main_thread, popover, PopoverStep::Hide, node);
+        popover::hide_popover_from(main_thread, popover, node);
     }
     // 7. Otherwise:
     else {
         // 1. Let validity be the result of running check popover validity given popover, false, and null. If this
         //    throws an exception, catch it, and let validity be false.
-        let validity = hooks::popover_step(main_thread, popover, PopoverStep::CheckValidityExpectingHidden, node);
+        let validity = popover::is_valid_popover(main_thread, popover, false);
 
         // 2. If validity is true, then run show popover given popover, false, and node.
         if validity {
-            hooks::popover_step(main_thread, popover, PopoverStep::Show, node);
+            popover::show_popover_from(main_thread, popover, node);
         }
     }
 }

@@ -30,6 +30,7 @@ pub(crate) mod microsyntaxes;
 pub(crate) mod option;
 pub(crate) mod options_collection;
 pub(crate) mod output;
+pub(crate) mod popover;
 pub(crate) mod presentational_hints;
 pub(crate) mod select;
 pub(crate) mod selected_content;

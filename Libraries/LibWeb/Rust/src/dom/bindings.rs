@@ -154,6 +154,8 @@ use crate::html::options_collection;
 use crate::html::options_collection::AddBefore;
 pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
+use crate::html::popover;
+pub use crate::html::popover::PopoverException;
 use crate::html::select;
 use crate::html::table;
 pub use crate::html::table::TableException;
@@ -759,6 +761,91 @@ pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     button::set_member(&mut main_thread, element, member, value);
+}
+
+/// The popover IDL attribute of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_popover(this: &NodeCell) -> Option<&'static str> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    popover::popover(&main_thread, element)
+}
+
+/// Sets the popover IDL attribute of `this`, an HTML element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_html_element_popover(this: &NodeCell, value: Option<ak::Utf16String>) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    popover::set_popover(&mut main_thread, element, value);
+}
+
+/// Runs the showPopover() method steps for `this`, an HTML element, with `source` as options["source"].
+///
+/// # Safety
+///
+/// The nodes must be live HTML elements, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_show_popover(this: &NodeCell, source: Option<&NodeCell>) -> Result<(), PopoverException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (element, source) = unsafe {
+        (
+            NodeRef::from_cell(this, &main_thread),
+            source.map(|source| NodeRef::from_cell(source, &main_thread)),
+        )
+    };
+    popover::show_popover_method(&mut main_thread, element, source)
+}
+
+/// Runs the hidePopover() method steps for `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_hide_popover(this: &NodeCell) -> Result<(), PopoverException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    popover::hide_popover_method(&mut main_thread, element)
+}
+
+/// Runs the togglePopover() method steps for `this`, an HTML element, with `force` and `source` as the options give
+/// them.
+///
+/// # Safety
+///
+/// The nodes must be live HTML elements, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_toggle_popover(
+    this: &NodeCell,
+    force: Option<bool>,
+    source: Option<&NodeCell>,
+) -> Result<bool, PopoverException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (element, source) = unsafe {
+        (
+            NodeRef::from_cell(this, &main_thread),
+            source.map(|source| NodeRef::from_cell(source, &main_thread)),
+        )
+    };
+    popover::toggle_popover_method(&mut main_thread, element, force, source)
 }
 
 /// The member `member` of `this`, an option element.

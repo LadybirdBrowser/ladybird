@@ -11,8 +11,11 @@ use super::attr::attr_value;
 use super::attr::same_namespace_and_local_name;
 use super::node::Node;
 use super::node::NodeCell;
+use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::slots::is_slot;
+use super::slots::slot_finds_slottables;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::units_equal;
@@ -246,6 +249,58 @@ pub unsafe extern "C" fn rust_dom_shadow_including_root(node: &NodeCell) -> &Nod
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
     // SAFETY: The root is live as long as the node is.
     unsafe { &*core::ptr::from_ref(shadow_including_root(node).cell()) }
+}
+
+/// The parent of `node` in the flat tree, as the flat tree is built from the steps below: the node that appends it to
+/// the pending nodes, if any.
+/// https://drafts.csswg.org/css-shadow-1/#flat-tree
+pub(crate) fn flat_tree_parent(node: NodeRef) -> Option<NodeRef> {
+    // AD-HOC: A shadow root is not part of the flat tree, but some walks start at one. Continue them at the host, as its
+    //         shadow-including parent.
+    if node.is_shadow_root() {
+        return node.host();
+    }
+
+    // pending node is a slot
+    //     Find slottables for pending node, and append them to pending nodes, with pending node as their associated
+    //     parent.
+    if let Some(slot) = node.assigned_slot() {
+        return Some(slot);
+    }
+
+    //     If no slottables were found for pending node, instead append its children to pending nodes, with pending
+    //     node as their associated parent.
+    let parent = node.parent()?;
+    if is_slot(parent) {
+        return (!slot_finds_slottables(parent)).then_some(parent);
+    }
+
+    // pending node is a shadow host
+    //     Append the child nodes of the shadow root of the shadow tree it hosts to pending nodes, with pending node as
+    //     their associated parent.
+    if parent.is_shadow_root() {
+        return parent.host();
+    }
+
+    // NB: Only the first matching step applies, so a shadow host does not append its own children: a child of one that
+    //     no slot found above is not part of the flat tree.
+    if parent.shadow_root().is_some() {
+        return None;
+    }
+
+    // Otherwise,
+    //     Append the child nodes of pending node's light tree to pending nodes, with pending node as their associated
+    //     parent.
+    Some(parent)
+}
+
+/// The nearest ancestor of `node` in the flat tree that is an HTML element, if any.
+pub(crate) fn flat_tree_ancestor_html_element(node: NodeRef) -> Option<NodeRef> {
+    let mut ancestor = flat_tree_parent(node)?;
+    while !ancestor.class_id().is_a(NodeClassId::HTMLElement) {
+        ancestor = flat_tree_parent(ancestor)?;
+    }
+    Some(ancestor)
 }
 
 /// Whether `node` is a shadow-including inclusive descendant of `other`.

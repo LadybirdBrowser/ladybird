@@ -124,23 +124,14 @@ WebIDL::ExceptionOr<void> HTMLDialogElement::show()
     m_previously_focused_element = document().focused_area();
 
     // 8. Let document be this's node document.
-    GC::Ptr<DOM::Document> document = this->document();
-
     // 9. Let hideUntil be the result of running topmost popover ancestor given this, document's showing hint popover
     //    list, null, and false.
-    Variant<GC::Ptr<HTMLElement>, GC::Ptr<DOM::Document>> hide_until = topmost_popover_ancestor(this, document->showing_hint_popover_list(), nullptr, IsPopover::No);
-
     // 10. If hideUntil is null, then set hideUntil to the result of running topmost popover ancestor given this,
     //     document's showing auto popover list, null, and false.
-    if (!hide_until.get<GC::Ptr<HTMLElement>>())
-        hide_until = topmost_popover_ancestor(this, document->showing_auto_popover_list(), nullptr, IsPopover::No);
-
     // 11. If hideUntil is null, then set hideUntil to document.
-    if (!hide_until.get<GC::Ptr<HTMLElement>>())
-        hide_until = document;
-
     // 12. Run hide all popovers until given hideUntil, false, and true.
-    hide_all_popovers_until(hide_until, FocusPreviousElement::No, FireEvents::Yes);
+    // NB: libweb_rust takes these steps, see Rust/src/html/popover.rs.
+    DOM::RustFFI::rust_html_hide_all_popovers_until_topmost_popover_ancestor(this);
 
     // 13. Run the dialog focusing steps given this.
     run_dialog_focusing_steps();
@@ -223,23 +214,14 @@ WebIDL::ExceptionOr<void> HTMLDialogElement::show_a_modal_dialog(HTMLDialogEleme
     // FIXME: 16. Set subject's previously focused element to the focused element.
 
     // 17. Let document be subject's node document.
-    auto& document = subject.document();
-
     // 18. Let hideUntil be the result of running topmost popover ancestor given subject, document's showing hint
     //     popover list, null, and false.
-    Variant<GC::Ptr<HTMLElement>, GC::Ptr<DOM::Document>> hide_until = topmost_popover_ancestor(subject, document.showing_hint_popover_list(), nullptr, IsPopover::No);
-
     // 19. If hideUntil is null, then set hideUntil to the result of running topmost popover ancestor given subject,
     //     document's showing auto popover list, null, and false.
-    if (!hide_until.get<GC::Ptr<HTMLElement>>())
-        hide_until = topmost_popover_ancestor(subject, document.showing_auto_popover_list(), nullptr, IsPopover::No);
-
     // 20. If hideUntil is null, then set hideUntil to document.
-    if (!hide_until.get<GC::Ptr<HTMLElement>>())
-        hide_until = GC::Ptr(document);
-
     // 21. Run hide all popovers until given hideUntil, false, and true.
-    hide_all_popovers_until(hide_until, FocusPreviousElement::No, FireEvents::Yes);
+    // NB: libweb_rust takes these steps, see Rust/src/html/popover.rs.
+    DOM::RustFFI::rust_html_hide_all_popovers_until_topmost_popover_ancestor(&subject);
 
     // 22. Run the dialog focusing steps given subject.
     subject.run_dialog_focusing_steps();
