@@ -3859,7 +3859,7 @@ public:
 
     static bool before_stepping_by_user_interaction(Node* input, size_t value)
     {
-        return as<HTML::HTMLInputElement>(*input).before_stepping_by_user_interaction(Utf16String::from_raw(value));
+        return as<HTML::HTMLInputElement>(*input).before_stepping_by_user_interaction(Utf16String::adopt_raw(value));
     }
 
     static bool form_step(Node* target, RustFFI::FormStep step, Node* other, bool flag)
@@ -3972,7 +3972,7 @@ public:
 
     static bool fire_command_event(Node* target, Node* source, size_t raw_command)
     {
-        auto command = Utf16String::from_raw(raw_command);
+        auto command = Utf16String::adopt_raw(raw_command);
         auto& source_element = as<Element>(*source);
         auto event = HTML::create_command_event(HTML::relevant_realm(source_element), HTML::EventNames::command, { .cancelable = true }, source_element, command);
         return target->dispatch_event(event);

@@ -2288,7 +2288,7 @@ Optional<double> HTMLInputElement::convert_string_to_number(Utf16View input) con
 // https://html.spec.whatwg.org/multipage/input.html#concept-input-value-number-string
 Utf16String HTMLInputElement::convert_number_to_string(double input) const
 {
-    return Utf16String::from_raw(DOM::RustFFI::rust_html_input_convert_number_to_string(this, input));
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_convert_number_to_string(this, input));
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-min
