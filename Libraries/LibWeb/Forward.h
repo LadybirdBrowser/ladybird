@@ -844,7 +844,6 @@ struct NavigationParams;
 struct PreparedNavigation;
 struct PaintConfig;
 struct PolicyContainer;
-struct RemoteClientNavigation;
 struct SourceSnapshotParams;
 struct ToggleTaskTracker;
 

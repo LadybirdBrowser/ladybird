@@ -36,7 +36,7 @@ RequestViolation violation_of_request(Fetch::Infrastructure::Request const& requ
             return RequestViolation::ContainerDocument { policy_index };
         }
         if (auto const& client = request.client(); client.has_value() && client->has<NonnullRefPtr<HTML::RemoteEnvironmentSettings const>>())
-            return RequestViolation::RemoteClient { index_of_policy_in_requests_csp_list(request, policy), request.remote_client_navigation() };
+            return RequestViolation::RemoteClient { index_of_policy_in_requests_csp_list(request, policy) };
         return RequestViolation::LocalClient { request.client()->get<HTML::EnvironmentSettingsObjectAddress>() };
     }();
 

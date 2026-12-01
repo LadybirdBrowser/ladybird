@@ -12,7 +12,6 @@
 #include <AK/Variant.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
-#include <LibFetch/HTML/Scripting/RemoteClientNavigation.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 
@@ -32,7 +31,6 @@ struct RequestViolation {
     struct RemoteClient {
         // The policy's index in the request's CSP list.
         u64 policy_index { 0 };
-        Optional<HTML::RemoteClientNavigation> navigation;
     };
     // The container document of the child navigable the request navigates.
     struct ContainerDocument {

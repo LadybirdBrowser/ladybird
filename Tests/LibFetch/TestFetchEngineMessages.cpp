@@ -252,7 +252,6 @@ TEST_CASE(events_round_trip_their_payloads)
             .resource = URL::Parser::basic_parse("https://example.com/image"sv).release_value(),
             .reported_to = Web::ContentSecurityPolicy::RequestViolation::RemoteClient {
                 .policy_index = 2,
-                .navigation = Web::HTML::RemoteClientNavigation { .navigable_id = { .namespace_id = 3, .local_id = 4 }, .navigation_id = "navigation"_utf16 },
             },
         },
     });
@@ -410,8 +409,6 @@ TEST_CASE(events_round_trip_their_payloads)
                 EXPECT_EQ(violation.resource.serialize(), "https://example.com/image"sv);
                 auto const& client = violation.reported_to.get<Web::ContentSecurityPolicy::RequestViolation::RemoteClient>();
                 EXPECT_EQ(client.policy_index, 2u);
-                EXPECT_EQ(client.navigation->navigable_id, (Web::HTML::CrossProcessId { .namespace_id = 3, .local_id = 4 }));
-                EXPECT_EQ(client.navigation->navigation_id, "navigation"sv);
                 seen_violation_report = true;
             },
             [&](Event::FetchEnded const&) { seen_fetch_end = true; });

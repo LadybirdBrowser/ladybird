@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/AtomicRefCounted.h>
-#include <LibFetch/HTML/Scripting/RemoteClientNavigation.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 
 namespace Web::HTML {
