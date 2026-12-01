@@ -925,7 +925,6 @@ TEST_CASE(the_client_of_a_navigation_request_is_made_from_the_source_documents_r
     EXPECT(client->origin.is_same_origin(origin_of("http://a.test/"sv)));
     EXPECT(client->site_for_cookies.is_same_origin(origin_of("http://a.test/"sv)));
     EXPECT(client->environment.top_level_origin->is_same_origin(origin_of("http://a.test/"sv)));
-    EXPECT(request->remote_client_navigation().has_value());
 
     // A fetch client that the UI process has no record of makes no request.
     EXPECT(WebView::create_a_navigation_request(frame, population_request(frame, "http://b.test/"sv, source_snapshot_params), nullptr).is_error());

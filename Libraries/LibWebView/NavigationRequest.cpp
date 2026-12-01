@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/HTML/Scripting/RemoteClientNavigation.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -156,11 +155,8 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     //    traversable for user prompts: navigable's top-level traversable
     auto request = Web::Fetch::Infrastructure::Request::create();
     request->set_url(entry.url);
-    if (fetch_client.has_value()) {
+    if (fetch_client.has_value())
         request->set_client(Web::HTML::RemoteEnvironmentSettings::create(*fetch_client));
-        if (navigation_id.has_value())
-            request->set_remote_client_navigation(Web::HTML::RemoteClientNavigation { navigable.id(), *navigation_id });
-    }
     request->set_destination(Web::Fetch::Infrastructure::Request::Destination::Document);
     request->set_credentials_mode(Web::Fetch::Infrastructure::Request::CredentialsMode::Include);
     request->set_use_url_credentials(true);

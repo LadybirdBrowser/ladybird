@@ -183,9 +183,6 @@ public:
     [[nodiscard]] RefPtr<ClientContextSnapshot const> const& client_snapshot() const { return m_client_snapshot; }
     void set_client_snapshot(RefPtr<ClientContextSnapshot const> client_snapshot) { m_client_snapshot = move(client_snapshot); }
 
-    [[nodiscard]] Optional<HTML::RemoteClientNavigation> const& remote_client_navigation() const { return m_remote_client_navigation; }
-    void set_remote_client_navigation(Optional<HTML::RemoteClientNavigation> remote_client_navigation) { m_remote_client_navigation = move(remote_client_navigation); }
-
     struct ChildNavigableNavigation {
         ContentSecurityPolicy::PolicyList container_document_csp_list;
     };
@@ -389,7 +386,6 @@ private:
 
     // The navigation of a navigation request whose client another process hosts, through which the UI process finds that
     // client.
-    Optional<HTML::RemoteClientNavigation> m_remote_client_navigation;
 
     // AD-HOC: The navigation of a navigation request whose navigable is a child navigable, with a copy of the CSP list
     //         of the navigable's container's node document. That document's frame-src governs where the
