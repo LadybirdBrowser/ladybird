@@ -17,9 +17,7 @@
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/EditingHostManager.h>
-#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/LiveNodeList.h>
 #include <LibWeb/DOM/Position.h>
@@ -202,114 +200,26 @@ bool HTMLElement::is_focusable() const
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#set-the-inner-text-steps
+// NB: libweb_rust runs the steps, see Rust/src/html/inner_text.rs.
 void HTMLElement::set_inner_text(Utf16View const& text)
 {
-    // 1. Let fragment be the rendered text fragment for value given element's node document.
-    auto fragment = rendered_text_fragment(text);
-
-    // 2. Replace all with fragment within element.
-    replace_all(fragment);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#merge-with-the-next-text-node
-static void merge_with_the_next_text_node(DOM::Text& node)
-{
-    // 1. Let next be node's next sibling.
-    auto next = node.next_sibling();
-
-    // 2. If next is not a Text node, then return.
-    auto* text = as_if<DOM::Text>(next);
-    if (!text)
-        return;
-
-    // 3. Replace data with node, node's data's length, 0, and next's data.
-    MUST(node.replace_data(node.length_in_utf16_code_units(), 0, text->data()));
-
-    // 4. Remove next.
-    next->remove();
+    if (text.has_latin1_storage())
+        DOM::RustFFI::rust_html_set_the_inner_text_steps(this, text.latin1_span().data(), nullptr, text.length_in_code_units());
+    else
+        DOM::RustFFI::rust_html_set_the_inner_text_steps(this, nullptr, reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute:dom-outertext-2
+// NB: libweb_rust runs the steps, see Rust/src/html/inner_text.rs.
 WebIDL::ExceptionOr<void> HTMLElement::set_outer_text(Utf16View const& value)
 {
-    // 1. If this's parent is null, then throw a "NoModificationAllowedError" DOMException.
-    if (!parent())
+    auto validity = DOM::RustFFI::PreInsertValidity::Valid;
+    bool has_parent = value.has_latin1_storage()
+        ? DOM::RustFFI::rust_html_set_outer_text(this, value.latin1_span().data(), nullptr, value.length_in_code_units(), &validity)
+        : DOM::RustFFI::rust_html_set_outer_text(this, nullptr, reinterpret_cast<u16 const*>(value.utf16_span().data()), value.length_in_code_units(), &validity);
+    if (!has_parent)
         return WebIDL::NoModificationAllowedError::create("setOuterText: parent is null"_utf16);
-
-    // 2. Let next be this's next sibling.
-    auto* next = next_sibling();
-
-    // 3. Let previous be this's previous sibling.
-    auto* previous = previous_sibling();
-
-    // 4. Let fragment be the rendered text fragment for the given value given this's node document.
-    auto fragment = rendered_text_fragment(value);
-
-    // 5. If fragment has no children, then append a new Text node whose data is the empty string and node document is this's node document to fragment.
-    if (!fragment->has_children())
-        MUST(fragment->append_child(document().create_text_node({})));
-
-    // 6. Replace this with fragment within this's parent.
-    TRY(parent()->replace_child(fragment, *this));
-
-    // 7. If next is non-null and next's previous sibling is a Text node, then merge with the next text node given next's previous sibling.
-    if (next && is<DOM::Text>(next->previous_sibling()))
-        merge_with_the_next_text_node(static_cast<DOM::Text&>(*next->previous_sibling()));
-
-    // 8. If previous is a Text node, then merge with the next text node given previous.
-    if (auto* previous_text = as_if<DOM::Text>(previous))
-        merge_with_the_next_text_node(*previous_text);
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-fragment
-GC::Ref<DOM::DocumentFragment> HTMLElement::rendered_text_fragment(Utf16View const& input)
-{
-    // 1. Let fragment be a new DocumentFragment whose node document is document.
-    auto fragment = DOM::DocumentFragment::create(document());
-
-    // 2. Let position be a position variable for input, initially pointing at the start of input.
-    size_t position = 0;
-
-    // 3. Let text be the empty string.
-    // 4. While position is not past the end of input:
-    while (position < input.length_in_code_units()) {
-        auto start = position;
-
-        // 1. Collect a sequence of code points that are not U+000A LF or U+000D CR from input given position, and set
-        //    text to the result.
-        while (position < input.length_in_code_units() && !first_is_one_of(input.code_unit_at(position), u'\n', u'\r'))
-            ++position;
-
-        auto text = input.substring_view(start, position - start);
-
-        // 2. If text is not the empty string, then append a new Text node whose data is text and node document is
-        //    document to fragment.
-        if (!text.is_empty()) {
-            MUST(fragment->append_child(document().create_text_node(Utf16String::from_utf16(text))));
-        }
-
-        // 3. While position is not past the end of input, and the code point at position is either U+000A LF or U+000D CR:
-        while (position < input.length_in_code_units() && first_is_one_of(input.code_unit_at(position), u'\n', u'\r')) {
-            // 1. If the code point at position is U+000D CR and the next code point is U+000A LF, then advance position
-            //    to the next code point in input.
-            if (input.code_unit_at(position) == '\r') {
-                if (position + 1 < input.length_in_code_units() && input.code_unit_at(position + 1) == '\n')
-                    ++position;
-            }
-
-            // 2. Advance position to the next code point in input.
-            ++position;
-
-            // 3. Append the result of creating an element given document, "br", and the HTML namespace to fragment.
-            auto br_element = MUST(DOM::create_element(document(), HTML::TagNames::br, Namespace::HTML));
-            MUST(fragment->append_child(br_element));
-        }
-    }
-
-    // 5. Return fragment.
-    return fragment;
+    return DOM::throw_if_not_valid(validity);
 }
 
 struct RequiredLineBreakCount {

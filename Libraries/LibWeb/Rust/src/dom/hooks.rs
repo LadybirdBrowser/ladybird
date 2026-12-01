@@ -2237,7 +2237,8 @@ pub(crate) fn event_handler_content_attribute_changed(
 }
 
 /// The local names of the HTML elements that Rust creates through [`create_html_element`]: those that the methods of
-/// tables, table sections and rows create, and the option elements that an HTMLOptionsCollection appends.
+/// tables, table sections and rows create, the option elements that an HTMLOptionsCollection appends, and the br
+/// elements of a rendered text fragment.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreatedElementName {
@@ -2248,6 +2249,7 @@ pub enum CreatedElementName {
     Tr,
     Td,
     Option,
+    Br,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,

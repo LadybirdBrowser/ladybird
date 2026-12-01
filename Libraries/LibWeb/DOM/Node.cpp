@@ -3653,6 +3653,8 @@ public:
                 return HTML::TagNames::td;
             case RustFFI::CreatedElementName::Option:
                 return HTML::TagNames::option;
+            case RustFFI::CreatedElementName::Br:
+                return HTML::TagNames::br;
             }
             VERIFY_NOT_REACHED();
         }();

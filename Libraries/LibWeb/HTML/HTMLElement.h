@@ -208,8 +208,6 @@ private:
     virtual void did_receive_focus() override;
     virtual void did_lose_focus() override;
 
-    GC::Ref<DOM::DocumentFragment> rendered_text_fragment(Utf16View const& input);
-
     // https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
     ContentEditableState m_content_editable_state { ContentEditableState::Inherit };
 
