@@ -18,11 +18,11 @@ namespace Media::FFmpeg {
 
 #define DECLARE_BACKEND_FOR_MAJOR(major) \
     template<>                           \
-    VulkanVideoDecoderBackend const* vulkan_video_decoder_backend_for_library<major>(void* library_handle);
+    HardwareVideoDecoderBackend const* vulkan_video_decoder_backend_for_library<major>(void* library_handle);
 ENUMERATE_SYSTEM_FFMPEG_HEADER_MAJORS(DECLARE_BACKEND_FOR_MAJOR)
 #undef DECLARE_BACKEND_FOR_MAJOR
 
-static VulkanVideoDecoderBackend const* backend_for_system_ffmpeg()
+static HardwareVideoDecoderBackend const* backend_for_system_ffmpeg()
 {
 #if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     auto const* library = SystemFFmpeg::the();
@@ -46,7 +46,7 @@ static VulkanVideoDecoderBackend const* backend_for_system_ffmpeg()
 #endif
 }
 
-static VulkanVideoDecoderBackend const* backend_for(CodecID codec_id)
+static HardwareVideoDecoderBackend const* backend_for(CodecID codec_id)
 {
     switch (codec_id) {
     case CodecID::VP9:
