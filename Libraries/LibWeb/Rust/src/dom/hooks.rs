@@ -544,6 +544,8 @@ pub struct ElementStepHooks {
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
     pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
+    /// See [`text_area_step`].
+    pub text_area_step: unsafe extern "C" fn(text_area: RawNodeRef, step: TextAreaStep),
     /// See [`input_string`].
     pub input_string: unsafe extern "C" fn(input: RawNodeRef, string: InputString, value: usize) -> usize,
     /// See [`before_stepping_by_user_interaction`].
@@ -916,9 +918,9 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
     unsafe { (hooks(main_thread).element_steps.clear_search_input_of_cancel_button)(button) }
 }
 
-/// What `element`, an input or textarea element, is suffering from, as the VALIDITY_* bits of
-/// html/constraint_validation.rs but for VALIDITY_CUSTOM_ERROR and the range and step bits of an input element, which
-/// C++ works out.
+/// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` `element`, an input element, is suffering
+/// from, among being missing in the Radio Button and File Upload states, a type mismatch, a pattern mismatch and bad
+/// input, which C++ works out.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -961,6 +963,34 @@ pub enum InputStep {
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag) }
+}
+
+/// A step that C++ takes for a textarea element, whose user interface C++ keeps, see [`text_area_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAreaStep {
+    /// Has the target respond to a change of its relevant value: its selection and its directionality.
+    RelevantValueWasChanged,
+    /// Has the target, whose API value changed, show it: its text node, its placeholder and its style.
+    ShowValue,
+    /// Has the target, whose value the reset algorithm just set, show it, as for ShowValue.
+    ShowResetValue,
+    /// Moves the text entry cursor position of the target to the end of the text control, unselecting any selected
+    /// text and resetting the selection direction to "none".
+    MoveCursorToEnd,
+    /// Forgets the user edit of the target that no change event has committed yet.
+    ForgetUserEdit,
+    /// Forgets the undo history of the target, a text control whose value a script sets.
+    ForgetUndoHistory,
+}
+
+/// Runs `step` for `text_area`.
+///
+/// Allocates and changes the shadow tree of `text_area`. Runs no script.
+#[inline]
+pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.text_area_step)(text_area, step) }
 }
 
 /// A string that C++ works out for an input element, see [`input_string`].

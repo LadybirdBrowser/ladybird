@@ -47,6 +47,7 @@ use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 
@@ -337,21 +338,6 @@ pub(crate) fn sanitize_value(
     ak::Utf16String::from_utf16(&sanitized)
 }
 
-/// Sets whether a user edit changed the value of `text_control` last to `value`, and restyles it where that changes,
-/// as the minlength and maxlength constraints only apply to a value that a user edit changed last.
-pub(crate) fn set_value_was_last_changed_by_user_edit(
-    main_thread: &mut MainThread<'_>,
-    text_control: NodeRef,
-    value: bool,
-) {
-    let core = text_control_core(&text_control);
-    if core.has(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT) == value {
-        return;
-    }
-    core.set(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, value);
-    hooks::invalidate_style_after_validity_change(main_thread, text_control);
-}
-
 /// Sets the value of `input` to `value`, as the setter of its value IDL attribute does.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub(crate) fn set_value(
@@ -537,7 +523,7 @@ pub(crate) fn form_value(main_thread: &mut MainThread<'_>, input: NodeRef) -> Op
 
 /// The value of the attribute of `element` whose name is `name`, limited to only non-negative numbers, or -1 where it
 /// has none.
-fn non_negative_attribute(element: Element<'_>, name: &str) -> i64 {
+pub(crate) fn non_negative_attribute(element: Element<'_>, name: &str) -> i64 {
     attribute(element, name)
         .and_then(|value| parse_non_negative_integer(&code_units(value.units())))
         .filter(|&value| value <= 2147483647)

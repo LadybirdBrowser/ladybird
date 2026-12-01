@@ -44,5 +44,6 @@ pub(crate) mod selected_content;
 pub(crate) mod summary;
 pub(crate) mod table;
 pub(crate) mod template;
+pub(crate) mod text_area;
 pub(crate) mod text_control;
 pub(crate) mod title;

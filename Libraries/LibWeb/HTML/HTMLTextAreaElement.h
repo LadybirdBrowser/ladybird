@@ -45,27 +45,22 @@ public:
     virtual void did_lose_focus() override;
     virtual void did_receive_focus() override;
 
-    virtual void reset_algorithm() override;
     virtual void clear_algorithm() override;
-
-    virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
 
     virtual void inserted() override;
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
     virtual void children_changed(ChildrenChangedMetadata const&) override;
 
-    Utf16String default_value() const;
-    void set_default_value(Utf16View);
-
-    Utf16String value() const;
+    // NB: libweb_rust keeps the raw value and the API value, see Rust/src/html/text_area.rs.
+    Utf16String value() const { return api_value(); }
     virtual Utf16String form_value() const override;
-    void set_value(Utf16View);
-    Utf16String value_binding() const { return value(); }
-    void set_value_binding(Utf16View);
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
     Utf16String api_value() const;
+
+    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
+    void run_text_area_step(DOM::RustFFI::TextAreaStep);
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
     virtual Utf16String relevant_value() const override { return api_value(); }
@@ -76,13 +71,7 @@ public:
     bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
-    u32 text_length() const;
-
     WebIDL::Long max_length() const;
-    WebIDL::Long min_length() const;
-
-    bool suffering_from_being_too_long() const;
-    bool suffering_from_being_too_short() const;
 
     WebIDL::UnsignedLong cols() const;
     WebIDL::UnsignedLong rows() const;
@@ -108,9 +97,6 @@ public:
     virtual GC::Ptr<DOM::Text> form_associated_element_to_text_node() override { return m_text_node; }
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return this; }
 
-    // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Asuffering-from-being-missing
-    bool suffering_from_being_missing() const;
-
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
@@ -127,7 +113,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
 
     void set_raw_value(Utf16String);
-    bool replace_value(Utf16View);
 
     // ^DOM::Element
     virtual i32 default_tab_index_value() const override;
@@ -138,14 +123,14 @@ private:
 
     void update_placeholder_visibility();
 
+    // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
+    DOM::RustFFI::TextAreaCore m_text_area_core {};
+
     GC::Ptr<DOM::Element> m_placeholder_element;
     GC::Ptr<DOM::Text> m_placeholder_text_node;
 
     GC::Ptr<DOM::Element> m_inner_text_element;
     GC::Ptr<DOM::Text> m_text_node;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-api-value
-    mutable Optional<Utf16String> m_api_value;
 
     // NB: A missing value means that no uncommitted user edit remains.
     Optional<Utf16String> m_value_before_first_user_edit;

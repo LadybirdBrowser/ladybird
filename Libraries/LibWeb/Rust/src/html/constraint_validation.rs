@@ -32,6 +32,7 @@ use crate::html::input;
 use crate::html::input_state;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
+use crate::html::text_area;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -157,7 +158,6 @@ pub(crate) fn set_face_validation_message(
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
     const HOOK_FLAGS_BEFORE_RANGE: u16 = VALIDITY_VALUE_MISSING | VALIDITY_TYPE_MISMATCH | VALIDITY_PATTERN_MISMATCH;
-    const TEXT_AREA_HOOK_FLAGS: u16 = VALIDITY_VALUE_MISSING | VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT;
     const RANGE_AND_STEP_FLAGS: u16 = VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW | VALIDITY_STEP_MISMATCH;
 
     let stop_at_first = wanted & VALIDITY_STOP_AT_FIRST != 0;
@@ -178,10 +178,7 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef,
             }
             flags
         }
-        NodeClassId::HTMLTextAreaElement if wanted & TEXT_AREA_HOOK_FLAGS != 0 => {
-            hooks::constraint_flags(main_thread, element, wanted)
-        }
-        NodeClassId::HTMLTextAreaElement => 0,
+        NodeClassId::HTMLTextAreaElement => text_area::validity_flags(main_thread, element, wanted),
         NodeClassId::HTMLSelectElement => {
             if wanted & VALIDITY_VALUE_MISSING != 0 && select::suffering_from_being_missing(main_thread, element) {
                 VALIDITY_VALUE_MISSING
