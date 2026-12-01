@@ -312,8 +312,7 @@ impl<'a> Utf16View<'a> {
         self.substring_view(substring_start, substring_end - substring_start)
     }
 
-    /// Mirrors AK::Utf16String::to_lowercase() without a locale, which LibUnicode implements with ICU's full case
-    /// mapping in the default locale.
+    /// The text in lowercase, with ICU's full case mapping in the root locale, which no language tailors.
     #[cfg(not(test))]
     pub fn to_lowercase(self) -> Utf16String {
         if let Self::Ascii(units) = self {
@@ -326,8 +325,7 @@ impl<'a> Utf16View<'a> {
         crate::unicode::apply_case_mapping(self, crate::unicode::CaseMapping::Lowercase, None, false)
     }
 
-    /// Mirrors AK::Utf16String::to_uppercase() without a locale, which LibUnicode implements with ICU's full case
-    /// mapping in the default locale.
+    /// The text in uppercase, with ICU's full case mapping in the root locale, which no language tailors.
     #[cfg(not(test))]
     pub fn to_uppercase(self) -> Utf16String {
         if let Self::Ascii(units) = self {

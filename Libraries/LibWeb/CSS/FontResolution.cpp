@@ -278,9 +278,9 @@ static Gfx::ShapeFeatures shape_features_for(ComputedFontCacheKey const& key, Fo
             return values->data();
         },
         &features,
-        [](void* features, u32 tag, u32 value, bool set_by_feature_settings) {
+        [](void* features, u32 tag, u32 value, bool set_by_feature_settings, bool requested_by_font_variant_caps) {
             auto four_cc = Gfx::FourCC::from_u32(tag);
-            static_cast<Gfx::ShapeFeatures*>(features)->append({ { four_cc.cc[0], four_cc.cc[1], four_cc.cc[2], four_cc.cc[3] }, value, set_by_feature_settings });
+            static_cast<Gfx::ShapeFeatures*>(features)->append({ { four_cc.cc[0], four_cc.cc[1], four_cc.cc[2], four_cc.cc[3] }, value, set_by_feature_settings, requested_by_font_variant_caps });
         });
     return features;
 }
@@ -341,6 +341,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         .oblique_angle = slope == 2 ? static_cast<float>(key.font_oblique_angle) : 14.0f,
         .allows_weight = !(key.font_synthesis & StyleEngineFFI::FONT_SYNTHESIS_NO_WEIGHT),
         .allows_style = synthesis_style == 0 || (synthesis_style == StyleEngineFFI::FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY && slope == 2),
+        .allows_small_caps = !(key.font_synthesis & StyleEngineFFI::FONT_SYNTHESIS_NO_SMALL_CAPS),
     };
 
     // The size the lookups below select fonts at, which font-size-adjust can change for each family.
@@ -538,10 +539,14 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     }
 
     // NB: @font-feature-values can't apply to the default font since it's not loaded from CSS
-    auto default_font = Platform::FontPlugin::the().default_font(face_size.points, variation, shape_features_for(key, nullptr));
+    auto find_default_font = [&] -> NonnullRefPtr<Gfx::Font> {
+        auto font = Platform::FontPlugin::the().default_font(face_size.points, variation, shape_features_for(key, nullptr));
+        return font->with_small_caps_synthesis_allowed(synthesis_request.allows_small_caps);
+    };
+    auto default_font = find_default_font();
     if (auto adjusted_font_size = adjusted_font_size_for(*default_font); adjusted_font_size.has_value()) {
         select_fonts_at(*adjusted_font_size);
-        default_font = Platform::FontPlugin::the().default_font(face_size.points, variation, shape_features_for(key, nullptr));
+        default_font = find_default_font();
         select_fonts_at(font_size);
     }
     if (font_list->is_empty()) {
@@ -575,6 +580,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             .width = static_cast<u16>(font_width_bucket_from_percentage(font_width.value())),
             .slope = static_cast<u8>(slope),
             .shape_features = shape_features_for(key, nullptr),
+            .allows_small_caps_synthesis = synthesis_request.allows_small_caps,
         };
         font_list->set_system_fallback_request(move(request));
     }

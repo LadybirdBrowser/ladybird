@@ -90,7 +90,7 @@ custom
 
 [font-properties]
 # https://drafts.csswg.org/css-fonts/#property-index
-# FIXME: font-synthesis-small-caps and font-synthesis-position
+# FIXME: font-synthesis-position
 font
 font-family
 font-feature-settings
@@ -102,6 +102,7 @@ font-size
 font-size-adjust
 font-style
 font-synthesis
+font-synthesis-small-caps
 font-synthesis-style
 font-synthesis-weight
 font-variant

@@ -191,6 +191,8 @@ pub const GLYPH_FLAG_DEFINED: u32 = 0x7;
 
 /// `HB_FEATURE_GLOBAL_END`
 pub const FEATURE_GLOBAL_END: c_uint = 0xFFFFFFFF;
+/// `HB_BUFFER_CONTENT_TYPE_UNICODE`
+pub const BUFFER_CONTENT_TYPE_UNICODE: u32 = 1;
 
 /// `HB_OT_MATH_CONSTANT_SCRIPT_PERCENT_SCALE_DOWN` of `hb_ot_math_constant_t`
 pub const OT_MATH_CONSTANT_SCRIPT_PERCENT_SCALE_DOWN: u32 = 0;
@@ -228,6 +230,8 @@ mod ffi {
     unsafe extern "C" {
         pub fn hb_buffer_create() -> *mut HbBuffer;
         pub fn hb_buffer_destroy(buffer: *mut HbBuffer);
+        pub fn hb_buffer_add(buffer: *mut HbBuffer, codepoint: u32, cluster: c_uint);
+        pub fn hb_buffer_set_content_type(buffer: *mut HbBuffer, content_type: u32);
         pub fn hb_buffer_add_codepoints(
             buffer: *mut HbBuffer,
             text: *const u32,
