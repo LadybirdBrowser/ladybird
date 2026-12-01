@@ -638,7 +638,7 @@ test("weekdays", () => {
 });
 
 test("timezone name", () => {
-    // Compatible with Chrome and Firefox. Anything that is not a closing bracket following an open bracket is ignored.
+    // Compatible with Chrome and Firefox. Anything up to the bracket that closes an open bracket is ignored.
     const originalTimeZone = setTimeZone("America/Vancouver");
 
     expect("2020-12-05T20:23:00.000Z").toBe(new Date("Thu Dec 5 2020 12:23 -0800 (America/Vancouver)").toISOString());
@@ -648,6 +648,13 @@ test("timezone name", () => {
         new Date(
             "Thu Dec 5 2020 12:23 -0800 (Whatever alpha 123 numerics or punctuation $# ({}[] works )"
         ).toISOString()
+    );
+
+    expect("2020-12-05T20:23:00.000Z").toBe(
+        new Date("Thu Dec 5 2020 12:23 -0800 (Pacific (Standard) Time)").toISOString()
+    );
+    expect("2020-12-05T20:23:00.000Z").toBe(
+        new Date("Thu Dec 5 (Pacific (Standard) Time) 2020 12:23 -0800").toISOString()
     );
 
     expect(Date.parse("Mon Dec Tue 5 Wed 2024 (Cannot close a bracket ) twice)")).toBeNaN();
