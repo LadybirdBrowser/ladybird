@@ -286,52 +286,144 @@ JsonObject get_the_response_data(Fetch::Engine::Event::ObservedResponse const& r
     return result;
 }
 
+static Error command_does_not_apply_to_the_blocked_phase()
+{
+    return Error::from_code(ErrorCode::InvalidArgument, "Command does not apply to the blocked phase"sv);
+}
+
+static ByteString basic_authorization(JsonObject const& credentials)
+{
+    auto payload = MUST(String::formatted("{}:{}", *credentials.get_string("username"sv), *credentials.get_string("password"sv)));
+    return ByteString::formatted("Basic {}", MUST(encode_base64(payload.bytes())));
+}
+
+static Fetch::Engine::ModifyResponse modify_response(Network::InterceptionOverrides& overrides)
+{
+    return {
+        .status = overrides.status.map([](u64 status) { return static_cast<u16>(status); }),
+        .reason = move(overrides.reason),
+        .headers = move(overrides.headers),
+        .set_cookie_values = move(overrides.set_cookie_values),
+    };
+}
+
 // https://w3c.github.io/webdriver-bidi/#command-network-continueRequest
+static ErrorOr<Fetch::Engine::NetworkDecision, Error> continue_request(JsonObject const& command_parameters, Fetch::Engine::NetworkPhase phase)
+{
+    // 5. If phase is not "beforeRequestSent", then return error with error code invalid argument.
+    if (phase != Fetch::Engine::NetworkPhase::BeforeRequestSent)
+        return command_does_not_apply_to_the_blocked_phase();
+
+    // NB: The fetch applies the url, method, headers, cookies and body of steps 6 to 10 when it resumes.
+    auto overrides = TRY(Network::deserialize_interception_overrides("network.continueRequest"sv, command_parameters));
+
+    // AD-HOC: The intercepted request goes on to HTTP-network fetch, so it keeps an HTTP(S) URL.
+    if (overrides.url.has_value() && !Fetch::Infrastructure::is_http_or_https_scheme(overrides.url->scheme()))
+        return Error::from_code(ErrorCode::InvalidArgument, "An intercepted HTTP request requires an HTTP(S) URL"sv);
+
+    // 11. Resume with "continue request", request id, and (null, "incomplete").
+    if (!command_parameters.has("url"sv) && !command_parameters.has("method"sv) && !command_parameters.has("headers"sv) && !command_parameters.has("body"sv) && !command_parameters.has("cookies"sv))
+        return Fetch::Engine::ContinueFetch {};
+    return Fetch::Engine::ModifyRequest { move(overrides.url), move(overrides.method), move(overrides.headers), move(overrides.cookie_header), move(overrides.body) };
+}
+
+// https://w3c.github.io/webdriver-bidi/#update-the-response
+static ErrorOr<Network::InterceptionOverrides, Error> update_the_response(StringView command, JsonObject const& command_parameters, Fetch::Engine::NetworkPhase phase)
+{
+    // 5. If phase is "beforeRequestSent" and command is "continueResponse", return error with error code
+    //    "invalid argument".
+    if (phase == Fetch::Engine::NetworkPhase::BeforeRequestSent && command == "continueResponse"sv)
+        return command_does_not_apply_to_the_blocked_phase();
+
+    // NB: The fetch applies the status, status message, headers and cookies of steps 7 to 10 when it resumes.
+    return Network::deserialize_interception_overrides(MUST(String::formatted("network.{}", command)), command_parameters);
+}
+
 // https://w3c.github.io/webdriver-bidi/#command-network-continueResponse
-// https://w3c.github.io/webdriver-bidi/#command-network-provideResponse
+static ErrorOr<Fetch::Engine::NetworkDecision, Error> continue_response(JsonObject const& command_parameters, Fetch::Engine::NetworkPhase phase)
+{
+    // 2. Let response be the result of trying to update the response with session, "continueResponse" and command
+    //    parameters.
+    auto overrides = TRY(update_the_response("continueResponse"sv, command_parameters, phase));
+    auto response = modify_response(overrides);
+
+    // 3. Resume with "continue request", request id, and (response, "incomplete").
+    // NB: Step 11 of update the response sets the response's authentication credentials, which only a response that
+    //     asked for authentication uses.
+    if (auto credentials = command_parameters.get_object("credentials"sv); credentials.has_value() && phase == Fetch::Engine::NetworkPhase::AuthRequired)
+        return Fetch::Engine::Authenticate { basic_authorization(*credentials), move(response) };
+    return response;
+}
+
 // https://w3c.github.io/webdriver-bidi/#command-network-continueWithAuth
+static ErrorOr<Fetch::Engine::NetworkDecision, Error> continue_with_auth(JsonObject const& command_parameters, Fetch::Engine::NetworkPhase phase)
+{
+    // 5. If phase is not "authRequired", then return error with error code invalid argument.
+    if (phase != Fetch::Engine::NetworkPhase::AuthRequired)
+        return command_does_not_apply_to_the_blocked_phase();
+
+    auto action = command_parameters.get_string("action"sv);
+
+    // 6. If command parameters "action" is "cancel", set response's authentication credentials to "cancelled".
+    if (action == "cancel"sv)
+        return Fetch::Engine::CancelAuthentication {};
+
+    // 7. If command parameters "action" is "provideCredentials":
+    if (action == "provideCredentials"sv) {
+        // 1. Let credentials be command parameters["credentials"].
+        auto credentials = command_parameters.get_object("credentials"sv).release_value();
+
+        // 2. Assert: credentials["type"] is "password".
+        VERIFY(credentials.get_string("type"sv) == "password"sv);
+
+        // 3. Set response's authentication credentials to (credentials["username"], credentials["password"])
+        return Fetch::Engine::Authenticate { basic_authorization(credentials), {} };
+    }
+
+    // 8. Resume with "continue request", request id, and (response, "incomplete").
+    return Fetch::Engine::ContinueFetch {};
+}
+
 // https://w3c.github.io/webdriver-bidi/#command-network-failRequest
+static ErrorOr<Fetch::Engine::NetworkDecision, Error> fail_request(Fetch::Engine::NetworkPhase phase)
+{
+    // 5. If phase is "authRequired", then return error with error code invalid argument.
+    if (phase == Fetch::Engine::NetworkPhase::AuthRequired)
+        return command_does_not_apply_to_the_blocked_phase();
+
+    // 6. Let response be a new network error.
+    // 7. Resume with "continue request", request id, and (response, "complete").
+    return Fetch::Engine::FailFetch {};
+}
+
+// https://w3c.github.io/webdriver-bidi/#command-network-provideResponse
+static ErrorOr<Fetch::Engine::NetworkDecision, Error> provide_response(JsonObject const& command_parameters, Fetch::Engine::NetworkPhase phase)
+{
+    // 2. Let response be the result of trying to update the response with session, "provideResponse", and command
+    //    parameters.
+    auto overrides = TRY(update_the_response("provideResponse"sv, command_parameters, phase));
+    auto response = modify_response(overrides);
+
+    // 3. If command parameters contains "body":
+    //     1. Let body be deserialize protocol bytes with command parameters["body"].
+    //     2. Set response's body to body as a body.
+    // 4. Resume with "continue request", request id, and (response,"complete").
+    return Fetch::Engine::ProvideResponse { move(response), move(overrides.body) };
+}
+
 ErrorOr<Fetch::Engine::NetworkDecision, Error> network_decision_for_command(StringView method, JsonObject const& params, Fetch::Engine::NetworkPhase blocked_phase)
 {
-    auto phase = network_phase_name(blocked_phase);
-    if ((method == "network.continueRequest"sv && phase != "beforeRequestSent"sv)
-        || (method == "network.continueResponse"sv && phase == "beforeRequestSent"sv)
-        || (method == "network.continueWithAuth"sv && phase != "authRequired"sv)
-        || (method == "network.failRequest"sv && phase == "authRequired"sv))
-        return Error::from_code(ErrorCode::InvalidArgument, "Command does not apply to the blocked phase"sv);
-
-    auto overrides = TRY(Network::deserialize_interception_overrides(method, params));
-    Fetch::Engine::NetworkDecision decision = Fetch::Engine::ContinueFetch {};
-    if (method == "network.continueRequest"sv) {
-        // AD-HOC: The intercepted request goes on to HTTP-network fetch, so it keeps an HTTP(S) URL.
-        if (overrides.url.has_value() && !Fetch::Infrastructure::is_http_or_https_scheme(overrides.url->scheme()))
-            return Error::from_code(ErrorCode::InvalidArgument, "An intercepted HTTP request requires an HTTP(S) URL"sv);
-
-        if (params.has("url"sv) || params.has("method"sv) || params.has("headers"sv) || params.has("body"sv) || params.has("cookies"sv))
-            decision = Fetch::Engine::ModifyRequest { move(overrides.url), move(overrides.method), move(overrides.headers), move(overrides.cookie_header), move(overrides.body) };
-    } else if (method == "network.failRequest"sv) {
-        decision = Fetch::Engine::FailFetch {};
-    } else {
-        Fetch::Engine::ModifyResponse response {
-            .status = overrides.status.map([](u64 status) { return static_cast<u16>(status); }),
-            .reason = move(overrides.reason),
-            .headers = move(overrides.headers),
-            .set_cookie_values = move(overrides.set_cookie_values),
-        };
-        auto credentials = params.get_object("credentials"sv);
-        auto provides_credentials = phase == "authRequired"sv && credentials.has_value() && (method == "network.continueResponse"sv || params.get_string("action"sv) == "provideCredentials"sv);
-        if (method == "network.provideResponse"sv) {
-            decision = Fetch::Engine::ProvideResponse { move(response), move(overrides.body) };
-        } else if (provides_credentials) {
-            auto payload = MUST(String::formatted("{}:{}", *credentials->get_string("username"sv), *credentials->get_string("password"sv)));
-            decision = Fetch::Engine::Authenticate { ByteString::formatted("Basic {}", MUST(encode_base64(payload.bytes()))), move(response) };
-        } else if (method == "network.continueWithAuth"sv && params.get_string("action"sv) == "cancel"sv) {
-            decision = Fetch::Engine::CancelAuthentication {};
-        } else if (method == "network.continueResponse"sv) {
-            decision = move(response);
-        }
-    }
-    return decision;
+    if (method == "network.continueRequest"sv)
+        return continue_request(params, blocked_phase);
+    if (method == "network.continueResponse"sv)
+        return continue_response(params, blocked_phase);
+    if (method == "network.continueWithAuth"sv)
+        return continue_with_auth(params, blocked_phase);
+    if (method == "network.failRequest"sv)
+        return fail_request(blocked_phase);
+    if (method == "network.provideResponse"sv)
+        return provide_response(params, blocked_phase);
+    VERIFY_NOT_REACHED();
 }
 
 }
