@@ -5,19 +5,15 @@
  */
 
 #include "HeadlessTest.h"
-#include <AK/ByteBuffer.h>
+#include "PageServer.h"
 #include <AK/ByteString.h>
 #include <AK/HashMap.h>
-#include <AK/IPv4Address.h>
 #include <AK/LexicalPath.h>
 #include <AK/NonnullOwnPtr.h>
-#include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
-#include <LibCore/Socket.h>
-#include <LibCore/TCPServer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
-#include <LibURL/Parser.h>
+#include <LibURL/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ProcessManager.h>
@@ -65,62 +61,16 @@ onconnect = event => {
 
 constexpr auto cross_origin_isolation_headers = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"sv;
 
-class PageServer {
-public:
-    PageServer()
-    {
-        m_server = MUST(Core::TCPServer::try_create());
-        MUST(m_server->listen(IPv4Address { 127, 0, 0, 1 }, 0));
-        m_server->on_ready_to_accept = [this] {
-            auto socket = MUST(m_server->accept());
-            MUST(socket->set_blocking(false));
-            m_connections.append(make<Connection>(move(socket)));
-            auto& connection = *m_connections.last();
-            connection.socket->on_ready_to_read = [this, &connection] { read_from(connection); };
-        };
-    }
-
-    URL::URL url(StringView host, StringView path_and_query) const
-    {
-        return URL::Parser::basic_parse(ByteString::formatted("http://{}:{}{}", host, *m_server->local_port(), path_and_query)).release_value();
-    }
-
-private:
-    struct Connection {
-        AK_ALLOC_WITH_KMALLOC;
-
-        NonnullOwnPtr<Core::TCPSocket> socket;
-        ByteBuffer data {};
+Test::PageResponse respond(StringView path)
+{
+    auto is_script = path.starts_with("/worker"sv) || path.starts_with("/isolated-worker"sv);
+    auto is_isolated = path.starts_with("/isolated"sv);
+    return {
+        .content_type = is_script ? "text/javascript"sv : "text/html"sv,
+        .headers = is_isolated ? cross_origin_isolation_headers : ""sv,
+        .body = is_script ? worker_script : page,
     };
-
-    void read_from(Connection& connection)
-    {
-        auto buffer = MUST(ByteBuffer::create_uninitialized(16 * KiB));
-        auto received = connection.socket->read_some(buffer);
-        if (received.is_error() || received.value().is_empty()) {
-            connection.socket->on_ready_to_read = nullptr;
-            return;
-        }
-        connection.data.append(received.value());
-
-        auto data = StringView { connection.data.bytes() };
-        if (!data.contains("\r\n\r\n"sv))
-            return;
-
-        auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
-        auto is_script = path.starts_with("/worker"sv) || path.starts_with("/isolated-worker"sv);
-        auto is_isolated = path.starts_with("/isolated"sv);
-        auto body = is_script ? worker_script : page;
-        auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
-            is_script ? "text/javascript"sv : "text/html"sv, body.length(), is_isolated ? cross_origin_isolation_headers : ""sv, body);
-        MUST(connection.socket->write_until_depleted(response.bytes()));
-        connection.socket->on_ready_to_read = nullptr;
-        connection.data.clear();
-    }
-
-    RefPtr<Core::TCPServer> m_server;
-    Vector<NonnullOwnPtr<Connection>> m_connections;
-};
+}
 
 struct WorkerStatus {
     ByteString id;
@@ -143,7 +93,7 @@ public:
         };
     }
 
-    PageServer const& server() const { return m_server; }
+    Test::PageServer const& server() const { return m_server; }
 
     Tab open(URL::URL const& url, WebView::IsPrivate is_private = WebView::IsPrivate::No)
     {
@@ -202,7 +152,7 @@ public:
 
 private:
     Core::AnonymousBuffer m_theme;
-    PageServer m_server;
+    Test::PageServer m_server { respond };
     HashMap<pid_t, Optional<int>> m_exit_statuses;
 };
 
