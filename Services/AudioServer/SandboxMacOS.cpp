@@ -5,6 +5,7 @@
  */
 
 #include <AudioServer/Sandbox.h>
+#include <AudioServer/SandboxPolicy.h>
 #include <AudioToolbox/AudioConverter.h>
 #include <LibCore/System.h>
 #include <LibSandbox/Sandbox.h>
@@ -44,10 +45,12 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name)
     if (AudioConverterNew(&source_format, &destination_format, &converter) == noErr)
         AudioConverterDispose(converter);
 
+    auto shared_policy = sandbox_policy();
     return Sandbox::apply_macos_sandbox({
         .paths = paths.span(),
+        .network_access = shared_policy.network_access,
         .mach_server_name = mach_server_name,
-        .system_services = Sandbox::SystemService::Audio,
+        .system_services = shared_policy.system_services,
     });
 }
 

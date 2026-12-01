@@ -8,6 +8,7 @@
 #include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <Compositor/Sandbox.h>
+#include <Compositor/SandboxPolicy.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <LibCore/Directory.h>
 #include <LibCore/System.h>
@@ -48,7 +49,9 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name, StringView cache_path, 
     if (auto bundle = Sandbox::application_bundle_for_executable(executable_path); bundle.has_value())
         TRY(Sandbox::add_seatbelt_path_if_exists(paths, *bundle, Sandbox::SeatbeltPath::Access::ReadOnly));
 
-    TRY(Sandbox::add_seatbelt_path_if_exists(paths, TRY(String::formatted("{}/fonts", resource_root)), Sandbox::SeatbeltPath::Access::ReadOnly));
+    auto shared_policy = sandbox_policy(resource_root);
+    for (auto const& path : shared_policy.paths)
+        TRY(Sandbox::add_seatbelt_path_if_exists(paths, path.path, path.access));
 
     TRY(Core::Directory::create(cache_path, Core::Directory::CreateDirectories::Yes));
     TRY(Sandbox::add_seatbelt_path_if_exists(paths, cache_path, Sandbox::SeatbeltPath::Access::ReadWrite));
@@ -69,10 +72,10 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name, StringView cache_path, 
 
     return Sandbox::apply_macos_sandbox({
         .paths = paths.span(),
+        .network_access = shared_policy.network_access,
         .iokit_user_client_classes = metal_iokit_user_client_classes,
         .mach_server_name = mach_server_name,
-        // Display: the vsync scheduler drives one CVDisplayLink per display.
-        .system_services = Sandbox::SystemService::Fonts | Sandbox::SystemService::GPU | Sandbox::SystemService::IOSurface | Sandbox::SystemService::Display,
+        .system_services = shared_policy.system_services,
     });
 }
 

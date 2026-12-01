@@ -7,6 +7,7 @@
 #include <LibCore/System.h>
 #include <LibSandbox/Sandbox.h>
 #include <WebRTCClient/Sandbox.h>
+#include <WebRTCClient/SandboxPolicy.h>
 
 namespace WebRTCClient {
 
@@ -22,10 +23,12 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name, NetworkAccess network_a
     if (auto bundle = Sandbox::application_bundle_for_executable(executable_path); bundle.has_value())
         TRY(Sandbox::add_seatbelt_path_if_exists(paths, *bundle, Sandbox::SeatbeltPath::Access::ReadOnly));
 
+    auto shared_policy = sandbox_policy(network_access);
     return Sandbox::apply_macos_sandbox({
         .paths = paths.span(),
-        .network_access = network_access == NetworkAccess::Allowed ? Sandbox::NetworkAccess::Datagrams : Sandbox::NetworkAccess::Denied,
+        .network_access = shared_policy.network_access,
         .mach_server_name = mach_server_name,
+        .system_services = shared_policy.system_services,
     });
 }
 
