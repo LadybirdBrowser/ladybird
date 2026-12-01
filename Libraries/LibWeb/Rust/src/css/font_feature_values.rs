@@ -279,8 +279,8 @@ pub extern "C" fn rust_font_feature_values_clear(owner: &FontFeatureValuesRule, 
 
 /// The OpenType features a style asks of a font, by tag, the later setting of a tag winning.
 #[derive(Default)]
-/// Each feature's tag, its value, and whether font-feature-settings set it.
-struct ShapeFeatures(Vec<(u32, u32, bool)>);
+/// Each feature's tag, its value, whether font-feature-settings set it, and whether font-variant-caps asks for it.
+struct ShapeFeatures(Vec<(u32, u32, bool, bool)>);
 
 impl ShapeFeatures {
     fn set(&mut self, tag: &[u8; 4], value: u32) {
@@ -289,9 +289,19 @@ impl ShapeFeatures {
 
     fn set_from(&mut self, tag: &[u8; 4], value: u32, set_by_feature_settings: bool) {
         let tag = u32::from_be_bytes(*tag);
+        // NB: A later setting of the feature changes its value, but font-variant-caps still asks for it.
         match self.0.iter_mut().find(|(existing, ..)| *existing == tag) {
             Some(feature) => (feature.1, feature.2) = (value, set_by_feature_settings),
-            None => self.0.push((tag, value, set_by_feature_settings)),
+            None => self.0.push((tag, value, set_by_feature_settings, false)),
+        }
+    }
+
+    /// Turns on a feature that font-variant-caps asks for.
+    fn request_for_font_variant_caps(&mut self, tag: &[u8; 4]) {
+        self.set(tag, 1);
+        let tag = u32::from_be_bytes(*tag);
+        if let Some(feature) = self.0.iter_mut().find(|(existing, ..)| *existing == tag) {
+            feature.3 = true;
         }
     }
 }
@@ -329,7 +339,7 @@ fn integer_of(value: &StyleValueData) -> Option<i32> {
 /// `FontResolutionFeatureInput` and null for a property with its initial value. The names in
 /// `font-variant-alternates` are looked up in a family's `@font-feature-values` through `lookup`,
 /// when `family_values` is not null. Each feature goes to `append` as a big-endian tag, a value,
-/// and whether font-feature-settings set it.
+/// whether font-feature-settings set it, and whether font-variant-caps asks for it.
 /// https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
 ///
 /// # Safety
@@ -342,7 +352,7 @@ pub unsafe extern "C" fn rust_font_shape_features(
     family_values: *const c_void,
     lookup: unsafe extern "C" fn(*const c_void, FontFeatureValuesRuleKind, FfiUtf16View, &mut usize) -> *const u32,
     features: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, u32, u32, bool),
+    append: unsafe extern "C" fn(*mut c_void, u32, u32, bool, bool),
 ) {
     use crate::css::css_enums::keyword::*;
     use crate::css::style::bridge::{FONT_RESOLUTION_FEATURE_INPUT_COUNT, FontResolutionFeatureInput as Input};
@@ -420,7 +430,14 @@ pub unsafe extern "C" fn rust_font_shape_features(
             RUBY => &[b"ruby"],
             _ => continue,
         };
-        tags.iter().for_each(|tag| shape.set(tag, 1));
+        if matches!(
+            keyword,
+            SMALL_CAPS | ALL_SMALL_CAPS | PETITE_CAPS | ALL_PETITE_CAPS | UNICASE | TITLING_CAPS
+        ) {
+            tags.iter().for_each(|tag| shape.request_for_font_variant_caps(tag));
+        } else {
+            tags.iter().for_each(|tag| shape.set(tag, 1));
+        }
     }
 
     // https://drafts.csswg.org/css-fonts/#font-variant-alternates-prop
@@ -518,9 +535,17 @@ pub unsafe extern "C" fn rust_font_shape_features(
         }
     }
 
-    for (tag, value, set_by_feature_settings) in shape.0 {
+    for (tag, value, set_by_feature_settings, requested_by_font_variant_caps) in shape.0 {
         // SAFETY: Guaranteed by the caller.
-        unsafe { append(features, tag, value, set_by_feature_settings) };
+        unsafe {
+            append(
+                features,
+                tag,
+                value,
+                set_by_feature_settings,
+                requested_by_font_variant_caps,
+            );
+        }
     }
 }
 

@@ -396,6 +396,7 @@ pub const FONT_SYNTHESIS_NO_WEIGHT: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_SHIFT: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_NONE: u8 = 1;
 pub const FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY: u8 = 2;
+pub const FONT_SYNTHESIS_NO_SMALL_CAPS: u8 = 1 << 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -412,8 +413,9 @@ pub struct FfiFontResolutionRequest {
     pub font_optical_sizing: u8,
     /// The angle of the oblique style `font-style` asks for, in degrees: 14 for italic and for a bare `oblique`.
     pub font_oblique_angle: f64,
-    /// Which synthesis the `font-synthesis` longhands forbid: `FONT_SYNTHESIS_NO_WEIGHT`, and the
-    /// `font-synthesis-style` value shifted by `FONT_SYNTHESIS_STYLE_SHIFT` (0 auto, 1 none, 2 oblique-only).
+    /// Which synthesis the `font-synthesis` longhands forbid: `FONT_SYNTHESIS_NO_WEIGHT`, the
+    /// `font-synthesis-style` value shifted by `FONT_SYNTHESIS_STYLE_SHIFT` (0 auto, 1 none, 2 oblique-only), and
+    /// `FONT_SYNTHESIS_NO_SMALL_CAPS`.
     pub font_synthesis: u8,
     /// The computed `font-size-adjust`: its kind, the metric it normalizes (a
     /// `font_size_adjust_metric` value), and the number for `FontSizeAdjustKind::Number`. The

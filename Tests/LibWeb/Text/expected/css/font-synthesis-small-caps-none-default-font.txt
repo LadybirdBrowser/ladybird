@@ -1,0 +1,2 @@
+small-caps synthesized by the default font: true
+font-synthesis-small-caps: none keeps lowercase letters: true

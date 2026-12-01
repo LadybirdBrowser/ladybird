@@ -96,6 +96,7 @@ public:
         u8 slope { 0 };
         // The features the cascade's request asks of every font, which a system fallback font applies as well.
         ShapeFeatures shape_features;
+        bool allows_small_caps_synthesis { true };
     };
 
     static NonnullRefPtr<FontCascadeListBuilder> create()

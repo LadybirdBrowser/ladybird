@@ -11,6 +11,7 @@
 #include <AK/Array.h>
 #include <AK/StdLibExtras.h>
 #include <LibUnicode/CharacterTypes.h>
+#include <LibUnicode/TextMapping.h>
 #include <RustFFI.h>
 #include <harfbuzz/hb-ot.h>
 #include <harfbuzz/hb.h>
@@ -38,6 +39,17 @@ extern "C" bool ladybird_gfx_code_point_has_cursive_script_extension(u32 code_po
 extern "C" bool ladybird_gfx_code_point_is_default_ignorable(u32 code_point)
 {
     return Unicode::code_point_has_default_ignorable_code_point_property(code_point);
+}
+
+// The text in the case of the mapping, as the locale maps it, which a small caps variant shapes. Defined in the
+// namespace of its declaration in RustFFI.h, whose copy of UnicodeTextMappingOutput it takes.
+namespace Gfx::FFI {
+
+extern "C" void ladybird_gfx_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, UnicodeTextMappingOutput output)
+{
+    unicode_apply_case_mapping(text, length, mapping, locale, locale_length, false, { output.context, output.allocate_text, output.append_edit });
+}
+
 }
 
 // The HarfBuzz types and values that the Rust crate declares to call HarfBuzz with (Libraries/LibGfx/Rust/src/harfbuzz.rs),

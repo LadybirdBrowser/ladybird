@@ -1320,6 +1320,10 @@ pub(super) fn font_resolution_request<'a>(
         }
         _ => {}
     }
+    if matches!(value_of(prop::FONT_SYNTHESIS_SMALL_CAPS), Some(StyleValueData::Keyword { keyword }) if *keyword == keyword::NONE)
+    {
+        font_synthesis |= bridge::FONT_SYNTHESIS_NO_SMALL_CAPS;
+    }
     let (font_weight, font_width) = match (value_of(prop::FONT_WEIGHT), value_of(prop::FONT_WIDTH)) {
         (Some(StyleValueData::Number { value: weight }), Some(StyleValueData::Percentage { value: width })) => {
             (*weight, *width)

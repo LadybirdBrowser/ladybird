@@ -32,6 +32,14 @@ extern "C" fn ladybird_gfx_font_invisible_variant(_font: *const c_void) -> *cons
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_font_synthetic_small_caps_variant(
+    _font: *const c_void,
+    _case_language: u8,
+) -> *const c_void {
+    unreachable!("no unit test reads a font");
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_system_fallback_font(
     _code_point: u32,
     _weight: u16,
@@ -41,6 +49,7 @@ extern "C" fn ladybird_gfx_system_fallback_font(
     _point_size: f32,
     _features: *const c_void,
     _feature_count: usize,
+    _allows_small_caps_synthesis: bool,
 ) -> *const c_void {
     unreachable!("no unit test reads a font");
 }
@@ -72,6 +81,26 @@ extern "C" fn ladybird_gfx_code_point_has_cursive_script_extension(_code_point: 
 
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_code_point_is_default_ignorable(_code_point: u32) -> bool {
+    unreachable!("no unit test shapes text");
+}
+
+/// The shape of `UnicodeTextMappingOutput`, which the stand-in below never reads.
+#[repr(C)]
+struct UnicodeTextMappingOutput {
+    _context: *mut c_void,
+    _allocate_text: *const c_void,
+    _append_edit: *const c_void,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_gfx_apply_case_mapping(
+    _text: *const u16,
+    _length: usize,
+    _mapping: u8,
+    _locale: *const u16,
+    _locale_length: usize,
+    _output: UnicodeTextMappingOutput,
+) {
     unreachable!("no unit test shapes text");
 }
 

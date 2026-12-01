@@ -477,6 +477,8 @@ pub(crate) struct TextChunkInputs<'text> {
     pub word_break: u8,
     pub line_break: u8,
     pub line_break_language: LineBreakLanguage,
+    /// The language whose case mapping the small capitals of the text follow.
+    pub case_language: libgfx_rust::font::CaseLanguage,
     /// Whether a soft hyphen (U+00AD) gives a soft wrap opportunity after it, which it does unless hyphens is none.
     pub breaks_after_soft_hyphen: bool,
     pub font_variant_emoji: u8,
@@ -1219,6 +1221,7 @@ struct TextChunker<'text> {
     grapheme_segmenter: GraphemeSegmenter,
     line_breaker: LineBreaker<'text>,
     font_variant_emoji: u8,
+    case_language: libgfx_rust::font::CaseLanguage,
     should_collapse_whitespace: bool,
     break_after_preserved_tabs: bool,
     should_wrap_lines: bool,
@@ -1262,6 +1265,7 @@ impl<'text> TextChunker<'text> {
                 inputs.breaks_after_soft_hyphen,
             ),
             font_variant_emoji: inputs.font_variant_emoji,
+            case_language: inputs.case_language,
             should_collapse_whitespace: matches!(
                 inputs.white_space_collapse,
                 white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
@@ -1401,8 +1405,11 @@ impl<'text> TextChunker<'text> {
         {
             return Cow::Borrowed(font);
         }
-        self.frozen_font_list
-            .font_for_code_point_borrowed(code_point, self.emoji_presentation_at(code_unit_offset, code_point))
+        self.frozen_font_list.font_for_code_point_in_language_borrowed(
+            code_point,
+            self.emoji_presentation_at(code_unit_offset, code_point),
+            self.case_language,
+        )
     }
 
     fn font_for_space(&self, space_code_point: u32) -> Cow<'text, FontHandle> {
@@ -1697,6 +1704,11 @@ pub(crate) fn text_chunks(
         } else {
             LineBreakLanguage::Other
         },
+        case_language: if frozen_font_list.asks_for_small_capitals() {
+            pass.arena().text_case_language(node)
+        } else {
+            libgfx_rust::font::CaseLanguage::Default
+        },
         breaks_after_soft_hyphen: parent_style.hyphens() != hyphens::NONE,
         font_variant_emoji: parent_style.font_variant_emoji(),
         frozen_font_list: crate::css::style::pointer_key::PointerLookup::new(counted_frozen_font_list, ()),
@@ -1716,6 +1728,7 @@ pub(crate) fn text_chunks(
             word_break: key.word_break,
             line_break: key.line_break,
             line_break_language: key.line_break_language,
+            case_language: key.case_language,
             breaks_after_soft_hyphen: key.breaks_after_soft_hyphen,
             font_variant_emoji: key.font_variant_emoji,
             should_wrap_lines,

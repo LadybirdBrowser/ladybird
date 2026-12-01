@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/font-variant-caps-synthesized-small-caps-turkish-ref.html">
+<style>
+    @font-face {
+        font-family: Lato;
+        src: url("wpt-import/fonts/Lato-Medium.ttf");
+    }
+    div {
+        font: 40px Lato;
+        font-variant-caps: small-caps;
+    }
+</style>
+<div lang="tr">Kim istedi?</div>
+<div lang="en">Kim istedi?</div>
+<div id="changed" lang="en">Kim istedi?</div>
+<script>
+    // NB: A language that changes after layout changes the small capitals too.
+    document.fonts.load("40px Lato").then(() => {
+        document.body.offsetWidth;
+        document.getElementById("changed").lang = "tr";
+        document.documentElement.className = "";
+    });
+</script>
+</html>
