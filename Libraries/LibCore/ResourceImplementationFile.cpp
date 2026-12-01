@@ -25,7 +25,15 @@ ErrorOr<NonnullRefPtr<Resource>> ResourceImplementationFile::load_from_resource_
     VERIFY(uri.starts_with(resource_scheme));
 
     auto path = TRY(String::from_utf8(uri.substring_view(resource_scheme.length())));
-    auto full_path = TRY(String::from_byte_string(LexicalPath::join(m_base_directory, path).string()));
+    if (path.bytes_as_string_view().contains('\0'))
+        return Error::from_errno(ENOENT);
+
+    LexicalPath base_directory { m_base_directory.to_byte_string() };
+    auto joined_path = LexicalPath::join(base_directory.string(), path);
+    if (joined_path.string() != base_directory.string() && !joined_path.is_child_of(base_directory))
+        return Error::from_errno(ENOENT);
+
+    auto full_path = TRY(String::from_byte_string(joined_path.string()));
 
     auto st = TRY(File::stat(full_path));
 
