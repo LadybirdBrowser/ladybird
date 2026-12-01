@@ -12,6 +12,7 @@ set(TEST_SOURCES
     TestLibCoreMappedFile.cpp
     TestLibCoreMimeType.cpp
     TestLibCorePromise.cpp
+    TestLibCoreResource.cpp
     TestLibCoreStream.cpp
 )
 

@@ -41,9 +41,29 @@ ErrorOr<LocalResource, ByteString> load_about_page(URL::URL const& url)
     return ByteString::formatted("No such about page: {}", serialized_path);
 }
 
+static Optional<ByteString> resource_uri_of(URL::URL const& url)
+{
+    if (!url.host().has_value())
+        return {};
+
+    auto host = URL::percent_decode(url.serialized_host());
+    if (host.is_empty() || host.is_one_of("."sv, ".."sv) || host.contains('/') || host.contains('\\') || host.contains('\0'))
+        return {};
+
+    auto path = URL::percent_decode(url.serialize_path());
+    if (path.contains('\0'))
+        return {};
+
+    return ByteString::formatted("resource://{}{}", host, path);
+}
+
 ErrorOr<LocalResource, ByteString> load_resource(URL::URL const& url)
 {
-    auto resource = Core::Resource::load_from_uri(url.serialize());
+    auto resource_uri = resource_uri_of(url);
+    if (!resource_uri.has_value())
+        return ByteString::formatted("No such resource: {}", url);
+
+    auto resource = Core::Resource::load_from_uri(*resource_uri);
     if (resource.is_error())
         return ByteString::formatted("{}", resource.error());
     auto resource_value = resource.release_value();
