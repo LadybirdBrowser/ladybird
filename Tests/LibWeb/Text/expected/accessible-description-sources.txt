@@ -1,0 +1,3 @@
+Send: ""
+Save: "Current help"
+Cancel: "Direct help"

@@ -2863,8 +2863,11 @@ ErrorOr<Utf16String> Node::accessible_description(Document const& document) cons
 
     auto const* element = static_cast<Element const*>(this);
     auto described_by_elements = elements_referenced_for_name_or_description(*element, ARIA::AttributeNames::aria_described_by, element->aria_described_by_elements());
-    if (!described_by_elements.has_value())
+    if (!described_by_elements.has_value() || described_by_elements->is_empty()) {
+        if (auto description = element->aria_description_or_default_semantics(); description.has_value())
+            return to_flat_string(*description);
         return Utf16String {};
+    }
 
     HashTable<UniqueNodeID> visited_nodes;
     Utf16StringBuilder builder;
