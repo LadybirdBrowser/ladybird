@@ -118,6 +118,94 @@ pub enum CompilationType {
     Timer,
 }
 
+/// Backing memory for `Vm`'s native function table, mapped anonymously on Unix so unused entries do not fault in pages.
+struct NativeFunctionTableMemory {
+    #[cfg(not(windows))]
+    entries: NonNull<NativeFunctionTableEntry>,
+    #[cfg(windows)]
+    entries: Box<[NativeFunctionTableEntry]>,
+}
+
+impl NativeFunctionTableMemory {
+    #[cfg(not(windows))]
+    const BYTE_SIZE: usize = NATIVE_FUNCTION_TABLE_CAPACITY * size_of::<NativeFunctionTableEntry>();
+
+    fn allocate() -> Self {
+        #[cfg(not(windows))]
+        {
+            // SAFETY: An anonymous private mapping is zero-initialized by the OS, which is a valid
+            // NativeFunctionTableEntry (no function and the first function type).
+            let memory = unsafe {
+                libc::mmap(
+                    core::ptr::null_mut(),
+                    Self::BYTE_SIZE,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            assert!(memory != libc::MAP_FAILED, "mapping the native function table failed");
+            Self {
+                entries: NonNull::new(memory.cast()).expect("mapped native function table is non-null"),
+            }
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: An all-zero NativeFunctionTableEntry is valid: no function and the first function type.
+            let entries = unsafe {
+                Box::<[NativeFunctionTableEntry]>::new_zeroed_slice(NATIVE_FUNCTION_TABLE_CAPACITY).assume_init()
+            };
+            Self { entries }
+        }
+    }
+
+    fn as_ptr(&self) -> *const NativeFunctionTableEntry {
+        #[cfg(not(windows))]
+        {
+            self.entries.as_ptr()
+        }
+        #[cfg(windows)]
+        {
+            self.entries.as_ptr()
+        }
+    }
+
+    fn as_slice(&self) -> &[NativeFunctionTableEntry] {
+        #[cfg(not(windows))]
+        // SAFETY: `entries` points to `NATIVE_FUNCTION_TABLE_CAPACITY` initialized entries for the life of `self`.
+        unsafe {
+            ak::slice_from_raw_parts(self.entries.as_ptr(), NATIVE_FUNCTION_TABLE_CAPACITY)
+        }
+        #[cfg(windows)]
+        {
+            &self.entries
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [NativeFunctionTableEntry] {
+        #[cfg(not(windows))]
+        // SAFETY: `entries` points to `NATIVE_FUNCTION_TABLE_CAPACITY` initialized entries and `&mut self` is exclusive.
+        unsafe {
+            ak::slice_from_raw_parts_mut(self.entries.as_ptr(), NATIVE_FUNCTION_TABLE_CAPACITY)
+        }
+        #[cfg(windows)]
+        {
+            &mut self.entries
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for NativeFunctionTableMemory {
+    fn drop(&mut self) {
+        // SAFETY: `entries` was mapped with `mmap` of `Self::BYTE_SIZE` bytes in `allocate()`.
+        unsafe {
+            libc::munmap(self.entries.as_ptr().cast(), Self::BYTE_SIZE);
+        }
+    }
+}
+
 /// The intrinsic accessors of each object that still has any, by the object's address.
 pub type IntrinsicAccessorMap = HashMap<
     Gc<Object>,
@@ -582,7 +670,7 @@ pub struct Vm {
     execution_context_stack_storage: RefCell<Vec<ExecutionContextStackEntry>>,
     /// All NATIVE_FUNCTION_TABLE_CAPACITY entries, of which the first native_function_count are registered. The rest
     /// have no function.
-    native_function_table: RefCell<Box<[NativeFunctionTableEntry]>>,
+    native_function_table: RefCell<NativeFunctionTableMemory>,
     native_function_count: Cell<u32>,
     /// The index of each function in the native function table, by its address and type.
     native_function_indices: RefCell<HashMap<(usize, u32), u32>>,
@@ -730,10 +818,7 @@ impl Vm {
         let heap_region_base = capi::gc_heap_region_base();
         let primitive_storage_cage_base = crate::runtime::array_buffer::primitive_storage_cage_base();
         let interpreter_stack_memory = InterpreterStackMemory::allocate();
-        // SAFETY: An all-zero NativeFunctionTableEntry is valid: no function and the first function type.
-        let native_function_table = unsafe {
-            Box::<[NativeFunctionTableEntry]>::new_zeroed_slice(NATIVE_FUNCTION_TABLE_CAPACITY).assume_init()
-        };
+        let native_function_table = NativeFunctionTableMemory::allocate();
         #[cfg_attr(
             ladybird_gc_lints,
             expect(
@@ -2304,7 +2389,7 @@ impl Vm {
             (index as usize) < NATIVE_FUNCTION_TABLE_CAPACITY,
             "the native function table is full"
         );
-        self.native_function_table.borrow_mut()[index as usize] = entry;
+        self.native_function_table.borrow_mut().as_mut_slice()[index as usize] = entry;
         self.native_function_count.set(index + 1);
         self.native_function_indices.borrow_mut().insert(key, index);
         index
@@ -2312,7 +2397,7 @@ impl Vm {
 
     pub fn native_function(&self, index: u32, expected_type: NativeFunctionType) -> RawNativeFunctionPointer {
         let table = self.native_function_table.borrow();
-        let entry = &table[(index & NATIVE_FUNCTION_TABLE_INDEX_MASK) as usize];
+        let entry = &table.as_slice()[(index & NATIVE_FUNCTION_TABLE_INDEX_MASK) as usize];
         assert!(entry.function_type == expected_type);
         assert!(entry.function.is_some());
         entry.function
