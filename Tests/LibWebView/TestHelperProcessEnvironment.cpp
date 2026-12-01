@@ -83,3 +83,35 @@ TEST_CASE(helper_environment_gives_each_helper_only_its_own_configuration)
     EXPECT(request_server_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
     EXPECT(!request_server_environment.contains_slow("VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json"sv));
 }
+
+#if defined(AK_OS_WINDOWS)
+TEST_CASE(helper_environment_keeps_what_the_system_reads_on_windows)
+{
+    // Winsock does not start in a process that cannot find the system.
+    MUST(Core::Environment::set("SystemRoot"sv, "C:\\Windows"sv, Core::Environment::Overwrite::Yes));
+    // A name is the same name in any case.
+    MUST(Core::Environment::set("ladybird_lowercase_switch"sv, "1"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("userprofile"sv, "C:\\Users\\test"sv, Core::Environment::Overwrite::Yes));
+    // The Browser tells each helper where its own connections are, so one helper's are not another's to see.
+    MUST(Core::Environment::set("SOCKET_TAKEOVER"sv, "ipc:4;handle-broker:8"sv, Core::Environment::Overwrite::Yes));
+
+    auto has_variable = [](Vector<ByteString> const& environment, StringView name, StringView value) {
+        for (auto const& entry : environment) {
+            auto separator = entry.find('=');
+            if (!separator.has_value())
+                continue;
+            if (entry.substring_view(0, *separator).equals_ignoring_ascii_case(name) && entry.substring_view(*separator + 1) == value)
+                return true;
+        }
+        return false;
+    };
+
+    for (auto type : { WebView::ProcessType::Compositor, WebView::ProcessType::WebContent, WebView::ProcessType::RequestServer, WebView::ProcessType::ImageDecoder }) {
+        auto environment = WebView::Process::helper_process_environment(type);
+        EXPECT(has_variable(environment, "SystemRoot"sv, "C:\\Windows"sv));
+        EXPECT(has_variable(environment, "LADYBIRD_LOWERCASE_SWITCH"sv, "1"sv));
+        EXPECT(has_variable(environment, "USERPROFILE"sv, "C:\\Users\\test"sv));
+        EXPECT(!has_variable(environment, "SOCKET_TAKEOVER"sv, "ipc:4;handle-broker:8"sv));
+    }
+}
+#endif

@@ -30,6 +30,14 @@ if (APPLE OR LINUX)
     )
 endif()
 
+if (WIN32)
+    list(APPEND TEST_SOURCES TestLibCoreProcessWindows.cpp)
+
+    # What the process tests spawn, to see from the other side what a spawn hands its child.
+    add_executable(TestLibCoreProcessChild WindowsProcessChild.cpp)
+    add_dependencies(TestLibCore TestLibCoreProcessChild)
+endif()
+
 target_sources(TestLibCore PRIVATE ${TEST_SOURCES})
 target_link_libraries(TestLibCore PRIVATE LibThreading)
 
