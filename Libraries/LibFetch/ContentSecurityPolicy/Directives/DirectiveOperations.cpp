@@ -838,4 +838,22 @@ Directive::Result script_directives_post_request_check(NonnullRefPtr<Fetch::Infr
     return Directive::Result::Allowed;
 }
 
+// https://w3c.github.io/webappsec-csp/#form-action-pre-navigate
+Directive::Result form_action_pre_navigation_check(Directive const& directive, NonnullRefPtr<Fetch::Infrastructure::Request const> request, Directive::NavigationType navigation_type, Policy const& policy)
+{
+    // 1. Assert: policy is unused in this algorithm.
+    // FIXME: File spec issue, because this is not the case. The policy is required to resolve 'self'.
+
+    // 2. If navigation type is "form-submission":
+    if (navigation_type == Directive::NavigationType::FormSubmission) {
+        // 1. If the result of executing § 6.7.2.5 Does request match source list? on request, this directive’s value,
+        //    and a policy, is "Does Not Match", return "Blocked".
+        if (does_request_match_source_list(request, directive.value(), policy) == MatchResult::DoesNotMatch)
+            return Directive::Result::Blocked;
+    }
+
+    // 3. Return "Allowed".
+    return Directive::Result::Allowed;
+}
+
 }
