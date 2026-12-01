@@ -398,6 +398,33 @@ ErrorOr<u32> integrity_level_of_token(void* token)
     return static_cast<u32>(*GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1));
 }
 
+ErrorOr<void> set_integrity_label_of_object(void* object, u32 integrity_level, LabelAlsoKeepsFrom also_keeps_from)
+{
+    Array<u8, Sid::maximum_size> integrity_sid {};
+    SID_IDENTIFIER_AUTHORITY authority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+    if (!InitializeSid(integrity_sid.data(), &authority, 1))
+        return Error::from_windows_error();
+    *GetSidSubAuthority(integrity_sid.data(), 0) = integrity_level;
+
+    DWORD keeps_from = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP;
+    if (also_keeps_from == LabelAlsoKeepsFrom::ReadingAndActing)
+        keeps_from |= SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP;
+
+    Array<u8, sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + Sid::maximum_size> label_bytes {};
+    auto* label = reinterpret_cast<ACL*>(label_bytes.data());
+    if (!InitializeAcl(label, static_cast<DWORD>(label_bytes.size()), ACL_REVISION))
+        return Error::from_windows_error();
+    if (!AddMandatoryAce(label, ACL_REVISION, 0, keeps_from, integrity_sid.data()))
+        return Error::from_windows_error();
+
+    SECURITY_DESCRIPTOR descriptor {};
+    if (!InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) || !SetSecurityDescriptorSacl(&descriptor, TRUE, label, FALSE))
+        return Error::from_windows_error();
+    if (!SetKernelObjectSecurity(object, LABEL_SECURITY_INFORMATION, &descriptor))
+        return Error::from_windows_error();
+    return {};
+}
+
 Optional<u32> integrity_level_in_labels(void const* labels)
 {
     auto* list = static_cast<PACL>(const_cast<void*>(labels));
