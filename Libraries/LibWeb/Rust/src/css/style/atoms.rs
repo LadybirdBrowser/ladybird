@@ -149,6 +149,8 @@ struct AtomIndex {
     /// How many slots hold a key, and how many of those keys have an atom. Only the lock's holder reads these.
     used: AtomicUsize,
     live: AtomicUsize,
+    /// Odd while `lay_out()` is rewriting slots in place, even otherwise.
+    layout_seq: AtomicUsize,
 }
 
 impl Default for AtomIndex {
@@ -158,6 +160,7 @@ impl Default for AtomIndex {
             current: AtomicUsize::new(usize::MAX),
             used: AtomicUsize::new(0),
             live: AtomicUsize::new(0),
+            layout_seq: AtomicUsize::new(0),
         }
     }
 }
@@ -251,6 +254,7 @@ impl AtomIndex {
     /// Have the slots hold nothing but the keys with an atom, with room for `wanted` of them: in the slots in use where
     /// they fit in a quarter of those, as a reader that misses meanwhile goes on to the lock, or in twice as many.
     fn lay_out(&self, wanted: usize) {
+        self.layout_seq.fetch_add(1, Ordering::Release);
         let current = self.current.load(Ordering::Relaxed);
         let live: Vec<(u64, u32)> = self.slots().map_or_else(Vec::new, |slots| {
             slots
@@ -281,6 +285,7 @@ impl AtomIndex {
         for (key, atom) in live {
             self.insert(key, StyleAtomID(atom));
         }
+        self.layout_seq.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -518,6 +523,28 @@ impl Default for ProcessAtoms {
 impl ProcessAtoms {
     fn lock(&self) -> MutexGuard<'_, AtomTable> {
         self.table.lock().expect("process style atom lock is poisoned")
+    }
+
+    /// Looks up the existing qualified atom for `(namespace, name)` without locking or taking a reference.
+    pub(crate) fn lookup_qualified(&self, namespace: StyleAtomID, name: StyleAtomID) -> Option<StyleAtomID> {
+        let key = qualified_key(namespace, name);
+        let seq1 = self.shared.qualified.layout_seq.load(Ordering::Acquire);
+        if seq1 & 1 == 0 {
+            let result = self.shared.qualified.get(key);
+            std::sync::atomic::fence(Ordering::Acquire);
+            if self.shared.qualified.layout_seq.load(Ordering::Relaxed) == seq1 {
+                // NB: Without a reference to the atom, the index may answer for a key that just lost its atom, with a
+                //     number another name took since. The answer stands only where the atom's cell still names the
+                //     key, and the lock settles the rest.
+                let atom = result?;
+                if self.shared.cells.get(atom).is_some_and(|cell| {
+                    cell.kind.load(Ordering::Acquire) == ATOM_KIND_QUALIFIED && cell.key.load(Ordering::Acquire) == key
+                }) {
+                    return Some(atom);
+                }
+            }
+        }
+        self.lock().shared.qualified.get(key)
     }
 
     /// The name `atom` was interned from, a qualified atom's being its local name's, or none where it was interned
