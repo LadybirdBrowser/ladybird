@@ -20,9 +20,11 @@ unparsable-after-load:
     href changed, width: 0
 removed-by-load-handler:
     witness load, width: 0
+    href set, width: 10
     image load, width: 10
-    href set, width: 0
+    href removed, width: 0
 removed-by-error-handler:
     witness error, width: 0
-    image error, width: 0
     href set, width: 0
+    image error, width: 0
+    href removed, width: 0
