@@ -48,6 +48,19 @@ static Optional<Vector<ByteString>> extract_token_headers(ByteString const& valu
     return result;
 }
 
+static Vector<ByteString> extract_serialized_policies(ByteString const& value)
+{
+    static constexpr auto ASCII_WHITESPACE = "\t\n\f\r "sv;
+
+    Vector<ByteString> result;
+    for (auto& part : value.split(',', SplitBehavior::Nothing)) {
+        auto trimmed = part.trim(ASCII_WHITESPACE, TrimMode::Both);
+        if (!trimmed.is_empty())
+            result.append(move(trimmed));
+    }
+    return result;
+}
+
 // https://fetch.spec.whatwg.org/#extract-header-values
 Optional<Vector<ByteString>> Header::extract_header_values() const
 {
@@ -83,6 +96,16 @@ Optional<Vector<ByteString>> Header::extract_header_values() const
             return headers;
         }
         return {};
+    }
+
+    // Content-Security-Policy             = 1#serialized-policy (https://w3c.github.io/webappsec-csp/#csp-header)
+    // Content-Security-Policy-Report-Only = 1#serialized-policy (https://w3c.github.io/webappsec-csp/#cspro-header)
+    if (name.is_one_of_ignoring_ascii_case(
+            "Content-Security-Policy"sv,
+            "Content-Security-Policy-Report-Only"sv)) {
+        // AD-HOC: A policy that does not match its ABNF is not a failure, as parsing a serialized CSP accepts any
+        //         string. See https://github.com/w3c/webappsec-csp/issues/414
+        return extract_serialized_policies(value);
     }
 
     // FIXME: What other headers should we handle here (or elsewhere?)

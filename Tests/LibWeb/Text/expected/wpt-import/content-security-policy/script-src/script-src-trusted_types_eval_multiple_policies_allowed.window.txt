@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Direct `eval` is allowed when every policy allows it.
+Pass	Indirect `eval` is allowed when every policy allows it.
+Pass	`new Function` is allowed when every policy allows it.
+Pass	`setTimeout` is allowed when every policy allows it.

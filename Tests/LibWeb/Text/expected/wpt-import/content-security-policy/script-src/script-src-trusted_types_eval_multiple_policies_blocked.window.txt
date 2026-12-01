@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Direct `eval` is blocked by a second policy without `trusted-types-eval`.
+Pass	Indirect `eval` is blocked by a second policy without `trusted-types-eval`.
+Pass	`new Function` is blocked by a second policy without `trusted-types-eval`.
+Pass	`setTimeout` is blocked by a second policy without `trusted-types-eval`.
