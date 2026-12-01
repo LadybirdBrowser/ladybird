@@ -717,7 +717,11 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
 
     // 3. Let definition be the result of looking up a custom element definition given registry, namespace, localName,
     //    and is.
-    auto definition = HTML::look_up_a_custom_element_definition(registry, namespace_, local_name, is_value);
+    // OPTIMIZATION: Autonomous custom element names must contain a hyphen, and customized built-in elements require `is`.
+    bool const may_be_custom_element = is_value.has_value() || local_name.view().contains('-');
+    GC::Ptr<HTML::CustomElementDefinition> definition;
+    if (may_be_custom_element)
+        definition = HTML::look_up_a_custom_element_definition(registry, namespace_, local_name, is_value);
 
     // 4. If definition is non-null, and definition’s name is not equal to its local name (i.e., definition represents
     //    a customized built-in element):
@@ -798,7 +802,7 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
 
             // 3. If namespace is the HTML namespace, and either localName is a valid custom element name or is is
             //    non-null, then set result’s custom element state to "undefined".
-            if (HTML::is_valid_custom_element_name(local_name) || is_value.has_value())
+            if (may_be_custom_element && (is_value.has_value() || HTML::is_valid_custom_element_name(local_name)))
                 result->set_custom_element_state(CustomElementState::Undefined);
         }
 

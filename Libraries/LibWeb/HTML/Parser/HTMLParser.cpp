@@ -1582,13 +1582,15 @@ public:
             case RustFfiHtmlFragmentOperationKind::OpenElement:
             case RustFfiHtmlFragmentOperationKind::AppendVoidElement: {
                 auto element = MUST(DOM::create_element(document, Utf16FlyString::from_raw(operation.tag_name), Namespace::HTML, {}, {}, false, registry));
-                element->ensure_attribute_capacity(operation.length);
-                for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
-                    auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
-                    auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
-                        return utf16_string_from_span(code_units, is_ascii);
-                    });
-                    element->append_attribute(DOM::QualifiedName { attribute_name(attribute), {}, {} }, move(value));
+                if (operation.length > 0) {
+                    element->ensure_attribute_capacity(operation.length);
+                    for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
+                        auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
+                        auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
+                            return utf16_string_from_span(code_units, is_ascii);
+                        });
+                        element->append_attribute(DOM::QualifiedName { attribute_name(attribute), {}, {} }, move(value));
+                    }
                 }
                 auto& html_element = as<HTMLElement>(*element);
                 if (html_element.is_form_associated_element() && html_element.is_resettable())
