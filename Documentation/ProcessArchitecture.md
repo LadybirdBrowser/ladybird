@@ -117,7 +117,9 @@ A renderer that needs a helper it does not have yet asks **Hub** for a connectio
 
 Every process in the table above except **UI** and **Hub** applies a sandbox to itself early in its startup, unless **Hub** was started with `--disable-sandbox`. Each one's sandbox allows only what that process needs, and can be found in the `Sandbox` files in its directory under `Services`. The one of **WebContent** is in `Services/RendererSandbox.h`.
 
-On Linux, sandboxes are built from seccomp and Landlock. On kernels without Landlock, seccomp traps every system call that takes a path, and a broker process forked from the helper carries out the ones that the helper's path list permits. On macOS, they use the Seatbelt sandbox. Windows has no sandbox yet.
+On Linux, sandboxes are built from seccomp and Landlock. On kernels without Landlock, a broker process forked from the helper carries out path-based filesystem calls permitted by the helper's path rules. Helpers with an allowed path on eCryptfs also use the broker and keep Landlock active. The seccomp filter installed in a brokered helper returns `EACCES` for `execve()` and `execveat()`, even when Landlock allows executing the file.
+
+On macOS, sandboxes use Seatbelt. Windows has no sandbox yet.
 
 A system call that a Linux sandbox kills the process for is always logged. Most refusals only make the call fail, though, and the process may never say so. To see those too, start Ladybird with `LADYBIRD_SANDBOX_DEBUG=1`. Every helper then logs each system call that its seccomp policy refuses without killing it, and confines its files with the broker even where Landlock exists, so that it can log each path that it refuses. The broker decides by path where Landlock decides by file, and it does not scope signals or abstract sockets, so a refusal that only Landlock causes does not happen in this mode.
 
