@@ -58,6 +58,8 @@ struct NavigationPopulationRequest {
     Bindings::NavigationHistoryBehavior history_handling;
     UserNavigationInvolvement user_involvement;
     Utf16String navigation_id;
+    // navTimingType: "navigate" for a navigation, and what step 12.8.1 of apply the history step chose for a traversal.
+    Bindings::NavigationTimingType navigation_timing_type;
 };
 
 // The result of running population through step 4. The UI process applies the redirect

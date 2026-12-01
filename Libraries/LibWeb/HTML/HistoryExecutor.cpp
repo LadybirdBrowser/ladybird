@@ -360,7 +360,7 @@ GC::Ref<GC::Function<void(HistoryNavigationPopulation)>> HistoryExecutor::popula
         navigable->queue_navigation_and_traversal_task_for_session_history_entry_population(
             request.history_entry.url, request.source_snapshot_params.allows_downloading, move(fetch_client_origin),
             request.user_involvement, request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id }, params.release_value(), request.csp_navigation_type,
-            request.history_entry.document_state.reload_pending ? Bindings::NavigationTimingType::Reload : Bindings::NavigationTimingType::BackForward,
+            request.navigation_timing_type,
             output, GC::create_function(GC::Heap::the(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
                 // NB: Nothing else holds the populated document if this task is dropped.
                 auto discard_populated_document = GC::create_function(navigable->heap(), GC::captures(output), [](auto& output) {

@@ -122,6 +122,7 @@ NavigationPopulationRequest create_navigation_population_request(NavigationStart
         .history_handling = start_request.history_handling,
         .user_involvement = start_request.user_involvement,
         .navigation_id = move(start_request.navigation_id),
+        .navigation_timing_type = Bindings::NavigationTimingType::Navigate,
     };
 }
 
@@ -217,6 +218,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationPopulationRequest co
     TRY(encoder.encode(request.history_handling));
     TRY(encoder.encode(request.user_involvement));
     TRY(encoder.encode(request.navigation_id));
+    TRY(encoder.encode(request.navigation_timing_type));
     return {};
 }
 
@@ -235,6 +237,7 @@ ErrorOr<Web::HTML::NavigationPopulationRequest> decode(Decoder& decoder)
         .history_handling = TRY(decoder.decode<Web::Bindings::NavigationHistoryBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
         .navigation_id = TRY(decoder.decode<Utf16String>()),
+        .navigation_timing_type = TRY(decoder.decode<Web::Bindings::NavigationTimingType>()),
     };
 }
 

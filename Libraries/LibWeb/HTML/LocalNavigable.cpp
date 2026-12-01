@@ -819,7 +819,7 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulationReque
         request.navigation_id,
         move(navigation_params),
         request.csp_navigation_type,
-        Bindings::NavigationTimingType::Navigate,
+        request.navigation_timing_type,
         output,
         GC::create_function(navigable->heap(), GC::captures(navigable, history_entry, request.history_handling, request.navigation_id, request.user_involvement), [](auto& navigable, auto& history_entry, auto& history_handling, auto& navigation_id, auto& user_involvement, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
             // AD-HOC: This check is not in the spec but we should not continue navigation if ongoing navigation id has changed.
@@ -2862,7 +2862,6 @@ void LocalNavigable::populate_session_history_entry_document(NavigationPopulatio
         create_navigation_population_result(*self.active_window(), result, response_steps);
     });
 
-    auto navigation_timing_type = request.history_entry.document_state.reload_pending ? Bindings::NavigationTimingType::Reload : Bindings::NavigationTimingType::BackForward;
     create_navigation_params_for_population(
         *this,
         request.history_entry,
@@ -2872,7 +2871,7 @@ void LocalNavigable::populate_session_history_entry_document(NavigationPopulatio
         request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id },
         NullOrError {},
         request.csp_navigation_type,
-        navigation_timing_type,
+        request.navigation_timing_type,
         allow_POST,
         received_navigation_params);
 }
@@ -3252,12 +3251,13 @@ void LocalNavigable::queue_navigation_and_traversal_task_for_session_history_ent
             if (!sniff_bytes.has_value()) {
                 // Async path: bytes not yet available, wait for them
                 nav_params->response->release_navigation_hold_up_to(Fetch::Infrastructure::MAX_SNIFF_BYTES);
-                body->wait_for_sniff_bytes(GC::create_function(self.heap(), GC::captures(output, nav_params, navigation_params, completion_steps, source_allows_downloading, source_interface_origin, url, navigation_id, is_reload_traversal), [](auto& output, auto& nav_params, auto& navigation_params, auto& completion_steps, auto& source_allows_downloading, auto& source_interface_origin, auto& url, auto& navigation_id, auto& is_reload_traversal, Fetch::Infrastructure::Body::SniffBytes sniff_bytes) {
+                body->wait_for_sniff_bytes(GC::create_function(self.heap(), GC::captures(output, nav_params, navigation_params, completion_steps, source_allows_downloading, source_interface_origin, url, navigation_id, navigation_timing_type), [](auto& output, auto& nav_params, auto& navigation_params, auto& completion_steps, auto& source_allows_downloading, auto& source_interface_origin, auto& url, auto& navigation_id, auto& navigation_timing_type, Fetch::Infrastructure::Body::SniffBytes sniff_bytes) {
                     // AD-HOC: The document may have been destroyed between when the fetch started and when the
                     //         bytes arrived. A response that failed mid-sniff must not be loaded as a document
                     //         off its partial bytes either.
                     // AD-HOC: A navigation that a newer one superseded during the wait does not act on its
                     //         response either, which would otherwise start a download the user replaced.
+                    auto is_reload_traversal = navigation_timing_type == Bindings::NavigationTimingType::Reload && nav_params->navigable->ongoing_navigation().template has<Traversal>();
                     auto is_superseded = navigation_id.has_value() && nav_params->navigable->ongoing_navigation() != navigation_id && !is_reload_traversal;
                     if (!is_superseded && nav_params->navigable->active_browsing_context() && sniff_bytes.outcome == Fetch::Infrastructure::Body::SniffOutcome::Complete) {
                         load_document_or_handle_download(nav_params, sniff_bytes.bytes, url, source_allows_downloading, source_interface_origin, *output);
