@@ -85,24 +85,24 @@ TEST_CASE(yuyv_keeps_its_luma_and_averages_its_chroma_over_rows)
     EXPECT_EQ(picture->v()[0], 205);
 }
 
-TEST_CASE(vp8_frames_follow_from_a_key_frame_and_key_frames_come_when_asked_for)
+TEST_CASE(vp8_frames_follow_from_a_keyframe_and_keyframes_come_when_asked_for)
 {
     auto encoder = MUST(Media::FFmpeg::FFmpegVideoEncoder::try_create(Media::CodecID::VP8, 64, 36, 200'000));
     auto picture = picture_of(64, 36, { 0, 0, 255, 255 });
 
     // https://datatracker.ietf.org/doc/html/rfc6386#section-9.1
-    // The lowest bit of a frame's first byte is clear in a key frame.
-    auto is_key_frame_by_its_bytes = [](ReadonlyBytes data) { return (data[0] & 1) == 0; };
+    // The lowest bit of a frame's first byte is clear in a keyframe.
+    auto is_keyframe_by_its_bytes = [](ReadonlyBytes data) { return (data[0] & 1) == 0; };
 
-    Vector<bool> key_frames;
+    Vector<bool> keyframes;
     for (int index = 0; index < 6; ++index) {
         auto frame = MUST(encoder->encode(*picture, AK::Duration::from_milliseconds(index * 33), index == 3));
         VERIFY(frame.has_value());
         EXPECT(!frame->data.is_empty());
-        EXPECT_EQ(frame->is_key_frame, is_key_frame_by_its_bytes(frame->data));
-        key_frames.append(frame->is_key_frame);
+        EXPECT_EQ(frame->is_keyframe, is_keyframe_by_its_bytes(frame->data));
+        keyframes.append(frame->is_keyframe);
     }
-    EXPECT_EQ(key_frames, (Vector<bool> { true, false, false, true, false, false }));
+    EXPECT_EQ(keyframes, (Vector<bool> { true, false, false, true, false, false }));
 
     auto larger_picture = MUST(Media::I420Picture::create(128, 72));
     EXPECT(encoder->encode(*larger_picture, AK::Duration::from_seconds(1), false).is_error());

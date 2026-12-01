@@ -51,10 +51,10 @@ float first_sample_of(Media::CodedFrame const& frame)
     return sample;
 }
 
-void push_video_frame(Media::LiveDemuxer& demuxer, bool is_key_frame, AK::Duration source_timestamp, AK::Duration live_edge)
+void push_video_frame(Media::LiveDemuxer& demuxer, bool is_keyframe, AK::Duration source_timestamp, AK::Duration live_edge)
 {
     Array<u8, 4> data { 1, 2, 3, 4 };
-    demuxer.push_video_frame(Media::CodecID::VP8, is_key_frame ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, source_timestamp, MUST(FixedArray<u8>::create(data.span())), live_edge);
+    demuxer.push_video_frame(Media::CodecID::VP8, is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, source_timestamp, MUST(FixedArray<u8>::create(data.span())), live_edge);
 }
 
 }
@@ -126,26 +126,26 @@ TEST_CASE(an_ended_audio_track_plays_out_what_it_has)
     EXPECT_EQ(end.error().category(), Media::DecoderErrorCategory::EndOfStream);
 }
 
-TEST_CASE(video_starts_from_a_key_frame)
+TEST_CASE(video_starts_from_a_keyframe)
 {
     Core::EventLoop loop;
     auto demuxer = Media::LiveDemuxer::create_for_video(1);
     auto const& track = demuxer->track();
-    size_t key_frame_requests = 0;
-    demuxer->on_key_frame_needed = [&] { key_frame_requests++; };
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
 
     push_video_frame(*demuxer, false, AK::Duration::zero(), AK::Duration::zero());
     loop.pump(Core::EventLoop::WaitMode::PollForEvents);
-    EXPECT_EQ(key_frame_requests, 1u);
+    EXPECT_EQ(keyframe_requests, 1u);
 
     push_video_frame(*demuxer, true, AK::Duration::from_milliseconds(33), AK::Duration::from_seconds(2));
     push_video_frame(*demuxer, false, AK::Duration::from_milliseconds(66), AK::Duration::from_seconds(2));
     demuxer->end();
 
-    auto key_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
-    EXPECT(key_frame.is_keyframe());
-    EXPECT_EQ(key_frame.codec_id(), Media::CodecID::VP8);
-    EXPECT_EQ(key_frame.presentation_timestamp(), AK::Duration::from_seconds(2));
+    auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT(keyframe.is_keyframe());
+    EXPECT_EQ(keyframe.codec_id(), Media::CodecID::VP8);
+    EXPECT_EQ(keyframe.presentation_timestamp(), AK::Duration::from_seconds(2));
 
     // The second frame arrived at the same position, and plays as much later as it was captured.
     auto delta_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
@@ -194,19 +194,19 @@ TEST_CASE(video_plays_on_arrival_while_the_playback_stands_still)
     EXPECT_EQ(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).presentation_timestamp(), AK::Duration::from_seconds(1) + AK::Duration::from_microseconds(1));
 }
 
-TEST_CASE(video_that_is_not_read_needs_a_new_key_frame)
+TEST_CASE(video_that_is_not_read_needs_a_new_keyframe)
 {
     Core::EventLoop loop;
     auto demuxer = Media::LiveDemuxer::create_for_video(1);
     auto const& track = demuxer->track();
-    size_t key_frame_requests = 0;
-    demuxer->on_key_frame_needed = [&] { key_frame_requests++; };
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
 
     push_video_frame(*demuxer, true, AK::Duration::zero(), AK::Duration::zero());
     for (size_t i = 1; i <= Media::LiveDemuxer::MAXIMUM_QUEUED_VIDEO_FRAMES; i++)
         push_video_frame(*demuxer, false, AK::Duration::from_milliseconds(static_cast<i64>(i) * 33), AK::Duration::zero());
     loop.pump(Core::EventLoop::WaitMode::PollForEvents);
-    EXPECT_EQ(key_frame_requests, 1u);
+    EXPECT_EQ(keyframe_requests, 1u);
 
     push_video_frame(*demuxer, true, AK::Duration::from_seconds(5), AK::Duration::from_seconds(5));
     auto frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
@@ -214,23 +214,23 @@ TEST_CASE(video_that_is_not_read_needs_a_new_key_frame)
     EXPECT_EQ(frame.presentation_timestamp(), AK::Duration::from_seconds(5));
 }
 
-TEST_CASE(a_reader_that_starts_over_gets_a_key_frame)
+TEST_CASE(a_reader_that_starts_over_gets_a_keyframe)
 {
     Core::EventLoop loop;
     auto demuxer = Media::LiveDemuxer::create_for_video(1);
     auto const& track = demuxer->track();
-    size_t key_frame_requests = 0;
-    demuxer->on_key_frame_needed = [&] { key_frame_requests++; };
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
 
     push_video_frame(*demuxer, true, AK::Duration::zero(), AK::Duration::zero());
     push_video_frame(*demuxer, false, AK::Duration::from_milliseconds(33), AK::Duration::zero());
     EXPECT(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).is_keyframe());
 
-    // The reader's decoder was reset, and what is left depends on the key frame it no longer has.
+    // The reader's decoder was reset, and what is left depends on the keyframe it no longer has.
     auto result = TRY_OR_FAIL(demuxer->seek_to_most_recent_keyframe(track, AK::Duration::zero(), Media::DemuxerSeekOptions::Force));
     EXPECT_EQ(result, Media::DemuxerSeekResult::MovedPosition);
     loop.pump(Core::EventLoop::WaitMode::PollForEvents);
-    EXPECT_EQ(key_frame_requests, 1u);
+    EXPECT_EQ(keyframe_requests, 1u);
 
     push_video_frame(*demuxer, false, AK::Duration::from_milliseconds(66), AK::Duration::zero());
     push_video_frame(*demuxer, true, AK::Duration::from_milliseconds(99), AK::Duration::zero());

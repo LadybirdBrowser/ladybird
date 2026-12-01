@@ -321,7 +321,7 @@ TEST_CASE(decodes_h265_onto_surfaces_in_display_order)
     EXPECT_EQ(frame_count, 30u);
 }
 
-// This clip's second key frame is a CRA picture whose three RASL pictures follow it in decoding order and
+// This clip's second keyframe is a CRA picture whose three RASL pictures follow it in decoding order and
 // precede it in display order.
 TEST_CASE(open_gop_leading_pictures_are_kept_while_decoding_runs_through_them)
 {

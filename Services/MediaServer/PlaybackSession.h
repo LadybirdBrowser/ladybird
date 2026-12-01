@@ -60,7 +60,7 @@ public:
     void add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize);
     // These answer whether the source exists and holds that kind of media.
     bool add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples);
-    bool add_to_live_video_source(u64 source_id, Media::CodecID, bool is_key_frame, AK::Duration source_timestamp, ReadonlyBytes data);
+    bool add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes data);
     void end_live_source(u64 source_id);
 
     void create_source_buffer(u64 source_buffer_id);

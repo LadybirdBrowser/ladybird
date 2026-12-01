@@ -35,7 +35,7 @@ public:
     static constexpr AK::Duration AUDIO_TARGET_LATENCY = AK::Duration::from_milliseconds(100);
     // Audio arriving while this much is already waiting to play is dropped rather than played late.
     static constexpr AK::Duration AUDIO_MAXIMUM_LATENCY = AK::Duration::from_milliseconds(300);
-    // Video that isn't being read piles up to this many frames, after which a new key frame is needed.
+    // Video that isn't being read piles up to this many frames, after which a new keyframe is needed.
     static constexpr size_t MAXIMUM_QUEUED_VIDEO_FRAMES = 120;
     // Frames follow the cadence of their source's timestamps while that keeps them this close to when they arrived.
     static constexpr AK::Duration VIDEO_MAXIMUM_SMOOTHING_DELAY = AK::Duration::from_milliseconds(150);
@@ -64,8 +64,8 @@ public:
     };
     // The source timestamp only needs to advance at the rate the frames were captured at.
     void push_video_frame(CodecID, FrameFlags, AK::Duration source_timestamp, FixedArray<u8> data, AK::Duration live_edge, VideoPacing = VideoPacing::FromSource);
-    // Called on the thread that created the demuxer, when the frames to come can't be decoded without a key frame.
-    Function<void()> on_key_frame_needed;
+    // Called on the thread that created the demuxer, when the frames to come can't be decoded without a keyframe.
+    Function<void()> on_keyframe_needed;
 
     void end();
 
@@ -96,7 +96,7 @@ private:
     DecoderErrorOr<CodedFrame> get_next_audio_block();
     DecoderErrorOr<CodedFrame> get_next_video_frame();
     CodedFrame take_audio_block_while_locked(size_t frame_count, bool silent);
-    void request_key_frame_while_locked();
+    void request_keyframe_while_locked();
 
     Track m_track;
     NonnullRefPtr<Core::WeakEventLoopReference> m_event_loop;
@@ -114,8 +114,8 @@ private:
     i64 m_next_audio_frame_index { 0 };
 
     Vector<CodedFrame> m_video_frames;
-    bool m_waiting_for_key_frame { true };
-    bool m_key_frame_request_is_pending { false };
+    bool m_waiting_for_keyframe { true };
+    bool m_keyframe_request_is_pending { false };
     bool m_reader_depends_on_earlier_frames { false };
     Optional<AK::Duration> m_last_video_source_timestamp;
     // The frame whose arrival the following ones are timed from.

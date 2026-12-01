@@ -144,7 +144,7 @@ void VideoTrackEncoder::run()
             return;
         event_loop->deferred_invoke([self = NonnullRefPtr { *this }, timestamp, frame = frame.release_value().release_value()]() mutable {
             if (self->m_on_frame)
-                self->m_on_frame(self->m_codec, frame.is_key_frame, timestamp, move(frame.data));
+                self->m_on_frame(self->m_codec, frame.is_keyframe, timestamp, move(frame.data));
         });
     }
 }

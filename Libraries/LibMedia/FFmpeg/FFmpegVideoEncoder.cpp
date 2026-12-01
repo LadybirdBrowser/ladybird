@@ -46,7 +46,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoEncoder>> FFmpegVideoEncoder::try_create
     codec_context->pix_fmt = AV_PIX_FMT_YUV420P;
     codec_context->time_base = TIME_BASE;
     codec_context->bit_rate = bitrate;
-    // Generate key frames on request: their larger size adds delay to a live stream.
+    // Generate keyframes on request: their larger size adds delay to a live stream.
     codec_context->gop_size = NumericLimits<int>::max();
     codec_context->thread_count = 1;
 
@@ -108,7 +108,7 @@ static void copy_plane(u8* destination, int destination_bytes_per_row, ReadonlyB
         __builtin_memcpy(destination + static_cast<size_t>(row) * destination_bytes_per_row, source.data() + static_cast<size_t>(row) * width, width);
 }
 
-DecoderErrorOr<Optional<FFmpegVideoEncoder::Frame>> FFmpegVideoEncoder::encode(I420Picture const& picture, AK::Duration timestamp, bool as_key_frame)
+DecoderErrorOr<Optional<FFmpegVideoEncoder::Frame>> FFmpegVideoEncoder::encode(I420Picture const& picture, AK::Duration timestamp, bool as_keyframe)
 {
     if (picture.width() != width() || picture.height() != height())
         return DecoderError::with_description(DecoderErrorCategory::Invalid, "Picture is not the size the encoder was made for"sv);
@@ -118,7 +118,7 @@ DecoderErrorOr<Optional<FFmpegVideoEncoder::Frame>> FFmpegVideoEncoder::encode(I
     m_frame->height = m_codec_context->height;
     m_frame->format = AV_PIX_FMT_YUV420P;
     m_frame->pts = m_functions.av_rescale_q(timestamp.to_microseconds(), AVRational { 1, 1'000'000 }, TIME_BASE);
-    m_frame->pict_type = as_key_frame ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+    m_frame->pict_type = as_keyframe ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
     if (m_functions.av_frame_get_buffer(m_frame, 0) < 0)
         return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to allocate encoder frame buffer"sv);
 
@@ -139,7 +139,7 @@ DecoderErrorOr<Optional<FFmpegVideoEncoder::Frame>> FFmpegVideoEncoder::encode(I
     auto data = ByteBuffer::copy(m_packet->data, static_cast<size_t>(m_packet->size));
     if (data.is_error())
         return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to copy encoded frame bytes"sv);
-    return Frame { .data = data.release_value(), .is_key_frame = (m_packet->flags & AV_PKT_FLAG_KEY) != 0 };
+    return Frame { .data = data.release_value(), .is_keyframe = (m_packet->flags & AV_PKT_FLAG_KEY) != 0 };
 }
 
 }

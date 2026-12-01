@@ -207,10 +207,10 @@ void RemotePlaybackManager::add_to_live_audio_source(u64 source_id, ReadonlyByte
         m_client->async_add_to_live_audio_source(m_session_id, source_id, interleaved_samples);
 }
 
-void RemotePlaybackManager::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_key_frame, AK::Duration source_timestamp, ReadonlyBytes data)
+void RemotePlaybackManager::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes data)
 {
     if (can_send())
-        m_client->async_add_to_live_video_source(m_session_id, source_id, codec_id, is_key_frame, source_timestamp, data);
+        m_client->async_add_to_live_video_source(m_session_id, source_id, codec_id, is_keyframe, source_timestamp, data);
 }
 
 void RemotePlaybackManager::end_live_source(u64 source_id)
@@ -231,10 +231,10 @@ void RemotePlaybackManager::live_source_failed(Badge<Client>, u64 source_id, Med
         promise.value()->reject(move(error));
 }
 
-void RemotePlaybackManager::live_source_key_frame_needed(Badge<Client>, u64 source_id)
+void RemotePlaybackManager::live_source_keyframe_needed(Badge<Client>, u64 source_id)
 {
-    if (on_live_source_key_frame_needed)
-        on_live_source_key_frame_needed(source_id);
+    if (on_live_source_keyframe_needed)
+        on_live_source_keyframe_needed(source_id);
 }
 
 void RemotePlaybackManager::start()

@@ -109,23 +109,23 @@ AK::Duration LiveDemuxer::audio_end_time() const
     return audio_end_time_while_locked();
 }
 
-void LiveDemuxer::request_key_frame_while_locked()
+void LiveDemuxer::request_keyframe_while_locked()
 {
-    if (m_key_frame_request_is_pending)
+    if (m_keyframe_request_is_pending)
         return;
     auto event_loop = m_event_loop->take();
     if (!event_loop)
         return;
-    m_key_frame_request_is_pending = true;
+    m_keyframe_request_is_pending = true;
     event_loop->deferred_invoke([self = NonnullRefPtr { *this }] {
         {
             MutexLocker locker { self->m_mutex };
-            self->m_key_frame_request_is_pending = false;
-            if (!self->m_waiting_for_key_frame)
+            self->m_keyframe_request_is_pending = false;
+            if (!self->m_waiting_for_keyframe)
                 return;
         }
-        if (self->on_key_frame_needed)
-            self->on_key_frame_needed();
+        if (self->on_keyframe_needed)
+            self->on_keyframe_needed();
     });
 }
 
@@ -137,21 +137,21 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, AK::Durat
     if (m_ended)
         return;
 
-    auto is_key_frame = has_flag(flags, FrameFlags::Keyframe);
-    if (m_waiting_for_key_frame) {
-        if (!is_key_frame) {
-            request_key_frame_while_locked();
+    auto is_keyframe = has_flag(flags, FrameFlags::Keyframe);
+    if (m_waiting_for_keyframe) {
+        if (!is_keyframe) {
+            request_keyframe_while_locked();
             return;
         }
-        m_waiting_for_key_frame = false;
+        m_waiting_for_keyframe = false;
     }
 
     if (m_video_frames.size() >= MAXIMUM_QUEUED_VIDEO_FRAMES) {
         // Nothing is reading, so only the frames from here on are worth keeping.
-        if (!is_key_frame) {
+        if (!is_keyframe) {
             m_video_frames.clear();
-            m_waiting_for_key_frame = true;
-            request_key_frame_while_locked();
+            m_waiting_for_keyframe = true;
+            request_keyframe_while_locked();
             return;
         }
         m_video_frames.clear();
@@ -326,20 +326,20 @@ DecoderErrorOr<DemuxerSeekResult> LiveDemuxer::seek_to_most_recent_keyframe(Trac
     if (!has_flag(options, DemuxerSeekOptions::Force))
         return DemuxerSeekResult::KeptCurrentPosition;
 
-    // The reader starts decoding anew, which it can only do from a key frame.
-    Optional<size_t> last_key_frame_index;
+    // The reader starts decoding anew, which it can only do from a keyframe.
+    Optional<size_t> last_keyframe_index;
     for (size_t i = m_video_frames.size(); i > 0; i--) {
         if (m_video_frames[i - 1].is_keyframe()) {
-            last_key_frame_index = i - 1;
+            last_keyframe_index = i - 1;
             break;
         }
     }
-    if (last_key_frame_index.has_value()) {
-        m_video_frames.remove(0, *last_key_frame_index);
+    if (last_keyframe_index.has_value()) {
+        m_video_frames.remove(0, *last_keyframe_index);
     } else if (m_reader_depends_on_earlier_frames || !m_video_frames.is_empty()) {
         m_video_frames.clear();
-        m_waiting_for_key_frame = true;
-        request_key_frame_while_locked();
+        m_waiting_for_keyframe = true;
+        request_keyframe_while_locked();
     }
     m_reader_depends_on_earlier_frames = false;
     return DemuxerSeekResult::MovedPosition;

@@ -385,10 +385,10 @@ void Client::playback_session_live_source_failed(u64 session_id, u64 source_id, 
         playback_manager->live_source_failed({}, source_id, move(error));
 }
 
-void Client::playback_session_live_source_key_frame_needed(u64 session_id, u64 source_id)
+void Client::playback_session_live_source_keyframe_needed(u64 session_id, u64 source_id)
 {
     if (auto* playback_manager = find_playback_manager(session_id))
-        playback_manager->live_source_key_frame_needed({}, source_id);
+        playback_manager->live_source_keyframe_needed({}, source_id);
 }
 
 void Client::source_buffer_duration_received(u64 session_id, u64 source_buffer_id, double duration)

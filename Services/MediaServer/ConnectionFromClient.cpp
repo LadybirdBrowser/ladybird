@@ -518,7 +518,7 @@ void ConnectionFromClient::add_to_live_audio_source(u64 session_id, u64 source_i
         did_misbehave("Audio for a live source that takes none");
 }
 
-void ConnectionFromClient::add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_key_frame, AK::Duration source_timestamp, ByteBuffer data)
+void ConnectionFromClient::add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ByteBuffer data)
 {
     if (!Media::all_codec_ids.contains_slow(codec_id) || Media::track_type_from_codec_id(codec_id) != Media::TrackType::Video) {
         did_misbehave("Invalid live video codec");
@@ -531,7 +531,7 @@ void ConnectionFromClient::add_to_live_video_source(u64 session_id, u64 source_i
     auto* session = find_playback_session(session_id);
     if (!session)
         return;
-    if (!session->add_to_live_video_source(source_id, codec_id, is_key_frame, source_timestamp, data.bytes()))
+    if (!session->add_to_live_video_source(source_id, codec_id, is_keyframe, source_timestamp, data.bytes()))
         did_misbehave("Video for a live source that takes none");
 }
 
