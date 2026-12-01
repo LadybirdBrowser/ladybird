@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const iframe = document.body.appendChild(document.createElement("iframe"));
+        const iframeWindowObject = new iframe.contentWindow.Object();
+        const video = iframe.contentDocument.createElement("video");
+        iframe.contentDocument.body.append(video);
+        const metadataLoaded = new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+        video.src = "../../../Assets/solid-blue-160x120.webm";
+        await metadataLoaded;
+
+        iframe.remove();
+        while (!internals.isInRealmOfDestroyedDocument(iframeWindowObject))
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+        document.body.append(video);
+        while (video.readyState !== HTMLMediaElement.HAVE_ENOUGH_DATA || video.networkState !== HTMLMediaElement.NETWORK_IDLE)
+            await new Promise(resolve => setTimeout(resolve, 10));
+        println(`after adoption: readyState ${video.readyState}, networkState ${video.networkState}`);
+    });
+</script>

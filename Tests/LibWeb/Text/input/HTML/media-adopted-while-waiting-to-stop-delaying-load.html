@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const donor = document.body.appendChild(document.createElement("iframe"));
+        const donorWindow = donor.contentWindow;
+        const donorRealmObject = new donorWindow.Object();
+        const video = donor.contentDocument.createElement("video");
+        const source = donor.contentDocument.createElement("source");
+        const removeDonor = new Promise(resolve => {
+            source.onerror = () => {
+                window.addEventListener("message", () => {
+                    donor.remove();
+                    resolve();
+                }, { once: true });
+                window.postMessage("remove donor", "*");
+            };
+        });
+        video.append(source);
+        donor.contentDocument.body.append(video);
+        await removeDonor;
+        while (!internals.isInRealmOfDestroyedDocument(donorRealmObject))
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+        const recipient = document.body.appendChild(document.createElement("iframe"));
+        const doc = recipient.contentDocument;
+        doc.open();
+        doc.write("<body>");
+        const loaded = new Promise(resolve => recipient.contentWindow.addEventListener("load", resolve, { once: true }));
+        doc.body.append(video);
+        doc.close();
+        await loaded;
+        println(`recipient loaded, still waiting for a source: ${video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE}`);
+    });
+</script>

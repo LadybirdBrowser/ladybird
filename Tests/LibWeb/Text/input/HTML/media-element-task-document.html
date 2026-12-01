@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const inert = document.implementation.createHTMLDocument();
+        const video = inert.createElement("video");
+        const events = [];
+        video.onvolumechange = () => events.push("volumechange");
+        video.onratechange = () => events.push("ratechange");
+        function endOfBatch(rate) {
+            const end = new Promise(resolve => video.addEventListener("ratechange", resolve, { once: true }));
+            video.playbackRate = rate;
+            return end;
+        }
+
+        video.muted = true;
+        await endOfBatch(1.5);
+        println(`live window, inert node document: ${events.splice(0)}`);
+
+        const iframe = document.body.appendChild(document.createElement("iframe"));
+        const frameDocument = iframe.contentDocument;
+        frameDocument.adoptNode(video);
+        video.muted = false;
+        document.adoptNode(video);
+        iframe.remove();
+        await endOfBatch(1);
+        println(`adopted before destruction: ${events.splice(0)}`);
+
+        frameDocument.adoptNode(video);
+        video.muted = true;
+        document.adoptNode(video);
+        await endOfBatch(1.5);
+        println(`queued in destroyed document, adopted back in the same task: ${events.splice(0)}`);
+
+        for (let i = 0; i < 8; ++i)
+            video.muted = !video.muted;
+        video.load();
+        await endOfBatch(1.5);
+        println(`after load canceled the batch: ${events}`);
+
+        const weak = (() => {
+            const waiting = inert.createElement("video");
+            waiting.preserveWrapper = true;
+            waiting.src = "never-fetched.webm";
+            return new WeakRef(waiting);
+        })();
+        await collectGarbageUntilCleared([weak]);
+        println(`collected video waiting for adoption: ${!weak.deref()}`);
+    });
+</script>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        let iframe = document.body.appendChild(document.createElement("iframe"));
+        let iframeWindowObject = new iframe.contentWindow.Object();
+        const weakVideo = (() => {
+            const video = iframe.contentDocument.createElement("video");
+            video.preserveWrapper = true;
+            video.muted = true;
+            video.play().catch(() => video.setAttribute("data-play-rejected", ""));
+            iframe.contentDocument.body.append(video);
+            video.pause();
+            video.remove();
+            return new WeakRef(video);
+        })();
+        iframe.remove();
+        while (!internals.isInRealmOfDestroyedDocument(iframeWindowObject))
+            await new Promise(resolve => setTimeout(resolve, 0));
+        iframe = null;
+        iframeWindowObject = null;
+
+        await collectGarbageUntilCleared([weakVideo]);
+        println(`paused video left in a destroyed document: collected ${!weakVideo.deref()}`);
+    });
+</script>
