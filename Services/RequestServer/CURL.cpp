@@ -8,7 +8,10 @@
 #include <AK/ByteString.h>
 #include <AK/Enumerate.h>
 #include <AK/Format.h>
+#include <AK/Optional.h>
 #include <AK/ScopeGuard.h>
+#include <AK/Time.h>
+#include <AK/Vector.h>
 #include <LibPlatformFeatures/SystemFacts.h>
 #include <RequestServer/AIA.h>
 #include <RequestServer/CURL.h>
@@ -19,6 +22,10 @@
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <string.h>
+
+#if defined(AK_OS_WINDOWS)
+#    include <RequestServer/SystemTrustWindows.h>
+#endif
 
 namespace RequestServer {
 
@@ -121,6 +128,48 @@ static void share_certificate_store(SSL_CTX* ssl_context)
     // NB: The SSL_CTX takes over the reference, and frees the store curl just parsed for it.
     if (X509_STORE_up_ref(s_shared_store))
         SSL_CTX_set_cert_store(ssl_context, s_shared_store);
+}
+#endif
+
+#ifdef AK_OS_WINDOWS
+// curl reads the certificates that Windows trusts when it is asked to, and opens the stores that they are in as
+// something to write to as well. The system refuses that to a process of low integrity, which RequestServer is in its
+// sandbox, and curl then goes on with no certificate that it trusts, so it would turn every server away. The stores
+// can still be opened to be read, so they are read here, and what is in them is added to what curl trusts. They are
+// read again as often as curl would read them again.
+static void trust_certificates_of_system(SSL_CTX* ssl_context)
+{
+    static constexpr auto s_lifetime_of_certificates = AK::Duration::from_seconds(24 * 60 * 60);
+    static Vector<X509*> s_certificates;
+    static Optional<MonotonicTime> s_expiry_of_certificates;
+
+    auto now = MonotonicTime::now_coarse();
+    if (!s_expiry_of_certificates.has_value() || now >= *s_expiry_of_certificates) {
+        Vector<X509*> certificates;
+        for (auto const& encoded_certificate : certificates_trusted_by_system()) {
+            auto const* bytes = encoded_certificate.data();
+            if (auto* certificate = d2i_X509(nullptr, &bytes, static_cast<long>(encoded_certificate.size())))
+                certificates.append(certificate);
+            else
+                ERR_clear_error();
+        }
+
+        // NB: Stores that could not be read leave what was read before, and are read again for the next connection.
+        if (!certificates.is_empty()) {
+            for (auto* certificate : s_certificates)
+                X509_free(certificate);
+            s_certificates = move(certificates);
+            s_expiry_of_certificates = now + s_lifetime_of_certificates;
+        }
+    }
+
+    // NB: The store takes a reference of its own to what it is given. curl shares a store between connections, so a
+    //     certificate may be in it already, which OpenSSL does not take for an error.
+    auto* store = SSL_CTX_get_cert_store(ssl_context);
+    for (auto* certificate : s_certificates) {
+        if (X509_STORE_add_cert(store, certificate) != 1)
+            ERR_clear_error();
+    }
 }
 #endif
 
@@ -251,6 +300,10 @@ CURLcode configure_ssl_context(CURL*, [[maybe_unused]] void* ssl_context, [[mayb
 #ifdef AK_OS_MACOS
     if (uses_openssl)
         share_certificate_store(static_cast<SSL_CTX*>(ssl_context));
+#endif
+#ifdef AK_OS_WINDOWS
+    if (uses_openssl)
+        trust_certificates_of_system(static_cast<SSL_CTX*>(ssl_context));
 #endif
     // curl keeps one SSL context callback per handle, and AIA has to run against the same SSL_CTX configured above. So
     // both are applied here. The collector arrives as CURLOPT_SSL_CTX_DATA and is null on handles lacking AIA state.
