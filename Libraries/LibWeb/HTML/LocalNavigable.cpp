@@ -2522,8 +2522,10 @@ static void create_navigation_params_by_fetching(
 
         // 2. Set request's destination to navigable's container's local name.
         auto container_is_embed = *container_local_name == HTML::TagNames::embed;
+        auto container_is_frame = *container_local_name == HTML::TagNames::frame;
         auto container_is_iframe = *container_local_name == HTML::TagNames::iframe;
         request->set_destination(container_is_iframe ? Web::Fetch::Infrastructure::Request::Destination::IFrame
+                : container_is_frame                 ? Web::Fetch::Infrastructure::Request::Destination::Frame
                 : container_is_embed                 ? Web::Fetch::Infrastructure::Request::Destination::Embed
                                                      : Web::Fetch::Infrastructure::Request::Destination::Object);
 
@@ -2535,6 +2537,7 @@ static void create_navigation_params_by_fetching(
         auto fetch_client = settings_object_of_fetch_client(source_snapshot_params->fetch_client);
         if (auto container_document = navigable->container_document(); container_document && fetch_client.ptr() == &container_document->relevant_settings_object()) {
             request->set_initiator_type(container_is_iframe ? Web::Fetch::Infrastructure::Request::InitiatorType::IFrame
+                    : container_is_frame                    ? Web::Fetch::Infrastructure::Request::InitiatorType::Frame
                     : container_is_embed                    ? Web::Fetch::Infrastructure::Request::InitiatorType::Embed
                                                             : Web::Fetch::Infrastructure::Request::InitiatorType::Object);
         }

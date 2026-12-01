@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<head>
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'none'">
+    <script src="../include.js"></script>
+    <script>
+        asyncTest(done => {
+            document.addEventListener("securitypolicyviolation", event => {
+                println(`securitypolicyviolation: ${event.effectiveDirective}`);
+                done();
+            });
+            document.getElementById("frame").src = "../../data/blank.html";
+        });
+    </script>
+</head>
+<frameset>
+    <frame id="frame" />
+</frameset>
