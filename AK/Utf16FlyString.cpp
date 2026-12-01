@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/HashTable.h>
 #include <AK/Mutex.h>
 #include <AK/Singleton.h>
@@ -18,13 +19,19 @@ struct Utf16FlyStringTableHashTraits : public Traits<Detail::Utf16StringData con
     static constexpr bool may_have_slow_equality_check() { return true; }
 };
 
-struct Utf16FlyStringTable {
-    AK_ALLOC_WITH_KMALLOC;
-
+struct alignas(64) Utf16FlyStringShard {
     // Interned data only removes itself once its destructor holds this mutex, so lookups must try_ref() entries, and
     // nothing may drop a string reference while holding it.
     Mutex mutex;
     HashTable<Detail::Utf16StringData const*, Utf16FlyStringTableHashTraits> strings;
+};
+
+static constexpr size_t UTF16_FLY_STRING_SHARD_COUNT = 64;
+
+struct Utf16FlyStringTable {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Array<Utf16FlyStringShard, UTF16_FLY_STRING_SHARD_COUNT> shards;
 };
 
 static Utf16FlyStringTable& utf16_fly_string_table()
@@ -33,17 +40,24 @@ static Utf16FlyStringTable& utf16_fly_string_table()
     return *table;
 }
 
+static Utf16FlyStringShard& utf16_fly_string_shard(u32 hash)
+{
+    auto& table = utf16_fly_string_table();
+    return table.shards[(hash ^ (hash >> 16)) & (UTF16_FLY_STRING_SHARD_COUNT - 1)];
+}
+
 namespace Detail {
 
 void did_destroy_utf16_fly_string_data(Badge<Detail::Utf16StringData>, Detail::Utf16StringData const& data)
 {
-    auto& table = utf16_fly_string_table();
-    MutexLocker locker { table.mutex };
+    auto const hash = data.hash();
+    auto& shard = utf16_fly_string_shard(hash);
+    MutexLocker locker { shard.mutex };
 
     // An equal string may have replaced this entry while the destructor waited for the mutex.
-    auto it = table.strings.find(data.hash(), [&](auto const& entry) { return entry == &data; });
-    if (it != table.strings.end())
-        table.strings.remove(it);
+    auto it = shard.strings.find(hash, [&](auto const& entry) { return entry == &data; });
+    if (it != shard.strings.end())
+        shard.strings.remove(it);
 }
 
 }
@@ -62,11 +76,12 @@ Optional<Utf16FlyString> Utf16FlyString::create_fly_string_from_cache(ViewType c
             return Utf16String::from_utf16(string);
     }
 
-    auto& table = utf16_fly_string_table();
-    MutexLocker locker { table.mutex };
+    auto const hash = string.hash();
+    auto& shard = utf16_fly_string_shard(hash);
+    MutexLocker locker { shard.mutex };
 
-    auto it = table.strings.find(string.hash(), [&](auto const& entry) { return *entry == string; });
-    if (it != table.strings.end() && (*it)->try_ref())
+    auto it = shard.strings.find(hash, [&](auto const& entry) { return *entry == string; });
+    if (it != shard.strings.end() && (*it)->try_ref())
         return Utf16FlyString { Detail::Utf16StringBase(adopt_ref(**it)) };
 
     return {};
@@ -114,25 +129,30 @@ Utf16FlyString::Utf16FlyString(Utf16String const& string)
         return;
     }
 
-    auto& table = utf16_fly_string_table();
-    MutexLocker locker { table.mutex };
+    auto const hash = data->hash();
+    auto& shard = utf16_fly_string_shard(hash);
+    MutexLocker locker { shard.mutex };
 
-    if (auto it = table.strings.find(data); it != table.strings.end() && (*it)->try_ref()) {
+    if (auto it = shard.strings.find(hash, [&](auto const& entry) { return *entry == *data; }); it != shard.strings.end() && (*it)->try_ref()) {
         m_data = Detail::Utf16StringBase(adopt_ref(**it));
         return;
     }
 
     // Replaces any equal entry that is waiting to be removed by its destructor.
     m_data = string;
-    table.strings.set(data);
+    shard.strings.set(data);
     data->mark_as_fly_string({});
 }
 
 size_t Utf16FlyString::number_of_utf16_fly_strings()
 {
     auto& table = utf16_fly_string_table();
-    MutexLocker locker { table.mutex };
-    return table.strings.size();
+    size_t count = 0;
+    for (auto& shard : table.shards) {
+        MutexLocker locker { shard.mutex };
+        count += shard.strings.size();
+    }
+    return count;
 }
 
 }
