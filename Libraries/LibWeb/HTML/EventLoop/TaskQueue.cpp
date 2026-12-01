@@ -44,9 +44,13 @@ void TaskQueue::add(GC::Ref<Task> task)
         return;
     }
 
+    // A task that follows an element stays queued until the event loop's scan reaches it, so it still runs if the element
+    // is adopted out of a destroyed document before then.
+    auto const* document = task->follows_an_element() ? nullptr : task->document();
+
     // AD-HOC: Don't enqueue tasks for temporary (inert) documents used for fragment parsing.
     // FIXME: There's ongoing spec work to remove such documents: https://github.com/whatwg/html/pull/11970
-    if (task->document() && task->document()->is_temporary_document_for_fragment_parsing()) {
+    if (document && document->is_temporary_document_for_fragment_parsing()) {
         task->discard();
         return;
     }
@@ -55,7 +59,7 @@ void TaskQueue::add(GC::Ref<Task> task)
     //         tasks from every task queue, and a destroyed document is never fully active again, so a task queued
     //         for it afterwards could never run. It would only sit in the queue — and queuing it wakes the event
     //         loop, which then scans the whole queue for a runnable task, but finds none.
-    if (task->document() && task->document()->has_been_destroyed()) {
+    if (document && document->has_been_destroyed()) {
         task->discard();
         return;
     }
@@ -71,7 +75,8 @@ void TaskQueue::add(GC::Ref<Task> task)
 // A task that is runnable, and that no rendering update in flight holds back.
 bool TaskQueue::is_runnable_now(Task const& task) const
 {
-    return task.is_runnable() && !m_event_loop->holds_tasks_of(task.document());
+    auto const* document = task.document();
+    return Task::is_runnable_with_document(document) && !m_event_loop->holds_tasks_of(document);
 }
 
 GC::Ptr<Task> TaskQueue::take_first_runnable()

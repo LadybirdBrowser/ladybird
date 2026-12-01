@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const iframe = document.body.appendChild(document.createElement("iframe"));
+        const iframeWindowObject = new iframe.contentWindow.Object();
+        const video = document.createElement("video");
+        video.muted = true;
+        const played = video.play().then(() => "resolved", error => `rejected with ${error.name}`);
+
+        iframe.contentDocument.body.append(video);
+        video.pause();
+        iframe.remove();
+        while (!internals.isInRealmOfDestroyedDocument(iframeWindowObject))
+            await new Promise(resolve => setTimeout(resolve, 0));
+
+        document.body.append(video);
+        println(`play() promise: ${await played}`);
+    });
+</script>

@@ -1,0 +1,1 @@
+after adoption: readyState 4, networkState 1

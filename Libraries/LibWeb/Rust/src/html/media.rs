@@ -1508,8 +1508,7 @@ fn failed_with_elements_task(main_thread: &mut MainThread<'_>, element: NodeRef,
     }
 
     // NB: An error listener can also adopt the element into a document that isn't fully active, where nothing can
-    //     be fetched. So go on from a media element task instead, which waits until the element is back in a fully
-    //     active document.
+    //     be fetched. So go on from a task that waits until the element is back in a fully active document.
     if !step(main_thread, element, MediaStep::NodeDocumentIsFullyActive) {
         hooks::queue_media_element_task(main_thread, element, MediaTask::ContinueAfterFailure, selection);
         return;
@@ -1615,14 +1614,16 @@ fn wait_for_next_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
 /// Resumes the resource selection algorithm of `element` where it waits, as its children changed.
 fn process_next_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    if !media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING) {
+    // NB: Nothing is queued while the node document isn't fully active. Once it is, the element calls this again.
+    if !media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING)
+        || node_after_pointer(element).is_none()
+        || !step(main_thread, element, MediaStep::NodeDocumentIsFullyActive)
+    {
         return;
     }
 
-    // NB: Resume from a media element task, which runs only while the document is fully active: A selection resumed
-    //     synchronously would fetch a candidate for a document that isn't (one whose iframe was removed, e.g.). The
-    //     pointer itself is still kept in place synchronously, by source_element_child_removed(). Each change queues
-    //     a task of its own, and once one task has resumed the selection, the rest find it no longer waiting.
+    // NB: The pointer itself is still kept in place synchronously, by source_element_child_removed(). Each change
+    //     queues a task of its own, and once one task has resumed the selection, the rest find it no longer waiting.
     let selection = u64::from(media_core(&element).source_selection.get());
     hooks::queue_media_element_task(main_thread, element, MediaTask::ResumeWaitingSourceSelection, selection);
 }
@@ -1717,6 +1718,19 @@ pub unsafe extern "C" fn rust_html_media_source_candidate_failed(element: &NodeC
     let (mut main_thread, element) = unsafe { media_element(element) };
     // NB: The failure of a run that a later one replaced queues a task that finds it so.
     hooks::queue_media_element_task(&mut main_thread, element, MediaTask::FailedWithElements, selection);
+}
+
+/// Resumes the resource selection algorithm of `element` where it waits for a child, now that its node document is
+/// fully active.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_resume_source_selection(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    process_next_candidate(&mut main_thread, element);
 }
 
 /// # Safety
@@ -2041,6 +2055,7 @@ pub unsafe extern "C" fn rust_html_media_element_task_ran(element: &NodeCell, ta
             // A later load replaced this selection, and that selection decides what loads now.
             if is_current_source_selection(&element, argument)
                 && media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING)
+                && step(&mut main_thread, element, MediaStep::NodeDocumentIsFullyActive)
             {
                 wait_for_next_candidate(&mut main_thread, element);
             }

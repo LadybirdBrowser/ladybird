@@ -319,6 +319,15 @@ void HTMLMediaElement::initialize_element()
         if (self.m_remote_fetch_data)
             self.m_remote_fetch_data->stream->set_may_idle(self.m_remote_fetch_data->download_is_suspended);
 
+        DOM::RustFFI::rust_html_media_resume_source_selection(&self);
+
+        // NB: Make up for fetch and readiness updates that the event loop dropped while the window's document was
+        //     destroyed. Both derive their state afresh, so they do nothing when none was dropped.
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
+            self.maybe_complete_remote_fetch();
+            self.update_ready_state();
+        }));
+
         self.add_current_video_sink();
         self.update_pending_activity();
     }));
@@ -374,41 +383,20 @@ void HTMLMediaElement::finalize()
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
-void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps)
-{
-    m_pending_media_element_tasks.append({ .key = ++m_next_media_element_task_key, .task_id = {}, .steps = steps });
-    queue_pending_media_element_task(m_pending_media_element_tasks.last());
-}
-
-void HTMLMediaElement::queue_pending_media_element_task(PendingMediaElementTask& pending_task)
+void HTMLMediaElement::queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps, Task::Retention retention)
 {
     // To queue a media element task with a media element element and a series of steps steps, queue an element task on the media element's
     // media element event task source given element and steps.
-    pending_task.task_id = queue_an_element_task(media_element_event_task_source(), GC::create_function(GC::Heap::the(), GC::captures(*this, pending_task.key), [](auto& self, auto key) {
-        // NB: A task that doesn't run here stays pending, so that it can run once the element is adopted into a
-        //     document that's fully active.
-        if (!self.document().is_fully_active())
-            return;
-        auto index = self.m_pending_media_element_tasks.find_first_index_if([key](auto const& pending_task) { return pending_task.key == key; });
-        if (!index.has_value())
-            return;
-        auto steps = self.m_pending_media_element_tasks.take(*index).steps;
-        steps->function()(self);
-    }));
-}
-
-// NB: Tasks are queued for the document of the element's relevant global object at the time. So once the element is
-//     adopted, the tasks it still has pending won't run while the old document isn't fully active, and are removed if
-//     that document is destroyed. Instead, take them out of the queue, and queue them again, in the same order, for
-//     the document that adopted the element.
-void HTMLMediaElement::requeue_pending_media_element_tasks()
-{
-    main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
-        return task.source() == media_element_event_task_source()
-            && any_of(m_pending_media_element_tasks, [&](auto const& pending_task) { return pending_task.task_id == task.id(); });
+    // AD-HOC: The task's document is found from the element's node document when the task is checked, rather than from
+    //         the element's relevant global object when it's queued, so the task follows the element when it's adopted.
+    //         And a task whose loss would leave the element's state stuck (a promise pending, a seek unfinished, a flag
+    //         set) or the resource selection algorithm stalled is kept while its document can't run it, rather than
+    //         removed when that document is destroyed.
+    auto task_steps = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, steps), [](auto& weak_self, auto& steps) {
+        if (weak_self)
+            steps->function()(*weak_self);
     });
-    for (auto& pending_task : m_pending_media_element_tasks)
-        queue_pending_media_element_task(pending_task);
+    main_thread_event_loop().task_queue().add(Task::create_following_element(media_element_event_task_source(), *this, task_steps, retention));
 }
 
 void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
@@ -421,9 +409,9 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_document_observer);
     visitor.visit(m_media_core.source_candidate);
     visitor.visit(m_media_core.node_before_pointer);
-    for (auto const& pending_task : m_pending_media_element_tasks)
-        visitor.visit(pending_task.steps);
     visitor.visit(m_pending_play_promises);
+    for (auto const& promises : m_play_promises_held_for_kept_tasks)
+        visitor.visit(promises.value);
     visitor.visit(m_selected_video_track);
     visitor.visit(m_attached_media_source);
     visitor.visit(m_assigned_media_provider_object);
@@ -568,11 +556,6 @@ void HTMLMediaElement::adopted_from(DOM::Document& old_document)
     //     adopted into another document.
     if (m_delaying_the_load_event.has_value())
         m_delaying_the_load_event.emplace(document());
-
-    // NB: So a load that's under way when the element is adopted carries on in the document that adopted it, and
-    //     delays that document's load event until it's done. Once a fetch is in flight, the activity transitions
-    //     synthesized above stop and resume it.
-    requeue_pending_media_element_tasks();
 
     // NB: The lock belongs to the old document's page, and the new document may differ in visibility.
     m_screen_wake_lock.clear();
@@ -749,7 +732,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
             return task.source() == self.media_element_event_task_source();
         });
-        self.m_pending_media_element_tasks.clear();
+        self.m_play_promises_held_for_kept_tasks.clear();
         return false;
     case Step::CancelTheFetchingProcess:
         self.cancel_the_fetching_process();
@@ -846,15 +829,19 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
         }));
         return;
     case Task::ResolvePendingPlayPromises: {
-        auto promises = self.take_pending_play_promises();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
+        auto promises_id = self.hold_pending_play_promises_for_kept_task();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id), [](auto promises_id, HTMLMediaElement& self) {
+            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
             self.resolve_pending_play_promises(promises);
-        }));
+        }),
+            HTML::Task::Retention::KeptUntilRunnable);
         return;
     }
     case Task::InternalPauseSteps: {
-        auto promises = self.take_pending_play_promises();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises)), [](auto& promises, HTMLMediaElement& self) {
+        auto promises_id = self.hold_pending_play_promises_for_kept_task();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id), [](auto promises_id, HTMLMediaElement& self) {
+            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
+
             // 1. Fire an event named timeupdate at the element.
             self.dispatch_time_update_event();
 
@@ -863,12 +850,14 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
 
             // 3. Reject pending play promises with promises and an "AbortError" DOMException.
             self.reject_pending_play_promises<WebIDL::AbortError>(promises, "Media playback was paused"_utf16);
-        }));
+        }),
+            HTML::Task::Retention::KeptUntilRunnable);
         return;
     }
     case Task::NotifyAboutPlaying: {
-        auto promises = self.take_pending_play_promises();
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(promises), self.current_playback_position()), [](auto& promises, auto& starting_position, HTMLMediaElement& self) {
+        auto promises_id = self.hold_pending_play_promises_for_kept_task();
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(promises_id, self.current_playback_position()), [](auto promises_id, auto& starting_position, HTMLMediaElement& self) {
+            auto promises = self.take_play_promises_held_for_kept_task(promises_id);
             self.set_official_playback_position(starting_position);
 
             // 1. Fire an event named playing at the element.
@@ -876,16 +865,27 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
 
             // 2. Resolve pending play promises with promises.
             self.resolve_pending_play_promises(promises);
-        }));
+        }),
+            HTML::Task::Retention::KeptUntilRunnable);
         return;
     }
-    case Task::FinishSeeking:
-    case Task::PauseIfEndedPlayback:
-    case Task::NotifyAboutTextTrackChange:
     case Task::SelectResourceInStableState:
     case Task::FailedWithElements:
     case Task::ContinueAfterFailure:
     case Task::StopDelayingTheLoadEventForWait:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
+        }),
+            HTML::Task::Retention::KeptUntilNodeDocumentIsFullyActive);
+        return;
+    case Task::FinishSeeking:
+    case Task::PauseIfEndedPlayback:
+    case Task::NotifyAboutTextTrackChange:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
+        }),
+            HTML::Task::Retention::KeptUntilRunnable);
+        return;
     case Task::ResumeWaitingSourceSelection:
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
             DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
@@ -1246,7 +1246,8 @@ void HTMLMediaElement::load_assigned_media_provider_object()
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
             auto promises = self.take_pending_play_promises();
             self.handle_media_source_failure(promises, move(error_message));
-        }));
+        }),
+            Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
         // 5. Wait for the task queued by the previous step to have executed.
         // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
@@ -1262,7 +1263,8 @@ void HTMLMediaElement::load_assigned_media_provider_object()
     VERIFY(!m_assigned_media_provider_object.has<Empty>());
     queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failed_with_media_provider), [](auto& failed_with_media_provider, HTMLMediaElement& self) {
         self.load_local_resource(self.m_assigned_media_provider_object, failed_with_media_provider);
-    }));
+    }),
+        Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
     // 6. Return. The element won't attempt to load another resource until this algorithm is triggered again.
 }
@@ -1281,7 +1283,8 @@ void HTMLMediaElement::load_src_attribute()
         self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
             auto promises = self.take_pending_play_promises();
             self.handle_media_source_failure(promises, move(error_message));
-        }));
+        }),
+            Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
         // 7. Wait for the task queued by the previous step to have executed.
         // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
@@ -1311,7 +1314,8 @@ void HTMLMediaElement::load_src_attribute()
             self.load_url_resource(*url_record, failed_with_attribute);
             return;
         }
-    }));
+    }),
+        Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
     // 8. Return. The element won't attempt to load another resource until this algorithm is triggered again.
 }
@@ -1414,7 +1418,7 @@ void HTMLMediaElement::load_url_resource(URL::URL const& url_record, GC::Ref<GC:
         }
     }
 
-    // This is only reached via a media element task which is only processed once the document is fully active.
+    // This is only reached via a media element task that runs only once the node document is fully active.
     // The observer callbacks that stop/restart the fetch depend on this invariant, so ensure it here.
     VERIFY(document().is_fully_active());
 
@@ -1500,7 +1504,8 @@ void HTMLMediaElement::update_download_suspension()
             return;
         self.set_network_state(NetworkState::Idle);
         self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::suspend));
-    }));
+    }),
+        Task::Retention::KeptUntilRunnable);
 
     // NB: The spec also stops delaying the load event when a download is suspended, but we only suspend at
     //     HAVE_CURRENT_DATA, and reaching that state already stopped delaying it.
@@ -1570,7 +1575,8 @@ void HTMLMediaElement::wait_for_an_implementation_defined_event_before_fetching_
             return;
         }
         self.set_delaying_the_load_event(false);
-    }));
+    }),
+        Task::Retention::KeptUntilNodeDocumentIsFullyActive);
 
     // 4. Wait for the task to be run.
     // 5. Wait for an implementation-defined event (e.g., the user requesting that the media element begin playback).
@@ -2509,7 +2515,8 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             return;
         self.remove_audio_track(*audio_track);
         self.m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
-    }));
+    }),
+        Task::Retention::KeptUntilRunnable);
 }
 
 void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
@@ -2703,7 +2710,8 @@ void HTMLMediaElement::handle_playback_manager_error(Media::DecoderError&& error
         VERIFY(self.m_playback_manager_failure_callback);
         auto failure_callback = exchange(self.m_playback_manager_failure_callback, nullptr);
         failure_callback->function()(move(error_description));
-    }));
+    }),
+        Task::Retention::KeptUntilRunnable);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
@@ -2768,7 +2776,8 @@ void HTMLMediaElement::queue_interrupted_fetch_steps()
         if (!self.m_remote_fetch_data || self.m_remote_fetch_data->id != fetch_data_id || self.m_error)
             return;
         self.process_media_data(FetchingStatus::Interrupted);
-    }));
+    }),
+        Task::Retention::KeptUntilRunnable);
 }
 
 void HTMLMediaElement::maybe_complete_remote_fetch()
@@ -3417,6 +3426,23 @@ GC::RootVector<GC::Ref<WebIDL::Promise>> HTMLMediaElement::take_pending_play_pro
     promises.extend(move(m_pending_play_promises));
 
     // 4. Return promises.
+    return promises;
+}
+
+u64 HTMLMediaElement::hold_pending_play_promises_for_kept_task()
+{
+    auto id = ++m_next_held_play_promises_id;
+    m_play_promises_held_for_kept_tasks.set(id, move(m_pending_play_promises));
+    return id;
+}
+
+GC::RootVector<GC::Ref<WebIDL::Promise>> HTMLMediaElement::take_play_promises_held_for_kept_task(u64 id)
+{
+    GC::RootVector<GC::Ref<WebIDL::Promise>> promises;
+    if (auto it = m_play_promises_held_for_kept_tasks.find(id); it != m_play_promises_held_for_kept_tasks.end()) {
+        promises.extend(move(it->value));
+        m_play_promises_held_for_kept_tasks.remove(it);
+    }
     return promises;
 }
 

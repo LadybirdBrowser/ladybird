@@ -9,6 +9,7 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
+#include <AK/HashMap.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
@@ -92,7 +93,7 @@ public:
         return meets_focusable_area_rendering_requirements();
     }
 
-    void queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>>);
+    void queue_a_media_element_task(GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
     Task::Source media_element_event_task_source() const { return m_media_element_event_task_source.source; }
 
     void cancel_the_fetching_process();
@@ -395,6 +396,8 @@ private:
     void dispatch_time_update_event();
 
     GC::RootVector<GC::Ref<WebIDL::Promise>> take_pending_play_promises();
+    u64 hold_pending_play_promises_for_kept_task();
+    GC::RootVector<GC::Ref<WebIDL::Promise>> take_play_promises_held_for_kept_task(u64 id);
     void resolve_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises);
     void reject_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises, GC::Ref<WebIDL::DOMException> error);
 
@@ -410,18 +413,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
     UniqueTaskSource m_media_element_event_task_source;
-
-    // NB: The media element tasks that haven't run yet, in the order they were queued, so that they can follow the
-    //     element when it's adopted into another document.
-    struct PendingMediaElementTask {
-        u64 key { 0 };
-        TaskID task_id;
-        GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps;
-    };
-    void queue_pending_media_element_task(PendingMediaElementTask&);
-    void requeue_pending_media_element_tasks();
-    Vector<PendingMediaElementTask> m_pending_media_element_tasks;
-    u64 m_next_media_element_task_key { 0 };
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-error
     GC::Ptr<MediaError> m_error;
@@ -449,6 +440,11 @@ private:
 
     // https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
     Vector<GC::Ref<WebIDL::Promise>> m_pending_play_promises;
+
+    // NB: Play promises that a kept task took, until it runs. The element holds them rather than the task, so that a
+    //     promise reaction that refers to the element can't keep it alive through a task that never runs.
+    HashMap<u64, Vector<GC::Ref<WebIDL::Promise>>> m_play_promises_held_for_kept_tasks;
+    u64 m_next_held_play_promises_id { 0 };
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
     GC::Ptr<AudioTrackList> m_audio_tracks;

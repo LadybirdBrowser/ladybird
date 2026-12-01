@@ -6417,8 +6417,10 @@ void Document::destroy()
     tear_down_layout_tree();
 
     // 5. Remove any tasks whose document is document from any task queue (without running those tasks).
+    // AD-HOC: Except for a task that's kept while unrunnable, since its element can still be adopted into a document
+    //         that can run it.
     HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
-        return task.document() == this;
+        return task.document() == this && !task.is_kept_while_unrunnable();
     });
 
     // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just

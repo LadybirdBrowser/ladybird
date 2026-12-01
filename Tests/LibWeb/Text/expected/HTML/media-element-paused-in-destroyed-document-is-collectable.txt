@@ -1,0 +1,1 @@
+paused video left in a destroyed document: collected true

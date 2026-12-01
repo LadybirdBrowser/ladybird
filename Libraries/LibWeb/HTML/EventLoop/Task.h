@@ -115,6 +115,24 @@ public:
 
     static GC::Ref<Task> create(Source, GC::Ptr<DOM::Document const>, GC::Ref<GC::Function<void()>> steps, Priority = Priority::Normal, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
+    // What happens to a task that follows an element while its document can't run it.
+    enum class Retention : u8 {
+        // The task's document is the associated Document of the node document's relevant global object, and the task
+        // is removed with that document.
+        DroppedWithDocument,
+        // As DroppedWithDocument, but the task stays queued when that document is destroyed, so that it runs once the
+        // element is adopted into a document that can run it.
+        KeptUntilRunnable,
+        // The task's document is the element's node document, and the task stays queued until that document is fully
+        // active, even when it's destroyed.
+        KeptUntilNodeDocumentIsFullyActive,
+    };
+
+    // A task whose document is found from the element's node document each time it's checked, so that the task follows
+    // the element when it's adopted. A kept task holds the element only weakly while its document can't run it, so that
+    // it can't keep alive an element left in a document that never runs it.
+    static GC::Ref<Task> create_following_element(Source, DOM::Element&, GC::Ref<GC::Function<void()>> steps, Retention);
+
     virtual ~Task() override;
 
     [[nodiscard]] TaskID id() const { return m_id; }
@@ -129,8 +147,10 @@ public:
     void discard();
 
     DOM::Document const* document() const;
+    bool follows_an_element() const { return m_follows_an_element; }
+    bool is_kept_while_unrunnable() const { return m_follows_an_element && m_retention != Retention::DroppedWithDocument; }
 
-    bool is_runnable() const;
+    static bool is_runnable_with_document(DOM::Document const*);
     bool is_permanently_unrunnable() const;
 
 private:
@@ -145,6 +165,9 @@ private:
     GC::Ref<GC::Function<void()>> m_steps;
     GC::Ptr<GC::Function<void()>> m_discard_steps;
     GC::Ptr<DOM::Document const> m_document;
+    GC::Weak<DOM::Element> m_element;
+    bool m_follows_an_element { false };
+    Retention m_retention { Retention::DroppedWithDocument };
 
     IntrusiveListNode<Task> m_task_queue_node;
 

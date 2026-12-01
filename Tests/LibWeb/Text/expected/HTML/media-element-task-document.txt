@@ -1,0 +1,5 @@
+live window, inert node document: volumechange,ratechange
+adopted before destruction: volumechange,ratechange
+queued in destroyed document, adopted back in the same task: volumechange,ratechange
+after load canceled the batch: ratechange
+collected video waiting for adoption: true
