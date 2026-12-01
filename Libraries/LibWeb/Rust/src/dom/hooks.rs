@@ -948,6 +948,9 @@ pub enum InputStep {
     /// Updates what shows the checkedness of the target, which just changed to the flag: its style, its accessibility
     /// data and its painting.
     CheckednessChanged,
+    /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style, its
+    /// accessibility data and its painting.
+    IndeterminatenessChanged,
     /// Empties the list of selected files of the target, where it has one.
     EmptySelectedFiles,
     /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
