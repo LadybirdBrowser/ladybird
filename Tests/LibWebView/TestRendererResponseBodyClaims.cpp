@@ -171,6 +171,7 @@ Web::HTML::NavigationPopulationRequest population_request_for(WebView::HeadlessW
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
+        .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
     };
     request.history_entry.url = url;
     return request;

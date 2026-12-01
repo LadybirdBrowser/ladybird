@@ -1372,7 +1372,8 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
     }
     auto& navigable = changing_navigable->navigable();
 
-    // FIXME: 1. Let navTimingType be "back_forward" if targetEntry's document is null; otherwise "reload".
+    // 1. Let navTimingType be "back_forward" if targetEntry's document is null; otherwise "reload".
+    auto navigation_timing_type = changing_navigable->target_entry->document_state->document ? Web::Bindings::NavigationTimingType::Reload : Web::Bindings::NavigationTimingType::BackForward;
 
     // 2. Let targetSnapshotParams be the result of snapshotting target snapshot params given navigable.
     auto target_snapshot_params = navigable.snapshot_target_snapshot_params();
@@ -1408,6 +1409,7 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Replace,
         .user_involvement = operation->algorithm->user_involvement(),
         .navigation_id = finalized_navigation_id(*operation, navigable_id).value_or(Utf16String {}),
+        .navigation_timing_type = navigation_timing_type,
     };
     // NB: The UI process reads an entry's file if its document state held local file content, or if the process running
     //     the job may read local files.

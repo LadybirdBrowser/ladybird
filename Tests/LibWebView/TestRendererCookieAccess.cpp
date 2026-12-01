@@ -220,6 +220,7 @@ TEST_CASE(renderer_cookie_access)
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = "authorized-navigation"_utf16,
+        .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
     });
     navigation_view->traversable().set_ongoing_navigation({
         .url = victim_url,

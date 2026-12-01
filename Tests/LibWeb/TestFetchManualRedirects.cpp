@@ -99,6 +99,7 @@ static void start_navigation(FetchHarness const& harness, NonnullRefPtr<ReachedS
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Push,
         .user_involvement = source.user_involvement,
         .navigation_id = navigation_id,
+        .navigation_timing_type = Web::Bindings::NavigationTimingType::BackForward,
     };
     auto& realm = navigable->active_window()->principal_realm();
     auto source_snapshot_params = Web::HTML::create_source_snapshot_params_from_navigation_source_snapshot(realm, request.source_snapshot_params);
