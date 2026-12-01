@@ -1,0 +1,55 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #input, #link { display: block; margin: 20px; width: 180px; }
+</style>
+<body id="page">
+<input id="input" value="selected text">
+<a id="link" href="https://example.com/">Link</a>
+<script>
+    test(() => {
+        const input = document.querySelector("#input");
+        const link = document.querySelector("#link");
+        let contextMenus = 0;
+        document.addEventListener("contextmenu", event => {
+            ++contextMenus;
+            println(`contextmenu: target=${event.target.id}, trusted=${event.isTrusted}, pointerId=${event.pointerId}`);
+        });
+
+        internals.mouseMove(0, 0);
+        input.focus();
+        input.setSelectionRange(1, 5);
+        internals.sendKey(input, "Menu", 0, 3);
+        const inputMenu = internals.takeContextMenuRequest();
+        const inputRect = input.getBoundingClientRect();
+        println(`input menu: ${inputMenu?.kind}, focused=${document.activeElement.id}, selection=${input.selectionStart}-${input.selectionEnd}`);
+        println(`anchored to input: ${inputMenu?.x === inputRect.left && inputMenu?.y === inputRect.bottom}`);
+        println(`events including repeats: ${contextMenus}`);
+
+        internals.sendKey(link, "Menu");
+        const linkMenu = internals.takeContextMenuRequest();
+        println(`link menu: ${linkMenu?.kind}, target=${linkMenu?.target.id}`);
+
+        link.addEventListener("keydown", () => input.focus(), { once: true });
+        internals.sendKey(link, "Menu");
+        const redirectedMenu = internals.takeContextMenuRequest();
+        println(`focus changed during keydown: menu=${redirectedMenu?.kind}, target=${redirectedMenu?.target.id}`);
+
+        for (const type of ["keydown", "contextmenu"]) {
+            link.addEventListener(type, event => event.preventDefault(), { once: true });
+            internals.sendKey(link, "Menu");
+            println(`canceled ${type}: menu=${!!internals.takeContextMenuRequest()}`);
+        }
+
+        link.blur();
+        internals.sendKey(document.body, "Menu");
+        const pageMenu = internals.takeContextMenuRequest();
+        println(`page menu: ${pageMenu?.kind}, target=${pageMenu?.target.id}`);
+
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        link.addEventListener("contextmenu", () => frame.contentDocument.body.append(link), { once: true });
+        internals.sendKey(link, "Menu");
+        println(`target adopted during contextmenu: adopted=${link.ownerDocument === frame.contentDocument}, connected=${link.isConnected}, menu=${!!internals.takeContextMenuRequest()}`);
+    });
+</script>
