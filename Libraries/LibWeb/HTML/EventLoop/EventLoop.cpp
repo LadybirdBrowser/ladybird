@@ -1465,7 +1465,7 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
 
     // 23. For each doc of docs, process top layer removals given doc.
     for (auto& document : docs) {
-        document->process_top_layer_removals();
+        DOM::RustFFI::rust_dom_process_top_layer_removals(document.ptr());
     }
 
     // NB: Where the update's layout flew, this runs once the docs no longer read as that layout left them: a FontFaceSet

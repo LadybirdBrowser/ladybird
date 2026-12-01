@@ -23,9 +23,9 @@ use core::ptr::NonNull;
 
 use super::attr;
 use super::collection::collection_attributes_changed;
+use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
-use super::element_core::ELEMENT_REFLECTION_HAS_CLASS_LIST;
 use super::element_steps;
 use super::hooks;
 use super::hooks::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
@@ -558,7 +558,7 @@ fn run_core_attribute_change_steps(element: NodeRef, local_name: Utf16StringUnit
     let core = element.element_core().expect("only an element has attributes");
     match ascii {
         b"id" => true,
-        b"class" => core.reflection_flags() & ELEMENT_REFLECTION_HAS_CLASS_LIST == 0,
+        b"class" => core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST == 0,
         _ => false,
     }
 }

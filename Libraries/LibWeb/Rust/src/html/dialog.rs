@@ -8,8 +8,8 @@
 //!
 //! A dialog element keeps its is modal flag in the class state of its core, where the style engine reads it for
 //! :modal, and the rest of its state in its payload. The open dialogs list and the dialog pointerdown target of a
-//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the top layer, the focusing steps, the close
-//! watchers and the events, which the algorithms here reach through hooks.
+//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the focusing steps, the close watchers and the
+//! events, which the algorithms here reach through hooks.
 
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -43,6 +43,7 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::top_layer;
 use crate::dom::trace::WrappableMember;
 use crate::html::button;
 use crate::html::popover;
@@ -443,10 +444,9 @@ fn show_a_modal_dialog(
     //     layer given subject.
     // AD-HOC: A dialog closed and re-shown before removals were processed is contained only as a pending removal;
     //         adding again cancels that pending removal.
-    if hooks::popover_step(main_thread, subject, PopoverStep::IsContainedInTopLayer, None).is_none()
-        || hooks::popover_step(main_thread, subject, PopoverStep::IsPendingTopLayerRemoval, None).is_some()
+    if !top_layer::is_contained_in_top_layer(subject) || top_layer::is_contained_in_pending_top_layer_removals(subject)
     {
-        hooks::popover_step(main_thread, subject, PopoverStep::AddToTopLayer, None);
+        top_layer::add_an_element_to_the_top_layer(main_thread, subject);
     }
 
     // FIXME: 16. Set subject's previously focused element to the focused element.
@@ -571,7 +571,7 @@ pub(crate) fn close_the_dialog(
 
     // 6. If is modal of subject is true, then request an element to be removed from the top layer given subject.
     if is_modal(subject) {
-        hooks::popover_step(main_thread, subject, PopoverStep::RequestRemovalFromTopLayer, None);
+        top_layer::request_an_element_to_be_removed_from_the_top_layer(main_thread, subject);
     }
 
     // 7. Let wasModal be the value of subject's is modal flag.
@@ -910,13 +910,8 @@ pub(crate) fn removing_steps(
 
     // 2. If removedNode's node document's top layer contains removedNode, then remove an element from the top layer
     //    immediately given removedNode.
-    if hooks::popover_step(main_thread, removed_node, PopoverStep::IsContainedInTopLayer, None).is_some() {
-        hooks::popover_step(
-            main_thread,
-            removed_node,
-            PopoverStep::RemoveFromTopLayerImmediately,
-            None,
-        );
+    if top_layer::is_contained_in_top_layer(removed_node) {
+        top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, removed_node);
     }
 
     // 3. Set is modal of removedNode to false.

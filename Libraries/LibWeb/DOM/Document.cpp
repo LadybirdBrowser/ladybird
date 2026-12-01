@@ -1229,11 +1229,9 @@ void Document::visit_edges(Cell::Visitor& visitor)
     for (auto& view_transition : m_update_callback_queue)
         visitor.visit(view_transition);
 
-    visitor.visit(m_top_layer_elements);
     visitor.visit(m_elements_whose_assigned_slot_changed);
     visitor.visit(m_elements_whose_assigned_slot_change_flew_past);
     visitor.visit(m_picture_in_picture_element);
-    visitor.visit(m_top_layer_pending_removals);
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_console_client);
     visitor.visit(m_previously_repainted_cursor_position);
@@ -10319,86 +10317,6 @@ void Document::publish_animation_keyframes_for_style_update()
     });
 }
 
-// https://drafts.csswg.org/css-position-4/#add-an-element-to-the-top-layer
-void Document::add_an_element_to_the_top_layer(GC::Ref<Element> element)
-{
-    // 1. Let doc be el’s node document.
-
-    // 2. If el is already contained in doc’s top layer:
-    if (m_top_layer_elements.contains(element)) {
-        // Assert: el is also in doc’s pending top layer removals. (Otherwise, this is a spec error.)
-        VERIFY(m_top_layer_pending_removals.contains(element));
-
-        // Remove el from both doc’s top layer and pending top layer removals.
-        m_top_layer_elements.remove(element);
-        m_top_layer_pending_removals.remove(element);
-    }
-
-    // 3. Append el to doc’s top layer.
-    m_top_layer_elements.set(element);
-    element->set_in_top_layer(true);
-
-    // FIXME: 4. At the UA !important cascade origin, add a rule targeting el containing an overlay: auto declaration.
-    element->set_rendered_in_top_layer(true);
-    m_elements_with_pending_top_layer_membership_change.append(element);
-    CSS::record_top_layer_changed(*this);
-}
-
-// https://drafts.csswg.org/css-position-4/#request-an-element-to-be-removed-from-the-top-layer
-void Document::request_an_element_to_be_remove_from_the_top_layer(GC::Ref<Element> element)
-{
-    // 1. Let doc be el’s node document.
-
-    // 2. If el is not contained doc’s top layer, or el is already contained in doc’s pending top layer removals, return.
-    if (!m_top_layer_elements.contains(element) || m_top_layer_pending_removals.contains(element))
-        return;
-
-    // FIXME: 3. Remove the UA !important overlay: auto rule targeting el.
-    element->set_rendered_in_top_layer(false);
-    m_elements_with_pending_top_layer_membership_change.append(element);
-
-    // 4. Append el to doc’s pending top layer removals.
-    m_top_layer_pending_removals.set(element);
-    element->set_in_top_layer(false);
-}
-
-// https://drafts.csswg.org/css-position-4/#remove-an-element-from-the-top-layer-immediately
-void Document::remove_an_element_from_the_top_layer_immediately(GC::Ref<Element> element)
-{
-    // 1. Let doc be el’s node document.
-
-    // 2. Remove el from doc’s top layer and pending top layer removals.
-    m_top_layer_elements.remove(element);
-    element->set_in_top_layer(false);
-
-    // FIXME: 3. Remove the UA !important overlay: auto rule targeting el, if it exists.
-    element->set_rendered_in_top_layer(false);
-
-    m_elements_with_pending_top_layer_membership_change.append(element);
-    CSS::record_top_layer_changed(*this);
-}
-
-// https://drafts.csswg.org/css-position-4/#process-top-layer-removals
-void Document::process_top_layer_removals()
-{
-    // 1. For each element el in doc’s pending top layer removals: if el’s computed value of overlay is none, or el is
-    //    not rendered, remove el from doc’s top layer and pending top layer removals.
-    GC::RootVector<GC::Ref<Element>> elements_to_remove;
-    // NB: Called during top layer processing.
-    for (auto& element : m_top_layer_pending_removals) {
-        // FIXME: Implement overlay property
-        if (!element->is_rendered())
-            elements_to_remove.append(element);
-    }
-
-    for (auto& element : elements_to_remove) {
-        m_top_layer_elements.remove(element);
-        m_top_layer_pending_removals.remove(element);
-    }
-    if (!elements_to_remove.is_empty())
-        CSS::record_top_layer_changed(*this);
-}
-
 // A membership change builds the element's box again: the layout tree build plans the child list of the viewport, where
 // the boxes of the top layer members are, and the list the element's box was in before. Runs after style update so
 // that the build sees the elements' up-to-date computed display.
@@ -10617,10 +10535,10 @@ void Document::fullscreen_element_within_doc(GC::Ref<Element> element, Fullscree
     element->set_fullscreen_request_type(request_type);
 
     // 5. Remove from the top layer immediately given element.
-    remove_an_element_from_the_top_layer_immediately(element);
+    RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element.ptr());
 
     // 6. Add to the top layer given element.
-    add_an_element_to_the_top_layer(element);
+    RustFFI::rust_dom_add_an_element_to_the_top_layer(element.ptr());
 }
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-element
@@ -10628,8 +10546,10 @@ GC::Ptr<Element> Document::fullscreen_element() const
 {
     // All documents have an associated fullscreen element. The fullscreen element is the topmost element in the
     // document’s top layer whose fullscreen flag is set, if any, and null otherwise.
-    for (auto const& el : top_layer_elements().in_reverse()) {
-        if (el->is_fullscreen_element())
+    auto elements = top_layer_elements();
+    for (size_t i = elements.size(); i > 0; --i) {
+        auto& el = as<Element>(*elements[i - 1]);
+        if (el.is_fullscreen_element())
             return el;
     }
     return nullptr;
@@ -10682,8 +10602,9 @@ void Document::fully_exit_fullscreen()
 
     // 2. Unfullscreen elements whose fullscreen flag is set, within document’s top layer, except for document’s fullscreen element.
     GC::RootVector<GC::Ref<Element>, 8> fullscreen_elements;
-    for (auto const& element : top_layer_elements()) {
-        if (element->is_fullscreen_element() && element != fullscreened_element)
+    for (auto const& member : top_layer_elements()) {
+        auto& element = as<Element>(*member);
+        if (element.is_fullscreen_element() && &element != fullscreened_element.ptr())
             fullscreen_elements.append(element);
     }
 
@@ -10753,8 +10674,9 @@ void Document::unfullscreen()
     // NB: This has to be a copy of the list of those elements, since unfullscreen an element immediately removes it
     //     from the top layer, invalidating iterators.
     auto fullscreen_elements = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<Element>>>();
-    for (auto el : top_layer_elements()) {
-        if (el->is_fullscreen_element())
+    for (auto const& member : top_layer_elements()) {
+        auto& el = as<Element>(*member);
+        if (el.is_fullscreen_element())
             fullscreen_elements->elements().append(el);
     }
 
@@ -10767,8 +10689,8 @@ bool Document::is_simple_fullscreen_document() const
 {
     // A document is said to be a simple fullscreen document if there is exactly one element in its top layer that has its fullscreen flag set.
     u32 total = 0;
-    for (auto const& element : top_layer_elements()) {
-        if (element->is_fullscreen_element())
+    for (auto const& member : top_layer_elements()) {
+        if (as<Element>(*member).is_fullscreen_element())
             ++total;
 
         if (total > 1)
@@ -10908,7 +10830,7 @@ void Document::unfullscreen_element(GC::Ref<Element> element)
     if (auto* iframe_element = as_if<HTML::HTMLIFrameElement>(element.ptr()))
         iframe_element->set_iframe_fullscreen_flag(false);
 
-    remove_an_element_from_the_top_layer_immediately(element);
+    RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element.ptr());
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

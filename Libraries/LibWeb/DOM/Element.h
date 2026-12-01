@@ -845,15 +845,17 @@ public:
         return nullptr;
     }
 
+    // https://drafts.csswg.org/css-position-4/#in-the-top-layer
     // An element el is in the top layer if el is contained in its node document’s top layer
     // but not contained in its node document’s pending top layer removals.
-    void set_in_top_layer(bool in_top_layer) { m_in_top_layer = in_top_layer; }
-    bool in_top_layer() const { return m_in_top_layer; }
+    // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
+    bool in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_IN_TOP_LAYER; }
 
+    // https://drafts.csswg.org/css-position-4/#render-in-the-top-layer
     // An element el is rendered in the top layer if el is contained in its node document’s top layer,
     // FIXME: and el has overlay: auto.
-    void set_rendered_in_top_layer(bool rendered_in_top_layer);
-    bool rendered_in_top_layer() const { return m_rendered_in_top_layer; }
+    // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
+    bool rendered_in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER; }
 
     ProximityToTheViewport proximity_to_the_viewport() const;
     void determine_proximity_to_the_viewport(Layout::BegunRead const& read);
@@ -1060,8 +1062,6 @@ private:
 
     bool m_is_being_activated : 1 { false };
     bool m_is_marked_on_focus_within_chain : 1 { false };
-    bool m_in_top_layer : 1 { false };
-    bool m_rendered_in_top_layer : 1 { false };
     // Authoritative dependency marks left by this element's latest style computation.
     bool m_style_uses_attr_css_function : 1 { false };
     bool m_style_uses_if_css_function : 1 { false };

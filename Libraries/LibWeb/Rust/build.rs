@@ -3313,6 +3313,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/clone.rs"),
             manifest_dir.join("src/dom/rooted_nodes.rs"),
             manifest_dir.join("src/dom/slots.rs"),
+            manifest_dir.join("src/dom/top_layer.rs"),
             manifest_dir.join("src/dom/id_map.rs"),
             manifest_dir.join("src/dom/adopt.rs"),
             manifest_dir.join("src/dom/collection.rs"),

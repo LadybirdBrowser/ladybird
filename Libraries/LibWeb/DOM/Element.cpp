@@ -335,7 +335,7 @@ Element::Element(VtableProbe probe)
         .subtree_name_filter = 0,
         .style_attribute_is_dirty = false,
         .flags = 0,
-        .reflection_flags = 0,
+        .extra_flags = 0,
         .class_state = 0,
         .shadow_root = {},
         .parent_child_index_generation = 0,
@@ -1822,7 +1822,7 @@ GC::Ref<DOMTokenList> Element::class_list()
     auto& rare_data = ensure_element_rare_data();
     if (!rare_data.class_list) {
         rare_data.class_list = DOMTokenList::create(*this, HTML::AttributeNames::class_);
-        m_element_core.reflection_flags |= RustFFI::ELEMENT_REFLECTION_HAS_CLASS_LIST;
+        m_element_core.extra_flags |= RustFFI::ELEMENT_EXTRA_HAS_CLASS_LIST;
     }
     return *rare_data.class_list;
 }
@@ -2649,27 +2649,6 @@ void Element::publish_implicit_anchor_element()
     auto anchor = implicit_anchor_element();
     auto anchor_id = anchor && &anchor->document() == &document() ? anchor->style_node_id().value() : 0;
     Layout::RustFFI::render_state_set_implicit_anchor_element(document().layout_node_arena().host(), style_node_id().value(), anchor_id);
-}
-
-// The top layer is one of the few element facts the tree build reads that moves during the element's lifetime, so the
-// style mirror is told here rather than where the element arrives.
-void Element::set_rendered_in_top_layer(bool rendered_in_top_layer)
-{
-    if (m_rendered_in_top_layer == rendered_in_top_layer)
-        return;
-    m_rendered_in_top_layer = rendered_in_top_layer;
-    CSS::record_element_adjustment_facts(*this);
-    // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
-    CSS::Invalidation::invalidate_style_after_subtree_place_changed(*this, flat_tree_parent());
-    if (is_being_activated()) {
-        for (auto* node = flat_tree_parent(); node; node = node->flat_tree_parent()) {
-            if (auto* element = as_if<Element>(*node)) {
-                element->set_being_activated(!rendered_in_top_layer);
-                if (element->rendered_in_top_layer())
-                    break;
-            }
-        }
-    }
 }
 
 Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
@@ -3564,7 +3543,7 @@ void Element::exit_fullscreen_on_element_removal()
 
         // 3. If document’s top layer contains node, remove from the top layer immediately given node
         if (element->in_top_layer())
-            document.remove_an_element_from_the_top_layer_immediately(*element);
+            RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element);
 
         return TraversalDecision::Continue;
     });

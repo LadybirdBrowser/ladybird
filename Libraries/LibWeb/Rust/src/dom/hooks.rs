@@ -590,6 +590,8 @@ pub struct ElementStepHooks {
     pub close_watcher_step: unsafe extern "C" fn(close_watcher: NonNull<c_void>, step: CloseWatcherStep),
     /// See [`dialog_step`].
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
+    /// See [`top_layer_step`].
+    pub top_layer_step: unsafe extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     /// See [`bounding_client_rect_contains`].
     pub bounding_client_rect_contains: unsafe extern "C" fn(element: RawNodeRef, x: f64, y: f64) -> bool,
     /// See [`details_step`].
@@ -1205,17 +1207,6 @@ pub(crate) fn fire_command_event(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopoverStep {
-    /// Answers the element if it is in its node document's top layer, and null otherwise.
-    IsInTopLayer,
-    /// Adds the element to the top layer.
-    /// https://drafts.csswg.org/css-position-4/#add-an-element-to-the-top-layer
-    AddToTopLayer,
-    /// Requests the element to be removed from the top layer.
-    /// https://drafts.csswg.org/css-position-4/#request-an-element-to-be-removed-from-the-top-layer
-    RequestRemovalFromTopLayer,
-    /// Removes the element from the top layer immediately.
-    /// https://drafts.csswg.org/css-position-4/#remove-an-element-from-the-top-layer-immediately
-    RemoveFromTopLayerImmediately,
     /// Sets the implicit anchor element of the element to the node, or to null.
     SetImplicitAnchorElement,
     /// Runs the popover focusing steps given the element.
@@ -1231,12 +1222,6 @@ pub enum PopoverStep {
     VisibilityStateChangedToShowing,
     /// Tells the style engine that the popover visibility state of the element is now hidden.
     VisibilityStateChangedToHidden,
-    /// Answers the element if its node document's top layer contains it, and null otherwise.
-    /// https://drafts.csswg.org/css-position-4/#document-top-layer
-    IsContainedInTopLayer,
-    /// Answers the element if its node document's pending top layer removals contain it, and null otherwise.
-    /// https://drafts.csswg.org/css-position-4/#document-pending-top-layer-removals
-    IsPendingTopLayerRemoval,
 }
 
 /// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
@@ -1364,6 +1349,33 @@ pub(crate) fn details_step(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+}
+
+/// A step that C++ takes for the top layer algorithms in Rust, see [`top_layer_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopLayerStep {
+    /// Has the style engine respond to the rendered in the top layer flag of the element, which changed: it records
+    /// the facts the layout tree build reads of the element, restyles what depends on the top layer boundary, and
+    /// moves the being activated state of the flat tree ancestors of the element up to the next top layer boundary.
+    RenderedInTopLayerChanged,
+    /// Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
+    MembershipChanged,
+    /// Tells the style engine that the top layer of the document changed.
+    TopLayerChanged,
+    /// Answers whether the element is rendered.
+    /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
+    IsRendered,
+}
+
+/// Runs `step` for `node`, an element or, for TopLayerStep::TopLayerChanged, a document, and answers what the step
+/// answers, or false.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: TopLayerStep) -> bool {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.top_layer_step)(node, step) }
 }
 
 /// A step that C++ takes for a dialog element, see [`dialog_step`].

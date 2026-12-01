@@ -299,7 +299,7 @@ pub struct ElementPrefix {
     animation_style_generation: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,
     published_presentational_hint_properties: OpaqueCxx<u64, 3>,
-    style_flags: OpaqueCxx<u8, 3>,
+    style_flags: OpaqueCxx<u8, 2>,
     /// DOM::Element::m_custom_element_state, a CustomElementState, which C++ keeps as the element's custom element state
     /// changes, and which Rust reads and writes as it clones an element.
     /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
@@ -429,7 +429,7 @@ impl ElementPrefix {
             animation_style_generation: OpaqueCxx::new([0]),
             animation_subtree_style_generation: OpaqueCxx::new([0]),
             published_presentational_hint_properties: OpaqueCxx::new([0; 3]),
-            style_flags: OpaqueCxx::new([0; 3]),
+            style_flags: OpaqueCxx::new([0; 2]),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             inline_style: OpaqueCxx::new([0]),
             lang_value: OpaqueCxx::new([0]),
@@ -459,7 +459,7 @@ impl ElementPrefix {
                 && self.animation_style_generation.holds([0])
                 && self.animation_subtree_style_generation.holds([0])
                 && self.published_presentational_hint_properties.holds([0; 3])
-                && self.style_flags.holds([0; 3])
+                && self.style_flags.holds([0; 2])
                 && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
                 && self.inline_style.holds([0])
                 && self.lang_value.holds([0])
@@ -788,7 +788,7 @@ const _: () = assert!(
         && offset_of!(ElementPrefix, animation_subtree_style_generation) == 248
         && offset_of!(ElementPrefix, published_presentational_hint_properties) == 256
         && offset_of!(ElementPrefix, style_flags) == 280
-        && offset_of!(ElementPrefix, custom_element_state) == 283
+        && offset_of!(ElementPrefix, custom_element_state) == 282
         && offset_of!(ElementPrefix, inline_style) == 284
         && offset_of!(ElementPrefix, lang_value) == 288
 );
