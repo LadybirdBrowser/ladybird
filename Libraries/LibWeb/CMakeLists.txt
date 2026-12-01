@@ -367,7 +367,6 @@ set(SOURCES
     HTML/HistoryExecutor.cpp
     HTML/HTMLAllCollection.cpp
     HTML/HTMLCanvasElement.cpp
-    HTML/HTMLDataListElement.cpp
     HTML/HTMLDialogElement.cpp
     HTML/HTMLDocument.cpp
     HTML/HTMLElement.cpp
@@ -946,6 +945,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLButtonElement.h
         HTML/HTMLDListElement.h
         HTML/HTMLDataElement.h
+        HTML/HTMLDataListElement.h
         HTML/HTMLDetailsElement.h
         HTML/HTMLDirectoryElement.h
         HTML/HTMLDivElement.h

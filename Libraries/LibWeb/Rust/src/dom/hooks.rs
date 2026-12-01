@@ -559,8 +559,8 @@ pub struct ElementStepHooks {
     pub option_step: unsafe extern "C" fn(option: RawNodeRef, step: OptionStep),
     /// See [`select_step`].
     pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep),
-    /// See [`data_list_options_changed`].
-    pub data_list_options_changed: unsafe extern "C" fn(data_list: RawNodeRef),
+    /// See [`data_list_step`].
+    pub data_list_step: unsafe extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1037,13 +1037,27 @@ pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, ste
     unsafe { (hooks(main_thread).element_steps.select_step)(select, step) }
 }
 
-/// Has the inputs that show the options of `data_list`, a datalist element, as suggestions show them as they are now.
+/// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
+/// source element show, see [`data_list_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataListStep {
+    /// Queues an element task given the DOM manipulation task source and the element, to call
+    /// rust_html_data_list_input_notification_ran() with it, and then to tell each input element in its root whose
+    /// list attribute is the element's id that its suggestions source element changed.
+    QueueInputNotification,
+    /// Queues an element task given the DOM manipulation task source and the element, to tell each input element in
+    /// the given root that has a list attribute that its suggestions source element may have changed.
+    QueueInputNotificationInTree,
+}
+
+/// Runs `step` for `data_list`, a datalist element, with `root`.
 ///
 /// Allocates. Runs no script.
 #[inline]
-pub(crate) fn data_list_options_changed(main_thread: &mut MainThread<'_>, data_list: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.data_list_options_changed)(data_list) }
+pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRef, step: DataListStep, root: NodeRef) {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.data_list_step)(data_list, step, root) }
 }
 
 /// Queues an element task given the DOM manipulation task source and `details`, a details element, to fire an event

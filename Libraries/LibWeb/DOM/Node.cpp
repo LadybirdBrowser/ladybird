@@ -3954,9 +3954,31 @@ public:
         as<HTML::HTMLSelectElement>(*select).select_step(step);
     }
 
-    static void data_list_options_changed(Node* data_list)
+    static void data_list_step(Node* data_list, RustFFI::DataListStep step, Node* root)
     {
-        as<HTML::HTMLDataListElement>(*data_list).notify_inputs_using_this_as_suggestions_source();
+        auto& element = as<HTML::HTMLDataListElement>(*data_list);
+        switch (step) {
+        case RustFFI::DataListStep::QueueInputNotification:
+            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLDataListElement& self) {
+                RustFFI::rust_html_data_list_input_notification_ran(&self);
+                self.root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](HTML::HTMLInputElement& input) {
+                    if (auto list = input.get_attribute(HTML::AttributeNames::list); list.has_value() && self.id() == *list)
+                        input.suggestions_source_element_did_change();
+                    return TraversalDecision::Continue;
+                });
+            }));
+            return;
+        case RustFFI::DataListStep::QueueInputNotificationInTree:
+            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *root }), [](GC::Ref<Node>& root) {
+                root->for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([](HTML::HTMLInputElement& input) {
+                    if (input.has_attribute(HTML::AttributeNames::list))
+                        input.suggestions_source_element_did_change();
+                    return TraversalDecision::Continue;
+                });
+            }));
+            return;
+        }
+        VERIFY_NOT_REACHED();
     }
 
     static void remove_task(u64 task_id)
@@ -4240,7 +4262,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .remove_task = RustDOMHooks::remove_task,
         .option_step = RustDOMHooks::option_step,
         .select_step = RustDOMHooks::select_step,
-        .data_list_options_changed = RustDOMHooks::data_list_options_changed,
+        .data_list_step = RustDOMHooks::data_list_step,
     },
 };
 
