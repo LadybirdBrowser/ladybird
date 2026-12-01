@@ -9,16 +9,12 @@
 #include <LibCore/EventLoop.h>
 #include <LibMedia/PlaybackManager.h>
 #include <LibMediaClient/Client.h>
+#include <LibMediaClient/RemoteLiveSource.h>
 #include <LibMediaClient/RemoteMediaStream.h>
 #include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibMediaClient/RemoteSourceBuffer.h>
 
 namespace MediaClient {
-
-static Media::DecoderError media_server_gone_error()
-{
-    return Media::DecoderError::with_description(Media::DecoderErrorCategory::Unknown, "The media server is gone"sv);
-}
 
 NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode)
 {
@@ -60,6 +56,9 @@ RemotePlaybackManager::~RemotePlaybackManager()
 {
     for (auto& [id, source] : m_source_buffers)
         source.source_buffer->playback_manager_destroyed({});
+    // A source may outlive its playback, and would otherwise keep the media server connection open.
+    for (auto& [id, live_source] : m_live_sources)
+        live_source.source->connection_lost({});
     if (!m_client)
         return;
     m_client->unregister_playback_manager({}, *this);
@@ -176,64 +175,51 @@ NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManage
     return promise;
 }
 
-RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_audio_source(u32 sample_rate, u8 channel_count, Utf16String const& label)
+void RemotePlaybackManager::add_live_source(Badge<RemoteLiveSource>, NonnullRefPtr<RemoteLiveSource> source)
 {
-    LiveSource live_source { m_next_live_source_id++, AddLiveSourcePromise::construct() };
-    if (!can_send()) {
-        live_source.track->reject(media_server_gone_error());
-        return live_source;
-    }
-    m_pending_live_sources.set(live_source.id, live_source.track);
-    m_client->async_add_live_audio_source(m_session_id, live_source.id, sample_rate, channel_count, label);
-    return live_source;
+    auto id = source->id();
+    m_live_sources.set(id, { .source = move(source) });
 }
 
-RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_video_source(Utf16String const& label, Gfx::IntSize size)
+void RemotePlaybackManager::remove_media_source(RemoteLiveSource const& source)
 {
-    LiveSource live_source { m_next_live_source_id++, AddLiveSourcePromise::construct() };
-    if (!can_send()) {
-        live_source.track->reject(media_server_gone_error());
-        return live_source;
-    }
-    m_pending_live_sources.set(live_source.id, live_source.track);
-    m_client->async_add_live_video_source(m_session_id, live_source.id, label, size);
-    return live_source;
-}
-
-void RemotePlaybackManager::add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples)
-{
+    auto live_source = m_live_sources.take(source.id());
+    if (!live_source.has_value())
+        return;
+    live_source->source->removed({});
+    remove_tracks_from_playback(live_source->audio_tracks, live_source->video_tracks);
+    // The server also abandons a source that is still being added.
+    advance_seek_request_id();
     if (can_send())
-        m_client->async_add_to_live_audio_source(m_session_id, source_id, captured_at, interleaved_samples);
-}
-
-void RemotePlaybackManager::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data)
-{
-    if (can_send())
-        m_client->async_add_to_live_video_source(m_session_id, source_id, codec_id, is_keyframe, captured_at, data);
-}
-
-void RemotePlaybackManager::end_live_source(u64 source_id)
-{
-    if (can_send())
-        m_client->async_end_live_source(m_session_id, source_id);
+        m_client->async_remove_live_source(m_session_id, m_latest_seek_request_id, source.id());
+    dispatch_buffered_ranges_change();
 }
 
 void RemotePlaybackManager::live_source_added(Badge<Client>, u64 source_id, Media::Track track)
 {
-    if (auto promise = m_pending_live_sources.take(source_id); promise.has_value())
-        promise.value()->resolve(move(track));
+    auto live_source = m_live_sources.get(source_id);
+    if (!live_source.has_value())
+        return;
+    if (track.type() == Media::TrackType::Audio) {
+        m_audio_tracks.append(track);
+        live_source->audio_tracks.append(track);
+    } else {
+        m_video_tracks.append(track);
+        live_source->video_tracks.append(track);
+    }
+    live_source->source->track_added({}, move(track));
 }
 
 void RemotePlaybackManager::live_source_failed(Badge<Client>, u64 source_id, Media::DecoderError error)
 {
-    if (auto promise = m_pending_live_sources.take(source_id); promise.has_value())
-        promise.value()->reject(move(error));
+    if (auto live_source = m_live_sources.get(source_id); live_source.has_value())
+        live_source.value().source->failed({}, move(error));
 }
 
 void RemotePlaybackManager::live_source_keyframe_needed(Badge<Client>, u64 source_id)
 {
-    if (on_live_source_keyframe_needed)
-        on_live_source_keyframe_needed(source_id);
+    if (auto live_source = m_live_sources.get(source_id); live_source.has_value())
+        live_source.value().source->keyframe_needed({});
 }
 
 void RemotePlaybackManager::start()
@@ -442,8 +428,8 @@ void RemotePlaybackManager::handle_connection_lost()
     for (auto& [id, source] : m_source_buffers)
         source.source_buffer->connection_lost({});
     // The pending media sources can't be added anymore, and the sources already added can't play anymore.
-    for (auto& [id, promise] : exchange(m_pending_live_sources, {}))
-        promise->reject(media_server_gone_error());
+    for (auto& [id, source] : m_live_sources)
+        source.source->connection_lost({});
     auto pending_media_stream_sources = move(m_pending_media_stream_sources);
     for (auto& [id, promise] : pending_media_stream_sources)
         promise->reject(media_server_gone_error());
@@ -477,15 +463,12 @@ void RemotePlaybackManager::add_tracks_of_media_source(Vector<Media::Track> cons
     m_timeline.earliest_possible_position = earliest_possible_position;
 }
 
-void RemotePlaybackManager::media_source_added(Badge<Client>, Optional<u64> stream_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<AK::UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position, Media::DemuxerScanState scan_state)
+void RemotePlaybackManager::media_source_added(Badge<Client>, u64 stream_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<AK::UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position, Media::DemuxerScanState scan_state)
 {
     add_tracks_of_media_source(audio_tracks, video_tracks, move(preferred_audio_track), move(preferred_video_track), start_time_realtime, earliest_possible_position);
 
-    // Sources the server added on its own, such as a live source, have no promise here.
-    if (!stream_id.has_value())
-        return;
-    m_media_stream_sources.set(stream_id.value(), { audio_tracks, video_tracks, move(scan_state) });
-    if (auto promise = m_pending_media_stream_sources.take(stream_id.value()); promise.has_value())
+    m_media_stream_sources.set(stream_id, { audio_tracks, video_tracks, move(scan_state) });
+    if (auto promise = m_pending_media_stream_sources.take(stream_id); promise.has_value())
         promise.value()->resolve(AddedTracks { move(audio_tracks), move(video_tracks) });
 }
 
@@ -501,6 +484,23 @@ void RemotePlaybackManager::source_buffer_media_source_added(Badge<Client>, u64 
     dispatch_buffered_ranges_change();
 }
 
+void RemotePlaybackManager::remove_tracks_from_playback(ReadonlySpan<Media::Track> audio_tracks, ReadonlySpan<Media::Track> video_tracks)
+{
+    auto remove_track = [&](auto& tracks, auto& preferred_track, Media::Track const& removed_track) {
+        tracks.remove_first_matching([&](auto const& track) { return track == removed_track; });
+        if (preferred_track == removed_track)
+            preferred_track = {};
+    };
+    for (auto const& track : audio_tracks) {
+        remove_track(m_audio_tracks, m_preferred_audio_track, track);
+        m_enabled_audio_tracks.remove(track);
+    }
+    for (auto const& track : video_tracks) {
+        remove_track(m_video_tracks, m_preferred_video_track, track);
+        m_video_sinks.remove_all_matching([&](auto, auto const& sink) { return sink.track == track; });
+    }
+}
+
 void RemotePlaybackManager::remove_media_source(RemoteSourceBuffer const& source_buffer)
 {
     auto maybe_source = m_source_buffers.get(source_buffer.id());
@@ -509,19 +509,7 @@ void RemotePlaybackManager::remove_media_source(RemoteSourceBuffer const& source
     auto& source = maybe_source.value();
     source.is_removed = true;
 
-    auto remove_track = [&](auto& tracks, auto& preferred_track, Media::Track const& removed_track) {
-        tracks.remove_first_matching([&](auto const& track) { return track == removed_track; });
-        if (preferred_track == removed_track)
-            preferred_track = {};
-    };
-    for (auto const& track : source.audio_tracks) {
-        remove_track(m_audio_tracks, m_preferred_audio_track, track);
-        m_enabled_audio_tracks.remove(track);
-    }
-    for (auto const& track : source.video_tracks) {
-        remove_track(m_video_tracks, m_preferred_video_track, track);
-        m_video_sinks.remove_all_matching([&](auto, auto const& sink) { return sink.track == track; });
-    }
+    remove_tracks_from_playback(source.audio_tracks, source.video_tracks);
     source.audio_tracks.clear();
     source.video_tracks.clear();
 

@@ -68,7 +68,7 @@ private:
     struct Subscription {
         GC::Weak<MediaCapture::MediaStreamTrack> track;
         // Unset while the track has given nothing to play.
-        Optional<u64> live_source_id;
+        RefPtr<MediaClient::RemoteLiveSource> live_source;
         RefPtr<MediaCapture::AudioFrameSink> audio_sink;
         RefPtr<AudioInput> audio_input;
         RefPtr<MediaCapture::VideoFrameSink> video_sink;
@@ -79,8 +79,8 @@ private:
     void update_active_state();
     void subscribe(MediaCapture::MediaStreamTrack&);
     void unsubscribe(Subscription&);
-    void announce_live_source(MediaClient::RemotePlaybackManager::LiveSource const&, Utf16String media_stream_track_id);
-    Subscription* find_subscription_for_live_source(u64 live_source_id);
+    NonnullRefPtr<MediaClient::RemoteLiveSource> create_live_source(MediaCapture::MediaStreamTrack&, Gfx::IntSize video_size = {});
+    Subscription* find_subscription_for_live_source(MediaClient::RemoteLiveSource const&);
 
     MediaClient::RemotePlaybackManager& m_playback_manager;
     GC::Weak<MediaCapture::MediaStream> m_stream;

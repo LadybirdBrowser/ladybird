@@ -14,6 +14,11 @@
 
 namespace MediaClient {
 
+Media::DecoderError media_server_gone_error()
+{
+    return Media::DecoderError::with_description(Media::DecoderErrorCategory::Unknown, "The media server is gone"sv);
+}
+
 static constexpr int IDLE_EXIT_DELAY_MS = 30'000;
 
 // A connection serves the thread that made it, so each agent has one of its own.
@@ -64,7 +69,7 @@ void Client::die()
         playback_manager->connection_lost({});
     auto pending_audio_data_decodes = move(m_pending_audio_data_decodes);
     for (auto& [id, callback] : pending_audio_data_decodes)
-        callback(Media::DecoderError::with_description(Media::DecoderErrorCategory::Unknown, "The media server is gone"sv));
+        callback(media_server_gone_error());
     auto pending_file_media_support_requests = move(m_pending_file_media_support_requests);
     for (auto& [id, promise] : pending_file_media_support_requests)
         promise->reject(Error::from_string_literal("The media server is gone"));
@@ -309,7 +314,7 @@ void Client::playback_session_clock_changed(u64 session_id, Media::MediaTimeRead
         playback_manager->clock_changed({}, move(time_reader));
 }
 
-void Client::playback_session_media_source_added(u64 session_id, Optional<u64> stream_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position, Media::DemuxerScanState scan_state)
+void Client::playback_session_media_source_added(u64 session_id, u64 stream_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position, Media::DemuxerScanState scan_state)
 {
     if (auto* playback_manager = find_playback_manager(session_id))
         playback_manager->media_source_added({}, stream_id, move(audio_tracks), move(video_tracks), move(preferred_audio_track), move(preferred_video_track), start_time_realtime, earliest_possible_position, move(scan_state));

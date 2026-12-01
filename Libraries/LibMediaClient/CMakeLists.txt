@@ -1,5 +1,6 @@
 set(SOURCES
     Client.cpp
+    RemoteLiveSource.cpp
     RemoteMediaStream.cpp
     RemotePlaybackManager.cpp
     RemoteSourceBuffer.cpp
