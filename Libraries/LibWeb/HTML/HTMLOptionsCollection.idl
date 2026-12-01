@@ -1,10 +1,14 @@
+// NB: The add() methods of HTMLOptionsCollection and HTMLSelectElement name this union, which the Rust bindings define
+//     once, by this name.
+typedef (HTMLElement or long) HTMLElementOrLong;
+
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmloptionscollection
 [Exposed=Window]
 interface HTMLOptionsCollection : HTMLCollection {
-    [CEReactions] attribute unsigned long length; // shadows inherited length
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long length; // shadows inherited length
     getter HTMLOptionElement? (unsigned long index);
     [CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
-    [CEReactions] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
-    [CEReactions] undefined remove(long index);
-    attribute long selectedIndex;
+    [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
+    [CEReactions, ImplementedIn=Rust] undefined remove(long index);
+    [ImplementedIn=Rust] attribute long selectedIndex;
 };

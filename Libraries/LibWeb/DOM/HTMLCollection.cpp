@@ -74,11 +74,24 @@ HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, Filter filter, Att
     static_assert(to_underlying(Kind::SelectedOptions) <= kind_mask);
 }
 
-HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
-    : GC::WeakContainer(heap())
+static HTMLCollection::Kind kind_of_builtin_filter(RustFFI::CollectionFilter filter)
+{
+    switch (filter) {
     // NB: Whether an element is listed depends on whether it is a form-associated custom element, which no tree version
     //     counts, so a collection of the listed elements finds them again as the form controls version changes.
-    , m_core(make_core(root, scope, attribute_invalidation_type, filter.filter, filter.in_quirks_mode, filter.filter == RustFFI::CollectionFilter::ListedElements ? Kind::FormControls : Kind::Generic))
+    case RustFFI::CollectionFilter::ListedElements:
+        return HTMLCollection::Kind::FormControls;
+    // NB: No tree version counts the selectedness of an option either.
+    case RustFFI::CollectionFilter::SelectedOptions:
+        return HTMLCollection::Kind::SelectedOptions;
+    default:
+        return HTMLCollection::Kind::Generic;
+    }
+}
+
+HTMLCollection::HTMLCollection(ParentNode& root, Scope scope, BuiltinFilter filter, AttributeInvalidationType attribute_invalidation_type)
+    : GC::WeakContainer(heap())
+    , m_core(make_core(root, scope, attribute_invalidation_type, filter.filter, filter.in_quirks_mode, kind_of_builtin_filter(filter.filter)))
     , m_names {
         .name = move(filter.name),
         .other_name = move(filter.other_name),
