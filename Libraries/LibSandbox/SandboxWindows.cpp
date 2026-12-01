@@ -30,6 +30,10 @@ ErrorOr<void> enter(Policy const& policy)
     }
     CloseHandle(token_of_this_thread);
 
+    // What says where a helper crashed loads the library that walks the stack when it first needs it, which would be
+    // too late for a helper that may not open a file anymore. A crash would then end in a second one.
+    (void)LoadLibraryW(L"dbghelp.dll");
+
     // The helper may have started with more integrity than it is to have, where the system would not have let it start
     // with less. It can lower its own, for good.
     {
