@@ -55,4 +55,6 @@ MatchResult does_nonce_match_source_list(Utf16View nonce, Vector<Utf16String> co
 Directive::Result script_directives_pre_request_check(NonnullRefPtr<Fetch::Infrastructure::Request const> request, Directive const& directive, Policy const& policy);
 Directive::Result script_directives_post_request_check(NonnullRefPtr<Fetch::Infrastructure::Request const> request, NonnullRefPtr<Fetch::Infrastructure::Response const> response, Directive const& directive, Policy const& policy);
 
+FETCH_API Directive::Result form_action_pre_navigation_check(Directive const& directive, NonnullRefPtr<Fetch::Infrastructure::Request const> request, Directive::NavigationType navigation_type, Policy const& policy);
+
 }
