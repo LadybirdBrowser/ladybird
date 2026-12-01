@@ -1750,6 +1750,11 @@ def check_network_provided_reload(bidi, context, server):
         assert result["type"] == "success", result
         title = bidi.evaluate(context, "document.title")["result"]["value"]
         assert title == "Provided reload", title
+        sizes = bidi.evaluate(
+            context,
+            "(entry => `${entry.encodedBodySize} ${entry.decodedBodySize}`)(performance.getEntriesByType('navigation')[0])",
+        )["result"]["value"]
+        assert sizes == f"{len(provided)} {len(provided)}", sizes
     finally:
         if sys.exc_info()[0] is None:
             bidi.command("network.removeIntercept", {"intercept": intercept})
