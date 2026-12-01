@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const script = `(async () => {
+            const results = [];
+            try {
+                await fetch("resource://ladybird/ladybird.css");
+                results.push("fetch(): loaded");
+            } catch (error) {
+                results.push("fetch(): " + error.name);
+            }
+            const image = new Image();
+            results.push(await new Promise(resolve => {
+                image.onload = () => resolve("Image: loaded");
+                image.onerror = () => resolve("Image: error");
+                image.src = "resource://icons/48x48/app-browser.png";
+            }));
+            parent.postMessage({ origin: self.origin, results }, "*");
+        })();`;
+
+        const page = async (name, headers) =>
+            await httpTestServer().createEcho("GET", `/resource-url-from-web-content/${name}.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", ...headers },
+                body: `<!DOCTYPE html><script>${script}<\/script>`,
+            });
+        const pages = [
+            await page("page", {}),
+            await page("sandboxed-page", { "Content-Security-Policy": "sandbox allow-scripts" }),
+        ];
+
+        for (const url of pages) {
+            const iframe = document.createElement("iframe");
+            const message = new Promise(resolve => {
+                window.onmessage = event => resolve(event.data);
+            });
+            iframe.src = url;
+            document.body.appendChild(iframe);
+            const { origin, results } = await message;
+            for (const result of results)
+                println(`${origin === "null" ? "Opaque" : "Tuple"} origin page, ${result}`);
+            iframe.remove();
+        }
+    });
+</script>

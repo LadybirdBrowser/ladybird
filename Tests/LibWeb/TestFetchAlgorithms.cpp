@@ -3159,6 +3159,7 @@ TEST_CASE(loads_that_start_no_network_request_report_no_network_activity)
     auto& heap = harness.realm->heap();
     auto page_client = NetworkActivityPageClient::create(heap, Web::PageId { 1 });
     auto document = create_document_of_page(page_client->page());
+    document->set_url(URL::Parser::basic_parse("about:version"sv).release_value());
 
     // Each load reaches the loader and fails there: one finds no RequestServer, the other no resource.
     auto record = make_ref_counted<AlgorithmCalls>();

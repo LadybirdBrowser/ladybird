@@ -7,6 +7,7 @@
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -114,6 +115,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .global_kind = Web::Fetch::Infrastructure::ClientContext::GlobalKind::Window,
         .is_window_of_a_top_level_navigable = source_navigable.parent() ? Web::Fetch::Infrastructure::ClientContext::IsWindowOfATopLevelNavigable::No : Web::Fetch::Infrastructure::ClientContext::IsWindowOfATopLevelNavigable::Yes,
         .is_window_of_a_decoded_svg_image = Web::Fetch::Infrastructure::ClientContext::IsWindowOfADecodedSVGImage::No,
+        .is_part_of_the_browser = Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url()) ? Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::Yes : Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::No,
         .has_cross_site_ancestor = source_navigable.active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = fetch_client.cross_origin_isolated_capability,
         .is_secure_context = is_secure_context(*top_level_creation_url),

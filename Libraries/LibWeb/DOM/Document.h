@@ -1616,6 +1616,9 @@ public:
     // Does document represent an embedded svg img
     [[nodiscard]] bool is_decoded_svg() const { return m_is_decoded_svg; }
 
+    [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
+    void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
+
     Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity);
     GC::Ptr<Range> find_first_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start);
 
@@ -2210,6 +2213,7 @@ private:
     CSS::ScrollStateQueryContainers m_scroll_state_query_containers;
 
     bool m_is_decoded_svg { false };
+    bool m_is_pdf_viewer { false };
 
     bool m_needs_animated_style_update { false };
     bool m_cursor_may_be_stale { false };
