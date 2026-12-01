@@ -5,10 +5,12 @@
  */
 
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/Vector.h>
 #include <LibCore/Process.h>
 #include <LibSandbox/ReadablePathsWindows.h>
 #include <LibSandbox/Sandbox.h>
+#include <LibSandbox/TokenWindows.h>
 
 #include <AK/Windows.h>
 
@@ -25,7 +27,7 @@ public:
     virtual ~WindowsLaunchSandbox() override;
 
     virtual WindowsAttributes const& windows_attributes() const override { return m_attributes; }
-    virtual ErrorOr<void> did_create_suspended_process(void*, void*) override { return {}; }
+    virtual ErrorOr<void> did_create_suspended_process(void* process, void* first_thread) override;
     virtual NonnullRefPtr<Core::ProcessFileAccess const> file_access() const override { return m_readable_paths; }
 
 private:
@@ -36,6 +38,8 @@ private:
 
     WindowsAttributes m_attributes;
     NonnullRefPtr<Core::ProcessFileAccess const> m_readable_paths;
+    // The tokens that the helper is launched with, if it is launched on a token of its own.
+    Optional<HelperTokens> m_tokens;
 };
 
 }
@@ -104,11 +108,117 @@ static u64 mitigations_at_creation()
     return mitigations;
 }
 
+// The system keeps a process from writing to what has more integrity than it has, and a helper has less than this
+// process. It does not keep a helper from everything else, though: a helper that this process is open to could end it,
+// and one that the token of this process is open to could read who the user is from it. A token is something that can
+// be opened, like a file. So both now ask for the integrity of this process of whoever would read them or act on them
+// as well.
+static void keep_helpers_from_this_process()
+{
+    static bool s_did_so = false;
+    if (s_did_so)
+        return;
+    s_did_so = true;
+
+    auto result = [&]() -> ErrorOr<void> {
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | READ_CONTROL | WRITE_OWNER, &token))
+            return Error::from_windows_error();
+        OwnedHandle close_token { token };
+
+        Array<u8, Sid::maximum_size> integrity_sid {};
+        SID_IDENTIFIER_AUTHORITY authority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+        if (!InitializeSid(integrity_sid.data(), &authority, 1))
+            return Error::from_windows_error();
+        *GetSidSubAuthority(integrity_sid.data(), 0) = TRY(integrity_level_of_token(token));
+
+        Array<u8, sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + Sid::maximum_size> label_bytes {};
+        auto* label = reinterpret_cast<ACL*>(label_bytes.data());
+        if (!InitializeAcl(label, static_cast<DWORD>(label_bytes.size()), ACL_REVISION))
+            return Error::from_windows_error();
+        if (!AddMandatoryAce(label, ACL_REVISION, 0, SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP, integrity_sid.data()))
+            return Error::from_windows_error();
+
+        SECURITY_DESCRIPTOR descriptor {};
+        if (!InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION) || !SetSecurityDescriptorSacl(&descriptor, TRUE, label, FALSE))
+            return Error::from_windows_error();
+        if (!SetKernelObjectSecurity(token, LABEL_SECURITY_INFORMATION, &descriptor) || !SetKernelObjectSecurity(GetCurrentProcess(), LABEL_SECURITY_INFORMATION, &descriptor))
+            return Error::from_windows_error();
+        return {};
+    }();
+    if (result.is_error())
+        dbgln("Could not keep helpers from this process: {}", result.error());
+}
+
+// A process loads the libraries it starts with on several threads at once, and only its first thread starts on the
+// token that may open them. So the process is told to load them on that thread alone. The system leaves it to the
+// process that starts another to say so, in what it passes the new process, and has no call for it.
+static ErrorOr<void> have_libraries_loaded_on_the_first_thread(HANDLE process)
+{
+    // NB: These are where the fields are in every 64-bit version of Windows that has the last of them.
+    static_assert(sizeof(void*) == 8);
+    static constexpr size_t offset_of_process_parameters_in_environment_block = 0x20;
+    static constexpr size_t offset_of_size_in_process_parameters = 0x4;
+    static constexpr size_t offset_of_loader_threads_in_process_parameters = 0x40c;
+
+    PROCESS_BASIC_INFORMATION information {};
+    if (auto status = NtQueryInformationProcess(process, ProcessBasicInformation, &information, sizeof(information), nullptr); !NT_SUCCESS(status))
+        return Error::from_windows_error(RtlNtStatusToDosError(status));
+    auto* environment_block = reinterpret_cast<u8 const*>(information.PebBaseAddress);
+
+    u8 const* process_parameters = nullptr;
+    u32 size_of_process_parameters = 0;
+    if (!ReadProcessMemory(process, environment_block + offset_of_process_parameters_in_environment_block, &process_parameters, sizeof(process_parameters), nullptr)
+        || !ReadProcessMemory(process, process_parameters + offset_of_size_in_process_parameters, &size_of_process_parameters, sizeof(size_of_process_parameters), nullptr))
+        return Error::from_windows_error();
+    if (size_of_process_parameters < offset_of_loader_threads_in_process_parameters + sizeof(u32))
+        return Error::from_string_literal("This version of Windows cannot be told how many threads a process loads its libraries on");
+
+    u32 one_thread = 1;
+    if (!WriteProcessMemory(process, const_cast<u8*>(process_parameters) + offset_of_loader_threads_in_process_parameters, &one_thread, sizeof(one_thread), nullptr))
+        return Error::from_windows_error();
+    return {};
+}
+
+ErrorOr<void> WindowsLaunchSandbox::did_create_suspended_process(void* process, void* first_thread)
+{
+    if (!m_tokens.has_value())
+        return {};
+
+    TRY(have_libraries_loaded_on_the_first_thread(process));
+
+    if (!SetThreadToken(&first_thread, m_tokens->initial.get()))
+        return Error::from_windows_error();
+
+    // The system does not refuse a token that the thread may not act on. It quietly gives the thread one that it can
+    // only be identified by, and the helper would then fail to start in ways that are hard to tell apart.
+    HANDLE token_of_first_thread = nullptr;
+    if (!OpenThreadToken(first_thread, TOKEN_QUERY, TRUE, &token_of_first_thread))
+        return Error::from_windows_error();
+    OwnedHandle close_token { token_of_first_thread };
+    SECURITY_IMPERSONATION_LEVEL level {};
+    DWORD size = 0;
+    if (!GetTokenInformation(token_of_first_thread, TokenImpersonationLevel, &level, sizeof(level), &size))
+        return Error::from_windows_error();
+    if (level < SecurityImpersonation)
+        return Error::from_string_literal("The system did not let the helper start on the token that it starts on");
+    return {};
+}
+
 ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy const& policy)
 {
     auto readable_paths = TRY(readable_paths_of(policy));
     auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox(move(readable_paths))));
     sandbox->m_attributes.job = TRY(create_job(policy));
+    if (runs_on_a_restricted_token(policy)) {
+        sandbox->m_tokens = TRY(create_tokens_for_helper(policy));
+        sandbox->m_attributes.primary_token = sandbox->m_tokens->primary.get();
+
+        // NB: A helper in lockdown opens nothing by name, whatever is written on it. The Browser opens its files.
+        if (confinement_of(policy) != Confinement::Lockdown)
+            TRY(mark_paths_for_helper(policy, *sandbox->m_tokens));
+        keep_helpers_from_this_process();
+    }
     sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation();
     sandbox->m_attributes.forbids_child_processes = policy.child_executables.is_empty();
     return sandbox;

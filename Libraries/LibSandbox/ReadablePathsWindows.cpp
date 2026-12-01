@@ -54,9 +54,7 @@ static void remove_trailing_separators(WidePath& path)
         path.take_last();
 }
 
-// The path as it reads from the root of a drive or a share, with every "." and ".." in it resolved. Two such paths
-// can be compared, and the system opens one as it is written when it is told to take it literally.
-static ErrorOr<WidePath> absolute_path(StringView path)
+ErrorOr<Vector<wchar_t>> absolute_path(StringView path)
 {
     auto wide_path = TRY(to_wide_string(path));
 
