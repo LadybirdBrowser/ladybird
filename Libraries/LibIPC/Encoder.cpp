@@ -19,6 +19,7 @@
 #include <AK/Utf16View.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibIPC/Attachment.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
 #include <LibURL/Origin.h>
@@ -226,6 +227,12 @@ ErrorOr<void> encode(Encoder& encoder, Core::AnonymousBuffer const& buffer)
     }
 
     return {};
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, BufferCopiedOnReceipt const& buffer)
+{
+    return encoder.encode(buffer.buffer());
 }
 
 }

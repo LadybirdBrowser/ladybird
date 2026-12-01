@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
 #include <AK/ByteBuffer.h>
 #include <AK/MemoryStream.h>
 #include <AK/NumericLimits.h>
@@ -15,6 +16,7 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/System.h>
 #include <LibIPC/Attachment.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/File.h>
@@ -99,6 +101,38 @@ TEST_CASE(decode_byte_buffer_larger_than_64_mib)
     EXPECT_EQ(buffer.size(), size);
     EXPECT_EQ(buffer[0], static_cast<u8>('A'));
     EXPECT_EQ(buffer[size - 1], static_cast<u8>('B'));
+}
+
+static IPC::BufferCopiedOnReceipt decode_as_buffer_copied_on_receipt(Core::AnonymousBuffer const& shared_buffer)
+{
+    IPC::MessageBuffer message_buffer;
+    IPC::Encoder encoder { message_buffer };
+    MUST(encoder.encode(IPC::BufferCopiedOnReceipt { shared_buffer }));
+
+    Queue<IPC::Attachment> attachments;
+    for (auto& attachment : message_buffer.take_attachments())
+        attachments.enqueue(move(attachment));
+    auto data = message_buffer.take_data();
+    FixedMemoryStream stream { data.span() };
+    IPC::Decoder decoder { stream, attachments };
+    return MUST(decoder.decode<IPC::BufferCopiedOnReceipt>());
+}
+
+TEST_CASE(buffer_copied_on_receipt_keeps_its_bytes_when_the_sender_overwrites_the_shared_buffer)
+{
+    auto shared_buffer = MUST(Core::AnonymousBuffer::create_with_size(4096));
+    memset(shared_buffer.data<u8>(), 'A', shared_buffer.size());
+    auto decoded = decode_as_buffer_copied_on_receipt(shared_buffer);
+
+    memset(shared_buffer.data<u8>(), 'B', shared_buffer.size());
+    EXPECT_EQ(decoded.bytes().size(), 4096u);
+    EXPECT(all_of(decoded.bytes(), [](u8 byte) { return byte == 'A'; }));
+}
+
+TEST_CASE(buffer_copied_on_receipt_refuses_a_buffer_over_its_size_limit)
+{
+    auto shared_buffer = MUST(Core::AnonymousBuffer::create_with_size(IPC::BufferCopiedOnReceipt::MAX_SIZE + 1));
+    EXPECT(!decode_as_buffer_copied_on_receipt(shared_buffer).is_valid());
 }
 
 #if !defined(AK_OS_WINDOWS)
