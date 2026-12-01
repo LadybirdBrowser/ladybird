@@ -13,19 +13,19 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::Trace;
 
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
+use crate::html::time_ranges::TimeRanges;
 
 /// The dictionary BufferedChangeEventInit of MediaSourceExtensions/BufferedChangeEvent.idl.
 pub(crate) struct BufferedChangeEventInit {
     pub(crate) parent: EventInit,
     #[allow(dead_code, reason = "the attributes that return the ranges are not implemented")]
-    pub(crate) added_ranges: Option<CppInterface>,
+    pub(crate) added_ranges: Option<Ref<TimeRanges>>,
     #[allow(dead_code, reason = "the attributes that return the ranges are not implemented")]
-    pub(crate) removed_ranges: Option<CppInterface>,
+    pub(crate) removed_ranges: Option<Ref<TimeRanges>>,
 }
 
 // https://w3c.github.io/media-source/#bufferedchangeevent-interface

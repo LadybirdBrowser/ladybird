@@ -591,12 +591,14 @@ GC::Ref<TimeRanges> HTMLMediaElement::buffered() const
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
     // The buffered attribute must return a new static normalized TimeRanges object that represents the ranges of the
     // media resource, if any, that the user agent has buffered, at the time the attribute is evaluated.
-    auto time_ranges = TimeRanges::create();
-    if (m_playback_manager) {
-        for (auto const& range : m_playback_manager->buffered_time_ranges().time_ranges)
-            time_ranges->add_range(range.start.to_seconds_f64(), range.end.to_seconds_f64());
-    }
-    return time_ranges;
+    if (!m_playback_manager)
+        return TimeRanges::create();
+    auto const& ranges = m_playback_manager->buffered_time_ranges().time_ranges;
+    Vector<TimeRanges::Range> time_ranges;
+    time_ranges.ensure_capacity(ranges.size());
+    for (auto const& range : ranges)
+        time_ranges.unchecked_append({ range.start.to_seconds_f64(), range.end.to_seconds_f64() });
+    return TimeRanges::create(time_ranges);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-played
@@ -604,9 +606,8 @@ GC::Ref<TimeRanges> HTMLMediaElement::played() const
 {
     // The played attribute must return a new static normalized TimeRanges object that represents the ranges of points on the media timeline of the media resource reached through the
     // usual monotonic increase of the current playback position during normal playback, if any, at the time the attribute is evaluated.
-    auto time_ranges = TimeRanges::create();
     // FIXME: Actually add the correct ranges
-    return time_ranges;
+    return TimeRanges::create();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
@@ -614,24 +615,25 @@ GC::Ref<TimeRanges> HTMLMediaElement::seekable() const
 {
     // The seekable attribute must return a new static normalized TimeRanges object that represents the ranges of the media resource, if any, that the
     // user agent is able to seek to, at the time the attribute is evaluated.
-    auto time_ranges = TimeRanges::create();
     // NB: A MediaStream only has the present to play.
     if (m_media_stream_playback)
-        return time_ranges;
+        return TimeRanges::create();
 
     // https://w3c.github.io/media-source/#htmlmediaelement-extensions-seekable
     // If recent duration equals NaN:
     //     Return an empty TimeRanges object.
     if (isnan(m_duration))
-        return time_ranges;
+        return TimeRanges::create();
 
     if (!m_playback_manager) {
-        time_ranges->add_range(0, m_duration);
-        return time_ranges;
+        TimeRanges::Range range { 0, m_duration };
+        return TimeRanges::create({ &range, 1 });
     }
-    if (auto range = m_playback_manager->seekable_time_ranges(); range.has_value())
-        time_ranges->add_range(range->start.to_seconds_f64(), range->end.to_seconds_f64());
-    return time_ranges;
+    if (auto range = m_playback_manager->seekable_time_ranges(); range.has_value()) {
+        TimeRanges::Range time_range { range->start.to_seconds_f64(), range->end.to_seconds_f64() };
+        return TimeRanges::create({ &time_range, 1 });
+    }
+    return TimeRanges::create();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#earliest-possible-position
@@ -641,7 +643,7 @@ double HTMLMediaElement::earliest_possible_position() const
     // first range in the seekable attribute's TimeRanges object, if any, or the current playback position otherwise.
     auto ranges = seekable();
     if (ranges->length() > 0)
-        return MUST(ranges->start(0));
+        return ranges->range(0).start;
     return current_playback_position();
 }
 
