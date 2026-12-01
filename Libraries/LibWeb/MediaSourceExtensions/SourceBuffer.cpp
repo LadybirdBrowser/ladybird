@@ -472,11 +472,11 @@ WebIDL::ExceptionOr<void> SourceBuffer::prepare_append(size_t new_data_size)
         // NB: Before the first initialization segment, there are no track buffers to fill or evict from.
         if (state.capacity_bytes == 0)
             return false;
-        return state.buffered_bytes - state.evictable_bytes + new_data_size > state.capacity_bytes;
+        return state.buffered_bytes - m_remote_source_buffer->evictable_bytes_lower_bound() + new_data_size > state.capacity_bytes;
     }();
     if (must_wait_for_eviction) {
         dbgln("SourceBuffer: Waiting for coded frame eviction (buffer full: {}, buffered: {}, evictable: {}, new: {}, capacity: {})",
-            state.buffer_full, state.buffered_bytes, state.evictable_bytes, new_data_size, state.capacity_bytes);
+            state.buffer_full, state.buffered_bytes, m_remote_source_buffer->evictable_bytes_lower_bound(), new_data_size, state.capacity_bytes);
         m_remote_source_buffer->run_coded_frame_eviction_synchronously(new_data_size);
     } else {
         m_remote_source_buffer->run_coded_frame_eviction(new_data_size);

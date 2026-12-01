@@ -35,6 +35,8 @@ public:
     RemotePlaybackManager* playback_manager() const { return m_playback_manager; }
 
     Media::MediaSourceExtensions::PublishedState const& published_state() const { return m_published_state; }
+    // Eviction can free at least this many bytes, since the published count only grows as playback moves forward.
+    u64 evictable_bytes_lower_bound() const;
     Media::DemuxerScanState scan_state() const;
 
     void set_content_type_subtype(StringView subtype);
@@ -64,8 +66,6 @@ public:
     Function<void()> on_removal_completed;
 
     void playback_manager_destroyed(Badge<RemotePlaybackManager>);
-    // The evictable bytes were counted from the playback position before the jump, so they can no longer be relied on.
-    void invalidate_evictable_bytes(Badge<RemotePlaybackManager>) { m_published_state.evictable_bytes = 0; }
     void connection_lost(Badge<RemotePlaybackManager>);
     void duration_received(Badge<RemotePlaybackManager>, double duration);
     void first_initialization_segment_received(Badge<RemotePlaybackManager>, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Vector<Media::Track> text_tracks);

@@ -53,6 +53,17 @@ Media::DemuxerScanState RemoteSourceBuffer::scan_state() const
     };
 }
 
+u64 RemoteSourceBuffer::evictable_bytes_lower_bound() const
+{
+    if (!m_playback_manager || !m_playback_manager->knows_where_latest_seek_landed())
+        return 0;
+    // A count made past the current position, such as one from before a backward seek, may be more than eviction
+    // can free from here.
+    if (m_published_state.evictable_bytes_position > m_playback_manager->current_time())
+        return 0;
+    return m_published_state.evictable_bytes;
+}
+
 void RemoteSourceBuffer::set_published_state(Media::MediaSourceExtensions::PublishedState state)
 {
     m_published_state = move(state);

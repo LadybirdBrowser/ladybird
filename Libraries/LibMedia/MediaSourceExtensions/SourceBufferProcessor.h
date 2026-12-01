@@ -146,6 +146,7 @@ struct PublishedState {
     u64 buffered_bytes { 0 };
     u64 capacity_bytes { 0 };
     u64 evictable_bytes { 0 };
+    AK::Duration evictable_bytes_position { AK::Duration::zero() };
 };
 
 class MEDIA_API SourceBufferProcessor : public AtomicRefCounted<SourceBufferProcessor> {
