@@ -7,6 +7,7 @@
 //! What a document knows of the animations associated with it.
 
 use super::animation::{AnimationCell, AnimationHandle, WeakAnimationSet};
+use super::compositor_update::ForcedCompositorFrames;
 use super::effect::{AnimationEffectCell, EffectHandle, WeakEffectSet};
 use super::pending_animation_events::PendingAnimationEvents;
 use super::provisional_transitions::ProvisionalTransitions;
@@ -40,6 +41,8 @@ pub struct DocumentAnimations {
     pub(crate) default_timeline: Option<TimelineHandle>,
     /// The transition actions the outermost style stabilization epoch decided, which it commits as it ends.
     pub(crate) provisional_transitions: ProvisionalTransitions,
+    /// The visual context nodes the last update of the document's compositor animations kept forced on its boxes.
+    pub(crate) forced_compositor_frames: ForcedCompositorFrames,
 }
 
 /// One of the sets of animations a document knows of.
