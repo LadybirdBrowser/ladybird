@@ -30,6 +30,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::layout::layout_changes::LayoutChange;
 use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
 
@@ -339,13 +340,18 @@ fn publish_layout_data(main_thread: &MainThread<'_>, element: NodeRef) {
 }
 
 /// Publishes the layout data of `element`, a frameset element, and has its box take them.
-fn own_layout_data_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn own_layout_data_changed(main_thread: &MainThread<'_>, element: NodeRef) {
     publish_layout_data(main_thread, element);
-    hooks::restamp_frameset_layout(main_thread, element);
+    let element = element.read(main_thread);
+    if let Some(host) = element.document_core().style_engine_host()
+        && let Some(element) = element.core().style_node_id()
+    {
+        host.queue_change(ArenaChange::Layout(LayoutChange::RestampFrameSetLayout { element }));
+    }
 }
 
 /// Publishes the layout data of `element`, a frameset element, and of the frameset elements nested in it.
-fn layout_data_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn layout_data_changed(main_thread: &MainThread<'_>, element: NodeRef) {
     own_layout_data_changed(main_thread, element);
 
     // NB: A nested frameset inherits whether it has a border, and the thickness and color of its borders.
@@ -431,8 +437,8 @@ pub unsafe extern "C" fn rust_html_frameset_element_publish_layout_data(element:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_frameset_element_layout_data_changed(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    layout_data_changed(&mut main_thread, element);
+    layout_data_changed(&main_thread, element);
 }
