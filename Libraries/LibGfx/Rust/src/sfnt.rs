@@ -48,7 +48,7 @@ const NO_SFNT_FACE: &str = "Font data has no face in the SFNT format";
 const NO_HEAD_TABLE: &str = "Font face has no head table";
 
 /// Skia does not load font data of more than 1 GiB.
-const MAX_FONT_DATA_SIZE: usize = 1 << 30;
+pub const MAX_FONT_DATA_SIZE: usize = 1 << 30;
 
 /// Reads big-endian numbers and byte runs from the start of some data. A read past the end fails with the error the
 /// reader was made with.
