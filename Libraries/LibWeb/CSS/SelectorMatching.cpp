@@ -136,7 +136,7 @@ static bool element_is_modal(DOM::Element const& element)
 {
     auto const* dialog_element = as_if<HTML::HTMLDialogElement>(element);
     // FIXME: Fullscreen elements are also modal.
-    return dialog_element && dialog_element->is_modal();
+    return dialog_element && HTML::dialog_is_modal(*dialog_element);
 }
 
 static bool element_popover_is_open(DOM::Element const& element)

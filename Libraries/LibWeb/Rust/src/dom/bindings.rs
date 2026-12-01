@@ -136,6 +136,8 @@ use super::strings::units_equal_ascii;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::button;
+use crate::html::dialog;
+pub use crate::html::dialog::DialogException;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
 use crate::html::form_owner;
@@ -761,6 +763,90 @@ pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     button::set_member(&mut main_thread, element, member, value);
+}
+
+/// The returnValue IDL attribute of `this`, a dialog element.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_return_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::return_value(element)
+}
+
+/// Sets the returnValue IDL attribute of `this`, a dialog element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_dialog_element_return_value(this: &NodeCell, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::set_return_value(element, value);
+}
+
+/// Runs the show() method steps for `this`, a dialog element.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_show(this: &NodeCell) -> Result<(), DialogException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::show(&mut main_thread, element)
+}
+
+/// Runs the showModal() method steps for `this`, a dialog element.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_show_modal(this: &NodeCell) -> Result<(), DialogException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::show_modal(&mut main_thread, element)
+}
+
+/// Runs the close() method steps for `this`, a dialog element, with `return_value`.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::close(&mut main_thread, element, return_value);
+}
+
+/// Runs the requestClose() method steps for `this`, a dialog element, with `return_value`.
+///
+/// # Safety
+///
+/// The node must be a live dialog element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn dialog_element_request_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    dialog::request_close(&mut main_thread, element, return_value);
 }
 
 /// The popover IDL attribute of `this`, an HTML element.

@@ -41,6 +41,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::html::button::popover_target_element;
 use crate::html::details;
+use crate::html::dialog;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
@@ -395,8 +396,7 @@ fn check_popover_validity(
     if (ignore_dom_state == IgnoreDomState::No && !element.is_connected())
         || !hooks::is_fully_active(main_thread, document)
         || (ignore_dom_state == IgnoreDomState::No && expected_document.is_some_and(|expected| expected != document))
-        || (element.class_id() == NodeClassId::HTMLDialogElement
-            && hooks::popover_step(main_thread, element, PopoverStep::DialogIsModal, None).is_some())
+        || (element.class_id() == NodeClassId::HTMLDialogElement && dialog::is_modal(element))
     {
         if throw_exceptions == ThrowExceptions::Yes {
             return Err(PopoverException::InvalidState);
@@ -1434,7 +1434,11 @@ pub enum LightDismissEventType {
 }
 
 /// https://html.spec.whatwg.org/multipage/popover.html#light-dismiss-open-popovers
-fn light_dismiss_open_popovers(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: LightDismissEventType) {
+pub(crate) fn light_dismiss_open_popovers(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event_type: LightDismissEventType,
+) {
     // To light dismiss open popovers, given a PointerEvent event:
 
     // 1. Assert: event's isTrusted attribute is true.
@@ -1660,21 +1664,6 @@ pub unsafe extern "C" fn rust_html_popover_close_watcher_closed(element: &NodeCe
     ));
 }
 
-/// Runs light dismiss open popovers for a trusted pointer event of `event_type` whose target is `target`.
-/// https://html.spec.whatwg.org/multipage/popover.html#light-dismiss-open-popovers
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_light_dismiss_open_popovers(target: &NodeCell, event_type: LightDismissEventType) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
-    light_dismiss_open_popovers(&mut main_thread, target, event_type);
-}
-
 /// Hides the popovers that `element`, which is added to the top layer, is no descendant of, see
 /// hide_all_popovers_until_topmost_popover_ancestor().
 ///
@@ -1693,6 +1682,7 @@ pub unsafe extern "C" fn rust_html_hide_all_popovers_until_topmost_popover_ances
 /// The last step of the task that a toggle event task queued for `element` with `tracker`, which sets that toggle task
 /// tracker of the element to null.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-dialog-toggle-event-task
 /// https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
 ///
 /// # Safety
@@ -1706,6 +1696,7 @@ pub unsafe extern "C" fn rust_html_toggle_task_ran(element: &NodeCell, tracker: 
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     match tracker {
         ToggleTaskTracker::Details => details::toggle_task_ran(element),
+        ToggleTaskTracker::Dialog => dialog::toggle_task_ran(element),
         ToggleTaskTracker::Popover => {
             // 2. Set element's popover toggle task tracker to null.
             if let Some(extras) = popover_extras(element) {

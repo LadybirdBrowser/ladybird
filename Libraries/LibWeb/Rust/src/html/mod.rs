@@ -14,6 +14,7 @@ pub(crate) mod box_kinds;
 pub(crate) mod button;
 pub(crate) mod data_list;
 pub(crate) mod details;
+pub(crate) mod dialog;
 pub(crate) mod field_set;
 pub(crate) mod form;
 pub(crate) mod form_controls;

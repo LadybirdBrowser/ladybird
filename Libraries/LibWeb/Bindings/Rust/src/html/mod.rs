@@ -102,6 +102,8 @@ pub(crate) mod html_button_element;
 #[cfg(not(test))]
 pub(crate) mod html_data_list_element;
 #[cfg(not(test))]
+pub(crate) mod html_dialog_element;
+#[cfg(not(test))]
 pub(crate) mod html_element;
 #[cfg(not(test))]
 pub(crate) mod html_field_set_element;

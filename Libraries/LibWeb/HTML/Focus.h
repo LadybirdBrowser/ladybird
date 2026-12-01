@@ -27,6 +27,7 @@ WEB_API void run_focus_update_steps(Vector<GC::Root<DOM::Node>> old_chain, Vecto
 WEB_API void run_focusing_steps(GC::Ptr<DOM::Node> new_focus_target, GC::Ptr<DOM::Node> fallback_target = nullptr, FocusTrigger focus_trigger = FocusTrigger::Other, ScrollIntoView = ScrollIntoView::Yes, Optional<bool> focus_visible = {});
 WEB_API void run_unfocusing_steps(GC::Ptr<DOM::Node> old_focus_target);
 GC::Ptr<DOM::Node> focus_delegate(DOM::Node& focus_target, FocusTrigger = FocusTrigger::Other);
+void run_dialog_focusing_steps(HTMLElement& subject);
 void run_popover_focusing_steps(HTMLElement& subject);
 bool focus_fixup_rule_may_apply(DOM::Document const&);
 bool focus_fixup_rule_applies(DOM::Document&);
