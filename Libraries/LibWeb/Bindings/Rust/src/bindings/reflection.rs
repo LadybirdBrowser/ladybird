@@ -32,7 +32,7 @@ use crate::bindings::dom_node::{DomNode, this_node};
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
 use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
-use crate::bindings::with_custom_element_reactions;
+use crate::bindings::{Exception, with_custom_element_reactions};
 
 /// The type of a reflected IDL attribute, which says how it reflects its content attribute.
 #[derive(Clone, Copy)]
@@ -134,8 +134,22 @@ pub(crate) struct ReflectedAttribute {
     /// The local name of the content attribute, whose namespace is null.
     content_attribute: &'static str,
     reflected_type: ReflectedType,
+    /// How the attribute, a long or an unsigned long, is limited.
+    limit: NumberLimit,
     /// Whether the setter is [CEReactions].
     custom_element_reactions: bool,
+}
+
+/// How a reflected IDL attribute of type long or unsigned long is limited.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NumberLimit {
+    None,
+    /// A long limited to only non-negative numbers, [ReflectNonNegative].
+    NonNegative,
+    /// An unsigned long limited to only positive numbers, [ReflectPositive].
+    Positive,
+    /// An unsigned long limited to only positive numbers with fallback, [ReflectPositiveWithFallback].
+    PositiveWithFallback,
 }
 
 impl ReflectedAttribute {
@@ -152,6 +166,7 @@ impl ReflectedAttribute {
             name,
             content_attribute,
             reflected_type,
+            limit: NumberLimit::None,
             custom_element_reactions: true,
         }
     }
@@ -308,6 +323,33 @@ impl ReflectedAttribute {
         }
     }
 
+    /// The attribute, a long, limited to only non-negative numbers.
+    pub(crate) const fn limited_to_only_non_negative_numbers(self) -> Self {
+        assert!(matches!(self.reflected_type, ReflectedType::Long { .. }));
+        Self {
+            limit: NumberLimit::NonNegative,
+            ..self
+        }
+    }
+
+    /// The attribute, an unsigned long, limited to only positive numbers.
+    pub(crate) const fn limited_to_only_positive_numbers(self) -> Self {
+        assert!(matches!(self.reflected_type, ReflectedType::UnsignedLong { .. }));
+        Self {
+            limit: NumberLimit::Positive,
+            ..self
+        }
+    }
+
+    /// The attribute, an unsigned long, limited to only positive numbers with fallback.
+    pub(crate) const fn limited_to_only_positive_numbers_with_fallback(self) -> Self {
+        assert!(matches!(self.reflected_type, ReflectedType::UnsignedLong { .. }));
+        Self {
+            limit: NumberLimit::PositiveWithFallback,
+            ..self
+        }
+    }
+
     /// The attribute, whose setter is not [CEReactions].
     pub(crate) const fn without_custom_element_reactions(self) -> Self {
         Self {
@@ -440,26 +482,29 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         //       contentAttributeValue.
         //    2. If parsedValue is not an error and is within the long range, then return parsedValue.
         // 3. If the reflected IDL attribute has a default value, then return defaultValue.
-        // 4. FIXME: If the reflected IDL attribute is limited to only non-negative numbers, then return -1.
+        // 4. If the reflected IDL attribute is limited to only non-negative numbers, then return -1.
         // 5. Return 0.
         ReflectedType::Long { default_value } => {
+            let non_negative = const { matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::NonNegative) };
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
                 dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
-                    value
-                        .and_then(|value| parse_integer(value.units()))
-                        .and_then(|value| i32::try_from(value).ok())
+                    let value = value?;
+                    if non_negative {
+                        return parse_non_negative_integer(value.units()).and_then(|value| i32::try_from(value).ok());
+                    }
+                    parse_integer(value.units()).and_then(|value| i32::try_from(value).ok())
                 })
             };
-            Value::from_i32(value.or(default_value).unwrap_or(0))
+            Value::from_i32(value.or(default_value).unwrap_or(if non_negative { -1 } else { 0 }))
         }
         // If a reflected IDL attribute has the type unsigned long, optionally limited to only positive numbers,
         // limited to only positive numbers with fallback, or clamped to the range [clampedMin, clampedMax], and
         // optionally with a default value defaultValue:
         // 1. Let contentAttributeValue be the result of running this's get the content attribute.
         // 2. Let minimum be 0.
-        // 3. FIXME: If the reflected IDL attribute is limited to only positive numbers or limited to only positive
-        //           numbers with fallback, then set minimum to 1.
+        // 3. If the reflected IDL attribute is limited to only positive numbers or limited to only positive numbers
+        //    with fallback, then set minimum to 1.
         // 4. If the reflected IDL attribute is clamped to the range, then set minimum to clampedMin.
         // 5. Let maximum be 2147483647 if the reflected IDL attribute is not clamped to the range; otherwise
         //    clampedMax.
@@ -476,7 +521,8 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             default_value,
             clamped_range,
         } => {
-            let (minimum, maximum) = clamped_range.unwrap_or((0, MAXIMUM_UNSIGNED_LONG));
+            let positive = const { !matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::None) };
+            let (minimum, maximum) = clamped_range.unwrap_or((u32::from(positive), MAXIMUM_UNSIGNED_LONG));
             // SAFETY: The node is a live element, and the bindings run on the main thread.
             let value = unsafe {
                 dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
@@ -599,28 +645,45 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                 Utf16String::default()
             }
             // If a reflected IDL attribute has the type long, then its setter steps are:
-            // 1. FIXME: If the reflected IDL attribute is limited to only non-negative numbers and the given value is
-            //           negative, then throw an "IndexSizeError" DOMException.
+            // 1. If the reflected IDL attribute is limited to only non-negative numbers and the given value is
+            //    negative, then throw an "IndexSizeError" DOMException.
             // 2. Run this's set the content attribute with the given value converted to the shortest possible string
             //    representing the number as a valid integer.
-            ReflectedType::Long { .. } => integer_string(i64::from(to_long(vm, value)?)),
+            ReflectedType::Long { .. } => {
+                let given_value = to_long(vm, value)?;
+                if const { matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::NonNegative) } && given_value < 0 {
+                    return Err(Exception::index_size_error(Utf16String::from_ascii(
+                        b"The attribute is limited to only non-negative numbers",
+                    ))
+                    .throw_in_current_realm(vm));
+                }
+                integer_string(i64::from(given_value))
+            }
             // If a reflected IDL attribute has the type unsigned long, then its setter steps are:
-            // 1. FIXME: If the reflected IDL attribute is limited to only positive numbers and the given value is 0,
-            //           then throw an "IndexSizeError" DOMException.
+            // 1. If the reflected IDL attribute is limited to only positive numbers and the given value is 0, then
+            //    throw an "IndexSizeError" DOMException.
             // 2. Let minimum be 0.
-            // 3. FIXME: If the reflected IDL attribute is limited to only positive numbers or limited to only positive
-            //           numbers with fallback, then set minimum to 1.
+            // 3. If the reflected IDL attribute is limited to only positive numbers or limited to only positive
+            //    numbers with fallback, then set minimum to 1.
             // 4. Let newValue be minimum.
             // 5. If the reflected IDL attribute has a default value, then set newValue to defaultValue.
             // 6. If the given value is in the range minimum to 2147483647, inclusive, then set newValue to it.
             // 7. Run this's set the content attribute with newValue converted to the shortest possible string
             //    representing the number as a valid non-negative integer.
             ReflectedType::UnsignedLong { default_value, .. } => {
+                let limit = const { REFLECTED_ATTRIBUTES[NUMBER].limit };
                 let given_value = to_unsigned_long(vm, value)?;
-                let new_value = if given_value <= MAXIMUM_UNSIGNED_LONG {
+                if limit == NumberLimit::Positive && given_value == 0 {
+                    return Err(Exception::index_size_error(Utf16String::from_ascii(
+                        b"The attribute is limited to only positive numbers",
+                    ))
+                    .throw_in_current_realm(vm));
+                }
+                let minimum = u32::from(limit != NumberLimit::None);
+                let new_value = if (minimum..=MAXIMUM_UNSIGNED_LONG).contains(&given_value) {
                     given_value
                 } else {
-                    default_value.unwrap_or(0)
+                    default_value.unwrap_or(minimum)
                 };
                 integer_string(i64::from(new_value))
             }

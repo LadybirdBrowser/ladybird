@@ -348,13 +348,6 @@ WebIDL::Long HTMLTextAreaElement::max_length() const
     return -1;
 }
 
-WebIDL::ExceptionOr<void> HTMLTextAreaElement::set_max_length(WebIDL::Long value)
-{
-    // The maxLength IDL attribute must reflect the maxlength content attribute, limited to only non-negative numbers.
-    set_attribute_value(HTML::AttributeNames::maxlength, Utf16String::from_utf8(TRY(convert_non_negative_integer_to_string(value))));
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#setting-minimum-input-length-requirements:-the-minlength-attribute
 bool HTMLTextAreaElement::suffering_from_being_too_short() const
 {
@@ -392,15 +385,8 @@ WebIDL::Long HTMLTextAreaElement::min_length() const
     return -1;
 }
 
-WebIDL::ExceptionOr<void> HTMLTextAreaElement::set_min_length(WebIDL::Long value)
-{
-    // The minLength IDL attribute must reflect the minlength content attribute, limited to only non-negative numbers.
-    set_attribute_value(HTML::AttributeNames::minlength, Utf16String::from_utf8(TRY(convert_non_negative_integer_to_string(value))));
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
-unsigned HTMLTextAreaElement::cols() const
+WebIDL::UnsignedLong HTMLTextAreaElement::cols() const
 {
     // The cols and rows attributes are limited to only positive numbers with fallback. The cols IDL attribute's default value is 20.
     if (auto cols_string = get_attribute(HTML::AttributeNames::cols); cols_string.has_value()) {
@@ -408,14 +394,6 @@ unsigned HTMLTextAreaElement::cols() const
             return *cols;
     }
     return 20;
-}
-
-void HTMLTextAreaElement::set_cols(WebIDL::UnsignedLong cols)
-{
-    if (cols == 0 || cols > 2147483647)
-        cols = 20;
-
-    set_attribute_value(HTML::AttributeNames::cols, Utf16String::number(cols));
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-rows
@@ -427,14 +405,6 @@ WebIDL::UnsignedLong HTMLTextAreaElement::rows() const
             return *rows;
     }
     return 2;
-}
-
-void HTMLTextAreaElement::set_rows(WebIDL::UnsignedLong rows)
-{
-    if (rows == 0 || rows > 2147483647)
-        rows = 2;
-
-    set_attribute_value(HTML::AttributeNames::rows, Utf16String::number(rows));
 }
 
 WebIDL::UnsignedLong HTMLTextAreaElement::selection_start_binding() const

@@ -34,6 +34,9 @@ SUPPORTED_EXTENDED_ATTRIBUTES = {
     "Reflect",
     "ReflectDefault",
     "ReflectRange",
+    "ReflectNonNegative",
+    "ReflectPositive",
+    "ReflectPositiveWithFallback",
     "URL",
     "Unscopable",
 }
@@ -90,6 +93,12 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
     if "ReflectDefault" in extended_attributes and attribute.type.name not in ("long", "unsigned long"):
         return False
     if "ReflectRange" in extended_attributes and attribute.type.name != "unsigned long":
+        return False
+    if "ReflectNonNegative" in extended_attributes and attribute.type.name != "long":
+        return False
+    if (
+        "ReflectPositive" in extended_attributes or "ReflectPositiveWithFallback" in extended_attributes
+    ) and attribute.type.name != "unsigned long":
         return False
     return is_element_interface(interface, context)
 
@@ -194,6 +203,12 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
         if "ReflectRange" in extended_attributes:
             clamped_min, clamped_max = reflect_range(interface, attribute)
             entry += f".clamped_to_range({clamped_min}, {clamped_max})"
+        if "ReflectNonNegative" in extended_attributes:
+            entry += ".limited_to_only_non_negative_numbers()"
+        if "ReflectPositive" in extended_attributes:
+            entry += ".limited_to_only_positive_numbers()"
+        if "ReflectPositiveWithFallback" in extended_attributes:
+            entry += ".limited_to_only_positive_numbers_with_fallback()"
         if "CEReactions" not in extended_attributes:
             entry += ".without_custom_element_reactions()"
         lines.append(f"        {number} => {entry},\n")

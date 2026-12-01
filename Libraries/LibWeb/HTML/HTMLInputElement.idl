@@ -30,16 +30,16 @@ interface HTMLInputElement : HTMLElement {
     attribute boolean indeterminate;
     readonly attribute HTMLDataListElement? list;
     [CEReactions, Reflect] attribute DOMString max;
-    [CEReactions] attribute long maxLength;
+    [CEReactions, Reflect=maxlength, ReflectNonNegative] attribute long maxLength;
     [CEReactions, Reflect] attribute DOMString min;
-    [CEReactions] attribute long minLength;
+    [CEReactions, Reflect=minlength, ReflectNonNegative] attribute long minLength;
     [CEReactions, Reflect] attribute boolean multiple;
     [CEReactions, Reflect] attribute DOMString name;
     [CEReactions, Reflect] attribute DOMString pattern;
     [CEReactions, Reflect] attribute DOMString placeholder;
     [CEReactions, Reflect=readonly] attribute boolean readOnly;
     [CEReactions, Reflect] attribute boolean required;
-    [CEReactions] attribute unsigned long size;
+    [CEReactions, Reflect, ReflectDefault=20, ReflectPositive] attribute unsigned long size;
     [CEReactions, Reflect, URL] attribute USVString src;
     [CEReactions, Reflect] attribute DOMString step;
     // https://whatpr.org/html-attr-input-switch/9546/input.html#the-input-element:dom-input-switch

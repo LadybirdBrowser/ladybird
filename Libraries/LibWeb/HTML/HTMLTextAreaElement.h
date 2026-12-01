@@ -79,19 +79,13 @@ public:
     u32 text_length() const;
 
     WebIDL::Long max_length() const;
-    WebIDL::ExceptionOr<void> set_max_length(WebIDL::Long);
-
     WebIDL::Long min_length() const;
 
     bool suffering_from_being_too_long() const;
     bool suffering_from_being_too_short() const;
-    WebIDL::ExceptionOr<void> set_min_length(WebIDL::Long);
 
     WebIDL::UnsignedLong cols() const;
-    void set_cols(unsigned);
-
     WebIDL::UnsignedLong rows() const;
-    void set_rows(WebIDL::UnsignedLong);
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
     WebIDL::UnsignedLong selection_start_binding() const;

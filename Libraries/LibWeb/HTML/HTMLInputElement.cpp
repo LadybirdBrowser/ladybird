@@ -2809,13 +2809,6 @@ WebIDL::Long HTMLInputElement::max_length() const
     return -1;
 }
 
-WebIDL::ExceptionOr<void> HTMLInputElement::set_max_length(WebIDL::Long value)
-{
-    // The maxLength IDL attribute must reflect the maxlength content attribute, limited to only non-negative numbers.
-    set_attribute_value(HTML::AttributeNames::maxlength, Utf16String::from_utf8(TRY(convert_non_negative_integer_to_string(value))));
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
 static bool minlength_and_maxlength_apply(HTMLInputElement::TypeAttributeState state)
 {
@@ -2871,13 +2864,6 @@ WebIDL::Long HTMLInputElement::min_length() const
             return *minlength;
     }
     return -1;
-}
-
-WebIDL::ExceptionOr<void> HTMLInputElement::set_min_length(WebIDL::Long value)
-{
-    // The minLength IDL attribute must reflect the minlength content attribute, limited to only non-negative numbers.
-    set_attribute_value(HTML::AttributeNames::minlength, Utf16String::from_utf8(TRY(convert_non_negative_integer_to_string(value))));
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#the-size-attribute
@@ -2945,16 +2931,6 @@ Optional<u32> HTMLInputElement::number_input_size_in_characters() const
     if (!step.has_value() || !include_number(*step))
         include_number(u"1"sv);
     return integer_columns + fractional_columns + (fractional_columns > 0 ? 1u : 0u);
-}
-
-WebIDL::ExceptionOr<void> HTMLInputElement::set_size(WebIDL::UnsignedLong value)
-{
-    if (value == 0)
-        return WebIDL::IndexSizeError::create("Size must be greater than zero"_utf16);
-    if (value > 2147483647)
-        value = 20;
-    set_attribute_value(HTML::AttributeNames::size, Utf16String::number(value));
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-height
