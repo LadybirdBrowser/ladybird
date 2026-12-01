@@ -16,7 +16,7 @@
 namespace AK::Detail {
 
 // The shared C++/Rust representation uses fixed-width lengths.
-#define VERIFY_UTF16_LENGTH(length) VERIFY(length < NumericLimits<u32>::max());
+#define VERIFY_UTF16_LENGTH(length) VERIFY(length <= MAX_LENGTH_IN_CODE_UNITS);
 
 NonnullRefPtr<Utf16StringData> Utf16StringData::create_uninitialized(StorageType storage_type, size_t code_unit_length)
 {
@@ -244,6 +244,9 @@ NonnullRefPtr<Utf16StringData> Utf16StringData::from_string_builder(Utf16StringB
 
 ErrorOr<NonnullRefPtr<Utf16StringData>> Utf16StringData::from_ipc_stream(Stream& stream, size_t length_in_code_units, bool has_latin1_storage)
 {
+    if (length_in_code_units > MAX_LENGTH_IN_CODE_UNITS)
+        return Error::from_string_literal("String is too long");
+
     RefPtr<Utf16StringData> string;
 
     if (has_latin1_storage) {

@@ -26,6 +26,9 @@ namespace AK::Detail {
 
 void did_destroy_utf16_fly_string_data(Badge<Detail::Utf16StringData>, Detail::Utf16StringData const&);
 
+// The most code units a string can have. Unicode libraries measure text with a signed 32-bit integer.
+static constexpr size_t MAX_LENGTH_IN_CODE_UNITS = NumericLimits<i32>::max();
+
 // This is an intentionally stable representation shared with Rust. Keep all fields fixed-width,
 // and update the corresponding Rust layout assertions when changing it.
 struct alignas(8) Utf16StringDataHeader {
@@ -220,7 +223,7 @@ private:
 
     ALWAYS_INLINE Utf16StringData(StorageType storage_type, size_t code_unit_length)
     {
-        VERIFY(code_unit_length < NumericLimits<u32>::max());
+        VERIFY(code_unit_length <= MAX_LENGTH_IN_CODE_UNITS);
         m_header.length_in_code_units = static_cast<u32>(code_unit_length);
         if (storage_type == StorageType::UTF16)
             m_header.flags = HasUtf16Storage;
