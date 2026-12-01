@@ -23,6 +23,12 @@
 
 namespace IPC {
 
+namespace FFI {
+
+struct RustBlockingChannel;
+
+}
+
 using HandleBrokerToken = u64;
 using HandleBrokerChannel = u64;
 
@@ -78,7 +84,7 @@ class HandleBrokerClient final : public HandleBroker {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit HandleBrokerClient(NonnullOwnPtr<Transport>);
+    static ErrorOr<NonnullOwnPtr<HandleBrokerClient>> create(int channel_handle);
     virtual ~HandleBrokerClient() override;
 
     virtual ErrorOr<HandleBrokerToken> park(HandleBrokerChannel, Vector<Attachment>) override;
@@ -87,10 +93,11 @@ public:
     virtual void discard(HandleBrokerToken) override;
 
 private:
+    explicit HandleBrokerClient(FFI::RustBlockingChannel*);
+
     ErrorOr<HandleBrokerResponse> exchange(HandleBrokerRequest const&);
 
-    Mutex m_mutex;
-    NonnullOwnPtr<Transport> m_transport;
+    FFI::RustBlockingChannel* m_channel { nullptr };
 };
 
 }

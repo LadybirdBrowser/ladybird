@@ -14,7 +14,7 @@
 #include <LibIPC/HandleBrokerMessages.h>
 #include <LibIPC/Limits.h>
 #include <LibIPC/Message.h>
-#include <LibIPC/Transport.h>
+#include <LibIPC/RustFFI.h>
 
 namespace IPC {
 
@@ -22,7 +22,7 @@ static NeverDestroyed<Mutex> s_installed_broker_mutex;
 static NeverDestroyed<OwnPtr<HandleBroker>> s_installed_broker;
 
 static constexpr size_t MAX_HANDLE_BROKER_MESSAGE_SIZE = sizeof(HandleBrokerOperation) + sizeof(HandleBrokerToken) + sizeof(HandleBrokerChannel) + sizeof(u32) + MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY * sizeof(u64);
-static_assert(MAX_HANDLE_BROKER_MESSAGE_SIZE <= TransportWindows::MAX_INLINE_PAYLOAD_SIZE);
+static_assert(MAX_HANDLE_BROKER_MESSAGE_SIZE <= MAX_INLINE_PAYLOAD_SIZE_ON_WINDOWS);
 
 HandleBroker& HandleBroker::the()
 {
@@ -161,12 +161,23 @@ void LocalHandleBroker::discard_of(pid_t owner, HandleBrokerToken token)
         m_parked_attachments.remove(parked_attachments);
 }
 
-HandleBrokerClient::HandleBrokerClient(NonnullOwnPtr<Transport> transport)
-    : m_transport(move(transport))
+ErrorOr<NonnullOwnPtr<HandleBrokerClient>> HandleBrokerClient::create(int channel_handle)
+{
+    auto* channel = FFI::ipc_blocking_channel_create(channel_handle);
+    if (!channel)
+        return Error::from_string_literal("Unable to open the channel to the handle broker");
+    return adopt_own(*new HandleBrokerClient(channel));
+}
+
+HandleBrokerClient::HandleBrokerClient(FFI::RustBlockingChannel* channel)
+    : m_channel(channel)
 {
 }
 
-HandleBrokerClient::~HandleBrokerClient() = default;
+HandleBrokerClient::~HandleBrokerClient()
+{
+    FFI::ipc_blocking_channel_destroy(m_channel);
+}
 
 ErrorOr<HandleBrokerToken> HandleBrokerClient::park(HandleBrokerChannel channel, Vector<Attachment> attachments)
 {
@@ -216,38 +227,19 @@ void HandleBrokerClient::discard(HandleBrokerToken token)
 
 ErrorOr<HandleBrokerResponse> HandleBrokerClient::exchange(HandleBrokerRequest const& request)
 {
-    MutexLocker locker(m_mutex);
-    if (!m_transport->is_open())
-        return Error::from_string_literal("The handle broker is gone");
-
     MessageBuffer buffer;
     Encoder encoder(buffer);
     TRY(encoder.encode(request));
-    TRY(buffer.transfer_message(*m_transport));
 
-    // Requests take turns, so the next message to arrive answers this one.
     Optional<ErrorOr<HandleBrokerResponse>> response;
-    while (!response.has_value()) {
-        if (!m_transport->is_open())
-            return Error::from_string_literal("The handle broker is gone");
-        m_transport->wait_until_readable();
-
-        auto should_shutdown = m_transport->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
-            if (response.has_value()) {
-                response = ErrorOr<HandleBrokerResponse> { Error::from_string_literal("The handle broker answered a request more than once") };
-                return;
-            }
-            FixedMemoryStream stream { message.bytes.bytes() };
-            Decoder decoder { stream, message.attachments };
-            response = decoder.decode<HandleBrokerResponse>();
-        });
-
-        if (should_shutdown == Transport::ShouldShutdown::Yes) {
-            m_transport->close();
-            if (!response.has_value())
-                return Error::from_string_literal("The handle broker closed the connection");
-        }
-    }
+    auto take_response = [](void* response, ReadonlyBytes bytes) {
+        FixedMemoryStream stream { bytes };
+        Queue<Attachment> attachments;
+        Decoder decoder { stream, attachments };
+        *static_cast<Optional<ErrorOr<HandleBrokerResponse>>*>(response) = decoder.decode<HandleBrokerResponse>();
+    };
+    if (!FFI::ipc_blocking_channel_exchange(m_channel, buffer.data().span(), &response, take_response))
+        return Error::from_string_literal("The handle broker is gone");
 
     auto decoded_response = TRY(response.release_value());
     if (decoded_response.error != 0)

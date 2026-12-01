@@ -11,13 +11,14 @@
 #![allow(unsafe_code)]
 
 use core::ffi::{c_int, c_void};
+#[cfg(not(windows))]
 use std::os::fd::{FromRawFd, OwnedFd};
 
 use crate::cpp_connection::RawAttachment;
 #[cfg(target_vendor = "apple")]
 use crate::mach::{MachPort, PortRight};
 use crate::receive_queue::PayloadBytes;
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(all(not(windows), not(target_vendor = "apple")))]
 use crate::transport::SocketHandle;
 use crate::transport::{IncomingMessageObserver, MonotonicDeadline, OutgoingPayload, OwnedPayload, Transport};
 
@@ -76,7 +77,7 @@ pub unsafe extern "C" fn ipc_transport_create_from_mach_ports(
 /// # Safety
 ///
 /// The caller must hand over two descriptors, each open or negative, and what each raw attachment names.
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(all(not(windows), not(target_vendor = "apple")))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ipc_transport_create_from_socket(
     socket: c_int,
@@ -95,6 +96,35 @@ pub unsafe extern "C" fn ipc_transport_create_from_socket(
         socket,
         unprocessed_bytes: unprocessed_bytes.as_slice().to_vec(),
         unprocessed_attachments,
+    };
+    into_cpp_transport(Transport::with_read_notification_pipe(
+        handle,
+        Some(read_notification_pipe),
+    ))
+}
+
+/// # Safety
+///
+/// The caller must hand over two descriptors, each open or -1.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ipc_transport_create_from_handle(
+    handle: c_int,
+    read_notification_pipe: c_int,
+    unprocessed_bytes: ak::Span<'_, u8>,
+) -> *mut RustTransport {
+    use crate::transport_windows::{OwnedDescriptor, PipeHandle};
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+
+    let descriptor = (handle != -1).then(|| unsafe { OwnedDescriptor::from_raw(handle) });
+    let read_notification_pipe = (read_notification_pipe != -1)
+        .then(|| unsafe { OwnedHandle::from_raw_handle(read_notification_pipe as isize as *mut c_void) });
+    let (Some(descriptor), Some(read_notification_pipe)) = (descriptor, read_notification_pipe) else {
+        return core::ptr::null_mut();
+    };
+    let handle = PipeHandle {
+        descriptor,
+        unprocessed_bytes: unprocessed_bytes.as_slice().to_vec(),
     };
     into_cpp_transport(Transport::with_read_notification_pipe(
         handle,
@@ -290,7 +320,7 @@ pub extern "C" fn ipc_transport_release_mach_ports_for_transfer(
 /// # Safety
 ///
 /// `on_released` must take over the socket and what each raw attachment names.
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(all(not(windows), not(target_vendor = "apple")))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ipc_transport_release_socket_for_transfer(
     transport: &RustTransport,
@@ -365,4 +395,87 @@ pub unsafe extern "C" fn ipc_transport_set_incoming_message_observer(
         Box::new(move |bytes: &[u8]| observer.observe(bytes)) as IncomingMessageObserver
     });
     drop(transport.0.set_incoming_message_observer(observer));
+}
+
+#[cfg(windows)]
+pub struct RustBlockingChannel(crate::transport_windows::BlockingChannel);
+
+/// # Safety
+///
+/// The caller must hand over an open descriptor of a pipe.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ipc_blocking_channel_create(descriptor: c_int) -> *mut RustBlockingChannel {
+    let descriptor = unsafe { crate::transport_windows::OwnedDescriptor::from_raw(descriptor) };
+    match crate::transport_windows::BlockingChannel::new(descriptor) {
+        Ok(channel) => Box::into_raw(Box::new(RustBlockingChannel(channel))),
+        Err(error) => {
+            ak::warnln!("BlockingChannel: Unable to start: {error}");
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// # Safety
+///
+/// The channel must be one that C++ owns, which nothing uses afterwards.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ipc_blocking_channel_destroy(channel: *mut RustBlockingChannel) {
+    drop(unsafe { Box::from_raw(channel) });
+}
+
+/// # Safety
+///
+/// `on_response` must copy what it is lent.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ipc_blocking_channel_exchange(
+    channel: &RustBlockingChannel,
+    request: ak::Span<'_, u8>,
+    context: *mut c_void,
+    on_response: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
+) -> bool {
+    match channel.0.exchange(request.as_slice()) {
+        Ok(response) => {
+            unsafe { on_response(context, ak::Span::new(&response)) };
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// # Safety
+///
+/// `on_released` must take over the descriptor.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ipc_transport_release_handle_for_transfer(
+    transport: &RustTransport,
+    context: *mut c_void,
+    on_released: unsafe extern "C" fn(*mut c_void, c_int, ak::Span<'_, u8>),
+) -> bool {
+    let Ok(handle) = transport.0.release_for_transfer() else {
+        return false;
+    };
+    unsafe {
+        on_released(
+            context,
+            handle.descriptor.into_raw(),
+            ak::Span::new(&handle.unprocessed_bytes),
+        );
+    }
+    true
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn ipc_transport_set_disconnects_when_peer_stops_reading(transport: &RustTransport, value: bool) {
+    transport.0.set_disconnects_when_peer_stops_reading(value);
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn ipc_drain_read_notification_pipe(read_end: c_int) {
+    crate::windows_io::drain_pipe(read_end as isize as *mut c_void);
 }

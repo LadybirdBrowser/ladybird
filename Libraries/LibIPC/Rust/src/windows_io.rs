@@ -359,6 +359,24 @@ pub(crate) fn read_available(
     finished_transfer(handle, slot)
 }
 
+pub(crate) enum ReadStart {
+    Done(usize),
+    Pending,
+}
+
+pub(crate) fn start_read(handle: HANDLE, buffer: &mut [u8], slot: &OverlappedSlot) -> io::Result<ReadStart> {
+    let length = buffer.len().min(u32::MAX as usize) as u32;
+    let mut read = 0;
+    if unsafe { ReadFile(handle, buffer.as_mut_ptr(), length, &raw mut read, slot.prepare()) } != 0 {
+        return Ok(ReadStart::Done(read as usize));
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_IO_PENDING as i32) {
+        return Ok(ReadStart::Pending);
+    }
+    Err(error)
+}
+
 pub(crate) enum WriteStart {
     Done,
     Pending,
@@ -399,6 +417,23 @@ pub(crate) fn cancel_and_wait(handle: HANDLE, slot: &OverlappedSlot) {
     unsafe { CancelIoEx(handle, slot.as_ptr()) };
     while !slot.is_complete() {
         slot.event().wait(Some(Duration::from_millis(100)));
+    }
+}
+
+#[cfg(feature = "cpp_transport")]
+pub(crate) fn drain_pipe(handle: HANDLE) {
+    let Ok(slot) = Event::new_auto_reset().map(OverlappedSlot::new) else {
+        return;
+    };
+    let mut buffer = [0u8; 64];
+    while let Ok(available) = peek_available(handle) {
+        if available == 0 {
+            break;
+        }
+        let length = (available as usize).min(buffer.len());
+        if read_available(handle, &mut buffer[..length], &slot, Duration::from_secs(1)).is_err() {
+            break;
+        }
     }
 }
 

@@ -22,4 +22,6 @@ static constexpr size_t MAX_MESSAGE_FD_COUNT = 16000;
 // A transport that sends a payload in shared memory attaches one more descriptor to its message.
 static constexpr size_t MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY = MAX_MESSAGE_FD_COUNT + 1;
 
+static constexpr size_t MAX_INLINE_PAYLOAD_SIZE_ON_WINDOWS = 1 * MiB;
+
 }
