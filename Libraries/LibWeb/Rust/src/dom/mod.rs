@@ -24,6 +24,7 @@ pub mod element_steps;
 pub mod event;
 pub mod event_listeners;
 pub mod event_target;
+pub mod fullscreen;
 pub mod hooks;
 pub mod id_map;
 pub mod insert;

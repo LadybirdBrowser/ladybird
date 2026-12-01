@@ -564,10 +564,9 @@ public:
     RequestFullscreenError is_element_allowed_to_enter_fullscreen(FullscreenRequester) const;
     bool is_element_ready_for_fullscreen() const;
 
-    void set_fullscreen_flag(bool is_fullscreen);
-    bool is_fullscreen_element() const { return m_fullscreen_flag; }
-    void set_fullscreen_request_type(Fullscreen::RequestType);
-    Fullscreen::RequestType fullscreen_request_type() const;
+    // https://fullscreen.spec.whatwg.org/#fullscreen-flag
+    bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }
+    Fullscreen::RequestType fullscreen_request_type() const { return (m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST) ? Fullscreen::RequestType::WebKit : Fullscreen::RequestType::Standard; }
 
     GC::Ptr<WebIDL::CallbackType> onfullscreenchange();
     void set_onfullscreenchange(GC::Ptr<WebIDL::CallbackType>);
@@ -1020,7 +1019,6 @@ private:
     PseudoElementData* pseudo_element_data();
     PseudoElementData const* pseudo_element_data() const;
 
-    void exit_fullscreen_on_element_removal();
     void apply_computed_style_to_layout_node_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
     void apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const&);
     void update_anchor_name_registry(CSS::ComputedValues const* old_computed_values, CSS::ComputedValues const& new_computed_values);
@@ -1072,7 +1070,6 @@ private:
     bool m_is_style_query_container : 1 { false };
     bool m_is_size_query_container : 1 { false };
     bool m_style_uses_tree_counting_function : 1 { false };
-    bool m_fullscreen_flag : 1 { false };
     bool m_has_name : 1 { false };
     bool m_is_in_set_of_elements_with_rendered_text : 1 { false };
     // Whether the style attribute was set while the element was not connected, so that whether Content Security

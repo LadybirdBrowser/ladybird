@@ -1655,21 +1655,6 @@ pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, eleme
     ));
 }
 
-/// Hides the popovers that `element`, which is added to the top layer, is no descendant of, see
-/// hide_all_popovers_until_topmost_popover_ancestor().
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hide_all_popovers_until_topmost_popover_ancestor(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    hide_all_popovers_until_topmost_popover_ancestor(&mut main_thread, element);
-}
-
 /// The last step of the task that a toggle event task queued for `element` with `tracker`, which sets that toggle task
 /// tracker of the element to null.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task

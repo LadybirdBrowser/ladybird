@@ -189,7 +189,6 @@
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/ListOfAvailableImages.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
@@ -313,11 +312,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(JSVM*, Document*, Animations::RustFFI::DocumentAnimations*, Animations::RustFFI::FfiTreeOrder, PendingAnimationEventHost const*);
-}
-
-void PendingFullscreenEvent::visit_edges(GC::Cell::Visitor& visitor) const
-{
-    visitor.visit(element);
 }
 
 void Document::PendingScrollEvent::visit_edges(GC::Cell::Visitor& visitor) const
@@ -1215,10 +1209,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         m_writing_suggestion_controller->visit_edges(visitor);
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
-
-    for (auto& event : m_pending_fullscreen_events) {
-        visitor.visit(event.element);
-    }
 
     visitor.visit(m_adopted_style_sheets);
     visitor.visit(m_script_blocking_style_sheet_set);
@@ -10477,82 +10467,32 @@ void Document::remove_render_blocking_element(GC::Ref<Element> element)
     page().client().request_frame_for(*this);
 }
 
+static_assert(to_underlying(Fullscreen::RequestType::Standard) == to_underlying(RustFFI::FullscreenRequestType::Standard));
+static_assert(to_underlying(Fullscreen::RequestType::WebKit) == to_underlying(RustFFI::FullscreenRequestType::WebKit));
+
 // https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
 void Document::run_fullscreen_steps()
 {
-    // 1. Let pendingEvents be document’s list of pending fullscreen events.
-    GC::RootVector<PendingFullscreenEvent> pending_events;
-    pending_events.extend(m_pending_fullscreen_events);
-
-    // 2. Empty document’s list of pending fullscreen events.
-    m_pending_fullscreen_events.clear();
-
-    // 3. For each (type, element) in pendingEvents:
-    for (auto const& [type, element, request_type] : pending_events) {
-        // 1. Let target be element if element is connected and its node document is document, and otherwise let target be document.
-        GC::Ref<Node> target { *this };
-        if (element->is_connected() && &element->document() == this)
-            target = element;
-
-        // 2. Fire an event named type, with its bubbles and composed attributes set to true, at target.
-        switch (type) {
-        case PendingFullscreenEvent::Type::Change:
-            target->dispatch_event(Event::create_bubbling_composed(
-                request_type == Fullscreen::RequestType::WebKit ? HTML::EventNames::webkitfullscreenchange : HTML::EventNames::fullscreenchange,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this))));
-            break;
-        case PendingFullscreenEvent::Type::Error:
-            target->dispatch_event(Event::create_bubbling_composed(
-                request_type == Fullscreen::RequestType::WebKit ? HTML::EventNames::webkitfullscreenerror : HTML::EventNames::fullscreenerror,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this))));
-            break;
-        }
-    }
+    RustFFI::rust_dom_run_the_fullscreen_steps(this);
 }
 
-void Document::append_pending_fullscreen_change(PendingFullscreenEvent::Type type, GC::Ref<Element> element, Fullscreen::RequestType request_type)
+void Document::append_pending_fullscreen_change(RustFFI::PendingFullscreenEventType type, GC::Ref<Element> element, Fullscreen::RequestType request_type)
 {
-    m_pending_fullscreen_events.append(PendingFullscreenEvent { type, element, request_type });
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
+    RustFFI::rust_dom_append_pending_fullscreen_event(this, type, element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
 }
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-an-element
 void Document::fullscreen_element_within_doc(GC::Ref<Element> element, Fullscreen::RequestType request_type)
 {
-    // FIXME: Spec issue:  Finding topmost popover ancestor algorithm takes different parameters than those described
-    //        by the fullscreen spec. Since the new algorithm takes 4 parameters, with the new "popover list", we must
-    //        also account for the auto popover list.
-    //        See: https://github.com/whatwg/fullscreen/issues/245
-    // 1. Let hideUntil be the result of running topmost popover ancestor given element, null, and false.
-    // 2. If hideUntil is null, then set hideUntil to element’s node document.
-    // 3. Run hide all popovers until given hideUntil, false, and true.
-    // NB: libweb_rust takes these steps, see Rust/src/html/popover.rs.
-    RustFFI::rust_html_hide_all_popovers_until_topmost_popover_ancestor(element.ptr());
-
-    // 4. Set element’s fullscreen flag.
-    element->set_fullscreen_flag(true);
-    element->set_fullscreen_request_type(request_type);
-
-    // 5. Remove from the top layer immediately given element.
-    RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element.ptr());
-
-    // 6. Add to the top layer given element.
-    RustFFI::rust_dom_add_an_element_to_the_top_layer(element.ptr());
+    RustFFI::rust_dom_fullscreen_an_element(element.ptr(), static_cast<RustFFI::FullscreenRequestType>(request_type));
 }
 
 // https://fullscreen.spec.whatwg.org/#fullscreen-element
 GC::Ptr<Element> Document::fullscreen_element() const
 {
-    // All documents have an associated fullscreen element. The fullscreen element is the topmost element in the
-    // document’s top layer whose fullscreen flag is set, if any, and null otherwise.
-    auto elements = top_layer_elements();
-    for (size_t i = elements.size(); i > 0; --i) {
-        auto& el = as<Element>(*elements[i - 1]);
-        if (el.is_fullscreen_element())
-            return el;
-    }
-    return nullptr;
+    if (!has_top_layer_elements())
+        return nullptr;
+    return as_if<Element>(RustFFI::rust_dom_fullscreen_element(this));
 }
 
 // https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
@@ -10595,33 +10535,18 @@ bool Document::fullscreen_enabled() const
 // https://fullscreen.spec.whatwg.org/#fully-exit-fullscreen
 void Document::fully_exit_fullscreen()
 {
-    // 1. If document’s fullscreen element is null, terminate these steps.
-    GC::Ptr<Element> fullscreened_element = fullscreen_element();
-    if (!fullscreened_element)
-        return;
-
-    // 2. Unfullscreen elements whose fullscreen flag is set, within document’s top layer, except for document’s fullscreen element.
-    GC::RootVector<GC::Ref<Element>, 8> fullscreen_elements;
-    for (auto const& member : top_layer_elements()) {
-        auto& element = as<Element>(*member);
-        if (element.is_fullscreen_element() && &element != fullscreened_element.ptr())
-            fullscreen_elements.append(element);
-    }
-
-    for (auto const& element : fullscreen_elements)
-        unfullscreen_element(element);
-
-    // 3. Exit fullscreen document.
     HTML::TemporaryExecutionContext context { relevant_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    exit_fullscreen(nullptr);
+    RustFFI::rust_dom_fully_exit_fullscreen(this);
 }
 
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
 void Document::exit_fullscreen(GC::Ptr<WebIDL::Promise> promise, Optional<HTML::CrossProcessId> requesting_navigable_id)
 {
-    // 2. If doc is not fully active or doc’s fullscreen element is null, then reject promise with a TypeError exception
-    //    and return promise.
-    if (!is_fully_active() || !fullscreen_element()) {
+    // NB: libweb_rust takes steps 2 to 7, see Rust/src/dom/fullscreen.rs, and answers null where the promise is to be
+    //     rejected.
+    bool resize = false;
+    GC::Ptr<Document> doc = as_if<Document>(RustFFI::rust_dom_exit_fullscreen(this, &resize));
+    if (!doc) {
         if (promise) {
             auto& realm = WebIDL::promise_realm(*promise);
             WebIDL::reject_promise(*promise, JS::TypeError::create(realm, "Document not fully active or no fullscreen element."sv));
@@ -10629,37 +10554,8 @@ void Document::exit_fullscreen(GC::Ptr<WebIDL::Promise> promise, Optional<HTML::
         return;
     }
 
-    // 3. Let resize be false.
-    bool resize = false;
-
-    // 4. Let docs be the result of collecting documents to unfullscreen given doc.
-    auto docs = collect_documents_to_unfullscreen();
-
-    // 5. Let topLevelDoc be doc’s node navigable’s top-level traversable’s active document.
-    // NB: Another process can hold the top-level traversable, and its document is not among the ones collected here.
-    //     The steps that need it run there, once this exit reaches it through the containers above this document.
-    GC::Ptr<Document> top_level_doc;
-    if (auto* traversable = as_if<HTML::LocalTraversableNavigable>(navigable()->top_level_traversable().ptr()))
-        top_level_doc = traversable->active_document();
-
-    // 6. If topLevelDoc is in docs, and it is a simple fullscreen document, then set doc to topLevelDoc and resize to true.
-    GC::Ref<Document> doc { *this };
-    if (top_level_doc && top_level_doc->is_simple_fullscreen_document() && docs->elements().contains_slow(GC::Ref { *top_level_doc })) {
-        doc = *top_level_doc;
-        resize = true;
-    }
-
-    // 7. If doc’s fullscreen element is not connected:
-    if (auto fullscreen_element = doc->fullscreen_element(); !fullscreen_element->is_connected()) {
-        // 1. Append (fullscreenchange, doc’s fullscreen element) to doc’s list of pending fullscreen events.
-        doc->append_pending_fullscreen_change(PendingFullscreenEvent::Type::Change, *fullscreen_element, fullscreen_element->fullscreen_request_type());
-
-        // 2. Unfullscreen doc’s fullscreen element.
-        doc->unfullscreen_element(*fullscreen_element);
-    }
-
     // 8. Return promise, and run the remaining steps in parallel.
-    page().enqueue_fullscreen_exit(doc, resize, promise, requesting_navigable_id);
+    page().enqueue_fullscreen_exit(*doc, resize, promise, requesting_navigable_id);
 }
 
 void Document::webkit_exit_fullscreen()
@@ -10670,71 +10566,22 @@ void Document::webkit_exit_fullscreen()
 // https://fullscreen.spec.whatwg.org/#unfullscreen-a-document
 void Document::unfullscreen()
 {
-    // To unfullscreen a document, unfullscreen all elements, within document’s top layer, whose fullscreen flag is set.
-    // NB: This has to be a copy of the list of those elements, since unfullscreen an element immediately removes it
-    //     from the top layer, invalidating iterators.
-    auto fullscreen_elements = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<Element>>>();
-    for (auto const& member : top_layer_elements()) {
-        auto& el = as<Element>(*member);
-        if (el.is_fullscreen_element())
-            fullscreen_elements->elements().append(el);
-    }
-
-    for (auto el : fullscreen_elements->elements())
-        unfullscreen_element(el);
+    RustFFI::rust_dom_unfullscreen_a_document(this);
 }
 
 // https://fullscreen.spec.whatwg.org/#simple-fullscreen-document
 bool Document::is_simple_fullscreen_document() const
 {
-    // A document is said to be a simple fullscreen document if there is exactly one element in its top layer that has its fullscreen flag set.
-    u32 total = 0;
-    for (auto const& member : top_layer_elements()) {
-        if (as<Element>(*member).is_fullscreen_element())
-            ++total;
-
-        if (total > 1)
-            return false;
-    }
-    return total == 1;
+    return RustFFI::rust_dom_is_simple_fullscreen_document(this);
 }
 
 // https://fullscreen.spec.whatwg.org/#collect-documents-to-unfullscreen
 GC::Ref<GC::HeapVector<GC::Ref<Document>>> Document::collect_documents_to_unfullscreen()
 {
-    // 1. Let docs be an ordered set consisting of doc.
     auto docs = GC::Heap::the().allocate<GC::HeapVector<GC::Ref<Document>>>();
-    docs->elements().append(*this);
-
-    // 2. While true:
-    while (true) {
-        // 1. Let lastDoc be docs’s last document.
-        auto last_doc = docs->elements().last();
-
-        // 2. Assert: lastDoc’s fullscreen element is not null.
-        VERIFY(last_doc->fullscreen_element());
-
-        // 3. If lastDoc is not a simple fullscreen document, break.
-        if (!last_doc->is_simple_fullscreen_document())
-            break;
-
-        // 4. Let container be lastDoc’s node navigable’s container.
-        // Note on spec: It doesn't first check if `node navigable` is null.
-        auto container = last_doc->navigable() ? last_doc->navigable()->container() : nullptr;
-
-        // 5. If container is null, then break.
-        if (!container)
-            break;
-
-        // 6. If container’s iframe fullscreen flag is set, break.
-        if (auto* iframe_element = as_if<HTML::HTMLIFrameElement>(container.ptr()); iframe_element && iframe_element->iframe_fullscreen_flag())
-            break;
-
-        // 7. Append container’s node document to docs.
-        docs->elements().append(container->document());
-    }
-
-    // 3. Return docs.
+    RustFFI::rust_dom_collect_documents_to_unfullscreen(this, docs.ptr(), [](void* context, Node const* document) {
+        static_cast<GC::HeapVector<GC::Ref<Document>>*>(context)->elements().append(const_cast<Document&>(as<Document>(*document)));
+    });
     return docs;
 }
 
@@ -10824,13 +10671,7 @@ GC::Ref<WebIDL::Promise> Document::exit_picture_in_picture()
 // https://fullscreen.spec.whatwg.org/#unfullscreen-an-element
 void Document::unfullscreen_element(GC::Ref<Element> element)
 {
-    // To unfullscreen an element, unset element’s fullscreen flag and iframe fullscreen flag (if any), and remove from
-    // the top layer immediately given element.
-    element->set_fullscreen_flag(false);
-    if (auto* iframe_element = as_if<HTML::HTMLIFrameElement>(element.ptr()))
-        iframe_element->set_iframe_fullscreen_flag(false);
-
-    RustFFI::rust_dom_remove_an_element_from_the_top_layer_immediately(element.ptr());
+    RustFFI::rust_dom_unfullscreen_an_element(element.ptr());
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

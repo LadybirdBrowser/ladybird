@@ -86,6 +86,22 @@ fn ensure_top_layer_lists<'a>(main_thread: &mut MainThread<'_>, document: NodeRe
         })
 }
 
+/// The number of elements in the top layer of `document`.
+/// https://drafts.csswg.org/css-position-4/#document-top-layer
+#[inline(always)]
+pub(crate) fn top_layer_len(document: NodeRef) -> usize {
+    top_layer_lists(document).map_or(0, |lists| lists.top_layer.len())
+}
+
+/// The element at `index` in the top layer of `document`.
+#[inline(always)]
+pub(crate) fn top_layer_element(document: NodeRef, index: usize) -> NodeRef {
+    top_layer_lists(document)
+        .expect("the document has a top layer")
+        .top_layer
+        .get(index)
+}
+
 /// Tells C++ whether the top layer of `document` contains an element, see DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS.
 fn top_layer_membership_changed(document: NodeRef, lists: &TopLayerLists) {
     document
@@ -259,36 +275,6 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
         top_layer_membership_changed(document, lists);
         hooks::top_layer_step(main_thread, document, TopLayerStep::TopLayerChanged);
     }
-}
-
-/// Adds `element` to the top layer, for C++.
-/// https://drafts.csswg.org/css-position-4/#add-an-element-to-the-top-layer
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_add_an_element_to_the_top_layer(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    add_an_element_to_the_top_layer(&mut main_thread, element);
-}
-
-/// Removes `element` from the top layer immediately, for C++.
-/// https://drafts.csswg.org/css-position-4/#remove-an-element-from-the-top-layer-immediately
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_element_from_the_top_layer_immediately(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    remove_an_element_from_the_top_layer_immediately(&mut main_thread, element);
 }
 
 /// Processes the top layer removals of `document`, for the rendering update.
