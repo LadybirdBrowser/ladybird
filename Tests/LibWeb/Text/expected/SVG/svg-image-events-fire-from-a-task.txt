@@ -1,0 +1,12 @@
+before first missing image
+after first missing image
+first missing image: error
+before second missing image
+after second missing image
+second missing image: error
+before first image
+after first image
+first image: load
+before second image
+after second image
+second image: load

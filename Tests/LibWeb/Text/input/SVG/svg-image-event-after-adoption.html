@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = `svg-image-event-after-adoption-${crypto.randomUUID()}`;
+        const heldImage = await server.createEcho("GET", `/${token}.svg`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" },
+            body: `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`,
+            wait_for_unblock: token,
+        });
+        const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+        // The first document has already loaded the image, so another image of it there has its event queued at once.
+        const first = document.createElement("iframe");
+        first.srcdoc = `<svg><image href="${pixel}"></image></svg>`;
+        await new Promise(resolve => {
+            first.onload = resolve;
+            document.body.append(first);
+        });
+
+        // The second document keeps loading until the test releases its image.
+        const second = document.createElement("iframe");
+        second.srcdoc = `<img src="${heldImage}"><script>parent.postMessage("parsed", "*");<\/script>`;
+        await new Promise(resolve => {
+            window.addEventListener("message", function listener(event) {
+                if (event.source !== second.contentWindow)
+                    return;
+                window.removeEventListener("message", listener);
+                resolve();
+            });
+            document.body.append(second);
+        });
+        const secondLoaded = new Promise(resolve => second.contentWindow.addEventListener("load", () => resolve("load")));
+
+        const image = first.contentDocument.createElementNS("http://www.w3.org/2000/svg", "image");
+        image.setAttribute("href", pixel);
+        image.addEventListener("load", () => println("image load"));
+        second.contentDocument.body.append(image);
+        first.remove();
+
+        await fetch(new URL(`/unblock/${token}`, heldImage));
+        println(`second document: ${await secondLoaded}`);
+    });
+</script>

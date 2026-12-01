@@ -60,6 +60,10 @@ void SVGImageElement::adopted_from(DOM::Document& old_document)
     if (m_load_event_delayer.has_value())
         m_load_event_delayer.emplace(document());
 
+    // NB: A task queued for the old document is dropped with it, so the new document gets the pending event instead.
+    if (m_pending_event.has_value())
+        fire_event_for_fetch(m_pending_event->fetch_id, m_pending_event->event_name);
+
     // NB: See process_the_url().
     if (old_document.is_temporary_document_for_fragment_parsing()) {
         auto href = get_attribute_ns(Optional<Utf16FlyString> {}, SVG::AttributeNames::href);
@@ -163,7 +167,6 @@ void SVGImageElement::fetch_the_document(URL::URL const& url)
             if (fetch_id != self.m_current_fetch_id)
                 return;
 
-            self.m_load_event_delayer.clear();
             self.register_with_decoded_image_data_if_needed();
             CSS::record_element_replaced_content_input(self);
             Painting::push_replaced_image_paint_facts(self, self);
@@ -175,17 +178,13 @@ void SVGImageElement::fetch_the_document(URL::URL const& url)
             // inputs.
             PaintTiming::process_an_image_that_finished_loading(self, PaintTiming::image_request_info(Utf16String::from_utf8(self.m_resource_request->url().serialize()), self.m_resource_request->image_data()));
 
-            self.dispatch_event(DOM::Event::create(HTML::EventNames::load,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+            self.fire_event_for_fetch(fetch_id, HTML::EventNames::load);
         }),
         GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, fetch_id), [](SVGImageElement& self, auto& fetch_id) {
             if (fetch_id != self.m_current_fetch_id)
                 return;
 
-            self.m_load_event_delayer.clear();
-
-            self.dispatch_event(DOM::Event::create(HTML::EventNames::error,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+            self.fire_event_for_fetch(fetch_id, HTML::EventNames::error);
         }),
         GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, fetch_id), [](SVGImageElement& self, auto& fetch_id) {
             if (fetch_id != self.m_current_fetch_id)
@@ -194,16 +193,27 @@ void SVGImageElement::fetch_the_document(URL::URL const& url)
             self.m_load_event_delayer.clear();
         }));
 
-    // NB: A request that has already completed runs its callbacks right away, and an event handler can change href.
-    //     Then this fetch is no longer the current one.
-    if (fetch_id != m_current_fetch_id)
-        return;
-
     if (resource_request->needs_fetching()) {
         auto request = HTML::create_potential_CORS_request(url, Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
         request->set_client(document().relevant_settings_object().address());
         resource_request->fetch_resource(request);
     }
+}
+
+// NB: Like an img element's, the events are fired from a task, even for a request that has already completed.
+void SVGImageElement::fire_event_for_fetch(u64 fetch_id, Utf16FlyString const& event_name)
+{
+    auto task_id = ++m_current_event_task_id;
+    m_pending_event = PendingEvent { fetch_id, event_name };
+    queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, task_id, fetch_id, event_name), [](SVGImageElement& self, auto& task_id, auto& fetch_id, auto& event_name) {
+        if (task_id != self.m_current_event_task_id)
+            return;
+        self.m_pending_event.clear();
+        if (fetch_id != self.m_current_fetch_id)
+            return;
+        self.m_load_event_delayer.clear();
+        self.dispatch_event(DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+    }));
 }
 
 GC::Ptr<HTML::DecodedImageData> SVGImageElement::decoded_image_data() const

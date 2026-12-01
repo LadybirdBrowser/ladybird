@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        const log = [];
+        let settle = null;
+        window.record = (label, type) => {
+            log.push(`${label}: ${type}`);
+            settle?.();
+        };
+        function insert(href, label) {
+            return new Promise(resolve => {
+                settle = resolve;
+                const container = document.createElement("div");
+                log.push(`before ${label}`);
+                container.innerHTML = `<svg><image href="${href}" onload="record('${label}', 'load')" onerror="record('${label}', 'error')"></image></svg>`;
+                log.push(`after ${label}`);
+            });
+        }
+
+        await insert("#missing", "first missing image");
+        await insert("#missing", "second missing image");
+        await insert(pixel, "first image");
+        await insert(pixel, "second image");
+        println(log.join("\n"));
+        done();
+    });
+</script>
