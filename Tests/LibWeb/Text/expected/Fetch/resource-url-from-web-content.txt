@@ -1,0 +1,4 @@
+Tuple origin page, fetch(): TypeError
+Tuple origin page, Image: error
+Opaque origin page, fetch(): TypeError
+Opaque origin page, Image: error

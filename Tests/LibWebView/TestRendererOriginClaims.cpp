@@ -51,6 +51,7 @@ Web::HTML::NavigationSourceSnapshot source_snapshot_of(WebView::CanonicalDocumen
         .api_base_url = URL::about_blank(),
         .origin = document.origin(),
         .has_cross_site_ancestor = false,
+        .is_part_of_the_browser = false,
         .policy_container = {},
         .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
         .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,

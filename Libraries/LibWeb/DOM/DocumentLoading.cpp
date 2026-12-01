@@ -484,6 +484,7 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
     static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
 
     auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params));
+    document->set_is_pdf_viewer();
     // The viewer is the user agent's own page, which brings its own CSP. The PDF response's policies are for the PDF,
     // and would stop the viewer — a base-uri or script-src directive alone refuses its resources. So the viewer gets a
     // new policy container, which keeps only the insecure requests policy inherited from the container document.

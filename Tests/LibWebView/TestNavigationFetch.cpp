@@ -292,6 +292,7 @@ Web::HTML::SerializedEnvironmentSettingsObject settings_claiming_an_origin(WebVi
         .api_base_url = claimed_url,
         .origin = claimed_origin,
         .has_cross_site_ancestor = false,
+        .is_part_of_the_browser = false,
         .policy_container = {},
         .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
         .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,
@@ -599,6 +600,45 @@ TEST_CASE(a_navigation_to_a_local_file_reads_it_only_when_it_may)
 
     EXPECT(create_with(url, MayReadLocalFile::No).has<Web::HTML::NavigationParamsNullOrError>());
     EXPECT(create_with(directory_url, MayReadLocalFile::Yes).has<Web::HTML::NavigationParamsNullOrError>());
+}
+
+TEST_CASE(a_navigation_to_a_bundled_resource_is_fetched_only_for_one_of_the_browsers_own_pages)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationFetchResource"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto create_from = [&](StringView source_url, URL::Origin origin) {
+        WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+        (void)give_active_document(traversable, URL::Origin::create_opaque());
+        auto url = URL::Parser::basic_parse(source_url).release_value();
+        auto document = traversable.create_and_initialize_a_document({
+            .is_inline_content = false,
+            .coop_enforcement_result = { .url = url, .origin = origin, .opener_policy = {} },
+            .response_url = url,
+            .request_current_url = {},
+            .origin = origin,
+            .opener_policy = {},
+            .embedder_policy = {},
+            .environment_id = {},
+            .document_id = {},
+        });
+        traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, document)));
+
+        auto source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
+        source_snapshot_params.fetch_client = settings_claiming_an_origin(*document, origin_of("http://a.test/"sv));
+        auto request = population_request(traversable, "resource://ladybird/ladybird.css"sv, source_snapshot_params);
+
+        Clients clients;
+        Vector<Web::HTML::NavigationPopulationResult> results;
+        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, source_client_context(traversable, request.source_snapshot_params), WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+        spin_until([&] { return results.size() == 1; });
+        EXPECT(clients.sites.is_empty());
+        return move(results[0].navigation_params);
+    };
+
+    EXPECT(create_from("about:version"sv, URL::Origin::create_opaque()).has<Web::HTML::NavigationParamsDescriptor>());
+    EXPECT(create_from("about:blank"sv, URL::Origin::create_opaque()).has<Web::HTML::NavigationParamsNullOrError>());
+    EXPECT(create_from("http://a.test/"sv, origin_of("http://a.test/"sv)).has<Web::HTML::NavigationParamsNullOrError>());
 }
 
 TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
