@@ -7,6 +7,7 @@
 #include "AccessibilityInterface.h"
 #include "WebContentView.h"
 
+#include <AK/AllOf.h>
 #include <AK/Utf8View.h>
 #include <AK/Vector.h>
 
@@ -307,6 +308,12 @@ void* AccessibilityInterface::interface_cast(QAccessible::InterfaceType type)
         // marker-only text object it can't expand.
         if (hypertext_has_real_text())
             return static_cast<QAccessibleTextInterface*>(this);
+        break;
+    }
+    case QAccessible::TableInterface: {
+        auto const* data = node_data();
+        if (data && is_table_container_role(data->role.bytes_as_string_view()) && data->details->table_row_count >= 0)
+            return static_cast<QAccessibleTableInterface*>(this);
         break;
     }
     case QAccessible::TableCellInterface: {
@@ -1436,6 +1443,42 @@ struct TableCellPlacement {
     int column_span { 1 };
 };
 
+static QList<i64> unignored_children(WebView::AccessibilityTreeManager const& manager, i64 node_id)
+{
+    QList<i64> children;
+    gather_unignored_children(&manager, node_id, children);
+    return children;
+}
+
+static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& table)
+{
+    // NB: Consecutive rows that are children of the table form a row group of their own.
+    Vector<Vector<WebView::AccessibilityNodeData const*>> row_groups;
+    bool previous_child_was_row = false;
+    for (auto child_id : unignored_children(manager, table.id)) {
+        auto const* child = manager.node(child_id);
+        if (!child)
+            continue;
+        auto role = child->role.bytes_as_string_view();
+        if (role == "row"sv) {
+            if (!previous_child_was_row)
+                row_groups.append({});
+            row_groups.last().append(child);
+            previous_child_was_row = true;
+        } else if (role == "rowgroup"sv) {
+            Vector<WebView::AccessibilityNodeData const*> rows;
+            for (auto row_id : unignored_children(manager, child->id)) {
+                if (auto const* row = manager.node(row_id); row && row->role.bytes_as_string_view() == "row"sv)
+                    rows.append(row);
+            }
+            row_groups.append(move(rows));
+            previous_child_was_row = false;
+        }
+    }
+
+    return row_groups;
+}
+
 // The cells of a table and the slots they cover, with the rows counted in tree order: the table's rows and the rows of
 // its row groups, looking through ignored generic containers as the rest of the bridge does.
 //
@@ -1455,40 +1498,12 @@ static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTr
     // NB: Row indices come from there too, and a row span is added to them.
     static constexpr int max_row_index = 1'000'000;
 
-    auto unignored_children = [&](i64 node_id) {
-        QList<i64> children;
-        gather_unignored_children(&manager, node_id, children);
-        return children;
-    };
-
-    // NB: Consecutive rows that are children of the table form a row group of their own.
-    Vector<Vector<WebView::AccessibilityNodeData const*>> row_groups;
-    bool previous_child_was_row = false;
-    bool every_row_has_table_index = true;
-    for (auto child_id : unignored_children(table.id)) {
-        auto const* child = manager.node(child_id);
-        if (!child)
-            continue;
-        auto role = child->role.bytes_as_string_view();
-        if (role == "row"sv) {
-            if (!previous_child_was_row)
-                row_groups.append({});
-            row_groups.last().append(child);
-            every_row_has_table_index &= child->details->table_row_index >= 0 && child->details->table_row_index <= max_row_index;
-            previous_child_was_row = true;
-        } else if (role == "rowgroup"sv) {
-            Vector<WebView::AccessibilityNodeData const*> rows;
-            for (auto row_id : unignored_children(child->id)) {
-                if (auto const* row = manager.node(row_id); row && row->role.bytes_as_string_view() == "row"sv) {
-                    rows.append(row);
-                    every_row_has_table_index &= row->details->table_row_index >= 0 && row->details->table_row_index <= max_row_index;
-                }
-            }
-            row_groups.append(move(rows));
-            previous_child_was_row = false;
-        }
-    }
-
+    auto row_groups = table_row_groups(manager, table);
+    auto every_row_has_table_index = all_of(row_groups, [](auto const& rows) {
+        return all_of(rows, [](auto* row) {
+            return row->details->table_row_index >= 0 && row->details->table_row_index <= max_row_index;
+        });
+    });
     Vector<TableCellPlacement> placements;
     int first_row_of_group = 0;
     for (auto const& rows : row_groups) {
@@ -1505,7 +1520,7 @@ static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTr
         for (int row_in_group = 0; row_in_group < row_count; ++row_in_group) {
             auto row_position = row_positions[row_in_group];
             int column = 0;
-            for (auto cell_id : unignored_children(rows[row_in_group]->id)) {
+            for (auto cell_id : unignored_children(manager, rows[row_in_group]->id)) {
                 auto const* cell = manager.node(cell_id);
                 if (!cell)
                     continue;
@@ -1540,6 +1555,72 @@ static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTr
         first_row_of_group += row_count;
     }
     return placements;
+}
+
+QAccessibleInterface* AccessibilityInterface::caption() const
+{
+    auto const* data = node_data();
+    if (!data || data->details->table_caption_id < 0)
+        return nullptr;
+    return m_view->accessibility_interface_for_node(data->details->table_caption_id);
+}
+
+int AccessibilityInterface::rowCount() const
+{
+    auto const* data = node_data();
+    if (!data)
+        return 0;
+    int count = 0;
+    for (auto const& rows : table_row_groups(*m_manager, *data))
+        count += rows.size();
+    return count;
+}
+
+int AccessibilityInterface::columnCount() const
+{
+    auto const* data = node_data();
+    return data ? max(0, data->details->table_column_count) : 0;
+}
+
+QAccessibleInterface* AccessibilityInterface::cellAt(int row, int column) const
+{
+    auto const* data = node_data();
+    if (!data || row < 0 || column < 0)
+        return nullptr;
+    for (auto const& cell : table_cell_placements(*m_manager, *data)) {
+        if (row >= cell.row && row - cell.row < cell.row_span && column >= cell.column && column - cell.column < cell.column_span)
+            return m_view->accessibility_interface_for_node(cell.id);
+    }
+    return nullptr;
+}
+
+static QString table_header_description(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const* table, StringView role, int index)
+{
+    if (!table || index < 0)
+        return {};
+    QStringList names;
+    for (auto const& cell : table_cell_placements(manager, *table)) {
+        if (cell.role != role)
+            continue;
+        auto start = role == "rowheader"sv ? cell.row : cell.column;
+        auto span = role == "rowheader"sv ? cell.row_span : cell.column_span;
+        if (index >= start && index - start < span) {
+            auto const& name = manager.node(cell.id)->name;
+            if (!name.is_empty())
+                names.append(QString::fromUtf8(reinterpret_cast<char const*>(name.bytes().data()), name.bytes().size()));
+        }
+    }
+    return names.join(' ');
+}
+
+QString AccessibilityInterface::rowDescription(int row) const
+{
+    return table_header_description(*m_manager, node_data(), "rowheader"sv, row);
+}
+
+QString AccessibilityInterface::columnDescription(int column) const
+{
+    return table_header_description(*m_manager, node_data(), "columnheader"sv, column);
 }
 
 static Optional<TableCellPlacement> table_cell_placement(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& cell_data)
