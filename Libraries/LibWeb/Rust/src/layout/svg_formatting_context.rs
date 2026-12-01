@@ -3841,15 +3841,17 @@ impl<'pass> SvgFormattingContext<'pass> {
             self.layout_path_like_element(run, graphics_box, &graphics_box_cells, facts)
         };
 
-        if let Some(mask) = self.first_child_of_kind(graphics_box, NodeKind::SVGMaskBox) {
-            self.layout_mask_or_clip(run, mask, geometry.object_bounding_box);
-        }
-        if let Some(clip) = self.first_child_of_kind(graphics_box, NodeKind::SVGClipBox) {
-            self.layout_mask_or_clip(run, clip, geometry.object_bounding_box);
-        }
-        for child in self.run.pass.children(graphics_box) {
-            if self.node_kind(child) == NodeKind::SVGPatternBox {
-                self.layout_mask_or_clip(run, child, geometry.object_bounding_box);
+        if !self.first_child(graphics_box).is_invalid() {
+            if let Some(mask) = self.first_child_of_kind(graphics_box, NodeKind::SVGMaskBox) {
+                self.layout_mask_or_clip(run, mask, geometry.object_bounding_box);
+            }
+            if let Some(clip) = self.first_child_of_kind(graphics_box, NodeKind::SVGClipBox) {
+                self.layout_mask_or_clip(run, clip, geometry.object_bounding_box);
+            }
+            for child in self.run.pass.children(graphics_box) {
+                if self.node_kind(child) == NodeKind::SVGPatternBox {
+                    self.layout_mask_or_clip(run, child, geometry.object_bounding_box);
+                }
             }
         }
         geometry
