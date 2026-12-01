@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<dialog id="dialog">This dialog should be a child of the viewport</dialog>
+<script>
+    const dialog = document.getElementById("dialog");
+    // Closing the dialog requests its removal from the top layer, and removing it from the document then removes it
+    // from the top layer immediately, which also takes it out of the pending top layer removals.
+    dialog.showModal();
+    dialog.close();
+    dialog.remove();
+
+    // Shown again while it is not rendered, the dialog must stay in the top layer as the next rendering update
+    // processes the top layer removals.
+    document.body.appendChild(dialog);
+    dialog.style.display = "none";
+    dialog.showModal();
+
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            dialog.style.display = "";
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
