@@ -77,6 +77,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Media::install_video_decoders({ Media::remote_video_decoders(), Media::ffmpeg_video_decoders() });
     Media::install_audio_decoders({ Media::audio_decoders() });
 
+    Core::CrashHandler::refresh_loaded_images();
+
     if (!disable_sandbox)
         TRY(MediaServer::apply_sandbox(mach_server_name));
 

@@ -161,6 +161,27 @@ TEST_CASE(unresolved_frames_do_not_skip_stack_search)
         EXPECT(has_binary_identity);
     }
 }
+
+TEST_CASE(refreshed_images_resolve_frames_in_late_loaded_libraries)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::Compositor));
+    auto status = crash_child_running(*report, [&] {
+        auto* library = dlopen(TEST_CRASH_REPORT_LATE_LIBRARY, RTLD_NOW | RTLD_LOCAL);
+        VERIFY(library);
+        auto crash = reinterpret_cast<void (*)(size_t)>(dlsym(library, "crash_with_unresolved_frames"));
+        VERIFY(crash);
+        Core::CrashHandler::refresh_loaded_images();
+        crash(3);
+    });
+    EXPECT(WIFSIGNALED(status));
+    EXPECT_EQ(WTERMSIG(status), SIGILL);
+    Core::CrashReportData::ReportHeader header;
+    EXPECT_EQ(pread(report->fd(), &header, sizeof(header), 0), static_cast<ssize_t>(sizeof(header)));
+    EXPECT(header.frame_count >= 1u);
+    Core::CrashReportData::ReportFrame frame;
+    EXPECT_EQ(pread(report->fd(), &frame, sizeof(frame), sizeof(header)), static_cast<ssize_t>(sizeof(frame)));
+    EXPECT_NE(frame.binary.size, 0u);
+}
 #endif
 
 TEST_CASE(capture_native_crash_without_personal_data)

@@ -127,6 +127,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         warnln("Unable to drain the main dispatch queue, so HDR video will not show: {}", result.error());
 #endif
 
+    Core::CrashHandler::refresh_loaded_images();
+
     if (!disable_sandbox)
         TRY(Compositor::apply_sandbox(mach_server_name, cache_path, resource_root));
 

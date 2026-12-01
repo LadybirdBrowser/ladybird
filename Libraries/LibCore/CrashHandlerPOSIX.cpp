@@ -24,10 +24,16 @@ namespace Core {
 
 using namespace CrashReportData;
 
-// Immutable after handler installation. Unknown/JIT/late-loaded code is reported
-// as unavailable, never as an arbitrary address that could contain page data.
-static Array<Image, 2048> s_images;
-static size_t s_image_count;
+// Unknown/JIT code, and code loaded since the last collection, is reported as unavailable, never as an arbitrary
+// address that could contain page data.
+struct ImageList {
+    Array<Image, 2048> images;
+    size_t count { 0 };
+};
+// A refresh fills the list that is not published, so a crash meanwhile still reads a complete one.
+static Array<ImageList, 2> s_image_lists;
+static ImageList const* s_published_image_list;
+static bool s_refreshing_images;
 static BinaryID s_executable;
 static int s_report_fd = -1;
 #if defined(AK_OS_LINUX)
@@ -45,33 +51,36 @@ static thread_local bool s_writing_backtrace;
 alignas(16) static Array<u8, 64 * 1024> s_signal_stack;
 
 #if defined(AK_OS_MACOS)
-static void collect_images()
+static void collect_images(ImageList& list)
 {
-    for (u32 i = 0; i < _dyld_image_count() && s_image_count < s_images.size(); ++i) {
+    list.count = 0;
+    for (u32 i = 0; i < _dyld_image_count() && list.count < list.images.size(); i++) {
         auto image = image_at_index(i);
-        if (i == 0)
+        if (i == 0 && !s_published_image_list)
             s_executable = image.binary;
         if (image.end > image.start)
-            s_images[s_image_count++] = image;
+            list.images[list.count++] = image;
     }
 }
 
 #else
-static int collect_image(dl_phdr_info* info, size_t, void*)
+static int collect_image(dl_phdr_info* info, size_t, void* data)
 {
-    if (s_image_count >= s_images.size())
+    auto& list = *static_cast<ImageList*>(data);
+    if (list.count >= list.images.size())
         return 1;
     auto image = image_from_phdr_info(*info);
-    if (s_image_count == 0)
+    if (list.count == 0 && !s_published_image_list)
         s_executable = image.binary;
     if (image.end > image.start)
-        s_images[s_image_count++] = image;
+        list.images[list.count++] = image;
     return 0;
 }
 
-static void collect_images()
+static void collect_images(ImageList& list)
 {
-    dl_iterate_phdr(collect_image, nullptr);
+    list.count = 0;
+    dl_iterate_phdr(collect_image, &list);
 }
 #endif
 
@@ -133,8 +142,11 @@ static FlatPtr strip_return_address(FlatPtr address)
 static ReportFrame frame_for_address(FlatPtr address)
 {
     ReportFrame frame;
-    for (size_t i = 0; i < s_image_count; ++i) {
-        auto const& image = s_images[i];
+    auto const* list = __atomic_load_n(&s_published_image_list, __ATOMIC_ACQUIRE);
+    if (!list)
+        return frame;
+    for (size_t i = 0; i < list->count; ++i) {
+        auto const& image = list->images[i];
         if (address >= image.start && address < image.end) {
             frame.binary = image.binary;
             frame.address = address - image.relocation;
@@ -348,7 +360,8 @@ ErrorOr<void> CrashHandler::initialize(int fd)
     if (s_memory_fd < 0)
         return Error::from_errno(errno);
 #endif
-    collect_images();
+    collect_images(s_image_lists[0]);
+    __atomic_store_n(&s_published_image_list, &s_image_lists[0], __ATOMIC_RELEASE);
     // Resolve the memory-read and file-write entry points before a crash can
     // encounter lazy binding while the dynamic loader's locks are held.
     FlatPtr frame[2] {};
@@ -379,6 +392,21 @@ ErrorOr<void> CrashHandler::initialize(int fd)
     AK::set_assertion_failure_callback(capture_assertion);
     AK::set_assertion_backtrace_callback(capture_assertion_backtrace);
     return {};
+}
+
+void CrashHandler::refresh_loaded_images()
+{
+    auto const* published = __atomic_load_n(&s_published_image_list, __ATOMIC_ACQUIRE);
+    if (!published)
+        return;
+    VERIFY(!__atomic_exchange_n(&s_refreshing_images, true, __ATOMIC_ACQUIRE));
+    // A crash in progress may still be reading the unpublished list, if it loaded that before the last refresh.
+    if (!__atomic_load_n(&s_crashing, __ATOMIC_ACQUIRE)) {
+        auto& list = published == &s_image_lists[0] ? s_image_lists[1] : s_image_lists[0];
+        collect_images(list);
+        __atomic_store_n(&s_published_image_list, &list, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&s_refreshing_images, false, __ATOMIC_RELEASE);
 }
 
 }
