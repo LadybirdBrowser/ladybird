@@ -2432,6 +2432,7 @@ void HTMLMediaElement::set_up_playback_manager_for_remote()
     install_playback_debug_info_reporter();
 
     m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
+    update_volume();
 
     set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
     set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
@@ -2555,6 +2556,7 @@ void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<vo
     install_playback_debug_info_reporter();
 
     m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
+    update_volume();
 
     set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
     set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);

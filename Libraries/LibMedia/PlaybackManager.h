@@ -306,6 +306,7 @@ private:
     HostHooks m_host_hooks;
     Vector<NonnullRefPtr<LiveDemuxer>> m_live_sources;
     float m_playback_rate { 1.0f };
+    double m_volume { 1.0 };
 
     bool m_started { false };
 
