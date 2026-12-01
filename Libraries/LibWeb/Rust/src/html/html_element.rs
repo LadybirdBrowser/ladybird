@@ -8,6 +8,9 @@
 //! spellcheck, writingSuggestions, autocapitalize and autocorrect, and the states of elements they are built on.
 //! https://html.spec.whatwg.org/multipage/dom.html#htmlelement
 //!
+//! Also the contentEditable, isContentEditable and accessKeyLabel IDL attributes, the click() method, and the computed
+//! heading levels of heading elements.
+//!
 //! Whether an element is editable or an editing host is C++'s, which the spellcheck getter reaches through a hook.
 
 use ak::Utf16StringUnits;
@@ -24,8 +27,15 @@ use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
+use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
+use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::units_equal_ascii;
+use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_owner::form_owner;
+use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
@@ -606,6 +616,253 @@ pub(crate) fn set_string_member(
         HTMLElementStringMember::Autocapitalize => "autocapitalize",
     };
     set_attribute_value(main_thread, this, name, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-contenteditable
+pub(crate) fn content_editable(this: NodeRef) -> &'static str {
+    // The contentEditable IDL attribute, on getting, must return the string "true" if the content attribute is set to
+    // the True state, "plaintext-only" if the content attribute is set to the Plaintext-Only state, "false" if the
+    // content attribute is set to the False state, and "inherit" otherwise.
+    let prefix = this.html_element_prefix().expect("the node is an HTML element");
+    match prefix.content_editable_state.get() {
+        CONTENT_EDITABLE_STATE_TRUE => "true",
+        CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY => "plaintext-only",
+        CONTENT_EDITABLE_STATE_FALSE => "false",
+        _ => "inherit",
+    }
+}
+
+/// The contentEditable IDL attribute was set to a value that is none of its keywords.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidContentEditableValue;
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-contenteditable
+pub(crate) fn set_content_editable(
+    main_thread: &mut MainThread<'_>,
+    this: NodeRef,
+    value: ak::Utf16String,
+) -> Result<(), InvalidContentEditableValue> {
+    // On setting, if the new value is an ASCII case-insensitive match for the string "inherit", then the content
+    // attribute must be removed, if the new value is an ASCII case-insensitive match for the string "true", then the
+    // content attribute must be set to the string "true", if the new value is an ASCII case-insensitive match for the
+    // string "plaintext-only", then the content attribute must be set to the string "plaintext-only", if the new value
+    // is an ASCII case-insensitive match for the string "false", then the content attribute must be set to the string
+    // "false", and otherwise the attribute setter must throw a "SyntaxError" DOMException.
+    let units = value.as_units();
+    if equals_ignoring_case(units, "inherit") {
+        remove_attribute(main_thread, this, "contenteditable");
+        return Ok(());
+    }
+    let Some(keyword) = ["true", "plaintext-only", "false"]
+        .into_iter()
+        .find(|keyword| equals_ignoring_case(units, keyword))
+    else {
+        return Err(InvalidContentEditableValue);
+    };
+    set_attribute_value(
+        main_thread,
+        this,
+        "contenteditable",
+        ak::Utf16String::from_ascii(keyword.as_bytes()),
+    );
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-iscontenteditable
+pub(crate) fn is_content_editable(main_thread: &mut MainThread<'_>, this: NodeRef) -> bool {
+    // The isContentEditable IDL attribute, on getting, must return true if the element is either an editing host or
+    // editable, and false otherwise.
+    hooks::is_editable_or_editing_host(main_thread, this)
+}
+
+/// Whether `units` are more than one code point long, as AK's length_in_code_points() counts them.
+fn is_longer_than_one_code_point(units: Utf16StringUnits<'_>) -> bool {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len() > 1,
+        Utf16StringUnits::Utf16(units) => match units {
+            [] | [_] => false,
+            [high, low] => !(0xD800..0xDC00).contains(high) || !(0xDC00..0xE000).contains(low),
+            _ => true,
+        },
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-accesskeylabel
+pub(crate) fn access_key_label(main_thread: &MainThread<'_>, this: NodeRef) -> ak::Utf16String {
+    // The accessKeyLabel IDL attribute must return a string that represents the element's assigned access key, if any.
+    // If the element does not have one, then the IDL attribute must return the empty string.
+
+    // An element's assigned access key is a key combination derived from the element's accesskey content attribute.
+    // https://html.spec.whatwg.org/multipage/interaction.html#assigned-access-key
+
+    // 1. If the element has no accesskey attribute, then skip to the fallback step below.
+    let Some(access_key) = attribute(as_element(main_thread, this), "accesskey") else {
+        return ak::Utf16String::default();
+    };
+    if access_key.is_empty() {
+        return ak::Utf16String::default();
+    }
+
+    // 2. Otherwise, split the attribute's value on ASCII whitespace, and let keys be the resulting tokens.
+    // 3. For each value in keys in turn, in the order the tokens appeared in the attribute's value, run the following
+    //    substeps:
+    //    3.1. If the value is not a string exactly one code point in length, then skip the remainder of these steps for
+    //         this value.
+    // NB: We mimic Chromium here and treat the attribute value as a single key rather than splitting on whitespace.
+    //     The spec says to split on whitespace and try each token, but no browser besides IE/Edge implemented that.
+    //     If there is more than one code point, no access key is assigned. https://github.com/whatwg/html/issues/3769
+    if is_longer_than_one_code_point(access_key.units()) {
+        return ak::Utf16String::default();
+    }
+
+    // FIXME: 3.2. If the value does not correspond to a key on the system's keyboard, then skip the remainder of these
+    //             steps for this value.
+    // FIXME: 3.3. If the user agent can find a mix of zero or more modifier keys that, combined with the key that
+    //             corresponds to the value given in the attribute, can be used as the access key, then the user agent
+    //             may assign that combination of keys as the element's assigned access key and return.
+    access_key.to_utf16_string()
+
+    // 4. Fallback: Optionally, the user agent may assign a key combination of its choosing as the element's assigned
+    //    access key and then return.
+    // 5. If this step is reached, the element has no assigned access key.
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
+pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
+    // 1. If this element is a form control that is disabled, then return.
+    // NB: The form controls that can be disabled are the button, input, select and textarea elements and the
+    //     form-associated custom elements. An element that a disabled fieldset contains but that is none of these
+    //     still gets its click.
+    let class = this.class_id();
+    let is_form_control = class == NodeClassId::HTMLButtonElement
+        || class == NodeClassId::HTMLInputElement
+        || class == NodeClassId::HTMLSelectElement
+        || class == NodeClassId::HTMLTextAreaElement
+        || is_form_associated_custom_element(this);
+    if is_form_control && is_disabled_form_control(main_thread, this) {
+        return;
+    }
+
+    // 2. If this element's click in progress flag is set, then return.
+    let prefix = this.html_element_prefix().expect("the node is an HTML element");
+    if prefix.click_in_progress.get() {
+        return;
+    }
+
+    // 3. Set this element's click in progress flag.
+    prefix.click_in_progress.set(true);
+
+    // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
+    hooks::fire_an_untrusted_synthetic_click_event(main_thread, this);
+
+    // 5. Unset this element's click in progress flag.
+    this.html_element_prefix()
+        .expect("the node is an HTML element")
+        .click_in_progress
+        .set(false);
+}
+
+/// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
+pub(crate) fn computed_heading_level(main_thread: &MainThread<'_>, element: NodeRef) -> u32 {
+    // 1. Let level be 0.
+    // 2. If element's local name is h1, then set level to 1.
+    // 3. If element's local name is h2, then set level to 2.
+    // 4. If element's local name is h3, then set level to 3.
+    // 5. If element's local name is h4, then set level to 4.
+    // 6. If element's local name is h5, then set level to 5.
+    // 7. If element's local name is h6, then set level to 6.
+    let local_name = as_element(main_thread, element).local_name().units();
+    let level = ["h1", "h2", "h3", "h4", "h5", "h6"]
+        .into_iter()
+        .position(|name| units_equal_ascii(local_name, name))
+        .map_or(0, |index| index as u32 + 1);
+
+    // 8. Assert: level is not 0.
+    assert!(level != 0, "the element is a heading element");
+
+    // 9. Increment level by the result of getting an element's computed heading offset given element.
+    // NB: The sum wraps around as the unsigned integers of HTMLElement.cpp did.
+    let level = level.wrapping_add(computed_heading_offset(main_thread, element));
+
+    // 10. If level is greater than 9, then return 9.
+    // 11. Return level.
+    level.min(9)
+}
+
+/// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-offset
+pub(crate) fn computed_heading_offset(main_thread: &MainThread<'_>, element: NodeRef) -> u32 {
+    // 1. Let offset be 0.
+    let mut offset = 0u32;
+
+    // 2. Let inclusiveAncestor be element.
+    let mut inclusive_ancestor = Some(element);
+
+    // 3. While inclusiveAncestor is not null:
+    while let Some(ancestor) = inclusive_ancestor {
+        // 1. Let nextOffset be 0.
+        let mut next_offset = 0;
+
+        // 2. If inclusiveAncestor is an HTML element and has a headingoffset attribute, then parse its value using the
+        //    rules for parsing non-negative integers.
+        //    If the result of parsing the value is not an error, then set nextOffset to that value.
+        let is_html_element = ancestor.class_id().is_a(NodeClassId::HTMLElement);
+        if is_html_element
+            && let Some(heading_offset) = attribute_units(main_thread, ancestor, "headingoffset")
+            && let Some(heading_offset) = parse_non_negative_integer_units(heading_offset)
+        {
+            next_offset = heading_offset;
+        }
+
+        // 3. Increment offset by nextOffset.
+        // NB: The sum wraps around as the unsigned integers of HTMLElement.cpp did.
+        offset = offset.wrapping_add(next_offset);
+
+        // 4. If inclusiveAncestor is an HTML element and has a headingreset attribute, then return offset.
+        if is_html_element && attribute_units(main_thread, ancestor, "headingreset").is_some() {
+            return offset;
+        }
+
+        // 5. If inclusiveAncestor's parent is a shadow root, then set inclusiveAncestor to that shadow root's host
+        //    and continue.
+        // 6. Set inclusiveAncestor to inclusiveAncestor's parent element.
+        inclusive_ancestor = ancestor.parent().and_then(|parent| match parent.is_shadow_root() {
+            true => parent.host(),
+            false => Some(parent).filter(|parent| parent.is_element()),
+        });
+    }
+
+    // 4. Return offset.
+    offset
+}
+
+/// Runs the click() method steps for `element`, an HTML element.
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_element_click(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    click(&mut main_thread, element);
+}
+
+/// The computed heading level of `element`, a heading element.
+/// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_computed_heading_level(element: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    computed_heading_level(&main_thread, element)
 }
 
 /// The translation mode of `element`.

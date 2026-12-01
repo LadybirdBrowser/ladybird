@@ -72,6 +72,7 @@ use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_listed;
 use crate::html::form_submission;
+use crate::html::html_element;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -328,7 +329,7 @@ pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: Nod
             false,
         ) && !is_disabled_form_control(main_thread, default_button)
         {
-            hooks::form_step(main_thread, default_button, FormStep::Click, None, false);
+            html_element::click(main_thread, default_button);
         }
         return;
     }

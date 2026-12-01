@@ -165,6 +165,7 @@ pub use crate::html::html_element::HTMLElementBooleanMember;
 pub use crate::html::html_element::HTMLElementStringMember;
 pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
+pub use crate::html::html_element::InvalidContentEditableValue;
 use crate::html::hyperlink;
 use crate::html::input;
 pub use crate::html::input::InputException;
@@ -1293,6 +1294,79 @@ pub unsafe fn set_html_element_string_member(this: &NodeCell, member: HTMLElemen
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     html_element::set_string_member(&mut main_thread, element, member, value);
+}
+
+/// The contentEditable IDL attribute of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_content_editable(this: &NodeCell) -> &'static str {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::content_editable(element)
+}
+
+/// Sets the contentEditable IDL attribute of `this`, an HTML element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_html_element_content_editable(
+    this: &NodeCell,
+    value: ak::Utf16String,
+) -> Result<(), InvalidContentEditableValue> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::set_content_editable(&mut main_thread, element, value)
+}
+
+/// The isContentEditable IDL attribute of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_is_content_editable(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::is_content_editable(&mut main_thread, element)
+}
+
+/// The accessKeyLabel IDL attribute of `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_access_key_label(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::access_key_label(&main_thread, element)
+}
+
+/// Runs the click() method steps for `this`, an HTML element.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_click(this: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_element::click(&mut main_thread, element);
 }
 
 /// The dir IDL attribute of `this`, a document.

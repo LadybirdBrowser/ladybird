@@ -13,9 +13,9 @@ interface HTMLElement : Element {
     // user interaction
     [CEReactions, ImplementedIn=Rust] attribute (boolean or unrestricted double or DOMString)? hidden;
     [Reflect, CEReactions] attribute boolean inert;
-    undefined click();
+    [ImplementedIn=Rust] undefined click();
     [Reflect=accesskey, CEReactions] attribute DOMString accessKey;
-    readonly attribute DOMString accessKeyLabel;
+    [ImplementedIn=Rust] readonly attribute DOMString accessKeyLabel;
     [CEReactions, ImplementedIn=Rust] attribute boolean draggable;
     [CEReactions, ImplementedIn=Rust] attribute boolean spellcheck;
     [CEReactions, ImplementedIn=Rust] attribute DOMString writingSuggestions;
@@ -91,9 +91,9 @@ enum InputMode {
 
 // https://html.spec.whatwg.org/multipage/interaction.html#elementcontenteditable
 interface mixin ElementContentEditable {
-    [CEReactions] attribute [FlyString] DOMString contentEditable;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString contentEditable;
     [Reflect=enterkeyhint, Enumerated=EnterKeyHint, CEReactions] attribute DOMString enterKeyHint;
-    readonly attribute boolean isContentEditable;
+    [ImplementedIn=Rust] readonly attribute boolean isContentEditable;
     [Reflect=inputmode, Enumerated=InputMode, CEReactions] attribute DOMString inputMode;
 };
 

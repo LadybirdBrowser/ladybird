@@ -3892,9 +3892,6 @@ public:
             return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
         case RustFFI::FormStep::HasActivationBehavior:
             return target->has_activation_behavior();
-        case RustFFI::FormStep::Click:
-            as<HTML::HTMLElement>(*target).click();
-            return false;
         case RustFFI::FormStep::InvalidateStyleAfterDefaultStateChange:
             CSS::Invalidation::invalidate_style_after_default_state_change(as<Element>(*target), flag);
             return false;
@@ -4072,6 +4069,11 @@ public:
     static bool is_editable_or_editing_host(Node* element)
     {
         return as<Element>(*element).is_editable_or_editing_host();
+    }
+
+    static void fire_an_untrusted_synthetic_click_event(Node* element)
+    {
+        HTML::HTMLElement::fire_a_synthetic_pointer_event(HTML::EventNames::click, as<Element>(*element), HTML::HTMLElement::NotTrusted::Yes);
     }
 
     static bool focus_step(Node* node, RustFFI::FocusStep step, Node** result)
@@ -4592,6 +4594,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .is_editable_or_editing_host = RustDOMHooks::is_editable_or_editing_host,
+        .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
