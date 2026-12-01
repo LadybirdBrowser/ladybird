@@ -274,6 +274,26 @@ void expect_cross_site_navigation_downloads_body(Core::AnonymousBuffer const& th
     EXPECT_EQ(view->url(), server.page_url());
 }
 
+void expect_navigation_downloads_buffered_body(Core::AnonymousBuffer const& theme)
+{
+    TestHttpServer server { {}, {}, {} };
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*view, server.page_url());
+
+    // The UI process holds a blob's body, which the page's process downloads.
+    FinishedDownloadRecorder recorder;
+    view->run_javascript(R"(location.href = URL.createObjectURL(new Blob(["blob body"], { type: "application/octet-stream" })))"_string);
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return (recorder.finished().has_value() && !view->is_loading()) || !deadline->is_active(); });
+    expect_download_holds_body("a blob sniffed as unrenderable"sv, recorder.finished().value(), MUST(ByteBuffer::copy("blob body"sv.bytes())));
+    if (view->is_loading()) {
+        warnln("FAIL: the navigation to a downloaded blob did not end");
+        VERIFY_NOT_REACHED();
+    }
+    EXPECT_EQ(view->url(), server.page_url());
+}
+
 }
 
 TEST_CASE(navigation_downloads)
@@ -305,6 +325,7 @@ TEST_CASE(navigation_downloads)
         expect_cross_site_navigation_downloads_body(theme, "a cross-site response sniffed as unrenderable"sv, "Content-Type: application/octet-stream\r\n"sv, body, redirect);
     }
     expect_cross_site_navigation_downloads_body(theme, "a cross-site response whose bytes arrive in parts"sv, "Content-Type: application/octet-stream\r\n"sv, body, false, 500);
+    expect_navigation_downloads_buffered_body(theme);
 
     outln("PASS: navigation responses download byte for byte");
 }
