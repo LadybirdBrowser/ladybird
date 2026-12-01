@@ -38,6 +38,7 @@ fn styled_document(count: usize) -> StyleEngine {
                     size: 20,
                     is_text_entry: true,
                     include_number_stepper: false,
+                    applies_middle_ellipsis: false,
                 },
             );
         }

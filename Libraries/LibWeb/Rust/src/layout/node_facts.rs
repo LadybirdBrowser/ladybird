@@ -236,6 +236,7 @@ fn replaced_content_facts(
         size,
         is_text_entry: true,
         include_number_stepper,
+        ..
     } = input
     {
         facts.text_entry_content_is_ordinary_box = style.appearance_is_none || style.field_sizing_is_content;
@@ -245,6 +246,13 @@ fn replaced_content_facts(
             facts.default_preferred_width = Some(width);
             facts.default_preferred_height = Some(height);
         }
+    }
+    if let ReplacedContentInput::Input {
+        applies_middle_ellipsis,
+        ..
+    } = input
+    {
+        facts.applies_middle_ellipsis = applies_middle_ellipsis;
     }
     if matches!(input, ReplacedContentInput::RangeInput) {
         facts.is_slider = true;
@@ -268,6 +276,9 @@ pub(crate) struct ReplacedContentFacts {
     pub(crate) include_number_stepper: bool,
     /// Whether the box is a slider's, with or without its native appearance.
     pub(crate) is_slider: bool,
+    /// Whether a text-overflow ellipsis on the box's lines takes the place of text in the middle of the line rather
+    /// than at its end, as it does for a file input with at most one selected file.
+    pub(crate) applies_middle_ellipsis: bool,
     /// The default object size of an SVG `<image>`, which applies once something has decoded. The SVG formatting
     /// context reads it as it is: it is no preferred size the sizing of an ordinary replaced box would take.
     pub(crate) svg_image_default_object_size: CssPixelSize,
@@ -1178,6 +1189,11 @@ impl<'pass> NodeFacts<'pass> {
         self.is_range_input_box() || self.replaced_content().is_slider
     }
 
+    /// Whether a text-overflow ellipsis on the box's lines takes the place of text in the middle of the line.
+    pub(crate) fn applies_middle_ellipsis(&self) -> bool {
+        self.is_html_input_element() && self.replaced_content().applies_middle_ellipsis
+    }
+
     /// Whether the box is a select element's own box. Its kind is that of any box with its display type, so only the
     /// element's construction facts tell it apart, and reading them takes a lookup in the style store.
     pub(crate) fn is_select_box(&self) -> bool {
@@ -1800,6 +1816,7 @@ mod node_facts_tests {
             size: 20,
             is_text_entry: true,
             include_number_stepper: false,
+            applies_middle_ellipsis: false,
         };
         let text_input = super::replaced_content_facts(NodeKind::TextInputBox, horizontal_style(), input);
         assert_eq!(auto_content_size(text_input), Some((160, 16)));
@@ -1818,6 +1835,7 @@ mod node_facts_tests {
             size: 20,
             is_text_entry: false,
             include_number_stepper: false,
+            applies_middle_ellipsis: false,
         };
         let checkbox = super::replaced_content_facts(NodeKind::BlockContainer, primitive_style, checkbox_input);
         assert!(checkbox.default_preferred_width.is_none());
@@ -1829,6 +1847,7 @@ mod node_facts_tests {
             size: 2,
             is_text_entry: true,
             include_number_stepper: false,
+            applies_middle_ellipsis: false,
         };
         for (maximum_advance, expected_width) in [(11, 20), (12, 28), (100, 36)] {
             let style = super::ReplacedContentStyle {

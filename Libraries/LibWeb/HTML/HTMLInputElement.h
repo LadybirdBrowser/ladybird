@@ -158,6 +158,8 @@ public:
     GC::Ptr<FileAPI::FileList> files();
     void set_files(GC::Ptr<FileAPI::FileList>);
 
+    bool should_apply_middle_ellipsis() const;
+
     FileFilter parse_accept_attribute() const;
 
     WebIDL::Long max_length() const;
