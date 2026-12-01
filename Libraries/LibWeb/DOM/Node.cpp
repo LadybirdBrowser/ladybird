@@ -3831,8 +3831,6 @@ public:
             add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return input->suffering_from_being_missing(); });
             add(RustFFI::VALIDITY_TYPE_MISMATCH, [&] { return input->suffering_from_a_type_mismatch(); });
             add(RustFFI::VALIDITY_PATTERN_MISMATCH, [&] { return input->suffering_from_a_pattern_mismatch(); });
-            add(RustFFI::VALIDITY_TOO_LONG, [&] { return input->suffering_from_being_too_long(); });
-            add(RustFFI::VALIDITY_TOO_SHORT, [&] { return input->suffering_from_being_too_short(); });
             add(RustFFI::VALIDITY_BAD_INPUT, [&] { return input->suffering_from_bad_input(); });
             return flags;
         }
@@ -3843,15 +3841,14 @@ public:
         return flags;
     }
 
-    static bool set_input_value(RustFFI::HookException* exception, Node* input, size_t value)
+    static bool input_step(Node* input, RustFFI::InputStep step, bool flag)
     {
-        auto string = Utf16String::from_raw(value);
-        auto result = as<HTML::HTMLInputElement>(*input).set_value(string.utf16_view());
-        if (result.is_error()) {
-            store_hook_exception(*exception, result.release_error());
-            return false;
-        }
-        return true;
+        return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag);
+    }
+
+    static size_t input_string(Node* input, RustFFI::InputString string, size_t value)
+    {
+        return as<HTML::HTMLInputElement>(*input).input_string(string, Utf16String::adopt_raw(value)).into_raw();
     }
 
     static bool before_stepping_by_user_interaction(Node* input, size_t value)
@@ -4567,7 +4564,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .is_fully_active = RustDOMHooks::is_fully_active,
         .clear_search_input_of_cancel_button = RustDOMHooks::clear_search_input_of_cancel_button,
         .constraint_flags = RustDOMHooks::constraint_flags,
-        .set_input_value = RustDOMHooks::set_input_value,
+        .input_step = RustDOMHooks::input_step,
+        .input_string = RustDOMHooks::input_string,
         .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,

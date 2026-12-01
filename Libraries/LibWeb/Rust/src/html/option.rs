@@ -409,7 +409,7 @@ pub(crate) fn value_equals(main_thread: &MainThread<'_>, option: NodeRef, value:
     clippy::unnecessary_wraps,
     reason = "the element steps table takes the optional value"
 )]
-pub(crate) fn form_value(main_thread: &MainThread<'_>, option: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MainThread<'_>, option: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, option))
 }
 

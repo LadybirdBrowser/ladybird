@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        function make(type) {
+            const input = document.createElement("input");
+            input.type = type;
+            input.setAttributeNS("urn:foreign", "value", "foreign");
+            input.setAttributeNS(null, "value", "local");
+            return input;
+        }
+
+        println(`hidden value: ${make("hidden").value}`);
+        println(`checkbox value: ${make("checkbox").value}`);
+
+        const form = document.createElement("form");
+        const text = make("text");
+        form.appendChild(text);
+        text.value = "typed";
+        form.reset();
+        println(`text value after reset: ${text.value}`);
+    });
+</script>

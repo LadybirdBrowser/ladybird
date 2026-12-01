@@ -3194,6 +3194,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "SlotCore".to_string(),
         "OptionCore".to_string(),
         "SelectCore".to_string(),
+        "TextControlCore".to_string(),
         "ShadowRootCore".to_string(),
         "ToggleAttributeForce".to_string(),
         "LocatedNamespace".to_string(),
@@ -3271,6 +3272,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .exclude
         .push("ladybird_html_element_categories".to_string());
+    // NB: C++ declares the table of what applies to the type attribute states of an input element itself, as it does
+    //     the table above.
+    dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
         "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class NodeIterator; class ShadowRoot; class TreeWalker; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }",
     );
@@ -3335,6 +3339,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/frameset.rs"),
             manifest_dir.join("src/html/gauges.rs"),
             manifest_dir.join("src/html/input.rs"),
+            manifest_dir.join("src/html/input_state.rs"),
             manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/option.rs"),
@@ -3344,6 +3349,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/selected_content.rs"),
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/template.rs"),
+            manifest_dir.join("src/html/text_control.rs"),
             manifest_dir.join("src/html/title.rs"),
         ],
         &out_dir,

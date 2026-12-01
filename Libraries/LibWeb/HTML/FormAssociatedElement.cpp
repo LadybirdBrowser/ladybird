@@ -292,9 +292,9 @@ void FormAssociatedElement::RareData::visit_edges(JS::Cell::Visitor& visitor)
 
 void FormAssociatedTextControlElement::set_value_was_last_changed_by_user_edit(bool value)
 {
-    if (m_value_was_last_changed_by_user_edit == value)
+    if (value_was_last_changed_by_user_edit() == value)
         return;
-    m_value_was_last_changed_by_user_edit = value;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT, value);
 
     // NB: The minlength and maxlength constraints only apply to a value that a user edit changed last, so this can
     //     change which validity pseudo-classes match, even when the value itself stays the same.

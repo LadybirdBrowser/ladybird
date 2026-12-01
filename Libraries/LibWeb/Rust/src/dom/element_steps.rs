@@ -62,6 +62,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::frameset;
 use crate::html::gauges;
 use crate::html::hyperlink;
+use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::map;
@@ -143,7 +144,7 @@ pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
 /// or none, where its value is the empty string and its optional value null.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-pub(crate) type FormValueStep = fn(&MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
+pub(crate) type FormValueStep = fn(&mut MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
 
 /// Which principal box an element of a class asks for, before its computed style has a say.
 #[derive(Clone, Copy)]
@@ -472,7 +473,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLHRElement, html::HR),
     (NodeClassId::HTMLHeadingElement, html::HEADING),
     (NodeClassId::HTMLImageElement, html::IMAGE),
-    (NodeClassId::HTMLInputElement, html::INPUT),
+    (
+        NodeClassId::HTMLInputElement,
+        html::INPUT
+            .with_reset_algorithm(input_state::reset_algorithm)
+            .with_clear_algorithm(input_state::clear_algorithm)
+            .with_cloning_steps(input_state::cloning_steps)
+            .with_form_value(input_state::form_value),
+    ),
     (
         NodeClassId::HTMLLIElement,
         html::LI.with_attribute_change_steps(attribute_change_steps::li),

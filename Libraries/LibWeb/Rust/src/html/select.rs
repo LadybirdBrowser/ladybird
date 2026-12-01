@@ -446,7 +446,7 @@ pub(crate) fn value(main_thread: &MainThread<'_>, select: NodeRef) -> ak::Utf16S
     clippy::unnecessary_wraps,
     reason = "the element steps table takes the optional value"
 )]
-pub(crate) fn form_value(main_thread: &MainThread<'_>, select: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MainThread<'_>, select: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, select))
 }
 

@@ -78,7 +78,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 752);
+static_assert(sizeof(HTMLInputElement) <= 736);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -114,6 +114,13 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     static_assert(to_underlying(TypeAttributeState::ResetButton) == DOM::RustFFI::INPUT_TYPE_STATE_RESET_BUTTON);
     static_assert(to_underlying(TypeAttributeState::Button) == DOM::RustFFI::INPUT_TYPE_STATE_BUTTON);
     set_class_state(to_underlying(TypeAttributeState::Text));
+
+    // NB: libweb_rust finds the TextControlCore of the element right after its HTMLElement base and the pointer to the
+    //     table of virtual functions of its FormAssociatedTextControlElement base, see Rust/src/html/text_control.rs.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+#pragma GCC diagnostic pop
 }
 
 HTMLInputElement::~HTMLInputElement() = default;
@@ -123,9 +130,9 @@ HTMLInputElement::~HTMLInputElement() = default;
 // holds rather than asking.
 void HTMLInputElement::set_user_validity(bool flag)
 {
-    if (m_user_validity == flag)
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY) == flag)
         return;
-    m_user_validity = flag;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, flag);
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
@@ -215,11 +222,11 @@ void HTMLInputElement::set_checked(bool checked)
 {
     // The dirty checkedness flag must be initially set to false when the element is created,
     // and must be set to true whenever the user interacts with the control in a way that changes the checkedness.
-    m_dirty_checkedness = true;
-    if (m_checked == checked)
+    set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, true);
+    if (has_text_control_flag(DOM::RustFFI::INPUT_CHECKED) == checked)
         return;
 
-    m_checked = checked;
+    set_text_control_flag(DOM::RustFFI::INPUT_CHECKED, checked);
     // The accessibility tree reports this state, with nothing else about the element changing.
     if (document().page().accessibility_interested())
         document().invalidate_cached_accessibility_data(*this);
@@ -257,16 +264,16 @@ void HTMLInputElement::set_checked(bool checked)
 bool HTMLInputElement::indeterminate() const
 {
     // The indeterminate getter steps are to return this's indeterminateness.
-    return m_indeterminateness;
+    return has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
 void HTMLInputElement::set_indeterminate(bool value)
 {
     // The indeterminate setter steps are to set this's indeterminateness to the given value.
-    if (m_indeterminateness == value)
+    if (has_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE) == value)
         return;
-    m_indeterminateness = value;
+    set_text_control_flag(DOM::RustFFI::INPUT_INDETERMINATE, value);
     CSS::Invalidation::invalidate_style_after_indeterminate_state_change(*this, value);
     // The accessibility tree reports this state, with nothing else about the element changing.
     if (document().page().accessibility_interested())
@@ -614,7 +621,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
 
 void HTMLInputElement::did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value)
 {
-    m_dirty_value = true;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
     if (relevant_value() != previous_value)
         set_value_was_last_changed_by_user_edit(true);
     m_has_uncommitted_changes = true;
@@ -628,8 +635,8 @@ void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerU
 {
     if (type_state() == TypeAttributeState::Color && picked_color.has_value()) {
         // then when the user changes the element's value
-        m_dirty_value = true;
-        m_value = value_sanitization_algorithm(picked_color->to_utf16_string_without_alpha());
+        set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
+        m_text_control_core.value = value_sanitization_algorithm(picked_color->to_utf16_string_without_alpha());
 
         update_color_well_element();
 
@@ -645,7 +652,7 @@ void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerU
             // INTEROP: Other engines synchronously notify script when the user commits the change.
 
             // set its user validity to true
-            m_user_validity = true;
+            set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, true);
 
             // AD-HOC: Setting the user validity changes which of the :user-valid and :user-invalid pseudo-classes match.
             CSS::Invalidation::invalidate_style_after_validity_change(*this);
@@ -716,50 +723,89 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
     dispatch_event(create_event_for_element(*this, HTML::EventNames::change, { .bubbles = true }));
 }
 
+// NB: libweb_rust works out the value, see Rust/src/html/input_state.rs.
 Utf16String HTMLInputElement::value() const
 {
-    switch (value_attribute_mode()) {
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-value
-    case ValueAttributeMode::Value:
-        // Return the current value of the element.
-        return m_value;
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value(this));
+}
 
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
-    case ValueAttributeMode::Default:
-        // On getting, if the element has a value content attribute, return that attribute's value; otherwise, return
-        // the empty string.
-        return get_attribute_value(AttributeNames::value);
+bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
+{
+    switch (step) {
+    case DOM::RustFFI::InputStep::SetCheckedness:
+        set_checked(flag);
+        return false;
+    case DOM::RustFFI::InputStep::EmptySelectedFiles:
+        if (m_selected_files)
+            m_selected_files = FileAPI::FileList::create();
+        return false;
+    case DOM::RustFFI::InputStep::ClearSelectedFiles:
+        m_selected_files = nullptr;
+        update_file_input_shadow_tree();
+        return false;
+    case DOM::RustFFI::InputStep::ShowValueSetByScript: {
+        auto const& value = m_text_control_core.value;
+        if (flag) {
+            // AD-HOC: Changing the value may change which validity pseudo-classes match.
+            CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default-on
-    case ValueAttributeMode::DefaultOn:
-        // On getting, if the element has a value content attribute, return that attribute's value; otherwise, return
-        // the string "on".
-        if (auto value = get_attribute(AttributeNames::value); value.has_value())
-            return value.release_value();
-        return "on"_utf16;
+            if (m_text_node) {
+                m_text_node->set_data(value);
+                update_text_input_decorations();
+            }
 
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
-    case ValueAttributeMode::Filename:
-        // On getting, return the string "C:\fakepath\" followed by the name of the first file in the list of selected
-        // files, if any, or the empty string if the list is empty.
+            // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
+            relevant_value_was_changed();
+
+            if (selection_or_range_applies())
+                set_the_selection_range(value.length_in_code_units(), value.length_in_code_units(), SelectionDirection::None, SelectionSource::ValueChange);
+
+            update_shadow_tree();
+        } else if (!m_date_time_fields.is_empty()) {
+            // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
+            //     stays the same, as it does for fields that do not yet make a value.
+            m_date_time_fields_value = {};
+            CSS::Invalidation::invalidate_style_after_validity_change(*this);
+            update_shadow_tree();
+        }
+        return false;
+    }
+    case DOM::RustFFI::InputStep::ShowResetValue:
+        if (m_text_node) {
+            m_text_node->set_data(m_text_control_core.value);
+            update_text_input_decorations();
+        }
+
+        // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
+        if (flag)
+            relevant_value_was_changed();
+
+        // NB: Resetting the value also forgets what the user typed into the date and time fields.
+        m_date_time_fields_value = {};
+        update_shadow_tree();
+        return false;
+    case DOM::RustFFI::InputStep::UserInteractionDidChangeValue:
+        user_interaction_did_change_input_value();
+        return false;
+    case DOM::RustFFI::InputStep::ForgetUndoHistory:
+        if (auto history = document().editing_history_if_exists())
+            history->forget_steps_for(*this);
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+Utf16String HTMLInputElement::input_string(DOM::RustFFI::InputString string, Utf16String value)
+{
+    switch (string) {
+    case DOM::RustFFI::InputString::UpdateColorWellControlColor:
+        return update_a_color_well_control_color(value);
+    case DOM::RustFFI::InputString::Filename:
         if (m_selected_files && m_selected_files->item(0))
             return Utf16String::formatted("C:\\fakepath\\{}", m_selected_files->item(0)->name());
         return {};
     }
-
     VERIFY_NOT_REACHED();
-}
-
-Optional<Utf16String> HTMLInputElement::optional_value() const
-{
-    switch (type_state()) {
-    // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-fe-optional-value
-    case TypeAttributeState::SubmitButton:
-        // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
-        return get_attribute(AttributeNames::value);
-    default:
-        VERIFY_NOT_REACHED();
-    }
 }
 
 // https://infra.spec.whatwg.org/#strip-newlines
@@ -802,105 +848,34 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_relevant_value(Utf16View raw_val
     // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number)
     // If the user agent provides a user interface for selecting a number, then the value must be set to the best
     // representation of the number representing the user's selection as a floating-point number.
-    auto old_value = move(m_value);
+    auto old_value = move(m_text_control_core.value);
     if (type_state() == TypeAttributeState::Number) {
-        m_value = {};
+        m_text_control_core.value = {};
         if (auto parsed = parse_floating_point_number(value); parsed.has_value() && isfinite(*parsed))
-            m_value = convert_number_to_string(*parsed);
+            m_text_control_core.value = convert_number_to_string(*parsed);
     } else {
-        m_value = value_sanitization_algorithm(value);
+        m_text_control_core.value = value_sanitization_algorithm(value);
     }
 
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    if (m_value != old_value)
+    if (m_text_control_core.value != old_value)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
     update_text_input_decorations();
     return {};
 }
 
-WebIDL::ExceptionOr<void> HTMLInputElement::set_value_binding(Utf16View value)
-{
-    // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
-    if (auto history = document().editing_history_if_exists())
-        history->forget_steps_for(*this);
-    return set_value(value);
-}
-
+// NB: libweb_rust sets the value, see Rust/src/html/input_state.rs.
 WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
 {
-    switch (value_attribute_mode()) {
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-value
-    case ValueAttributeMode::Value: {
-        // 1. Let oldValue be the element's value.
-
-        // 2. Set the element's value to the new value.
-        // NOTE: For the TextNode this is done as part of step 4 below.
-
-        // 3. Set the element's dirty value flag to true.
-        m_dirty_value = true;
-        set_value_was_last_changed_by_user_edit(false);
-
-        // 4. Invoke the value sanitization algorithm, if the element's type attribute's current state defines one.
-        auto sanitized_value = value_sanitization_algorithm(value);
-        auto old_value = move(m_value);
-        m_value = move(sanitized_value);
-
-        // 5. If the element's value (after applying the value sanitization algorithm) is different from oldValue,
-        //    and the element has a text entry cursor position, move the text entry cursor position to the end of the
-        //    text control, unselecting any selected text and resetting the selection direction to "none".
-        if (m_value != old_value) {
-            // AD-HOC: Changing the value may change which validity pseudo-classes match.
-            CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-            if (m_text_node) {
-                m_text_node->set_data(m_value);
-                update_text_input_decorations();
-            }
-
-            // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
-            relevant_value_was_changed();
-
-            if (selection_or_range_applies())
-                set_the_selection_range(m_value.length_in_code_units(), m_value.length_in_code_units(), SelectionDirection::None, SelectionSource::ValueChange);
-
-            update_shadow_tree();
-        } else if (!m_date_time_fields.is_empty()) {
-            // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
-            //     stays the same, as it does for fields that do not yet make a value.
-            m_date_time_fields_value = {};
-            CSS::Invalidation::invalidate_style_after_validity_change(*this);
-            update_shadow_tree();
-        }
-
-        break;
-    }
-
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default-on
-    case ValueAttributeMode::Default:
-    case ValueAttributeMode::DefaultOn:
-        // On setting, set the value of the element's value content attribute to the new value.
-        set_attribute_value(HTML::AttributeNames::value, value);
-        break;
-
-    // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
-    case ValueAttributeMode::Filename:
-        // On setting, if the new value is the empty string, empty the list of selected files; otherwise, throw an "InvalidStateError" DOMException.
-        if (!value.is_empty())
-            return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
-
-        m_selected_files = nullptr;
-        update_file_input_shadow_tree();
-        break;
-    }
-
+    if (!DOM::RustFFI::rust_html_input_set_value(this, Utf16String::from_utf16(value).into_raw()))
+        return WebIDL::InvalidStateError::create("Setting value of input type file to non-empty string"_utf16);
     return {};
 }
 
 void HTMLInputElement::clear_search_value()
 {
-    if (type_state() != TypeAttributeState::Search || !is_mutable() || m_value.is_empty())
+    if (type_state() != TypeAttributeState::Search || !is_mutable() || m_text_control_core.value.is_empty())
         return;
     MUST(set_value({}));
     m_has_uncommitted_changes = true;
@@ -1005,7 +980,7 @@ void HTMLInputElement::update_text_input_decorations()
     CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 
     if (m_search_clear_button) {
-        if (m_value.is_empty())
+        if (m_text_control_core.value.is_empty())
             set_own_inline_style(*m_search_clear_button, hidden_text_input_decoration_style());
         else
             m_search_clear_button->set_inline_style(nullptr);
@@ -1070,72 +1045,17 @@ void HTMLInputElement::update_text_input_shadow_tree()
     }
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:attr-input-readonly-3
-bool HTMLInputElement::is_allowed_to_be_readonly() const
-{
-    switch (type_state()) {
-    case HTML::HTMLInputElement::TypeAttributeState::Text:
-    case HTML::HTMLInputElement::TypeAttributeState::Search:
-    case HTML::HTMLInputElement::TypeAttributeState::Telephone:
-    case HTML::HTMLInputElement::TypeAttributeState::URL:
-    case HTML::HTMLInputElement::TypeAttributeState::Email:
-    case HTML::HTMLInputElement::TypeAttributeState::Password:
-    case HTML::HTMLInputElement::TypeAttributeState::Date:
-    case HTML::HTMLInputElement::TypeAttributeState::Month:
-    case HTML::HTMLInputElement::TypeAttributeState::Week:
-    case HTML::HTMLInputElement::TypeAttributeState::Time:
-    case HTML::HTMLInputElement::TypeAttributeState::LocalDateAndTime:
-    case HTML::HTMLInputElement::TypeAttributeState::Number:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:attr-input-maxlength-3
-static bool is_applicable_for_maxlength_attribute(HTML::HTMLInputElement::TypeAttributeState state)
-{
-    switch (state) {
-    case HTML::HTMLInputElement::TypeAttributeState::Text:
-    case HTML::HTMLInputElement::TypeAttributeState::Search:
-    case HTML::HTMLInputElement::TypeAttributeState::Telephone:
-    case HTML::HTMLInputElement::TypeAttributeState::URL:
-    case HTML::HTMLInputElement::TypeAttributeState::Email:
-    case HTML::HTMLInputElement::TypeAttributeState::Password:
-        return true;
-    default:
-        return false;
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength
 void HTMLInputElement::handle_maxlength_attribute()
 {
     // The maxlength attribute, when it applies, is a form control maxlength attribute.
-    if (m_text_node && is_applicable_for_maxlength_attribute(type_state())) {
+    if (m_text_node && has_type_fact(DOM::RustFFI::INPUT_FACT_MAXLENGTH_APPLIES)) {
         auto max_length = this->max_length();
         if (max_length >= 0) {
             m_text_node->set_max_length(max_length);
         } else {
             m_text_node->set_max_length({});
         }
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:attr-input-placeholder-3
-static bool is_allowed_to_have_placeholder(HTML::HTMLInputElement::TypeAttributeState state)
-{
-    switch (state) {
-    case HTML::HTMLInputElement::TypeAttributeState::Text:
-    case HTML::HTMLInputElement::TypeAttributeState::Search:
-    case HTML::HTMLInputElement::TypeAttributeState::URL:
-    case HTML::HTMLInputElement::TypeAttributeState::Telephone:
-    case HTML::HTMLInputElement::TypeAttributeState::Email:
-    case HTML::HTMLInputElement::TypeAttributeState::Password:
-    case HTML::HTMLInputElement::TypeAttributeState::Number:
-        return true;
-    default:
-        return false;
     }
 }
 
@@ -1161,7 +1081,7 @@ Optional<Utf16String> HTMLInputElement::placeholder_value() const
 {
     if (!relevant_value().is_empty())
         return {};
-    if (!is_allowed_to_have_placeholder(type_state()))
+    if (!has_type_fact(DOM::RustFFI::INPUT_FACT_PLACEHOLDER_APPLIES))
         return {};
     if (!has_attribute(HTML::AttributeNames::placeholder))
         return {};
@@ -1366,7 +1286,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
         }
         MUST(text_container->append_child(*m_inner_text_element));
 
-        m_text_node = DOM::Text::create(document(), m_value);
+        m_text_node = DOM::Text::create(document(), m_text_control_core.value);
         if (type_state() == TypeAttributeState::Password)
             m_text_node->set_is_password_input({}, true);
         handle_maxlength_attribute();
@@ -1500,7 +1420,7 @@ void HTMLInputElement::create_color_input_shadow_tree()
     shadow_root->set_user_agent_internal(true);
     set_shadow_root(shadow_root);
 
-    auto color = value_sanitization_algorithm(m_value);
+    auto color = value_sanitization_algorithm(m_text_control_core.value);
 
     // NB: The default stylesheet styles the wrapper and the swatch through their pseudo-elements, so that author styles
     //     can override it.
@@ -1519,7 +1439,7 @@ void HTMLInputElement::update_color_well_element()
     if (!m_color_well_element)
         return;
 
-    MUST(m_color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, m_value.utf16_view()));
+    MUST(m_color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, m_text_control_core.value.utf16_view()));
 }
 
 void HTMLInputElement::create_file_input_shadow_tree()
@@ -1659,8 +1579,7 @@ void HTMLInputElement::create_range_input_shadow_tree()
 
 void HTMLInputElement::step_for_range_key(bool is_down, i32 n)
 {
-    DOM::RustFFI::HookException exception {};
-    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, is_down, n, false, &exception);
+    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, is_down, n, false);
     VERIFY(outcome != DOM::RustFFI::StepOutcome::Threw);
 }
 
@@ -1796,7 +1715,7 @@ void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString co
 
 void HTMLInputElement::update_slider_shadow_tree_elements()
 {
-    double value = convert_string_to_number(value_sanitization_algorithm(m_value)).value_or(0);
+    double value = convert_string_to_number(value_sanitization_algorithm(m_text_control_core.value)).value_or(0);
     double minimum = *min();
     double maximum = *max();
     double position = maximum > minimum ? (value - minimum) / (maximum - minimum) * 100 : 0;
@@ -1963,10 +1882,10 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
         // When the checked content attribute is added, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to true;
         // when the checked content attribute is removed, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to false.
-        if (!m_dirty_checkedness) {
+        if (!has_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS)) {
             set_checked(value.has_value());
             // set_checked() sets the dirty checkedness flag. We reset it here sinceit shouldn't be set when updating the attribute value
-            m_dirty_checkedness = false;
+            set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, false);
         }
     } else if (name == HTML::AttributeNames::type) {
         auto new_type_attribute_state = parse_type_attribute(value.has_value() ? value->utf16_view() : u""sv);
@@ -1983,20 +1902,20 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         }
 
     } else if (name == HTML::AttributeNames::value) {
-        if (!m_dirty_value) {
-            auto old_value = move(m_value);
+        if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
+            auto old_value = move(m_text_control_core.value);
             set_value_was_last_changed_by_user_edit(false);
 
             if (value.has_value())
-                m_value = value_sanitization_algorithm(*value);
+                m_text_control_core.value = value_sanitization_algorithm(*value);
             else
-                m_value = {};
+                m_text_control_core.value = {};
 
             if (m_text_node)
-                m_text_node->set_data(m_value);
+                m_text_node->set_data(m_text_control_core.value);
 
             // The relevant value is read from the text node — so, this has to come after the text node is updated.
-            if (m_value != old_value)
+            if (m_text_control_core.value != old_value)
                 relevant_value_was_changed();
 
             update_shadow_tree();
@@ -2008,9 +1927,9 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         // Whenever the element's alpha or colorspace attributes are changed, the user agent must run update a color
         // well control color given the element.
         if (type_state() == TypeAttributeState::Color) {
-            auto old_value = move(m_value);
-            m_value = update_a_color_well_control_color(old_value);
-            if (m_value != old_value) {
+            auto old_value = move(m_text_control_core.value);
+            m_text_control_core.value = update_a_color_well_control_color(old_value);
+            if (m_text_control_core.value != old_value) {
                 relevant_value_was_changed();
                 update_color_well_element();
             }
@@ -2029,14 +1948,14 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         handle_maxlength_attribute();
     } else if (name == HTML::AttributeNames::multiple) {
         if (type_state() == TypeAttributeState::Email && old_value.has_value() != value.has_value()) {
-            m_value = value_sanitization_algorithm(m_value);
+            m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
         }
         update_shadow_tree();
     } else if (name == HTML::AttributeNames::min || name == HTML::AttributeNames::max || name == HTML::AttributeNames::step) {
         if (type_state() == TypeAttributeState::Number && old_value != value)
             set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         if (type_state() == TypeAttributeState::Range) {
-            m_value = value_sanitization_algorithm(m_value);
+            m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
             update_shadow_tree();
         }
         if (name == HTML::AttributeNames::step)
@@ -2071,38 +1990,38 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 
     auto was_default = SelectorMatching::element_matches_state(*this, CSS::PseudoClass::Default);
     auto was_read_write = SelectorMatching::element_matches_state(*this, CSS::PseudoClass::ReadWrite);
-    auto new_value_attribute_mode = value_attribute_mode_for_type_state(new_state);
-    auto old_value_attribute_mode = value_attribute_mode_for_type_state(old_state);
+    auto was_in_value_mode = has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_VALUE);
+    auto is_in_value_mode = has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_VALUE);
 
-    if (checked_applies(old_state) != checked_applies(new_state)) {
+    if (has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
         CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
     }
 
     // 1. If the previous state of the element's type attribute put the value IDL attribute in the value mode, and the element's
     //    value is not the empty string, and the new state of the element's type attribute puts the value IDL attribute in either
     //    the default mode or the default/on mode, then set the element's value content attribute to the element's value.
-    if (old_value_attribute_mode == ValueAttributeMode::Value && !m_value.is_empty() && (first_is_one_of(new_value_attribute_mode, ValueAttributeMode::Default, ValueAttributeMode::DefaultOn))) {
-        set_attribute_value(HTML::AttributeNames::value, m_value);
+    if (was_in_value_mode && !m_text_control_core.value.is_empty() && has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_DEFAULT | DOM::RustFFI::INPUT_FACT_VALUE_MODE_DEFAULT_ON)) {
+        set_attribute_value(HTML::AttributeNames::value, m_text_control_core.value);
     }
 
     // 2. Otherwise, if the previous state of the element's type attribute put the value IDL attribute in any mode other
     //    than the value mode, and the new state of the element's type attribute puts the value IDL attribute in the value mode,
     //    then set the value of the element to the value of the value content attribute, if there is one, or the empty string
     //    otherwise, and then set the control's dirty value flag to false.
-    else if (old_value_attribute_mode != ValueAttributeMode::Value && new_value_attribute_mode == ValueAttributeMode::Value) {
+    else if (!was_in_value_mode && is_in_value_mode) {
         if (auto value = attribute(HTML::AttributeNames::value); value.has_value())
-            m_value = value.release_value();
+            m_text_control_core.value = value.release_value();
         else
-            m_value = {};
-        m_dirty_value = false;
+            m_text_control_core.value = {};
+        set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, false);
         set_value_was_last_changed_by_user_edit(false);
     }
 
     // 3. Otherwise, if the previous state of the element's type attribute put the value IDL attribute in any mode other
     //    than the filename mode, and the new state of the element's type attribute puts the value IDL attribute in the filename mode,
     //    then set the value of the element to the empty string.
-    else if (old_value_attribute_mode != ValueAttributeMode::Filename && new_value_attribute_mode == ValueAttributeMode::Filename) {
-        m_value = {};
+    else if (!has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_FILENAME) && has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_FILENAME)) {
+        m_text_control_core.value = {};
     }
 
     // 4. Update the element's rendering and behavior to the new state's.
@@ -2136,13 +2055,13 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     signal_a_type_change();
 
     // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
-    m_value = value_sanitization_algorithm(m_value);
+    m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
 
     // 7. Let previouslySelectable be true if setRangeText() previously applied to the element, and false otherwise.
-    auto previously_selectable = selection_or_range_applies_for_type_state(old_state);
+    auto previously_selectable = has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
 
     // 8. Let nowSelectable be true if setRangeText() now applies to the element, and false otherwise.
-    auto now_selectable = selection_or_range_applies_for_type_state(new_state);
+    auto now_selectable = has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
 
     // 9. If previouslySelectable is false and nowSelectable is true, set the element's text entry cursor position to the
     //    beginning of the text control, and set its selection direction to "none".
@@ -2295,14 +2214,6 @@ void HTMLInputElement::set_type(Utf16View type)
     set_attribute_value(HTML::AttributeNames::type, type);
 }
 
-bool HTMLInputElement::can_have_text_editing_cursor() const
-{
-    if (first_is_one_of(type_state(), TypeAttributeState::SubmitButton, TypeAttributeState::ResetButton, TypeAttributeState::Button))
-        return false;
-
-    return true;
-}
-
 // https://drafts.csswg.org/css-color/#parse-a-css-color-value
 static RefPtr<CSS::StyleValue const> parse_a_css_color_value(Utf16View input)
 {
@@ -2339,7 +2250,7 @@ static Array<float, 4> used_color_components_in_color_space(CSS::StyleValue cons
 
 Color HTMLInputElement::value_as_color() const
 {
-    auto color = parse_a_css_color_value(m_value);
+    auto color = parse_a_css_color_value(m_text_control_core.value);
     if (!color)
         return Color::Black;
     return color->to_color({}).value_or(Color::Black);
@@ -2358,7 +2269,7 @@ Utf16String HTMLInputElement::update_a_color_well_control_color(Utf16View elemen
     auto value = [&] {
         // 1. If element's dirty value flag is false, then return the result of getting an attribute by namespace and
         //    local name given null, "value", and element.
-        if (!m_dirty_value)
+        if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE))
             return get_attribute_value(AttributeNames::value);
 
         // 2. Return element's value.
@@ -2495,92 +2406,8 @@ bool HTMLInputElement::is_valid_value_string(Utf16String const& value) const
 // https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
 Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) const
 {
-    // https://html.spec.whatwg.org/multipage/input.html#color-state-(type=color):value-sanitization-algorithm
-    if (type_state() == HTMLInputElement::TypeAttributeState::Color) {
-        // Run update a color well control color for the element.
-        return update_a_color_well_control_color(value);
-    }
-
-    return Utf16String::from_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(this, Utf16String::from_utf16(value).into_raw(), m_dirty_value));
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
-void HTMLInputElement::reset_algorithm()
-{
-    // The reset algorithm for input elements is to set its user validity, dirty value flag, and dirty checkedness flag back to false,
-    m_user_validity = false;
-    m_dirty_value = false;
-    set_value_was_last_changed_by_user_edit(false);
-
-    // set the value of the element to the value of the value content attribute, if there is one, or the empty string otherwise,
-    auto old_value = move(m_value);
-    m_value = get_attribute_value(AttributeNames::value);
-
-    // set the checkedness of the element to true if the element has a checked content attribute and false if it does not,
-    set_checked(has_attribute(AttributeNames::checked));
-    m_dirty_checkedness = false;
-
-    // empty the list of selected files,
-    if (m_selected_files)
-        m_selected_files = FileAPI::FileList::create();
-
-    // and then invoke the value sanitization algorithm, if the type attribute's current state defines one.
-    m_value = value_sanitization_algorithm(m_value);
-
-    // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    if (m_text_node) {
-        m_text_node->set_data(m_value);
-        update_text_input_decorations();
-    }
-
-    // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
-    if (m_value != old_value)
-        relevant_value_was_changed();
-
-    // NB: Resetting the value also forgets what the user typed into the date and time fields.
-    m_date_time_fields_value = {};
-    update_shadow_tree();
-}
-
-// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-void HTMLInputElement::clear_algorithm()
-{
-    // The clear algorithm for input elements is to set the dirty value flag and dirty checkedness flag back to false,
-    m_dirty_value = false;
-
-    // set the value of the element to an empty string,
-    auto old_value = move(m_value);
-    m_value = {};
-
-    // set the checkedness of the element to true if the element has a checked content attribute and false if it does not,
-    set_checked(has_attribute(AttributeNames::checked));
-    m_dirty_checkedness = false;
-
-    // empty the list of selected files,
-    if (m_selected_files)
-        m_selected_files = FileAPI::FileList::create();
-
-    // and then invoke the value sanitization algorithm iff the type attribute's current state defines one.
-    m_value = value_sanitization_algorithm(m_value);
-
-    // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
-    // changes caused by the user (and thus, e.g. do cause input events to fire).
-    user_interaction_did_change_input_value();
-
-    if (m_text_node) {
-        m_text_node->set_data(m_value);
-        update_text_input_decorations();
-    }
-
-    // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
-    if (m_value != old_value)
-        relevant_value_was_changed();
-
-    // NB: Clearing the value also forgets what the user typed into the date and time fields.
-    m_date_time_fields_value = {};
-    update_shadow_tree();
+    // NB: libweb_rust invokes the value sanitization algorithm, see Rust/src/html/input_state.rs.
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(this, Utf16String::from_utf16(value).into_raw()));
 }
 
 RadioButtonGroupRegistry* HTMLInputElement::radio_button_group_registry()
@@ -2667,24 +2494,6 @@ EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
     else
         commit_pending_changes();
     return EventResult::Handled;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element%3Aconcept-node-clone-ext
-WebIDL::ExceptionOr<void> HTMLInputElement::cloned(DOM::Node& copy, bool subtree) const
-{
-    TRY(Base::cloned(copy, subtree));
-
-    // The cloning steps for input elements given node, copy, and subtree are to propagate the value, dirty value flag,
-    // checkedness, dirty checkedness flag, and indeterminateness from node to copy.
-    auto& input_clone = as<HTMLInputElement>(copy);
-    input_clone.m_value = m_value;
-    input_clone.m_dirty_value = m_dirty_value;
-    input_clone.set_value_was_last_changed_by_user_edit(value_was_last_changed_by_user_edit());
-    input_clone.m_checked = m_checked;
-    input_clone.m_dirty_checkedness = m_dirty_checkedness;
-    input_clone.m_indeterminateness = m_indeterminateness;
-
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#radio-button-group
@@ -2808,63 +2617,6 @@ WebIDL::Long HTMLInputElement::max_length() const
     if (auto maxlength_string = get_attribute(HTML::AttributeNames::maxlength); maxlength_string.has_value()) {
         if (auto maxlength = parse_non_negative_integer(*maxlength_string); maxlength.has_value() && *maxlength <= 2147483647)
             return *maxlength;
-    }
-    return -1;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-static bool minlength_and_maxlength_apply(HTMLInputElement::TypeAttributeState state)
-{
-    switch (state) {
-    case HTMLInputElement::TypeAttributeState::Text:
-    case HTMLInputElement::TypeAttributeState::Search:
-    case HTMLInputElement::TypeAttributeState::Telephone:
-    case HTMLInputElement::TypeAttributeState::URL:
-    case HTMLInputElement::TypeAttributeState::Email:
-    case HTMLInputElement::TypeAttributeState::Password:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#setting-minimum-input-length-requirements:-the-minlength-attribute
-bool HTMLInputElement::suffering_from_being_too_short() const
-{
-    if (!minlength_and_maxlength_apply(type_state()))
-        return false;
-
-    // Constraint validation: If an element has a minimum allowed value length, its dirty value flag is true, its value
-    // was last changed by a user edit (as opposed to a change made by a script), its value is not the empty string, and
-    // the length of the element's API value is less than the element's minimum allowed value length, then the element
-    // is suffering from being too short.
-    auto minimum_length = min_length();
-    return minimum_length >= 0 && m_dirty_value && value_was_last_changed_by_user_edit() && !m_value.is_empty()
-        && m_value.length_in_code_units() < static_cast<size_t>(minimum_length);
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#limiting-user-input-length:-the-maxlength-attribute
-bool HTMLInputElement::suffering_from_being_too_long() const
-{
-    if (!minlength_and_maxlength_apply(type_state()))
-        return false;
-
-    // Constraint validation: If an element has a maximum allowed value length, its dirty value flag is true, its value
-    // was last changed by a user edit (as opposed to a change made by a script), and the length of the element's API
-    // value is greater than the element's maximum allowed value length, then the element is suffering from being too
-    // long.
-    auto maximum_length = max_length();
-    return maximum_length >= 0 && m_dirty_value && value_was_last_changed_by_user_edit()
-        && m_value.length_in_code_units() > static_cast<size_t>(maximum_length);
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-minlength
-WebIDL::Long HTMLInputElement::min_length() const
-{
-    // The minLength IDL attribute must reflect the minlength content attribute, limited to only non-negative numbers.
-    if (auto minlength_string = get_attribute(HTML::AttributeNames::minlength); minlength_string.has_value()) {
-        if (auto minlength = parse_non_negative_integer(*minlength_string); minlength.has_value() && *minlength <= 2147483647)
-            return *minlength;
     }
     return -1;
 }
@@ -3051,10 +2803,7 @@ void HTMLInputElement::step_for_user_interaction(StepDirection direction, Commit
     if (type_state() != TypeAttributeState::Number || !is_mutable() || !DOM::RustFFI::rust_html_input_has_allowed_value_step(this))
         return;
 
-    DOM::RustFFI::HookException exception {};
-    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, direction == StepDirection::Down, 1, true, &exception);
-    if (exception.holds_exception)
-        (void)DOM::take_hook_exception(exception);
+    auto outcome = DOM::RustFFI::rust_html_input_step_up_or_down(this, direction == StepDirection::Down, 1, true);
     if (outcome != DOM::RustFFI::StepOutcome::Stepped)
         return;
 
@@ -3133,29 +2882,6 @@ Optional<ARIA::Role> HTMLInputElement::default_role() const
     return {};
 }
 
-bool HTMLInputElement::is_submit_button(TypeAttributeState type_state)
-{
-    // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit):concept-submit-button
-    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):concept-submit-button
-    return type_state == TypeAttributeState::SubmitButton
-        || type_state == TypeAttributeState::ImageButton;
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#text-(type=text)-state-and-search-state-(type=search)
-// https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password)
-// "one line plain text edit control"
-bool HTMLInputElement::is_single_line() const
-{
-    // NOTE: For web compatibility reasons, we consider other types
-    //       in addition to Text, Search, and Password as single line inputs.
-    return type_state() == TypeAttributeState::Text
-        || type_state() == TypeAttributeState::Search
-        || type_state() == TypeAttributeState::Password
-        || type_state() == TypeAttributeState::Email
-        || type_state() == TypeAttributeState::Telephone
-        || type_state() == TypeAttributeState::Number;
-}
-
 bool HTMLInputElement::has_activation_behavior() const
 {
     // https://html.spec.whatwg.org/multipage/input.html#the-input-element:activation-behaviour
@@ -3199,232 +2925,6 @@ void HTMLInputElement::activation_behavior(DOM::Event const& event)
     }
 }
 
-bool HTMLInputElement::has_input_activation_behavior() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::Color:
-    case TypeAttributeState::FileUpload:
-    case TypeAttributeState::ImageButton:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::ResetButton:
-    case TypeAttributeState::SubmitButton:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::select_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Button:
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::Hidden:
-    case TypeAttributeState::ImageButton:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::Range:
-    case TypeAttributeState::ResetButton:
-    case TypeAttributeState::SubmitButton:
-        return false;
-    default:
-        return true;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::selection_or_range_applies() const
-{
-    return selection_or_range_applies_for_type_state(type_state());
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::selection_direction_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Password:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::pattern_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
-    case TypeAttributeState::Password:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::multiple_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Email:
-    case TypeAttributeState::FileUpload:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::required_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::FileUpload:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-bool HTMLInputElement::checked_applies(TypeAttributeState type_state)
-{
-    switch (type_state) {
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::RadioButton:
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool HTMLInputElement::checked_applies() const
-{
-    return checked_applies(type_state());
-}
-
-bool HTMLInputElement::has_selectable_text() const
-{
-    // NB: Date, Month, Week, Time and LocalDateAndTime are edited one field at a time, and hold no text to select.
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Email:
-        return true;
-    default:
-        return false;
-    }
-}
-
-bool HTMLInputElement::selection_or_range_applies_for_type_state(TypeAttributeState type_state)
-{
-    switch (type_state) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Password:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:event-change-2
-bool HTMLInputElement::change_event_applies() const
-{
-    switch (type_state()) {
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::Color:
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Email:
-    case TypeAttributeState::FileUpload:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::Range:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Week:
-        return true;
-    default:
-        return false;
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#the-input-element:dom-input-value-2
-HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode_for_type_state(TypeAttributeState type_state)
-{
-    switch (type_state) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
-    case TypeAttributeState::Password:
-    case TypeAttributeState::Date:
-    case TypeAttributeState::Month:
-    case TypeAttributeState::Week:
-    case TypeAttributeState::Time:
-    case TypeAttributeState::LocalDateAndTime:
-    case TypeAttributeState::Number:
-    case TypeAttributeState::Range:
-    case TypeAttributeState::Color:
-        return ValueAttributeMode::Value;
-
-    case TypeAttributeState::Hidden:
-    case TypeAttributeState::SubmitButton:
-    case TypeAttributeState::ImageButton:
-    case TypeAttributeState::ResetButton:
-    case TypeAttributeState::Button:
-        return ValueAttributeMode::Default;
-
-    case TypeAttributeState::Checkbox:
-    case TypeAttributeState::RadioButton:
-        return ValueAttributeMode::DefaultOn;
-
-    case TypeAttributeState::FileUpload:
-        return ValueAttributeMode::Filename;
-    }
-
-    VERIFY_NOT_REACHED();
-}
-
-HTMLInputElement::ValueAttributeMode HTMLInputElement::value_attribute_mode() const
-{
-    return value_attribute_mode_for_type_state(type_state());
-}
-
 bool HTMLInputElement::is_focusable() const
 {
     return type_state() != TypeAttributeState::Hidden
@@ -3433,17 +2933,13 @@ bool HTMLInputElement::is_focusable() const
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
+// NB: libweb_rust works out whether the element is suffering from being missing in the other states, see
+//     Rust/src/html/input_state.rs.
 bool HTMLInputElement::suffering_from_being_missing() const
 {
     bool has_checkedness_false_for_all_elements_in_group = true;
     bool has_required_element_in_group = false;
     switch (type_state()) {
-    case TypeAttributeState::Checkbox:
-        // https://html.spec.whatwg.org/multipage/input.html#checkbox-state-(type%3Dcheckbox)%3Asuffering-from-being-missing
-        // If the element is required and its checkedness is false, then the element is suffering from being missing.
-        if (has_attribute(HTML::AttributeNames::required) && !checked())
-            return true;
-        break;
     case TypeAttributeState::RadioButton:
         // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type%3Dradio)%3Asuffering-from-being-missing
         // If an element in the radio button group is required, and all of the input elements in the radio button group
@@ -3459,26 +2955,14 @@ bool HTMLInputElement::suffering_from_being_missing() const
             }
             return TraversalDecision::Continue;
         });
-        if (has_checkedness_false_for_all_elements_in_group && has_required_element_in_group)
-            return true;
-        break;
+        return has_checkedness_false_for_all_elements_in_group && has_required_element_in_group;
     case TypeAttributeState::FileUpload:
         // https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
         // If the element is required and the list of selected files is empty, then the element is suffering from being missing.
-        if (has_attribute(HTML::AttributeNames::required) && const_cast<HTMLInputElement&>(*this).files()->length() == 0)
-            return true;
-        break;
+        return has_attribute(HTML::AttributeNames::required) && const_cast<HTMLInputElement&>(*this).files()->length() == 0;
     default:
-        break;
+        return false;
     }
-
-    // https://html.spec.whatwg.org/multipage/input.html#the-required-attribute%3Asuffering-from-being-missing
-    // If the element is required, and its value IDL attribute applies and is in the mode value, and the element is mutable, and the element's value is the empty
-    // string, then the element is suffering from being missing.
-    if (has_attribute(HTML::AttributeNames::required) && value_attribute_mode() == ValueAttributeMode::Value && is_mutable() && m_value.is_empty())
-        return true;
-
-    return false;
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#valid-e-mail-address
@@ -3641,20 +3125,6 @@ bool HTMLInputElement::suffering_from_bad_input() const
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#input-support-picker
-bool HTMLInputElement::supports_a_picker() const
-{
-    // The input element can support a picker. A picker is a user interface element that allows the end user to choose a value.
-    // Whether an input element supports a picker depends on the type attribute state and implementation-defined behavior.
-    // An input element must support a picker when its type attribute is in the File Upload state.
-    return first_is_one_of(type_state(), TypeAttributeState::FileUpload, TypeAttributeState::Color) || has_date_picker();
-}
-
-bool HTMLInputElement::has_date_picker() const
-{
-    return first_is_one_of(type_state(), TypeAttributeState::Date, TypeAttributeState::Time, TypeAttributeState::LocalDateAndTime, TypeAttributeState::Month, TypeAttributeState::Week);
-}
-
 void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
 {
     set_is_open(false);
@@ -3665,12 +3135,12 @@ void HTMLInputElement::did_pick_date(Optional<Utf16String> picked_value)
 
 void HTMLInputElement::commit_date_time_value(Utf16String new_value)
 {
-    if (new_value == m_value)
+    if (new_value == m_text_control_core.value)
         return;
 
     // then when the user changes the element's value
-    m_dirty_value = true;
-    m_value = move(new_value);
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
+    m_text_control_core.value = move(new_value);
     relevant_value_was_changed();
     update_shadow_tree();
 
@@ -3679,7 +3149,7 @@ void HTMLInputElement::commit_date_time_value(Utf16String new_value)
 
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // [...] any time the user commits the change, [...] set its user validity to true
-    m_user_validity = true;
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, true);
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
     // and fire an event named change at the input element, with the bubbles attribute initialized to true.
@@ -3707,29 +3177,6 @@ bool HTMLInputElement::is_mutable() const
         // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute:concept-fe-mutable
         // The readonly attribute is a boolean attribute that controls whether or not the user can edit the form control. When specified, the element is not mutable.
         && !(has_attribute(AttributeNames::readonly) && is_allowed_to_be_readonly());
-}
-
-// https://html.spec.whatwg.org/multipage/rendering.html#button-layout
-bool HTMLInputElement::uses_button_layout() const
-{
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-button:button-layout-2
-    // An input element whose type attribute is in the Submit Button, Reset Button, or Button state, when it generates a
-    // CSS box, is expected to depict a button and use button layout [..]
-
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-colour-well:button-layout-2
-    // The element, when it generates a CSS box, is expected to use button layout, that has no child boxes of the
-    // anonymous button content box.
-
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-file-upload-control:button-layout-2
-    // The button is expected to use button layout and match the '::file-selector-button' pseudo-element.
-
-    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):concept-button
-    // The element is a button, specifically a submit button.
-    // NOTE: Although type=image is specified to be a submit button, that does not mean that the type attribute is
-    //       Submit Button, so we don't include ::ImageButton below.
-
-    return first_is_one_of(type_state(), TypeAttributeState::SubmitButton, TypeAttributeState::ResetButton,
-        TypeAttributeState::Button, TypeAttributeState::Color, TypeAttributeState::FileUpload);
 }
 
 Optional<Utf16String> HTMLInputElement::selected_text_for_stringifier() const

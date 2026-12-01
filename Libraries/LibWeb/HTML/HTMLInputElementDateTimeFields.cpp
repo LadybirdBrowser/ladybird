@@ -90,7 +90,7 @@ bool HTMLInputElement::date_time_fields_use_12_hour_clock() const
 //     not exist, describe input that cannot be converted to a valid string.
 bool HTMLInputElement::date_time_fields_describe_bad_input() const
 {
-    return m_value.is_empty() && any_of(m_date_time_fields, [](auto const& field) { return field.value.has_value(); });
+    return m_text_control_core.value.is_empty() && any_of(m_date_time_fields, [](auto const& field) { return field.value.has_value(); });
 }
 
 Optional<HTMLInputElement::DateTimeField const&> HTMLInputElement::date_time_field(DateTimeField::Kind kind) const
@@ -156,7 +156,7 @@ bool HTMLInputElement::date_time_fields_want_seconds() const
         return false;
 
     // NB: The value carries seconds when its time has more than hours and minutes.
-    auto value = m_value.utf16_view();
+    auto value = m_text_control_core.value.utf16_view();
     if (auto separator = value.find_code_unit_offset(u'T'); separator.has_value())
         value = value.substring_view(*separator + 1);
     if (value.length_in_code_units() > 5)
@@ -261,7 +261,7 @@ void HTMLInputElement::update_date_time_fields()
 
     // NB: Script and the picker change the value; the fields then show it. Fields the user is still filling in keep
     //     their numbers while the value stays empty.
-    if (m_date_time_fields_value != m_value) {
+    if (m_date_time_fields_value != m_text_control_core.value) {
         // NB: Only a value from outside the fields decides whether they show seconds, so that clearing a field the
         //     user is editing does not build the fields again and lose what they typed into the others.
         if (date_time_fields_want_seconds() != m_date_time_fields_show_seconds) {
@@ -269,7 +269,7 @@ void HTMLInputElement::update_date_time_fields()
             return;
         }
 
-        m_date_time_fields_value = m_value;
+        m_date_time_fields_value = m_text_control_core.value;
         m_date_time_field_typed_digits = 0;
         for (auto& field : m_date_time_fields)
             field.value = {};
@@ -282,7 +282,7 @@ void HTMLInputElement::update_date_time_fields()
         };
 
         // NB: The value is sanitized, so its components are where its type puts them.
-        auto value = m_value.utf16_view();
+        auto value = m_text_control_core.value.utf16_view();
         Utf16View date_part;
         Utf16View time_part;
         switch (type_state()) {

@@ -71,9 +71,9 @@ public:
     virtual Utf16String relevant_value() const override { return api_value(); }
     virtual WebIDL::ExceptionOr<void> set_relevant_value(Utf16View value) override;
 
-    virtual void set_dirty_value_flag(bool flag) override { m_dirty_value = flag; }
+    virtual void set_dirty_value_flag(bool flag) override { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
 
-    bool user_validity() const { return m_user_validity; }
+    bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
     u32 text_length() const;
@@ -99,7 +99,7 @@ public:
     Utf16FlyString selection_direction_binding() const;
     void set_selection_direction_binding(Utf16View direction);
 
-    void set_dirty_value_flag(Badge<FormAssociatedElement>, bool flag) { m_dirty_value = flag; }
+    void set_dirty_value_flag(Badge<FormAssociatedElement>, bool flag) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
@@ -143,15 +143,6 @@ private:
 
     GC::Ptr<DOM::Element> m_inner_text_element;
     GC::Ptr<DOM::Text> m_text_node;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-dirty
-    bool m_dirty_value { false };
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-    bool m_user_validity { false };
-
-    // https://html.spec.whatwg.org/multipage/form-elements.html#concept-textarea-raw-value
-    Utf16String m_raw_value;
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-api-value
     mutable Optional<Utf16String> m_api_value;

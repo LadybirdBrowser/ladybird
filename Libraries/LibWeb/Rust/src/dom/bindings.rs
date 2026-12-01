@@ -168,6 +168,7 @@ pub use crate::html::html_element::HiddenValue;
 use crate::html::hyperlink;
 use crate::html::input;
 pub use crate::html::input::InputException;
+use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
 use crate::html::option;
@@ -789,24 +790,19 @@ pub unsafe fn constraint_validation_set_custom_validity(this: &NodeCell, error: 
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_value_as_number(this: &NodeCell) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
-    input::value_as_number(&mut main_thread, input)
+    let (_main_thread, input) = unsafe { constraint_validation_element(this) };
+    input::value_as_number(input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
 ///
 /// # Safety
 ///
-/// The node must be a live input element, the slot must hold no exception, and the call must be made on the main
-/// thread.
-pub unsafe fn input_set_value_as_number(
-    this: &NodeCell,
-    value: f64,
-    exception: &mut HookException,
-) -> Result<(), InputException> {
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_value_as_number(this: &NodeCell, value: f64) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
-    input::set_value_as_number(&mut main_thread, exception, input, value)
+    input::set_value_as_number(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
@@ -818,8 +814,8 @@ pub unsafe fn input_set_value_as_number(
 /// The node must be a live input element, and the call must be made on the main thread.
 pub unsafe fn input_value_as_date(this: &NodeCell) -> Option<f64> {
     // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
-    input::value_as_date(&mut main_thread, input)
+    let (_main_thread, input) = unsafe { constraint_validation_element(this) };
+    input::value_as_date(input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
@@ -828,16 +824,11 @@ pub unsafe fn input_value_as_date(this: &NodeCell) -> Option<f64> {
 ///
 /// # Safety
 ///
-/// The node must be a live input element, the slot must hold no exception, and the call must be made on the main
-/// thread.
-pub unsafe fn input_set_value_as_date(
-    this: &NodeCell,
-    value: Option<f64>,
-    exception: &mut HookException,
-) -> Result<(), InputException> {
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_value_as_date(this: &NodeCell, value: Option<f64>) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
-    input::set_value_as_date(&mut main_thread, exception, input, value)
+    input::set_value_as_date(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
@@ -845,17 +836,33 @@ pub unsafe fn input_set_value_as_date(
 ///
 /// # Safety
 ///
-/// The node must be a live input element, the slot must hold no exception, and the call must be made on the main
-/// thread.
-pub unsafe fn input_step_up_or_down(
-    this: &NodeCell,
-    is_down: bool,
-    n: i32,
-    exception: &mut HookException,
-) -> Result<(), InputException> {
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_step_up_or_down(this: &NodeCell, is_down: bool, n: i32) -> Result<(), InputException> {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
-    input::step_up_or_down(&mut main_thread, exception, input, is_down, n, false).map(|_| ())
+    input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_value(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    input_state::value(&mut main_thread, input)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+///
+/// # Safety
+///
+/// The node must be a live input element, and the call must be made on the main thread.
+pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result<(), InputException> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { constraint_validation_element(this) };
+    input_state::set_value_binding(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fae-form
