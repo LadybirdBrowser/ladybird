@@ -660,10 +660,20 @@ pub const ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION: u8 = 1 << 6;
 /// facts they carry stages nothing.
 pub const ELEMENT_INITIAL_STYLE_FEATURES_PENDING: u8 = 1 << 7;
 
-// The ELEMENT_REFLECTION_* flags, of an element's reflection_flags.
+// The ELEMENT_EXTRA_* flags, of an element's extra_flags.
 
 /// Whether the element has a DOMTokenList for its class attribute, which C++ sets as it makes it, and never clears.
-pub const ELEMENT_REFLECTION_HAS_CLASS_LIST: u8 = 1 << 0;
+pub const ELEMENT_EXTRA_HAS_CLASS_LIST: u8 = 1 << 0;
+/// Whether the element is contained in its node document's top layer, which Rust keeps, see top_layer.rs.
+/// https://drafts.csswg.org/css-position-4/#document-top-layer
+pub const ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER: u8 = 1 << 1;
+/// Whether the element is in the top layer, which Rust keeps, see top_layer.rs, and C++ reads.
+/// https://drafts.csswg.org/css-position-4/#in-the-top-layer
+pub const ELEMENT_EXTRA_IN_TOP_LAYER: u8 = 1 << 2;
+/// Whether the element is rendered in the top layer, which Rust keeps, see top_layer.rs, and the style engine and
+/// layout read.
+/// https://drafts.csswg.org/css-position-4/#render-in-the-top-layer
+pub const ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER: u8 = 1 << 3;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.
@@ -750,8 +760,9 @@ pub struct ElementCore {
     style_attribute_is_dirty: Cell<bool>,
     /// The ELEMENT_* flags.
     flags: Cell<u8>,
-    /// The ELEMENT_REFLECTION_* flags, of the objects that reflect the element's attributes.
-    reflection_flags: Cell<u8>,
+    /// The ELEMENT_EXTRA_* flags: whether the element has the objects that reflect its attributes, and where it is
+    /// with respect to the top layer.
+    extra_flags: Cell<u8>,
     /// A state of the element that its class keeps here: the type attribute state of an input element or a button
     /// element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes for an input element and Rust for a
     /// button element as the state changes, or the flags of a label element, an option element, see OPTION_*, a datalist
@@ -785,7 +796,7 @@ impl ElementCore {
             subtree_name_filter: Cell::new(0),
             style_attribute_is_dirty: Cell::new(false),
             flags: Cell::new(flags),
-            reflection_flags: Cell::new(0),
+            extra_flags: Cell::new(0),
             class_state: Cell::new(0),
             shadow_root: ShadowRootMember::null(),
             parent_child_index_generation: Cell::new(0),
@@ -822,7 +833,7 @@ impl ElementCore {
             && self.subtree_name_filter.get() == 0
             && !self.style_attribute_is_dirty.get()
             && self.flags.get() == 0
-            && self.reflection_flags.get() == 0
+            && self.extra_flags.get() == 0
             && self.class_state.get() == 0
             && self.shadow_root.get().is_none()
             && self.parent_child_index_generation.get() == 0
@@ -900,8 +911,13 @@ impl ElementCore {
     }
 
     #[inline(always)]
-    pub fn reflection_flags(&self) -> u8 {
-        self.reflection_flags.get()
+    pub fn extra_flags(&self) -> u8 {
+        self.extra_flags.get()
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_extra_flags(&self, flags: u8) {
+        self.extra_flags.set(flags);
     }
 
     #[inline(always)]
@@ -977,7 +993,7 @@ impl ElementCore {
             subtree_name_filter: Cell::new(0),
             style_attribute_is_dirty: Cell::new(false),
             flags: Cell::new(0),
-            reflection_flags: Cell::new(0),
+            extra_flags: Cell::new(0),
             class_state: Cell::new(0),
             shadow_root: ShadowRootMember::null_for_test(),
             parent_child_index_generation: Cell::new(0),

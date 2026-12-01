@@ -402,7 +402,8 @@ pub const DOCUMENT_HAS_EDITING_HISTORY: u8 = 1 << 6;
 /// selection, which C++ sets while it dispatches the input event of an editing command.
 pub const DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT: u8 = 1 << 7;
 
-// The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps.
+// The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
+// where noted.
 
 /// Whether the document's style engine may have deferred a style change transaction for a geometry read, which the
 /// DOM's mutations consume first, see DOM::Document::flush_deferred_style_change_event(). C++ keeps it as the style
@@ -412,6 +413,10 @@ pub const DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT: u8 = 1 << 0;
 /// the document's mode changes.
 /// https://dom.spec.whatwg.org/#concept-document-quirks
 pub const DOCUMENT_STYLE_IN_QUIRKS_MODE: u8 = 1 << 1;
+/// Whether the document's top layer contains an element, which Rust keeps, see top_layer.rs, so that C++ reads the top
+/// layer only where it has members, such as as an element is removed.
+/// https://drafts.csswg.org/css-position-4/#document-top-layer
+pub const DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS: u8 = 1 << 2;
 
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
@@ -512,6 +517,17 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn may_have_deferred_style_change_event(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT != 0
+    }
+
+    /// Sets whether the document's top layer contains an element, see DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS.
+    #[inline(always)]
+    pub(super) fn set_has_top_layer_elements(&self, value: bool) {
+        let flags = self.style_flags.get();
+        self.style_flags.set(if value {
+            flags | DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS
+        } else {
+            flags & !DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS
+        });
     }
 
     /// The host of the style engine that tracks the document's tree, or none while none tracks it.

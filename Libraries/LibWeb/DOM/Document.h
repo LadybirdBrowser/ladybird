@@ -1625,13 +1625,20 @@ public:
             callback(const_cast<ShadowRoot&>(shadow_root));
     }
 
-    void add_an_element_to_the_top_layer(GC::Ref<Element>);
-    void request_an_element_to_be_remove_from_the_top_layer(GC::Ref<Element>);
-    void remove_an_element_from_the_top_layer_immediately(GC::Ref<Element>);
-    void process_top_layer_removals();
+    // https://drafts.csswg.org/css-position-4/#document-top-layer
+    // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs. Its members are elements, which the caller
+    //     reads while the top layer does not change.
+    ReadonlySpan<GC::Member<Node>> top_layer_elements() const
+    {
+        if (!(m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS))
+            return {};
+        size_t count = 0;
+        auto const* elements = RustFFI::rust_dom_top_layer_elements(this, &count);
+        return { elements, count };
+    }
 
-    OrderedHashTable<GC::Ref<Element>> const& top_layer_elements() const { return m_top_layer_elements; }
-    bool top_layer_pending_removals_contains(GC::Ref<Element> element) const { return m_top_layer_pending_removals.contains(element); }
+    // Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
+    void append_pending_top_layer_membership_change(Element& element) { m_elements_with_pending_top_layer_membership_change.append(element); }
 
     size_t transition_generation() const { return m_transition_generation; }
     void begin_style_stabilization_epoch();
@@ -2586,12 +2593,6 @@ private:
     u64 m_style_environment_version { 0 };
     u64 m_next_counter_style_environment_identity { 1 };
 
-    // https://drafts.csswg.org/css-position-4/#document-top-layer
-    // Documents have a top layer, an ordered set containing elements from the document.
-    // Elements in the top layer do not lay out normally based on their position in the document;
-    // instead they generate boxes as if they were siblings of the root element.
-    OrderedHashTable<GC::Ref<Element>> m_top_layer_elements;
-    OrderedHashTable<GC::Ref<Element>> m_top_layer_pending_removals;
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 
     // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

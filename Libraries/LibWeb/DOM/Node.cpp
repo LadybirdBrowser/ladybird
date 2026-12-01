@@ -3950,17 +3950,6 @@ public:
     static Node* popover_step(Node* node, RustFFI::PopoverStep step, Node* argument)
     {
         switch (step) {
-        case RustFFI::PopoverStep::IsInTopLayer:
-            return as<Element>(*node).in_top_layer() ? node : nullptr;
-        case RustFFI::PopoverStep::AddToTopLayer:
-            node->document().add_an_element_to_the_top_layer(as<Element>(*node));
-            return nullptr;
-        case RustFFI::PopoverStep::RequestRemovalFromTopLayer:
-            node->document().request_an_element_to_be_remove_from_the_top_layer(as<Element>(*node));
-            return nullptr;
-        case RustFFI::PopoverStep::RemoveFromTopLayerImmediately:
-            node->document().remove_an_element_from_the_top_layer_immediately(as<Element>(*node));
-            return nullptr;
         case RustFFI::PopoverStep::SetImplicitAnchorElement:
             as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
             return nullptr;
@@ -3976,10 +3965,40 @@ public:
         case RustFFI::PopoverStep::VisibilityStateChangedToHidden:
             CSS::record_element_state_changed(as<Element>(*node), CSS::PseudoClass::PopoverOpen, step == RustFFI::PopoverStep::VisibilityStateChangedToShowing);
             return nullptr;
-        case RustFFI::PopoverStep::IsContainedInTopLayer:
-            return node->document().top_layer_elements().contains(as<Element>(*node)) ? node : nullptr;
-        case RustFFI::PopoverStep::IsPendingTopLayerRemoval:
-            return node->document().top_layer_pending_removals_contains(as<Element>(*node)) ? node : nullptr;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
+    {
+        switch (step) {
+        case RustFFI::TopLayerStep::RenderedInTopLayerChanged: {
+            // NB: The top layer is one of the few element facts the tree build reads that moves during the element's
+            //     lifetime, so the style mirror is told here rather than where the element arrives.
+            auto& element = as<Element>(*node);
+            auto rendered_in_top_layer = element.rendered_in_top_layer();
+            CSS::record_element_adjustment_facts(element);
+            // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
+            CSS::Invalidation::invalidate_style_after_subtree_place_changed(element, element.flat_tree_parent());
+            if (element.is_being_activated()) {
+                for (auto* ancestor = element.flat_tree_parent(); ancestor; ancestor = ancestor->flat_tree_parent()) {
+                    if (auto* ancestor_element = as_if<Element>(*ancestor)) {
+                        ancestor_element->set_being_activated(!rendered_in_top_layer);
+                        if (ancestor_element->rendered_in_top_layer())
+                            break;
+                    }
+                }
+            }
+            return false;
+        }
+        case RustFFI::TopLayerStep::MembershipChanged:
+            node->document().append_pending_top_layer_membership_change(as<Element>(*node));
+            return false;
+        case RustFFI::TopLayerStep::TopLayerChanged:
+            CSS::record_top_layer_changed(as<Document>(*node));
+            return false;
+        case RustFFI::TopLayerStep::IsRendered:
+            return node->is_rendered();
         }
         VERIFY_NOT_REACHED();
     }
@@ -4505,6 +4524,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .establish_close_watcher = RustDOMHooks::establish_close_watcher,
         .close_watcher_step = RustDOMHooks::close_watcher_step,
         .dialog_step = RustDOMHooks::dialog_step,
+        .top_layer_step = RustDOMHooks::top_layer_step,
         .bounding_client_rect_contains = RustDOMHooks::bounding_client_rect_contains,
         .details_step = RustDOMHooks::details_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,

@@ -173,6 +173,7 @@ ffi_entry!(crate::dom::shadow_root::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_directory::MainThreadFfiEntry);
 ffi_entry!(crate::dom::slots::MainThreadFfiEntry);
 ffi_entry!(crate::dom::id_map::MainThreadFfiEntry);
+ffi_entry!(crate::dom::top_layer::MainThreadFfiEntry);
 ffi_entry!(crate::html::attr_associated::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);
 ffi_entry!(crate::html::data_list::MainThreadFfiEntry);

@@ -8,8 +8,8 @@
 //!
 //! The popover visibility state and the popover showing or hiding flag of an HTML element are in its prefix, where the
 //! style engine reads the former. The rest of the state of a popover, from the first time it is shown, and the showing
-//! auto and hint popover lists of a document are in their rarer extras, see dom/rare_extras.rs. C++ keeps the top layer,
-//! the focusing steps, the close watchers and the toggle events, which the algorithms here reach through hooks.
+//! auto and hint popover lists of a document are in their rarer extras, see dom/rare_extras.rs. C++ keeps the focusing
+//! steps, the close watchers and the toggle events, which the algorithms here reach through hooks.
 
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -38,6 +38,7 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
+use crate::dom::top_layer;
 use crate::dom::trace::WrappableMember;
 use crate::html::button::popover_target_element;
 use crate::html::details;
@@ -453,7 +454,7 @@ pub(crate) fn show_popover(
     assert!(extras.trigger.get().is_none());
 
     // 4. Assert: element is not in document's top layer.
-    assert!(hooks::popover_step(main_thread, element, PopoverStep::IsInTopLayer, None).is_none());
+    assert!(!top_layer::is_in_top_layer(element));
 
     // 5. Let nestedShow be element's popover showing or hiding.
     let nested_show = popover_showing_or_hiding(element).get();
@@ -673,7 +674,7 @@ pub(crate) fn show_popover(
         hooks::popover_step(main_thread, document, PopoverStep::FocusedArea, None).unwrap_or(document);
 
     // 21. Add an element to the top layer given element.
-    hooks::popover_step(main_thread, element, PopoverStep::AddToTopLayer, None);
+    top_layer::add_an_element_to_the_top_layer(main_thread, element);
 
     // 22. Set element's popover visibility state to showing.
     set_popover_visibility_state(main_thread, element, true);
@@ -818,14 +819,14 @@ pub(crate) fn hide_popover(
         }
 
         // 4. Request an element to be removed from the top layer given element.
-        hooks::popover_step(main_thread, element, PopoverStep::RequestRemovalFromTopLayer, None);
+        top_layer::request_an_element_to_be_removed_from_the_top_layer(main_thread, element);
 
         // 5. Set element's implicit anchor element to null.
         hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, None);
     }
     // 10. Otherwise, remove an element from the top layer immediately given element.
     else {
-        hooks::popover_step(main_thread, element, PopoverStep::RemoveFromTopLayerImmediately, None);
+        top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, element);
         hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, None);
     }
 

@@ -1836,14 +1836,15 @@ void record_top_layer_changed(DOM::Document& document)
     Vector<StyleNodeID, 8> identities;
     identities.ensure_capacity(members.size());
     auto& style_engine = document.style_computer().style_engine();
-    for (auto const& member : members) {
-        if (member->style_node_id() != no_style_node) {
-            identities.unchecked_append(member->style_node_id());
+    for (auto const& node : members) {
+        auto& member = as<DOM::Element>(*node);
+        if (member.style_node_id() != no_style_node) {
+            identities.unchecked_append(member.style_node_id());
             continue;
         }
         // A member is rendered whatever display:none subtree it is in, so the children it waits with arrive.
-        if (member->is_connected())
-            release_waiting_children_holding(*member, style_engine);
+        if (member.is_connected())
+            release_waiting_children_holding(member, style_engine);
     }
     StyleEngineFFI::style_engine_set_top_layer_elements(document.style_computer().style_engine().host(), identities.span());
 }
