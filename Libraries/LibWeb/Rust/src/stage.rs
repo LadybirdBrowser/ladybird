@@ -185,6 +185,7 @@ ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
 ffi_entry!(crate::html::label::MainThreadFfiEntry);
 ffi_entry!(crate::html::option::MainThreadFfiEntry);
 ffi_entry!(crate::html::select::MainThreadFfiEntry);
+ffi_entry!(crate::html::selected_content::MainThreadFfiEntry);
 ffi_entry!(crate::html::summary::MainThreadFfiEntry);
 ffi_entry!(crate::html::template::MainThreadFfiEntry);
 ffi_entry!(crate::html::title::MainThreadFfiEntry);

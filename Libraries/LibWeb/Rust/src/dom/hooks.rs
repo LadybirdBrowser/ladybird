@@ -1008,7 +1008,7 @@ pub(crate) fn option_step(main_thread: &mut MainThread<'_>, option: NodeRef, ste
     unsafe { (hooks(main_thread).element_steps.option_step)(option, step) }
 }
 
-/// A step that C++ takes for a select element, whose selectedcontent elements, and whose rendering, C++ updates, see
+/// A step that C++ takes for a select element, whose rendering C++ updates, see
 /// [`select_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1017,10 +1017,6 @@ pub enum SelectStep {
     /// constraints may have changed.
     /// https://html.spec.whatwg.org/multipage/form-elements.html#clone-selected-option-into-select-button
     SelectionChanged,
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent
-    UpdateSelectedcontent,
-    /// Updates the selectedcontent of the element, and then takes the SelectionChanged step.
-    UpdateSelectedcontentAndSelectionChanged,
     /// Has the shadow tree of the element show the list box or the drop-down box that it now renders as, or the
     /// number of rows its list box now shows.
     SizeAttributeChanged,

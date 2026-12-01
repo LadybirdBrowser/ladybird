@@ -35,6 +35,7 @@ use crate::html::option;
 use crate::html::option::next_in_subtree_skipping_children;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::selected_content::update_a_selects_selectedcontent;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -283,19 +284,15 @@ pub(crate) fn update_selectedness(main_thread: &mut MainThread<'_>, select: Node
     }
 
     // 4. If updateSelectedcontent is true, then run update a select's selectedcontent given element.
+    if should_update_selectedcontent {
+        update_a_selects_selectedcontent(main_thread, select);
+    }
+
     // AD-HOC: The selectedness setting algorithm does not itself refresh the select's fallback button text, but the
     //         set of selected options may have changed. C++ runs the spec's "clone selected option into select button"
     //         algorithm so the button stays in sync. A change to the selected option can also change whether a required
     //         select satisfies its constraints.
-    hooks::select_step(
-        main_thread,
-        select,
-        if should_update_selectedcontent {
-            SelectStep::UpdateSelectedcontentAndSelectionChanged
-        } else {
-            SelectStep::SelectionChanged
-        },
-    );
+    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
 
     should_update_selectedcontent
 }
@@ -314,7 +311,7 @@ pub(crate) fn reset_selectedness(main_thread: &mut MainThread<'_>, select: NodeR
     }
 
     // 3. Update a select's descendant selectedcontent elements given select.
-    hooks::select_step(main_thread, select, SelectStep::UpdateSelectedcontent);
+    update_a_selects_selectedcontent(main_thread, select);
 }
 
 /// The options of the list of options of `select`, which the steps that change their selectedness hold on to.
@@ -394,13 +391,11 @@ pub(crate) fn set_selected_index(main_thread: &mut MainThread<'_>, select: NodeR
     }
 
     // 4. Run update a select's selectedcontent given this.
-    // AD-HOC: C++ also clones the selected option into the select button, and changing the selected option can change
+    update_a_selects_selectedcontent(main_thread, select);
+
+    // AD-HOC: C++ clones the selected option into the select button, and changing the selected option can change
     //         whether a required select satisfies its constraints.
-    hooks::select_step(
-        main_thread,
-        select,
-        SelectStep::UpdateSelectedcontentAndSelectionChanged,
-    );
+    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
@@ -449,13 +444,11 @@ pub(crate) fn set_value(main_thread: &mut MainThread<'_>, select: NodeRef, value
     }
 
     // 4. Run update a select's selectedcontent given this.
-    // AD-HOC: C++ also clones the selected option into the select button, and changing the selected option can change
+    update_a_selects_selectedcontent(main_thread, select);
+
+    // AD-HOC: C++ clones the selected option into the select button, and changing the selected option can change
     //         whether a required select satisfies its constraints.
-    hooks::select_step(
-        main_thread,
-        select,
-        SelectStep::UpdateSelectedcontentAndSelectionChanged,
-    );
+    hooks::select_step(main_thread, select, SelectStep::SelectionChanged);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type

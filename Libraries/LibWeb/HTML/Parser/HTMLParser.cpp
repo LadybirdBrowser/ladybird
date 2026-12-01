@@ -48,7 +48,6 @@
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -2945,7 +2944,7 @@ extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
     // AD-HOC: The Rust tree builder flushes buffered text before invoking this hook, so the option's content is
     // up-to-date before cloning.
     if (auto* option_element = as_if<HTML::HTMLOptionElement>(node_from_html_parser_ffi(element)))
-        MUST(HTML::HTMLSelectElement::maybe_clone_option_into_selectedcontent(*option_element));
+        DOM::RustFFI::rust_html_option_maybe_clone_into_selectedcontent(option_element);
 }
 
 extern "C" void ladybird_html_parser_set_script_source_line(void* parser, size_t element, size_t source_line_number)

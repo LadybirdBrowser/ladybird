@@ -2587,6 +2587,7 @@ enum ForwardedStep {
     Insertion,
     Removing,
     Moving,
+    PostConnection,
     ChildrenChanged,
     Adopting,
     ActivationBehavior,
@@ -2598,6 +2599,7 @@ impl ForwardedStep {
             "insertion steps" => Some(Self::Insertion),
             "removing steps" => Some(Self::Removing),
             "moving steps" => Some(Self::Moving),
+            "post-connection steps" => Some(Self::PostConnection),
             "children changed steps" => Some(Self::ChildrenChanged),
             "adopting steps" => Some(Self::Adopting),
             "activation behavior" => Some(Self::ActivationBehavior),
@@ -2611,6 +2613,7 @@ impl ForwardedStep {
             Self::Insertion => "NODE_CLASS_HAS_INSERTION_STEPS",
             Self::Removing => "NODE_CLASS_HAS_REMOVING_STEPS",
             Self::Moving => "NODE_CLASS_HAS_MOVING_STEPS",
+            Self::PostConnection => "NODE_CLASS_HAS_POST_CONNECTION_STEPS",
             Self::ChildrenChanged => "NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS",
             Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
             Self::ActivationBehavior => "NODE_CLASS_HAS_ACTIVATION_BEHAVIOR",
@@ -2639,6 +2642,13 @@ impl ForwardedStep {
                  {\n        \
                  Base::moved_from(is_subtree_root, old_ancestor);\n        \
                  DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());\n    \
+                 }\n"
+            }
+            Self::PostConnection => {
+                "    virtual void post_connection() override\n    \
+                 {\n        \
+                 Base::post_connection();\n        \
+                 DOM::RustFFI::rust_dom_run_class_post_connection_steps(this);\n    \
                  }\n"
             }
             Self::ChildrenChanged => {
@@ -3295,6 +3305,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/option.rs"),
             manifest_dir.join("src/html/select.rs"),
+            manifest_dir.join("src/html/selected_content.rs"),
             manifest_dir.join("src/html/summary.rs"),
             manifest_dir.join("src/html/template.rs"),
             manifest_dir.join("src/html/title.rs"),
