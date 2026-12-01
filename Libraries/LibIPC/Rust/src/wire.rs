@@ -477,6 +477,9 @@ impl Decode for Utf16String {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let is_latin1 = decoder.decode::<bool>()?;
         let length = decoder.decode_size()?;
+        if length > ak::MAX_LENGTH_IN_CODE_UNITS {
+            return Err(DecodeError::SizeTooLarge(length));
+        }
         if is_latin1 {
             let bytes = decoder.read_bytes(length)?;
             return Ok(Self(bytes.iter().map(|&byte| u16::from(byte)).collect()));
