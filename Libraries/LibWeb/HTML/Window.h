@@ -209,7 +209,8 @@ public:
 
     [[nodiscard]] GC::Ref<Navigator> navigator();
     GC::Ptr<Navigator> navigator_if_created() const { return m_navigator; }
-    [[nodiscard]] GC::Ref<CloseWatcherManager> close_watcher_manager();
+    // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
+    DOM::RustFFI::CloseWatcherManagerField& close_watcher_manager() { return m_close_watcher_manager; }
     [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
     [[nodiscard]] GC::Ref<Speech::SpeechSynthesis> speech_synthesis();
 
@@ -353,7 +354,7 @@ private:
     GC::Ptr<CSS::Screen> m_screen;
     GC::Ptr<Navigator> m_navigator;
     GC::Ptr<Location> m_location;
-    GC::Ptr<CloseWatcherManager> m_close_watcher_manager;
+    DOM::RustFFI::CloseWatcherManagerField m_close_watcher_manager {};
     GC::Ptr<CookieStore::CookieStore> m_cookie_store;
     GC::Ptr<Speech::SpeechSynthesis> m_speech_synthesis;
 

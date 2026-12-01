@@ -176,6 +176,7 @@ ffi_entry!(crate::dom::id_map::MainThreadFfiEntry);
 ffi_entry!(crate::dom::top_layer::MainThreadFfiEntry);
 ffi_entry!(crate::html::attr_associated::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);
+ffi_entry!(crate::html::close_watcher::MainThreadFfiEntry);
 ffi_entry!(crate::html::data_list::MainThreadFfiEntry);
 ffi_entry!(crate::html::dialog::MainThreadFfiEntry);
 ffi_entry!(crate::html::form::MainThreadFfiEntry);

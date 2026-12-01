@@ -9,7 +9,7 @@
 //! The popover visibility state and the popover showing or hiding flag of an HTML element are in its prefix, where the
 //! style engine reads the former. The rest of the state of a popover, from the first time it is shown, and the showing
 //! auto and hint popover lists of a document are in their rarer extras, see dom/rare_extras.rs. C++ keeps the focusing
-//! steps, the close watchers and the toggle events, which the algorithms here reach through hooks.
+//! steps and the toggle events, which the algorithms here reach through hooks.
 
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -21,8 +21,6 @@ use libgc_api::Trace;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::hooks;
-use crate::dom::hooks::CloseWatcherKind;
-use crate::dom::hooks::CloseWatcherStep;
 use crate::dom::hooks::PopoverStep;
 use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node::NodeCell;
@@ -39,8 +37,9 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::top_layer;
-use crate::dom::trace::WrappableMember;
 use crate::html::button::popover_target_element;
+use crate::html::close_watcher;
+use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::details;
 use crate::html::dialog;
 use crate::html::presentational_hints::attribute;
@@ -103,8 +102,10 @@ enum OpenedInPopoverMode {
 struct PopoverExtras {
     /// https://html.spec.whatwg.org/multipage/popover.html#popover-trigger
     trigger: NodeMember,
+    /// Whether the popover close watcher is not null. The close watcher itself is the one of the element in the close
+    /// watcher manager of its window, see html/close_watcher.rs.
     /// https://html.spec.whatwg.org/multipage/popover.html#popover-close-watcher
-    close_watcher: WrappableMember,
+    has_close_watcher: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#previously-focused-element
     previously_focused_element: NodeMember,
     /// The task of the popover toggle task tracker, as the id of the task in its task queue, or 0 where the tracker is
@@ -122,7 +123,7 @@ struct PopoverExtras {
 #[derive(Default)]
 pub(crate) struct PopoverField(OnceCell<Box<PopoverExtras>>);
 
-// SAFETY: Visits the nodes and the close watcher in place, in memory that the node owns, which only the popover
+// SAFETY: Visits the nodes in place, in memory that the node owns, which only the popover
 //         algorithms write while it lives, never a finalizer or sweep callback.
 unsafe impl Trace for PopoverField {
     #[inline(always)]
@@ -133,7 +134,6 @@ unsafe impl Trace for PopoverField {
         // SAFETY: See above.
         unsafe {
             visitor.visit_owned_slots(&extras.trigger);
-            visitor.visit_owned_slots(&extras.close_watcher);
             visitor.visit_owned_slots(&extras.previously_focused_element);
         }
     }
@@ -155,7 +155,7 @@ fn ensure_popover_extras<'a>(main_thread: &mut MainThread<'_>, element: NodeRef)
                 // Every HTML element has a popover trigger, which is an HTML element or null, initially set to null.
                 trigger: NodeMember::null(),
                 // Every HTML element has a popover close watcher, which is a close watcher or null, initially null.
-                close_watcher: WrappableMember::null(),
+                has_close_watcher: Cell::new(false),
                 previously_focused_element: NodeMember::null(),
                 // Every HTML element has a popover toggle task tracker, which is a toggle task tracker or null,
                 // initially null.
@@ -660,9 +660,8 @@ pub(crate) fn show_popover(
         //    - cancelAction being to return true.
         //    - closeAction being to hide a popover given element, true, true, false, and null.
         //    - getEnabledState being to return true.
-        // NB: C++ establishes the close watcher, whose closeAction calls rust_html_popover_close_watcher_closed().
-        let close_watcher = hooks::establish_close_watcher(main_thread, element, CloseWatcherKind::Popover);
-        extras.close_watcher.set(close_watcher);
+        close_watcher::establish_for_element(main_thread, ElementCloseWatcher::Popover, element);
+        extras.has_close_watcher.set(true);
     }
 
     // 19. Set element's previously focused element to null.
@@ -750,11 +749,11 @@ pub(crate) fn hide_popover(
         // 1. If nestedHide is false, then set element's popover showing or hiding to false.
         clear_popover_showing_or_hiding(element, nested_hide);
         // 2. If element's popover close watcher is not null, then:
-        if let Some(close_watcher) = extras.close_watcher.get() {
+        if extras.has_close_watcher.get() {
             // 1. Destroy element's popover close watcher.
-            hooks::close_watcher_step(main_thread, close_watcher, CloseWatcherStep::Destroy);
+            close_watcher::destroy_for_element(main_thread, ElementCloseWatcher::Popover, element);
             // 2. Set element's popover close watcher to null.
-            extras.close_watcher.clear();
+            extras.has_close_watcher.set(false);
         }
     };
 
@@ -1644,18 +1643,9 @@ pub unsafe extern "C" fn rust_html_popover_removing_steps(removed_node: &NodeCel
 /// The closeAction of the popover close watcher of `element`, which is to hide a popover given element, true, true,
 /// false, and null.
 /// https://html.spec.whatwg.org/multipage/popover.html#show-popover
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_popover_close_watcher_closed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, element: NodeRef) {
     not_thrown(hide_popover(
-        &mut main_thread,
+        main_thread,
         element,
         FocusPreviousElement::Yes,
         FireEvents::Yes,

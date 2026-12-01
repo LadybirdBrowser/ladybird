@@ -60,6 +60,8 @@ pub(crate) mod canvas_text_drawing_styles;
 #[cfg(not(test))]
 pub(crate) mod canvas_transform;
 #[cfg(not(test))]
+pub(crate) mod close_watcher;
+#[cfg(not(test))]
 pub(crate) mod command_event;
 #[cfg(not(test))]
 pub(crate) mod data_transfer;
