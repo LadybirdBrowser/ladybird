@@ -140,6 +140,8 @@ endif()
 
 if (NOT WIN32)
     list(APPEND SOURCES TerminalInputParser.cpp TerminalWebView.cpp)
+else()
+    list(APPEND SOURCES HelperOutputRelay.cpp)
 endif()
 
 if (LINUX OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")

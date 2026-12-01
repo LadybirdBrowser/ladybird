@@ -44,6 +44,7 @@ class FaviconStore;
 class FileSystemStore;
 class FontService;
 class FontServiceHost;
+class HelperOutputRelay;
 class HistoryStore;
 class HSTSStore;
 class ImageDecoderControlClient;

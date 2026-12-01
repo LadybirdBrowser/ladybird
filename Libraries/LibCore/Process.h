@@ -58,6 +58,11 @@ struct ProcessSpawnOptions {
     // such as SIGINT for Ctrl+C, do not reach it. SIGTTOU starts out blocked, so that writing to a terminal with tostop
     // set does not stop it. On Windows, the new process group only keeps Ctrl+C from it.
     bool new_process_group { false };
+    // On Windows, start this process without a console, where it would otherwise share the one of this process. A
+    // process on a console can read what is typed into it and type into it, whatever else it is kept from, so a
+    // process that is to be confined must not be on the one that a shell reads its commands from. Its standard streams
+    // are then only of use to it if they are files or pipes.
+    bool without_console { false };
     ReadonlySpan<ByteString> arguments {};
     // The child's whole environment, as NAME=value strings. Without it, the child inherits the environment of this
     // process.

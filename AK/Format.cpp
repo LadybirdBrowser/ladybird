@@ -1108,11 +1108,10 @@ static auto s_main_thread_id = ThreadID::current();
 
 static int initialize_console_settings()
 {
+    // NB: A process may have no console, as a helper of the Browser has none, and then there is nothing to set up.
     HANDLE console_handle = CreateFile("CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    if (console_handle == INVALID_HANDLE_VALUE) {
-        dbgln("Unable to get console handle");
+    if (console_handle == INVALID_HANDLE_VALUE)
         return 0;
-    }
 
     ScopeGuard guard = [&] { CloseHandle(console_handle); };
 
