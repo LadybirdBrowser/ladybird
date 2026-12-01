@@ -790,7 +790,11 @@ QString AccessibilityInterface::attributes(int offset, int* startOffset, int* en
     return QStringLiteral("direction:ltr");
 }
 
-int AccessibilityInterface::cursorPosition() const { return 0; }
+int AccessibilityInterface::cursorPosition() const
+{
+    auto const* data = node_data();
+    return data ? data->caret_offset : -1;
+}
 
 // Qt indexes text in UTF-16 code units, while character_offsets holds one entry per code point. The two agree across
 // the whole BMP, and diverge at the first surrogate pair. So a caller's offset has to be translated before it indexes

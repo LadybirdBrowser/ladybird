@@ -90,7 +90,7 @@ n0 generic bounds=8,8 784x135
 
 == focus
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 focused editable
+  n1 textbox value="typed value" bounds=8,10 169x20 focused editable caret=11
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20

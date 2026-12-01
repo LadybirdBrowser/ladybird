@@ -572,6 +572,9 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
         VERIFY_NOT_REACHED();
     }
 
+    if (element.document().page().accessibility_interested() && element.is_focused())
+        element.document().page().client().page_did_change_accessibility_tree();
+
     if (auto* controller = element.document().spell_check_controller_if_exists())
         controller->did_change_selection();
     if (auto* controller = element.document().writing_suggestion_controller_if_exists())

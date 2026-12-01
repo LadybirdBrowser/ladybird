@@ -1132,9 +1132,19 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
     }
     node_data.parent_id = parent_id;
 
-    // Populate caret offset and selection range from the DOM Selection — for any node (element or text) that contains
-    // it. This is what AtkText::get_caret_offset and get_n_selections report.
-    if (auto selection = document.get_selection()) {
+    HTML::FormAssociatedTextControlElement const* focused_control = nullptr;
+    if (node_data.is_focused) {
+        if (auto const* input = as_if<HTML::HTMLInputElement>(value().ptr()); input && (input->selection_or_range_applies() || input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Email))
+            focused_control = input;
+        else
+            focused_control = as_if<HTML::HTMLTextAreaElement>(value().ptr());
+    }
+    if (focused_control) {
+        auto text = focused_control->relevant_value();
+        auto view = text.utf16_view();
+        auto offset = min(static_cast<size_t>(focused_control->selection_focus_offset()), view.length_in_code_units());
+        node_data.caret_offset = static_cast<i32>(view.code_point_offset_of(offset));
+    } else if (auto selection = document.get_selection()) {
         auto* focus_node = selection->focus_node().ptr();
         auto* anchor_node = selection->anchor_node().ptr();
         if (focus_node && focus_node == value().ptr()) {

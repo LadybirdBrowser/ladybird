@@ -47,6 +47,7 @@ public:
     // WebContent reports.
     void show_focus_on_root();
     Optional<i64> focused_node_id() const;
+    AccessibilityNodeData const* focused_node_from_content() const { return m_focused_id_from_content.has_value() ? node(*m_focused_id_from_content) : nullptr; }
 
     i64 root_id() const { return m_root_id; }
     bool is_empty() const { return m_nodes.is_empty(); }
