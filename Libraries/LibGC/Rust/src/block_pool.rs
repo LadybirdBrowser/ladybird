@@ -91,14 +91,12 @@ impl Region {
         chunk
     }
 
-    /// Takes the next chunk, committed and with its pages marked reusable, as the one that unused blocks come from.
+    /// Takes the next chunk, committed, as the one that unused blocks come from.
     fn take_next_chunk(&self, chunks: &mut Chunks) -> usize {
         let chunk = match chunks.prepared_chunk.take() {
             Some(chunk) => chunk,
             None => self.commit_next_chunk(chunks),
         };
-        // SAFETY: The chunk was just committed, and nothing uses it yet.
-        unsafe { os::mark_reusable(block_pointer(chunk), CHUNK_SIZE) };
         sanitizer::poison(chunk, CHUNK_SIZE);
         chunk
     }
@@ -342,8 +340,10 @@ impl BlockPool {
                 (Some(run), false)
             } else if let Some(run) = state.blocks.take(count) {
                 (Some(run), true)
+            } else if let Some(run) = state.returned_blocks.take(count) {
+                (Some(run), true)
             } else {
-                (state.returned_blocks.take(count), true)
+                (None, false)
             }
         };
         let run = run.unwrap_or_else(|| region().take_unused_run(count));
@@ -351,7 +351,7 @@ impl BlockPool {
         sanitizer::unpoison(run, size);
         sanitizer::register_root_region(run, size);
         if needs_reuse {
-            // SAFETY: The blocks are committed, and were discarded or are part of a chunk that was marked reusable.
+            // SAFETY: The blocks were discarded or returned to the system after they were freed.
             unsafe { os::reuse(block_pointer(run), size) };
         }
         run
@@ -491,8 +491,8 @@ impl DecommitWorker {
             }
 
             // NB: Give the thread that kicked this, typically at the end of a sweep, some room before this takes CPU
-            //     time and system calls.
-            std::thread::sleep(Duration::from_millis(50));
+            //     time and system calls, and avoid decommitting blocks that active workloads are about to reuse.
+            std::thread::sleep(Duration::from_millis(500));
 
             let return_cold_blocks = {
                 let mut state = lock(&self.state);
