@@ -55,27 +55,27 @@ TEST_CASE(helper_environment_keeps_loader_and_session_variables_out)
 TEST_CASE(helper_environment_gives_each_helper_only_its_own_configuration)
 {
     MUST(Core::Environment::set("PULSE_SERVER"sv, "unix:/run/user/1000/pulse/native"sv, Core::Environment::Overwrite::Yes));
-    MUST(Core::Environment::set("MESA_SHADER_CACHE_DIR"sv, "/tmp/mesa"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("MESA_VK_DEVICE_SELECT"sv, "1002:15bf"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("VK_ICD_FILENAMES"sv, "/usr/share/vulkan/icd.d/radeon_icd.json"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("SSL_CERT_FILE"sv, "/etc/ssl/cert.pem"sv, Core::Environment::Overwrite::Yes));
 
     // Only the AudioServer plays audio.
     auto web_content_environment = WebView::Process::helper_process_environment(WebView::ProcessType::WebContent);
     EXPECT(!web_content_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
-    EXPECT(!web_content_environment.contains_slow("MESA_SHADER_CACHE_DIR=/tmp/mesa"sv));
+    EXPECT(!web_content_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(!web_content_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
     auto media_server_environment = WebView::Process::helper_process_environment(WebView::ProcessType::MediaServer);
     EXPECT(!media_server_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
-    EXPECT(!media_server_environment.contains_slow("MESA_SHADER_CACHE_DIR=/tmp/mesa"sv));
+    EXPECT(!media_server_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(!media_server_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
     auto audio_server_environment = WebView::Process::helper_process_environment(WebView::ProcessType::AudioServer);
     EXPECT(audio_server_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
-    EXPECT(!audio_server_environment.contains_slow("MESA_SHADER_CACHE_DIR=/tmp/mesa"sv));
+    EXPECT(!audio_server_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(!audio_server_environment.contains_slow("SSL_CERT_FILE=/etc/ssl/cert.pem"sv));
 
-    // Only the Compositor talks to the GPU driver.
+    // Only the Compositor and the VideoDecoderServer talk to the GPU driver.
     auto compositor_environment = WebView::Process::helper_process_environment(WebView::ProcessType::Compositor);
-    EXPECT(compositor_environment.contains_slow("MESA_SHADER_CACHE_DIR=/tmp/mesa"sv));
+    EXPECT(compositor_environment.contains_slow("MESA_VK_DEVICE_SELECT=1002:15bf"sv));
     EXPECT(compositor_environment.contains_slow("VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json"sv));
     EXPECT(!compositor_environment.contains_slow("PULSE_SERVER=unix:/run/user/1000/pulse/native"sv));
 
@@ -116,3 +116,32 @@ TEST_CASE(helper_environment_keeps_what_the_system_reads_on_windows)
     }
 }
 #endif
+
+TEST_CASE(helper_environment_disables_driver_shader_caches_on_disk_in_gpu_helpers)
+{
+    MUST(Core::Environment::set("MESA_SHADER_CACHE_DIR"sv, "/tmp/mesa"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("MESA_SHADER_CACHE_DISABLE"sv, "false"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("MESA_GLSL_CACHE_DIR"sv, "/tmp/glsl"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("MESA_GLSL_CACHE_DISABLE"sv, "false"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("MESA_DISK_CACHE_SINGLE_FILE"sv, "1"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("__GL_SHADER_DISK_CACHE"sv, "1"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set("__GL_SHADER_DISK_CACHE_PATH"sv, "/tmp/nvidia"sv, Core::Environment::Overwrite::Yes));
+
+    for (auto type : { WebView::ProcessType::Compositor, WebView::ProcessType::VideoDecoderServer }) {
+        auto environment = WebView::Process::helper_process_environment(type);
+        Vector<ByteString> shader_cache_entries;
+        for (auto const& entry : environment) {
+            if (entry.starts_with("MESA_SHADER_CACHE_"sv) || entry.starts_with("MESA_GLSL_CACHE_"sv) || entry.starts_with("MESA_DISK_CACHE_"sv) || entry.starts_with("__GL_SHADER_DISK_CACHE"sv))
+                shader_cache_entries.append(entry);
+        }
+        EXPECT_EQ(shader_cache_entries.size(), 3u);
+        EXPECT(shader_cache_entries.contains_slow("MESA_SHADER_CACHE_DISABLE=true"sv));
+        EXPECT(shader_cache_entries.contains_slow("MESA_GLSL_CACHE_DISABLE=true"sv));
+        EXPECT(shader_cache_entries.contains_slow("__GL_SHADER_DISK_CACHE=0"sv));
+    }
+
+    for (auto type : { WebView::ProcessType::WebContent, WebView::ProcessType::RequestServer, WebView::ProcessType::ImageDecoder, WebView::ProcessType::MediaServer, WebView::ProcessType::AudioServer }) {
+        auto environment = WebView::Process::helper_process_environment(type);
+        EXPECT(!any_of(environment, [](auto const& entry) { return entry.starts_with("MESA_"sv) || entry.starts_with("__GL_"sv); }));
+    }
+}
