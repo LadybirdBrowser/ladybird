@@ -137,6 +137,13 @@ impl From<OwnedDescriptor> for std::fs::File {
     }
 }
 
+impl From<std::os::windows::io::OwnedSocket> for OwnedDescriptor {
+    fn from(socket: std::os::windows::io::OwnedSocket) -> Self {
+        use std::os::windows::io::IntoRawSocket;
+        Self(socket.into_raw_socket() as i32)
+    }
+}
+
 impl From<std::os::windows::io::OwnedHandle> for OwnedDescriptor {
     fn from(handle: std::os::windows::io::OwnedHandle) -> Self {
         use std::os::windows::io::IntoRawHandle;

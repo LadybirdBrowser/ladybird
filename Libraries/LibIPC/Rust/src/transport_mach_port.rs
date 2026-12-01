@@ -870,7 +870,7 @@ impl TransportMachPort {
                 send_possible_notification_is_requested: false,
             }),
             sent: Condvar::new(),
-            inbox: Inbox::new(read_notification_pipe),
+            inbox: Inbox::new(read_notification_pipe.map(std::fs::File::from)),
         });
         start_mach_io_thread()?
             .add(Registration::Receive(Arc::clone(&shared)), &receive_right)

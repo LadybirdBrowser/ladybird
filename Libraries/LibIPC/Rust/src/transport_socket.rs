@@ -952,7 +952,7 @@ impl TransportSocket {
                 .take_in(&unprocessed_bytes, &mut Vec::new(), &mut messages)
                 .err()
         };
-        let inbox = Inbox::new(read_notification_pipe);
+        let inbox = Inbox::new(read_notification_pipe.map(std::fs::File::from));
         inbox.deliver(messages, |_| {});
 
         let shared = Arc::new(Shared {

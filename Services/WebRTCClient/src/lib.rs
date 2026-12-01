@@ -47,7 +47,18 @@ fn take_over_transport(_: &str) -> Result<Transport> {
 
 #[cfg(windows)]
 fn take_over_transport(_: &str) -> Result<Transport> {
-    Ok(Transport::take_over()?)
+    use anyhow::anyhow;
+    use libipc_rust::transport_windows::OwnedDescriptor;
+
+    unsafe extern "C" {
+        fn ipc_windows_take_over_startup_descriptor(descriptor: *mut i32) -> bool;
+    }
+
+    let mut descriptor = -1;
+    if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut descriptor) } {
+        return Err(anyhow!("the Browser handed this process no transport"));
+    }
+    Ok(Transport::new(unsafe { OwnedDescriptor::from_raw(descriptor) })?)
 }
 
 #[cfg(target_vendor = "apple")]

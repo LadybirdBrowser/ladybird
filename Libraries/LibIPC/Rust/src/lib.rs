@@ -31,6 +31,8 @@ pub mod cpp_connection;
 pub mod cpp_mach_bootstrap;
 #[cfg(all(unix, feature = "cpp_transport"))]
 pub mod cpp_transport;
+#[cfg(windows)]
+mod handle_broker;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod poller;
 mod receive_queue;
@@ -38,16 +40,19 @@ mod receive_queue;
 mod shared_memory;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod socket;
-#[cfg(unix)]
 pub mod transport;
 #[cfg(target_vendor = "apple")]
 mod transport_mach_port;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod transport_socket;
 #[cfg(windows)]
+pub mod transport_windows;
+#[cfg(windows)]
 mod windows_descriptor;
 #[cfg(windows)]
-pub mod transport_windows;
+mod windows_io;
+#[cfg(windows)]
+mod windows_section;
 pub mod wire;
 
 /// The most attachments a message may carry, as `IPC::MAX_MESSAGE_FD_COUNT`.
