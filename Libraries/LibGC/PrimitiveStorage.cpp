@@ -128,12 +128,25 @@ ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::al
 ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::allocate_from_new_slab(u16 size_class_index, size_t slot_size)
 {
     auto& slabs = m_small_slabs[size_class_index];
-    if (slabs.size() >= NumericLimits<u16>::max())
+    auto& reusable_slab_indices = m_reusable_small_slab_indices[size_class_index];
+    auto reusing_slab = !reusable_slab_indices.is_empty();
+    if (!reusing_slab && slabs.size() >= NumericLimits<u16>::max())
         return Error::from_errno(ENOMEM);
 
-    // Every slab of the class can be on the list at once, and deallocation must not fail to put one there.
+    // Every slab of the class can be on either list at once, and deallocation must not fail to put one there.
     auto& slabs_with_free_slots = m_small_slabs_with_free_slots[size_class_index];
-    TRY(slabs_with_free_slots.try_ensure_capacity(slabs.size() + 1));
+    if (!reusing_slab) {
+        TRY(slabs_with_free_slots.try_ensure_capacity(slabs.size() + 1));
+        TRY(reusable_slab_indices.try_ensure_capacity(slabs.size() + 1));
+    }
+
+    Slab slab;
+    slab.slot_size = slot_size;
+    slab.slot_count = static_cast<u32>(small_slab_size / slot_size);
+    slab.used_slot_count = 1;
+    TRY(slab.free_slots.try_ensure_capacity(slab.slot_count));
+    for (u32 slot = slab.slot_count - 1; slot > 0; --slot)
+        slab.free_slots.unchecked_append(slot);
 
     auto slab_offset = TRY(allocate_cage_range(small_slab_size));
     auto commit_result = Core::System::commit_memory(m_cage_base + slab_offset, small_slab_size, Core::System::MemoryTag::GarbageCollector);
@@ -141,22 +154,21 @@ ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::al
         release_cage_range(slab_offset, small_slab_size);
         return commit_result.release_error();
     }
-    auto release_slab_on_error = ArmedScopeGuard([&] {
-        release_cage_range(slab_offset, small_slab_size);
-    });
-
-    Slab slab;
     slab.offset = slab_offset;
-    slab.slot_size = slot_size;
-    slab.slot_count = static_cast<u32>(small_slab_size / slot_size);
-    slab.used_slot_count = 1;
-    slab.free_slots.ensure_capacity(slab.slot_count);
-    for (u32 slot = slab.slot_count - 1; slot > 0; --slot)
-        slab.free_slots.unchecked_append(slot);
 
-    auto slab_index = static_cast<u16>(slabs.size());
-    slabs.append(move(slab));
-    release_slab_on_error.disarm();
+    u16 slab_index = 0;
+    if (reusing_slab) {
+        slab_index = reusable_slab_indices.take_last();
+        slabs[slab_index] = move(slab);
+    } else {
+        auto release_slab_on_error = ArmedScopeGuard([&] {
+            MUST(Core::System::decommit_memory(m_cage_base + slab_offset, small_slab_size, Core::System::MemoryTag::GarbageCollector));
+            release_cage_range(slab_offset, small_slab_size);
+        });
+        slab_index = static_cast<u16>(slabs.size());
+        TRY(slabs.try_append(move(slab)));
+        release_slab_on_error.disarm();
+    }
     if (!slabs[slab_index].free_slots.is_empty())
         slabs_with_free_slots.unchecked_append(slab_index);
 
@@ -284,15 +296,35 @@ ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::re
 void PrimitiveStorage::Allocator::deallocate(Allocation& allocation)
 {
     if (auto small_allocation = allocation.small_allocation; small_allocation.has_value()) {
-        auto& slabs = m_small_slabs[small_allocation->size_class_index];
-        VERIFY(small_allocation->slab_index < slabs.size());
-        auto& slab = slabs[small_allocation->slab_index];
+        auto size_class_index = small_allocation->size_class_index;
+        auto slab_index = small_allocation->slab_index;
+        auto& slabs = m_small_slabs[size_class_index];
+        VERIFY(slab_index < slabs.size());
+        auto& slab = slabs[slab_index];
         VERIFY(slab.free_slots.size() < slab.slot_count);
-        if (slab.free_slots.is_empty())
-            m_small_slabs_with_free_slots[small_allocation->size_class_index].unchecked_append(small_allocation->slab_index);
-        slab.free_slots.unchecked_append(small_allocation->slot_index);
+        auto& slabs_with_free_slots = m_small_slabs_with_free_slots[size_class_index];
+        auto was_full = slab.free_slots.is_empty();
         VERIFY(slab.used_slot_count > 0);
         --slab.used_slot_count;
+
+        // NB: Keep at most one warm slab with free slots per size class; decommit and release any other slab that
+        //     becomes completely empty so transient spikes of small ArrayBuffers do not stay dirty in the cage forever.
+        if (slab.used_slot_count == 0 && slabs_with_free_slots.size() > (was_full ? 0u : 1u)) {
+            if (!was_full) {
+                auto removed = slabs_with_free_slots.remove_first_matching([slab_index](u16 index) { return index == slab_index; });
+                VERIFY(removed);
+            }
+            MUST(Core::System::decommit_memory(m_cage_base + slab.offset, small_slab_size, Core::System::MemoryTag::GarbageCollector));
+            release_cage_range(slab.offset, small_slab_size);
+            slab = {};
+            m_reusable_small_slab_indices[size_class_index].unchecked_append(slab_index);
+            allocation = {};
+            return;
+        }
+
+        if (was_full)
+            slabs_with_free_slots.unchecked_append(slab_index);
+        slab.free_slots.unchecked_append(small_allocation->slot_index);
         allocation = {};
         return;
     }
