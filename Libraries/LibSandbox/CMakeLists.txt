@@ -13,6 +13,4 @@ endif()
 
 ladybird_lib(LibSandbox sandbox)
 
-if (LINUX OR APPLE)
-    target_link_libraries(LibSandbox PRIVATE LibCore)
-endif()
+target_link_libraries(LibSandbox PRIVATE LibCore)
