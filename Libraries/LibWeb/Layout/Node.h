@@ -70,15 +70,12 @@ public:
     Node const* first_child_ptr() const { return linked_node(RustFFI::FfiNodeLink::FirstChild); }
     Node* next_sibling_ptr() { return linked_node(RustFFI::FfiNodeLink::NextSibling); }
     Node const* next_sibling_ptr() const { return linked_node(RustFFI::FfiNodeLink::NextSibling); }
-    Node* previous_sibling_ptr() { return linked_node(RustFFI::FfiNodeLink::PreviousSibling); }
     bool has_children() const { return first_child_ptr() != nullptr; }
 
     Node* first_child() { return first_child_ptr(); }
     Node const* first_child() const { return first_child_ptr(); }
     Node* next_sibling() { return next_sibling_ptr(); }
     Node const* next_sibling() const { return next_sibling_ptr(); }
-    Node* previous_sibling() { return previous_sibling_ptr(); }
-    Node const* previous_sibling() const { return const_cast<Node*>(this)->previous_sibling_ptr(); }
 
     template<typename Callback>
     TraversalDecision for_each_in_inclusive_subtree(Callback callback) const
@@ -112,21 +109,6 @@ public:
         });
     }
 
-    template<typename Callback>
-    void for_each_child(Callback callback) const
-    {
-        return const_cast<Node&>(*this).for_each_child(move(callback));
-    }
-
-    template<typename Callback>
-    void for_each_child(Callback callback)
-    {
-        for (auto* node = first_child_ptr(); node; node = node->next_sibling_ptr()) {
-            if (callback(*node) == IterationDecision::Break)
-                return;
-        }
-    }
-
     template<typename U, typename Callback>
     void for_each_child_of_type(Callback callback)
     {
@@ -146,7 +128,6 @@ public:
     }
 
     bool is_anonymous() const { return has_identity_flag<RustFFI::NodeFlag::Anonymous>(); }
-    bool is_document_element() const { return has_identity_flag<RustFFI::NodeFlag::IsDocumentElement>(); }
     bool is_body() const { return has_identity_flag<RustFFI::NodeFlag::IsBody>(); }
     DOM::Node const* dom_node() const;
     DOM::Node* dom_node();
@@ -200,8 +181,6 @@ public:
 
     GC::Ptr<HTML::LocalNavigable> navigable() const;
 
-    Viewport& root();
-
     String debug_description() const;
 
     bool has_style() const { return has_flag(RustFFI::NodeFlag::HasStyle); }
@@ -234,9 +213,6 @@ public:
     NodeWithStyle* parent();
     NodeWithStyle const* parent() const;
 
-    bool children_are_inline() const { return has_flag(RustFFI::NodeFlag::ChildrenAreInline); }
-
-    bool is_editing_host() const { return has_flag(RustFFI::NodeFlag::IsEditingHost); }
     static u8 dom_paint_facts_of(DOM::Node const*);
 
     // https://drafts.csswg.org/css-ui/#propdef-user-select
@@ -371,52 +347,16 @@ public:
     // The inherited longhands the style holds as bits, and its effective zoom.
     CSS::ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return CSS::style_record_inherited_values(m_style_record); }
 
-    static CSS::LengthPercentageOrAuto length_percentage_or_auto(CSS::ComputedValuesFFI::ComputedLengthPercentageOrAuto const& value)
-    {
-        if (value.is_auto)
-            return CSS::LengthPercentageOrAuto::make_auto();
-        return CSS::LengthPercentage::view(value.value);
-    }
-
-    static CSS::LengthBox length_box(CSS::ComputedValuesFFI::ComputedLengthBox const& box)
-    {
-        return {
-            length_percentage_or_auto(box.top),
-            length_percentage_or_auto(box.right),
-            length_percentage_or_auto(box.bottom),
-            length_percentage_or_auto(box.left),
-        };
-    }
-
     CSS::Display display() const { return CSS::display_from_ffi_display(style_group<CSS::ComputedValues::BoxValues>().display); }
     CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style_record); }
-    CSS::Float float_() const { return CSS::float_from_reset_bits(reset_bits()); }
     CSS::Positioning position() const { return CSS::position_from_reset_bits(reset_bits()); }
     CSS::BoxSizing box_sizing() const { return CSS::box_sizing_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_y() const { return CSS::overflow_y_from_reset_bits(reset_bits()); }
     CSS::Resize resize() const { return static_cast<CSS::Resize>(style_group<CSS::ComputedValues::BoxValues>().resize); }
-    CSS::Containment contain() const
-    {
-        auto const& values = style_group<CSS::ComputedValues::BoxValues>();
-        return { values.size_containment, values.inline_size_containment, values.layout_containment, values.style_containment, values.paint_containment };
-    }
     CSS::ContentVisibility content_visibility() const { return static_cast<CSS::ContentVisibility>(style_group<CSS::ComputedValues::MiscLayoutValues>().content_visibility); }
     CSS::Direction direction() const { return CSS::direction_from_inherited_bits(inherited_set_values().bits); }
     CSS::WritingMode writing_mode() const { return CSS::writing_mode_from_inherited_bits(inherited_set_values().bits); }
-    bool inline_axis_is_reverse() const
-    {
-        switch (writing_mode()) {
-        case CSS::WritingMode::HorizontalTb:
-        case CSS::WritingMode::VerticalRl:
-        case CSS::WritingMode::VerticalLr:
-        case CSS::WritingMode::SidewaysRl:
-            return direction() == CSS::Direction::Rtl;
-        case CSS::WritingMode::SidewaysLr:
-            return direction() == CSS::Direction::Ltr;
-        }
-        VERIFY_NOT_REACHED();
-    }
     CSS::Visibility visibility() const { return CSS::visibility_from_inherited_bits(inherited_set_values().bits); }
     // https://drafts.csswg.org/css-ui-4/#caret-color
     // auto: "User agents should use currentColor." It computes to auto, so the box's own color is read here.
@@ -432,8 +372,6 @@ public:
     CSS::PointerEvents pointer_events() const { return CSS::pointer_events_from_inherited_bits(inherited_set_values().bits); }
     CSS::UserSelect user_select() const { return static_cast<CSS::UserSelect>(style_group<CSS::ComputedValues::MiscInteractionValues>().user_select); }
     Optional<Utf16FlyString> view_transition_name() const { return style_group<CSS::ComputedValues::MiscInteractionValues>().view_transition_name_value(); }
-    Color outline_color() const { return CSS::resolve_style_color(style_group<CSS::ComputedValues::MiscLayoutValues>().outline_color, color()); }
-    Color column_rule_color() const { return CSS::resolve_style_color(style_group<CSS::ComputedValues::MiscLayoutValues>().column_rule_color, color()); }
     Color background_color() const { return style_group<CSS::ComputedValues::BackgroundValues>().background_color_value(color()); }
     // One image per background layer, null where the layer has no image.
     ReadonlySpan<RefPtr<CSS::AbstractImageStyleValue const>> background_images() const
@@ -465,7 +403,6 @@ public:
     CSS::ComputedFilterView filter() const { return style_group<CSS::ComputedValues::EffectsValues>().filter_value(); }
     CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
-    ReadonlySpan<CSS::ShadowData> box_shadow() const { return style_group<CSS::ComputedValues::EffectsValues>().box_shadow_span(); }
     CSS::BorderData border_left() const { return style_group<CSS::ComputedValues::BorderValues>().border_left_value(color()); }
     CSS::BorderData border_top() const { return style_group<CSS::ComputedValues::BorderValues>().border_top_value(color()); }
     CSS::BorderData border_right() const { return style_group<CSS::ComputedValues::BorderValues>().border_right_value(color()); }
@@ -477,23 +414,11 @@ public:
         return m_border_image_source->ptr();
     }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
-    Color webkit_text_fill_color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().webkit_text_fill_color_value(); }
     CSSPixels letter_spacing() const { return style_group<CSS::ComputedValues::InheritedTextValues>().letter_spacing_value(); }
-    ReadonlySpan<CSS::ShadowData> text_shadow() const { return style_group<CSS::ComputedValues::InheritedTextValues>().text_shadow_span(); }
-    Color text_decoration_color() const { return CSS::resolve_style_color(style_group<CSS::ComputedValues::TextResetValues>().text_decoration_color, color()); }
     CSSPixels line_height() const { return style_group<CSS::ComputedValues::FontValues>().line_height_used_value(); }
-    CSSPixels font_size() const { return style_group<CSS::ComputedValues::FontValues>().font_size; }
     double font_size_for_lengths() const { return style_group<CSS::ComputedValues::FontValues>().font_size_for_lengths(); }
     Gfx::FontCascadeList const& font_list() const { return style_group<CSS::ComputedValues::FontValues>().font_list_value(); }
-    CSS::LengthBox inset() const { return length_box(style_group<CSS::ComputedValues::SurroundValues>().inset); }
-    CSS::LengthBox margin() const { return length_box(style_group<CSS::ComputedValues::SurroundValues>().margin); }
-    CSS::LengthBox padding() const { return length_box(style_group<CSS::ComputedValues::SurroundValues>().padding); }
     bool has_transformations() const { return style_group<CSS::ComputedValues::TransformValues>().has_transformations(); }
-    template<typename Callback>
-    void for_each_transformation(Callback callback) const
-    {
-        style_group<CSS::ComputedValues::TransformValues>().for_each_transformation(callback);
-    }
     template<typename Callback>
     void for_each_resolved_transform(Callback callback) const
     {
@@ -529,7 +454,6 @@ public:
     void synchronize_table_span_data();
 
     Gfx::Font const& first_available_font() const;
-    CSS::StyleScope const& style_scope() const;
 
     bool is_scroll_container() const;
 

@@ -194,14 +194,6 @@ GC::Ptr<HTML::LocalNavigable> Node::navigable() const
     return document().navigable();
 }
 
-Viewport& Node::root()
-{
-    auto const& read = held_read();
-    // NB: Called during layout, which is in progress.
-    VERIFY(document().unsafe_layout_node(read));
-    return *document().unsafe_layout_node(read);
-}
-
 bool NodeWithStyle::is_positioned() const
 {
     return position() != CSS::Positioning::Static;
@@ -508,20 +500,6 @@ void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Pain
 
     rebuild_image_observers(move(cursor_style_values));
     Painting::push_paint_facts_after_style_attach(*this, Painting::StyleHoldsImageValues::Yes);
-}
-
-CSS::StyleScope const& NodeWithStyle::style_scope() const
-{
-    if (auto const* dom_node = this->dom_node())
-        return dom_node->style_scope();
-
-    if (is_generated_for_pseudo_element())
-        return pseudo_element_generator()->style_scope();
-
-    if (auto const* parent = this->parent())
-        return parent->style_scope();
-
-    return document().style_scope();
 }
 
 void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources)

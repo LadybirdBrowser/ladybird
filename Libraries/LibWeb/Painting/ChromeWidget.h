@@ -49,7 +49,6 @@ public:
     ChromeWidgetRegistry();
     ~ChromeWidgetRegistry();
 
-    RefPtr<ResizeHandle> resize_handle(Compositing::RustFFI::NodeSlotId) const;
     NonnullRefPtr<ResizeHandle> get_or_create_resize_handle(Layout::NodeArena&, Compositing::RustFFI::NodeSlotId);
     void drop_widgets_for_slot(Compositing::RustFFI::NodeSlotId);
     void clear();

@@ -114,13 +114,6 @@ size_t box_fragment_count(Layout::Node const& node)
     return Layout::RustFFI::layout_script_paintable_box_fragment_count(node.document_host(), committed_row_slot(node));
 }
 
-CSSPixelSize unbroken_border_box_size(Layout::Node const& node)
-{
-    CSSPixelSize size;
-    Layout::RustFFI::layout_script_paintable_unbroken_border_box_size(node.document_host(), committed_row_slot(node), &size);
-    return size;
-}
-
 CSSPixelPoint absolute_position(Layout::Node const& node)
 {
     return absolute_rect(node).location();
@@ -222,13 +215,6 @@ bool is_positioned(Layout::Node const& node)
     return Layout::RustFFI::layout_row_paintable_is_positioned(node.document_host(), committed_row_slot(node));
 }
 
-CSS::StyleRecordID style_record_identity(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return {};
-    return as<Layout::NodeWithStyle>(node).style_record_identity();
-}
-
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
@@ -282,12 +268,6 @@ Compositing::ContextRef accumulated_visual_context_for_descendants(Layout::Node 
 {
     auto row = committed_row(node);
     return row.has_value() ? row->accumulated_visual_context_for_descendants : Compositing::ContextRef {};
-}
-
-Compositing::SpatialNodeIndex own_scroll_node_index(Layout::Node const& node)
-{
-    auto row = committed_row(node);
-    return row.has_value() ? row->own_scroll_node_index : Compositing::VISUAL_VIEWPORT_NODE_INDEX;
 }
 
 Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
