@@ -47,6 +47,7 @@ flatpak_runtime_libs = [
     "harfbuzz",
     "libjpeg-turbo",
     "libpng",
+    "libva",
     "libvpx",
     "nghttp2",
     "qtbase",

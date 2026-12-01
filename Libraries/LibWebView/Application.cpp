@@ -2250,8 +2250,8 @@ ErrorOr<void> Application::launch_compositor_process()
     m_compositor_client->on_death = [this]() {
         handle_compositor_process_death();
     };
-    m_compositor_client->on_gpu_device_identity_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity) {
-        compositor_reported_gpu_device_identity(move(identity));
+    m_compositor_client->on_gpu_device_reported = [this](Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) {
+        compositor_reported_gpu_device({ move(identity), render_node });
     };
 
     update_compositor_high_dynamic_range_surfaces();
@@ -2284,27 +2284,27 @@ ErrorOr<void> Application::launch_compositor_process()
     return {};
 }
 
-void Application::compositor_reported_gpu_device_identity(Optional<Gfx::GpuDeviceIdentity> identity)
+void Application::compositor_reported_gpu_device(CompositorGpuDevice device)
 {
-    auto previous_identity = exchange(m_compositor_gpu_device_identity, identity);
+    auto previous_device = exchange(m_compositor_gpu_device, device);
 
     // Frames decoded on another GPU cannot be displayed by this Compositor, so decoding starts over on its own. Each
     // MediaServer relaunches its server when it next asks for one.
-    if (previous_identity.has_value() && *previous_identity != identity)
+    if (previous_device.has_value() && *previous_device != device)
         shut_down_video_decoder_servers();
 
-    auto callbacks = move(m_callbacks_awaiting_compositor_gpu_device_identity);
+    auto callbacks = move(m_callbacks_awaiting_compositor_gpu_device);
     for (auto& callback : callbacks)
-        callback(identity);
+        callback(device);
 }
 
-void Application::when_compositor_gpu_device_identity_is_known(CompositorGpuDeviceIdentityCallback callback)
+void Application::when_compositor_gpu_device_is_known(CompositorGpuDeviceCallback callback)
 {
-    if (m_compositor_gpu_device_identity.has_value()) {
-        callback(*m_compositor_gpu_device_identity);
+    if (m_compositor_gpu_device.has_value()) {
+        callback(*m_compositor_gpu_device);
         return;
     }
-    m_callbacks_awaiting_compositor_gpu_device_identity.append(move(callback));
+    m_callbacks_awaiting_compositor_gpu_device.append(move(callback));
 }
 
 void Application::platform_scrollbar_track_press_behavior_changed()

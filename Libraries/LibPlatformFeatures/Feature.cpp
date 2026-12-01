@@ -35,6 +35,20 @@ StringView feature_id(Feature feature)
         return "vulkan_video.system_ffmpeg.h264"sv;
     case Feature::VulkanVideoSystemFFmpegH265:
         return "vulkan_video.system_ffmpeg.h265"sv;
+    case Feature::VAAPIVideo:
+        return "vaapi_video"sv;
+    case Feature::VAAPIVideoBundledFFmpeg:
+        return "vaapi_video.bundled_ffmpeg"sv;
+    case Feature::VAAPIVideoBundledFFmpegVP9:
+        return "vaapi_video.bundled_ffmpeg.vp9"sv;
+    case Feature::VAAPIVideoBundledFFmpegAV1:
+        return "vaapi_video.bundled_ffmpeg.av1"sv;
+    case Feature::VAAPIVideoSystemFFmpeg:
+        return "vaapi_video.system_ffmpeg"sv;
+    case Feature::VAAPIVideoSystemFFmpegH264:
+        return "vaapi_video.system_ffmpeg.h264"sv;
+    case Feature::VAAPIVideoSystemFFmpegH265:
+        return "vaapi_video.system_ffmpeg.h265"sv;
     }
     VERIFY_NOT_REACHED();
 }
@@ -64,6 +78,13 @@ FeatureProcess process_of(Feature feature)
     case Feature::VulkanVideoSystemFFmpegDirectExport:
     case Feature::VulkanVideoSystemFFmpegH264:
     case Feature::VulkanVideoSystemFFmpegH265:
+    case Feature::VAAPIVideo:
+    case Feature::VAAPIVideoBundledFFmpeg:
+    case Feature::VAAPIVideoBundledFFmpegVP9:
+    case Feature::VAAPIVideoBundledFFmpegAV1:
+    case Feature::VAAPIVideoSystemFFmpeg:
+    case Feature::VAAPIVideoSystemFFmpegH264:
+    case Feature::VAAPIVideoSystemFFmpegH265:
         return FeatureProcess::VideoDecoderServer;
     }
     VERIFY_NOT_REACHED();
@@ -91,6 +112,17 @@ Optional<Feature> dependency_of(Feature feature)
     case Feature::VulkanVideoSystemFFmpegH264:
     case Feature::VulkanVideoSystemFFmpegH265:
         return Feature::VulkanVideoSystemFFmpeg;
+    case Feature::VAAPIVideo:
+        return Feature::YCbCrImport;
+    case Feature::VAAPIVideoBundledFFmpeg:
+    case Feature::VAAPIVideoSystemFFmpeg:
+        return Feature::VAAPIVideo;
+    case Feature::VAAPIVideoBundledFFmpegVP9:
+    case Feature::VAAPIVideoBundledFFmpegAV1:
+        return Feature::VAAPIVideoBundledFFmpeg;
+    case Feature::VAAPIVideoSystemFFmpegH264:
+    case Feature::VAAPIVideoSystemFFmpegH265:
+        return Feature::VAAPIVideoSystemFFmpeg;
     }
     VERIFY_NOT_REACHED();
 }

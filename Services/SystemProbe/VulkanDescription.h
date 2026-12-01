@@ -7,8 +7,9 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibPlatformFeatures/SystemFacts.h>
 
-// Only builds that paint through Vulkan define this.
-Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::GpuDeviceIdentity> const& preferred_device);
+// Only builds that paint through Vulkan define this. It also finds the device's render node, where the system has them.
+Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::GpuDeviceIdentity> const& preferred_device, Optional<Gfx::DrmRenderNode>& render_node);

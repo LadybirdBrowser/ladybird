@@ -13,6 +13,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
@@ -20,6 +21,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
 #include <LibMediaCodecs/HardwareVideoDecoders.h>
+#include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
@@ -62,6 +64,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     bool disable_sandbox = false;
     bool host_software_decoders = false;
     StringView gpu_device;
+    StringView gpu_render_node;
     StringView platform_features;
 
     Core::ArgsParser args_parser;
@@ -72,6 +75,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     args_parser.add_option(disable_sandbox, "Disable process sandboxing", "disable-sandbox");
     args_parser.add_option(host_software_decoders, "Host software decoders, for testing", "host-software-decoders");
     args_parser.add_option(gpu_device, "The GPU to decode on, as the Compositor identifies it", "gpu-device", 0, "identity");
+    args_parser.add_option(gpu_render_node, "The render node of the GPU to decode on", "gpu-render-node", 0, "major:minor");
     args_parser.add_option(platform_features, "The platform features the Browser decided this process may use", "platform-features", 0, "feature,...");
     args_parser.parse(arguments);
 
@@ -100,6 +104,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         if (!gpu_device_identity.has_value())
             return Error::from_string_literal("Malformed GPU device identity");
     }
+    Optional<Gfx::DrmRenderNode> vaapi_render_node;
+    if (!gpu_render_node.is_empty() && features.is_enabled(PlatformFeatures::Feature::VAAPIVideo)) {
+        vaapi_render_node = Gfx::DrmRenderNode::from_string(gpu_render_node);
+        if (!vaapi_render_node.has_value())
+            return Error::from_string_literal("Malformed GPU render node");
+    }
 
     // FFmpeg's libraries load before the sandbox would keep them from reading their files. H.264 and HEVC decode through
     // the system library, whose dependencies also make syscalls the sandbox will not allow.
@@ -110,14 +120,20 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
 #if defined(AK_OS_LINUX)
     if (!disable_sandbox)
-        TRY(VideoDecoderServer::restrict_filesystem(gpu_device_identity.has_value()));
+        TRY(VideoDecoderServer::restrict_filesystem(gpu_device_identity.has_value() || vaapi_render_node.has_value()));
 #endif
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
-    // The driver loads before the rest of the sandbox applies. Without a device, the GPU's decoders go unused.
+    // The drivers load before the rest of the sandbox applies. Without a device, the GPU's decoders go unused.
     if (gpu_device_identity.has_value()) {
         if (auto result = Media::VulkanVideoDevice::create_for_process(*gpu_device_identity); result.is_error())
             warnln("Could not create a Vulkan device for decoding video: {}", result.error());
+    }
+#endif
+#ifdef USE_VAAPI
+    if (vaapi_render_node.has_value()) {
+        if (auto result = Media::VAAPIDisplay::create_for_process(*vaapi_render_node); result.is_error())
+            warnln("Could not open a VA-API display for decoding video: {}", result.error());
     }
 #endif
 

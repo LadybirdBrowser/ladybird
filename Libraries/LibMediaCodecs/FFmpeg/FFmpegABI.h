@@ -29,6 +29,9 @@
 #    ifdef USE_VULKAN_DMABUF_IMAGES
 #        include <vulkan/vulkan.h>
 #    endif
+#    ifdef USE_VAAPI
+#        include <va/va.h>
+#    endif
 
 #    define FFMPEG_ABI_NAMESPACE Media::FFmpeg::LADYBIRD_SYSTEM_FFMPEG_NAMESPACE
 
@@ -41,6 +44,9 @@ extern "C" {
 #    include <libavutil/opt.h>
 #    ifdef USE_VULKAN_DMABUF_IMAGES
 #        include <libavutil/hwcontext_vulkan.h>
+#    endif
+#    ifdef USE_VAAPI
+#        include <libavutil/hwcontext_vaapi.h>
 #    endif
 }
 

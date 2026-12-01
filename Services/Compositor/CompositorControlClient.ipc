@@ -1,7 +1,9 @@
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 
 endpoint CompositorControlClient
 {
-    // Sent once at startup: the GPU that decoders must output to for their frames to be shown without a copy.
-    gpu_device_identity_reported(Optional<Gfx::GpuDeviceIdentity> identity) =|
+    // Sent once at startup: the GPU that decoders must output to for their frames to be shown without a copy, and the
+    // render node through which other processes reach it, where the system has them.
+    gpu_device_reported(Optional<Gfx::GpuDeviceIdentity> identity, Optional<Gfx::DrmRenderNode> render_node) =|
 }

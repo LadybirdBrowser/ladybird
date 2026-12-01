@@ -1,0 +1,14 @@
+{
+  "name": "libva",
+  "version": "2.24.1",
+  "description": "VA-API headers, and a library that forwards to the system's libva when it is first called",
+  "homepage": "https://github.com/intel/libva",
+  "license": "MIT",
+  "supports": "linux",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    }
+  ]
+}
