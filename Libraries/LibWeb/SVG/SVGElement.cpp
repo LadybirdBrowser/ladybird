@@ -395,8 +395,10 @@ void SVGElement::update_presentation_attribute_style(Utf16FlyString const& name,
         return;
     }
 
-    if (is_connected())
-        publish_presentation_attribute_style();
+    if (is_connected()) {
+        document().flush_deferred_style_change_event();
+        document().mark_svg_presentation_attribute_style_dirty(*this);
+    }
 }
 
 void SVGElement::publish_presentation_attribute_style()

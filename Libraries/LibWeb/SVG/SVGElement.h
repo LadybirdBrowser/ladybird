@@ -61,6 +61,8 @@ public:
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const final override;
     virtual bool publishes_presentational_hints_on_arrival() const final override { return true; }
+    Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
+    void publish_presentation_attribute_style();
 
     virtual SVGFitToViewBox const* fit_to_view_box() const { return nullptr; }
 
@@ -95,9 +97,7 @@ private:
     // ^HTML::GlobalEventHandlers
     virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) override { return *this; }
 
-    Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
     void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
-    void publish_presentation_attribute_style();
 
     enum class ElementInstancesToInvalidate {
         All,
