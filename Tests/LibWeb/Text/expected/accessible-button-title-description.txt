@@ -1,0 +1,7 @@
+Archive: "Moves the item out of the inbox"
+Close: ""
+Copy: "Copy"
+Override: "Explicit help"
+Empty: ""
+Send later: "Outer help"
+From child: "Outer help"

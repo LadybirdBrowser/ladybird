@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="include.js"></script>
+<button title="Moves the item out of the inbox">Archive</button>
+<button title="Close"></button>
+<button title="Copy">Copy</button>
+<button title="Tooltip" aria-description="Explicit help">Override</button>
+<button aria-description="" title="Tooltip">Empty</button>
+<button title="Outer help"><img alt="Send later"></button>
+<button title="Outer help"><img title="From child"></button>
+<script>
+    test(() => {
+        for (const button of document.querySelectorAll("button")) {
+            const record = internals.dumpAccessibilityNodeData(button).split("\n")[0];
+            const name = record.match(/ name="([^"]*)"/)?.[1];
+            const description = record.match(/ description="([^"]*)"/)?.[1] ?? "";
+            println(name + ": " + JSON.stringify(description));
+        }
+    });
+</script>

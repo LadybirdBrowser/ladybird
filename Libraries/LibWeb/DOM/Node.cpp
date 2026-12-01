@@ -2401,7 +2401,7 @@ static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_o
     return {};
 }
 
-ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, NameOrDescription target, Document const& document, HashTable<UniqueNodeID>& visited_nodes, IsDescendant is_descendant, ShouldComputeRole should_compute_role) const
+ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, NameOrDescription target, Document const& document, HashTable<UniqueNodeID>& visited_nodes, IsDescendant is_descendant, ShouldComputeRole should_compute_role, bool* used_title) const
 {
     // The text alternative for a given element is computed as follows:
     // 1. Set the root node to the given element, the current node to the root node, and the total accumulated text to the
@@ -2820,8 +2820,11 @@ ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, Na
     if (is<HTML::HTMLElement>(this)) {
         auto const* element = static_cast<HTML::HTMLElement const*>(this);
         auto tooltip = element->title();
-        if (tooltip.has_value() && !tooltip->is_empty())
+        if (tooltip.has_value() && !tooltip->is_empty()) {
+            if (used_title)
+                *used_title = true;
             return tooltip.release_value();
+        }
     }
 
     // 3. After all steps are completed, the total accumulated text is used as the accessible name or accessible description
@@ -2843,17 +2846,19 @@ static Utf16String to_flat_string(Utf16String const& text)
 }
 
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role) const
+ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role, bool* used_title) const
 {
+    if (used_title)
+        *used_title = false;
     Layout::ForcedReadScope read { document };
     HashTable<UniqueNodeID> visited_nodes;
     // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
-    auto name = TRY(name_or_description(read, NameOrDescription::Name, document, visited_nodes, IsDescendant::No, should_compute_role));
+    auto name = TRY(name_or_description(read, NameOrDescription::Name, document, visited_nodes, IsDescendant::No, should_compute_role, used_title));
     return to_flat_string(name);
 }
 
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
-ErrorOr<Utf16String> Node::accessible_description(Document const& document) const
+ErrorOr<Utf16String> Node::accessible_description(Document const& document, bool name_used_title) const
 {
     Layout::ForcedReadScope read { document };
     // If aria-describedby is present, user agents MUST compute the accessible description by concatenating the text alternatives for elements referenced by an aria-describedby attribute on the current element.
@@ -2866,6 +2871,12 @@ ErrorOr<Utf16String> Node::accessible_description(Document const& document) cons
     if (!described_by_elements.has_value() || described_by_elements->is_empty()) {
         if (auto description = element->aria_description_or_default_semantics(); description.has_value())
             return to_flat_string(*description);
+        // https://www.w3.org/TR/html-aam-1.0/#accdesc-computation
+        // 3. Otherwise, use the flat string of the title attribute if it was not used as the accessible name for the element.
+        if (!name_used_title && is<HTML::HTMLButtonElement>(*element)) {
+            if (auto title = element->get_attribute(HTML::AttributeNames::title); title.has_value())
+                return to_flat_string(*title);
+        }
         return Utf16String {};
     }
 
