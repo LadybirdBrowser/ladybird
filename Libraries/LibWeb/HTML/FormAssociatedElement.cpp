@@ -32,6 +32,7 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/TextNode.h>
@@ -1174,6 +1175,7 @@ void FormAssociatedTextControlElement::move_cursor_to_end_of_paragraph(CollapseS
 void FormAssociatedTextControlElement::move_cursor_by_page(bool forward, CollapseSelection collapse)
 {
     auto& element = text_control_to_html_element();
+    TemporaryExecutionContext temporary_execution_context { element.document().relevant_settings_object() };
     Layout::ForcedReadScope read { element.document() };
     element.document().update_layout_if_needed_for_node(element, DOM::UpdateLayoutReason::CursorLineNavigation);
     auto* layout = element.layout_node(read);

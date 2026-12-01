@@ -1,0 +1,2 @@
+Page Down scrolled the textarea: true
+Page Down moved the caret as the platform does: true
