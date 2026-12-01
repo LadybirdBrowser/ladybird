@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    // Each SourceBuffer selects its own first video track, but the media element's list can only have one selected
+    // track, so the newest one is selected in place of the other SourceBuffer's.
+    asyncTest(done => {
+        function fail(name, error) {
+            println(`FAIL: ${name}: ${error}`);
+            done();
+        }
+
+        async function appendAsset(mimeType, name) {
+            const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+            const response = await fetch(`../../../Assets/${name}`);
+            if (!response.ok)
+                throw new Error(`HTTP ${response.status} for ${name}`);
+            const data = new Uint8Array(await response.arrayBuffer());
+            await new Promise((resolve, reject) => {
+                sourceBuffer.addEventListener("updateend", resolve, { once: true });
+                sourceBuffer.addEventListener("error", () => reject(new Error(`error event on SourceBuffer for ${name}`)), { once: true });
+                sourceBuffer.appendBuffer(data);
+            });
+            return sourceBuffer;
+        }
+
+        const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+        const video = document.getElementById("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+
+        function printState(label) {
+            const tracks = [...video.videoTracks];
+            const active = [...mediaSource.activeSourceBuffers].map(sourceBuffer => sourceBuffer === blueSourceBuffer ? "blue" : "red");
+            println(`${label}: selected ${tracks.map(track => track.selected).join(", ")}, selectedIndex ${video.videoTracks.selectedIndex}, videoWidth ${video.videoWidth}, active [${active.join(", ")}]`);
+        }
+
+        let blueSourceBuffer;
+        mediaSource.addEventListener("sourceopen", async () => {
+            try {
+                blueSourceBuffer = await appendAsset('video/webm;codecs="vp9"', "solid-blue-160x120.webm");
+                await settle();
+                printState("after the blue video");
+
+                video.videoTracks.addEventListener("change", () => println("change at video.videoTracks"));
+                blueSourceBuffer.videoTracks.addEventListener("change", () => println("change at blueSourceBuffer.videoTracks"));
+                mediaSource.activeSourceBuffers.addEventListener("addsourcebuffer", () => println("addsourcebuffer at activeSourceBuffers"));
+                mediaSource.activeSourceBuffers.addEventListener("removesourcebuffer", () => println("removesourcebuffer at activeSourceBuffers"));
+
+                const redSourceBuffer = await appendAsset('video/webm;codecs="vp9,opus"', "opus-and-red-64x36-video-in-track-2.webm");
+                await settle();
+                printState("after the red video");
+
+                mediaSource.removeSourceBuffer(redSourceBuffer);
+                await settle();
+                printState("after removing the red video");
+
+                video.videoTracks[0].selected = true;
+                await settle();
+                printState("after selecting the blue video");
+
+                done();
+            } catch (e) {
+                fail("sourceopen handler", e);
+            }
+        }, { once: true });
+    });
+</script>
