@@ -712,6 +712,11 @@ test("non-ASCII input", () => {
     expect(Date.parse("Jan 01 2024 12:34\u00a0PM")).toBeNaN();
     expect(Date.parse("Jan 01 2024 GMT\u00a0")).toBeNaN();
     expect(Date.parse("Jan 01 2024 (UTC)\u00a0")).toBeNaN();
+
+    // A time zone name may hold any character.
+    expect("2026-12-01T10:00:00.000Z").toBe(
+        new Date("Tue Dec 01 2026 12:00:00 GMT+0200 (Itä-Euroopan normaaliaika)").toISOString()
+    );
 });
 
 test("named month followed by three numbers", () => {

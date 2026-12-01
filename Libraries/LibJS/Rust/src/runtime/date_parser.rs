@@ -66,8 +66,12 @@ fn pow10(pow: usize) -> u64 {
     10_u64.pow(pow as u32)
 }
 
+/// Stands in for a non-ASCII code unit of the input. No date component accepts it, so a string that holds one only
+/// parses when a parenthesized time zone name encloses it.
+const NON_ASCII: u8 = 0x80;
+
 pub struct DateParser {
-    /// The input, all ASCII, as a Utf16GenericLexer over it would see it.
+    /// The input, with NON_ASCII in place of every non-ASCII code unit.
     input: Vec<u8>,
     index: usize,
 
@@ -96,10 +100,13 @@ pub struct DateParser {
 
 impl DateParser {
     pub fn parse(string: Utf16View<'_>) -> f64 {
-        if !string.code_units().all(|code_unit| code_unit < 0x80) {
-            return f64::NAN;
-        }
-        let input = string.code_units().map(|code_unit| code_unit as u8).collect();
+        let input = string
+            .code_units()
+            .map(|code_unit| match code_unit {
+                0x00..0x80 => code_unit as u8,
+                _ => NON_ASCII,
+            })
+            .collect();
         DateParser::new(input).parse_date().unwrap_or(f64::NAN)
     }
 
