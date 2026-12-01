@@ -1,0 +1,3 @@
+a scroller was added to the sticky box: RECORD RECORD RECORD
+its nodes: div#scroller clip ALLOCATED (freed slot), div#scroller scroll ALLOCATED (freed slot)
+the page scrolled far from where the sticky box lies in the flow: COPY COPY COPY
