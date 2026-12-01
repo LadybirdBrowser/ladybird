@@ -577,17 +577,6 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
     return network_transport;
 }
 
-static NonnullRefPtr<HTTP::HeaderList const> headers_with_normalized_values(HTTP::HeaderList const& headers)
-{
-    if (all_of(headers, [](auto const& header) { return HTTP::is_header_value(header.value); }))
-        return headers;
-
-    auto normalized_headers = HTTP::HeaderList::create();
-    for (auto const& header : headers)
-        normalized_headers->append_with_normalized_name({ header.name, HTTP::normalize_header_value(header.value) });
-    return normalized_headers;
-}
-
 RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::NetworkLoadRequest const& request, Requests::RequestClient::TransferLease transfer_lease)
 {
     // FIXME: We could put this request in a queue until the client connection is re-established.
@@ -601,7 +590,7 @@ RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::N
         ? Requests::RequestClient::CacheMissNotification::Yes
         : Requests::RequestClient::CacheMissNotification::No;
     auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
-    auto headers = headers_with_normalized_values(request.headers());
+    auto headers = request.headers().with_normalized_values();
     auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key());
     if (!protocol_request) {
         log_failure(request, "Failed to initiate load"sv);

@@ -43,6 +43,7 @@ public:
     void append(Header);
     // The caller must match the casing of existing headers with this name.
     void append_with_normalized_name(Header header) { m_headers.append(move(header)); }
+    [[nodiscard]] NonnullRefPtr<HeaderList const> with_normalized_values() const;
     void delete_(StringView name);
     void set(Header);
     void combine(Header);
