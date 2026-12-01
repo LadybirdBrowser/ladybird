@@ -265,6 +265,30 @@ TEST_CASE(evictable_bytes_leave_out_the_configuration_that_eviction_moves_forwar
     EXPECT_EQ(demuxer->take_earliest_groups(track, evictable_groups.size()), evictable_bytes);
 }
 
+// The renderer relies on a count made at an earlier position never exceeding what eviction can free at a later one.
+TEST_CASE(evictable_bytes_never_shrink_as_the_position_advances)
+{
+    Media::Track track { Media::TrackType::Video, 1, Media::Track::Kind::Main, {}, {} };
+    Array<u8, 100> initial_configuration {};
+    Array<u8, 50> changed_configuration {};
+    auto demuxer = make_ref_counted<Media::MediaSourceExtensions::SourceBufferDemuxer>(Vector { track });
+
+    demuxer->add_coded_frame(track, coded_frame_at(0, initial_configuration.span()));
+    for (u64 seconds = 1; seconds <= 5; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+    demuxer->add_coded_frame(track, coded_frame_at(10, changed_configuration.span()));
+    for (u64 seconds = 11; seconds <= 13; seconds++)
+        demuxer->add_coded_frame(track, coded_frame_at(seconds));
+
+    size_t previous_evictable_bytes = 0;
+    for (i64 milliseconds = 0; milliseconds <= 15'000; milliseconds += 250) {
+        auto evictable_bytes = demuxer->evictable_bytes_when_taking_all_earliest_frames(track, AK::Duration::from_milliseconds(milliseconds));
+        EXPECT(evictable_bytes >= previous_evictable_bytes);
+        previous_evictable_bytes = evictable_bytes;
+    }
+    EXPECT(previous_evictable_bytes > 0);
+}
+
 // Removing the run that the cursor sits in leaves it with no position to jump from, so a later removal that
 // would otherwise displace it must not discard that.
 TEST_CASE(a_pending_reanchor_outranks_a_later_jump)

@@ -178,9 +178,14 @@ private:
     static void count_frame_duration(TrackData&, AK::Duration);
     static void decrement_frames_with_maximum_duration(TrackData&, size_t count);
     static Optional<ReadonlyBytes> codec_configuration_at_position(TrackData const&, size_t run_index, size_t frame_index);
-    static bool is_frame_evictable(TrackData const&, Media::CodedFrame const&, AK::Duration current_time);
+    // The frames that eviction leaves in place, so that playback and the track's reader keep the data they read next.
+    struct ProtectedPresentationRange {
+        AK::Duration start;
+        AK::Duration end;
+    };
+    ProtectedPresentationRange protected_presentation_range_while_locked(TrackData const&, AK::Duration current_time) const;
     template<typename Callback>
-    static void for_each_earliest_evictable_group(TrackData const&, AK::Duration current_time, Callback);
+    static void for_each_earliest_evictable_group(TrackData const&, AK::Duration protected_start, Callback);
     static bool run_ends_at_last_appended_frame(TrackData const&, size_t run_index);
     static void note_delivered_frame(TrackData&, Media::CodedFrame const&);
     static void note_cursor_jumped(Cursor&);

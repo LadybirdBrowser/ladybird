@@ -566,15 +566,12 @@ size_t SourceBufferDemuxer::total_bytes(Media::Track const& track) const
     return track_data(track).total_bytes;
 }
 
-bool SourceBufferDemuxer::is_frame_evictable(TrackData const& data, Media::CodedFrame const& frame, AK::Duration current_time)
+SourceBufferDemuxer::ProtectedPresentationRange SourceBufferDemuxer::protected_presentation_range_while_locked(TrackData const& data, AK::Duration current_time) const
 {
-    auto time_range_start = current_time;
-    auto time_range_end = current_time;
-    if (data.cursor.presentation_timestamp.has_value()) {
-        time_range_start = min(time_range_start, data.cursor.presentation_timestamp.value());
-        time_range_end = max(time_range_end, data.cursor.presentation_timestamp.value());
-    }
-    return frame.presentation_timestamp() < time_range_start || frame.presentation_timestamp() > time_range_end;
+    auto cursor_timestamp = data.cursor.presentation_timestamp;
+    if (!cursor_timestamp.has_value())
+        return { current_time, current_time };
+    return { min(current_time, cursor_timestamp.value()), max(current_time, cursor_timestamp.value()) };
 }
 
 bool SourceBufferDemuxer::run_ends_at_last_appended_frame(TrackData const& data, size_t run_index)
@@ -583,7 +580,7 @@ bool SourceBufferDemuxer::run_ends_at_last_appended_frame(TrackData const& data,
 }
 
 template<typename Callback>
-void SourceBufferDemuxer::for_each_earliest_evictable_group(TrackData const& data, AK::Duration current_time, Callback callback)
+void SourceBufferDemuxer::for_each_earliest_evictable_group(TrackData const& data, AK::Duration protected_start, Callback callback)
 {
     size_t bytes = 0;
     for (size_t run_index = 0; run_index < data.runs.size(); run_index++) {
@@ -601,7 +598,7 @@ void SourceBufferDemuxer::for_each_earliest_evictable_group(TrackData const& dat
             size_t group_bytes = 0;
             Optional<size_t> group_configuration_size;
             for (size_t index = group_start; index < group_end; index++) {
-                if (!is_frame_evictable(data, frames[index], current_time))
+                if (frames[index].presentation_timestamp() >= protected_start)
                     return;
                 group_bytes += buffered_byte_count(frames[index]);
                 if (auto configuration = frames[index].new_codec_configuration(); configuration.has_value())
@@ -628,7 +625,8 @@ size_t SourceBufferDemuxer::evictable_bytes_when_taking_all_earliest_frames(Medi
 {
     MutexLocker locker { m_mutex };
     size_t bytes = 0;
-    for_each_earliest_evictable_group(track_data(track), current_time, [&](AK::Duration, size_t freed_bytes) {
+    auto const& data = track_data(track);
+    for_each_earliest_evictable_group(data, protected_presentation_range_while_locked(data, current_time).start, [&](AK::Duration, size_t freed_bytes) {
         bytes = freed_bytes;
         return IterationDecision::Continue;
     });
@@ -639,7 +637,8 @@ Vector<SourceBufferDemuxer::EarliestEvictableGroup> SourceBufferDemuxer::earlies
 {
     MutexLocker locker { m_mutex };
     Vector<EarliestEvictableGroup> groups;
-    for_each_earliest_evictable_group(track_data(track), current_time, [&](AK::Duration presentation_timestamp, size_t freed_bytes) {
+    auto const& data = track_data(track);
+    for_each_earliest_evictable_group(data, protected_presentation_range_while_locked(data, current_time).start, [&](AK::Duration presentation_timestamp, size_t freed_bytes) {
         groups.append({ presentation_timestamp, freed_bytes });
         if (freed_bytes >= wanted_bytes)
             return IterationDecision::Break;
@@ -677,6 +676,7 @@ Vector<SourceBufferDemuxer::LatestEvictableFrame> SourceBufferDemuxer::latest_ev
     MutexLocker locker { m_mutex };
     auto const& data = track_data(track);
 
+    auto protected_end = protected_presentation_range_while_locked(data, current_time).end;
     Vector<LatestEvictableFrame> evictable_frames;
     size_t bytes = 0;
     for (size_t run_index = data.runs.size(); run_index-- > 0;) {
@@ -685,7 +685,7 @@ Vector<SourceBufferDemuxer::LatestEvictableFrame> SourceBufferDemuxer::latest_ev
         auto const& frames = data.runs[run_index].frames;
         for (size_t frame_index = frames.size(); frame_index-- > 0;) {
             auto const& frame = frames[frame_index];
-            if (!is_frame_evictable(data, frame, current_time))
+            if (frame.presentation_timestamp() <= protected_end)
                 return evictable_frames;
             auto byte_count = buffered_byte_count(frame);
             evictable_frames.append({ frame.presentation_timestamp(), frame.decode_timestamp(), byte_count });
