@@ -34,6 +34,12 @@ ErrorOr<void> enter(Policy const& policy)
     // too late for a helper that may not open a file anymore. A crash would then end in a second one.
     (void)LoadLibraryW(L"dbghelp.dll");
 
+    // Winsock sets itself up the first time that a socket is used, from what it finds in the registry and in a library
+    // that it loads then. A helper in lockdown is handed sockets to use, and by then it is too late for that as well,
+    // so Winsock would not know such a socket for one. Making a socket now has it set itself up.
+    if (auto first_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); first_socket != INVALID_SOCKET)
+        closesocket(first_socket);
+
     // The helper may have started with more integrity than it is to have, where the system would not have let it start
     // with less. It can lower its own, for good.
     {
