@@ -86,10 +86,8 @@ public:
     bool user_validity() const { return m_select_core.user_validity; }
     void set_user_validity(bool);
 
-    // https://html.spec.whatwg.org/multipage/form-elements.html#placeholder-label-option
-    HTMLOptionElement* placeholder_label_option() const;
-
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
+    // NB: libweb_rust works out whether the element is suffering from being missing, see Rust/src/html/select.rs.
     virtual bool suffering_from_being_missing() const override;
 
     virtual bool is_mutable() const override;

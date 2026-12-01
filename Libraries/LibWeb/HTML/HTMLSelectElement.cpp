@@ -673,32 +673,9 @@ bool HTMLSelectElement::is_focusable() const
     return enabled() && meets_focusable_area_rendering_requirements();
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#placeholder-label-option
-HTMLOptionElement* HTMLSelectElement::placeholder_label_option() const
-{
-    // If a select element has a required attribute specified, and has a display size of 1;
-    if (has_attribute(HTML::AttributeNames::required) && display_size() == 1) {
-        // and if the value of the first option element in the select element's list of options (if any) is the empty
-        // string, and that option element's parent node is the select element (and not an optgroup element), then that
-        // option is the select element's placeholder label option.
-        auto options = list_of_options();
-        if (!options.is_empty()) {
-            auto first_option_element = options[0];
-            if (option_value(*first_option_element).is_empty() && first_option_element->parent() == this)
-                return first_option_element;
-        }
-    }
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
 bool HTMLSelectElement::suffering_from_being_missing() const
 {
-    // If the element has its required attribute specified, and either none of the option elements in the select element's list of options have their selectedness
-    // set to true, or the only option element in the select element's list of options with its selectedness set to true is the placeholder label option, then the element is suffering from being
-    // missing.
-    auto selected_options = this->selected_options();
-    return has_attribute(HTML::AttributeNames::required) && (selected_options->length() == 0 || (selected_options->length() == 1 && selected_options->item(0) == placeholder_label_option()));
+    return DOM::RustFFI::rust_html_select_suffering_from_being_missing(this);
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:concept-fe-mutable

@@ -185,6 +185,39 @@ fn has_optgroup_ancestor_below(node: NodeRef, select: NodeRef) -> bool {
     false
 }
 
+/// https://html.spec.whatwg.org/multipage/form-elements.html#placeholder-label-option
+fn placeholder_label_option(main_thread: &MainThread<'_>, select: NodeRef) -> Option<NodeRef> {
+    // If a select element has a required attribute specified, and has a display size of 1;
+    if !is_required(main_thread, select) || display_size(main_thread, select) != 1 {
+        return None;
+    }
+    // and if the value of the first option element in the select element's list of options (if any) is the empty
+    // string, and that option element's parent node is the select element (and not an optgroup element), then that
+    // option is the select element's placeholder label option.
+    let mut first_option = None;
+    for_each_option(select, |option| {
+        first_option = Some(option);
+        false
+    });
+    first_option.filter(|option| option::value(main_thread, *option).is_empty() && option.parent() == Some(select))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
+pub(crate) fn suffering_from_being_missing(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
+    // If the element has its required attribute specified, and either none of the option elements in the select
+    // element's list of options have their selectedness set to true, or the only option element in the select
+    // element's list of options with its selectedness set to true is the placeholder label option, then the element is
+    // suffering from being missing.
+    if !is_required(main_thread, select) {
+        return false;
+    }
+    match select_core(&select).number_of_selected_options.get() {
+        0 => true,
+        1 => first_selected_option(select) == placeholder_label_option(main_thread, select),
+        _ => false,
+    }
+}
+
 /// The first option of the list of options of `select` whose selectedness is true, if any.
 fn first_selected_option(select: NodeRef) -> Option<NodeRef> {
     let mut found = None;
@@ -641,4 +674,19 @@ pub unsafe extern "C" fn rust_html_select_set_selected_index(select: &NodeCell, 
     // SAFETY: The element is live.
     let select = unsafe { NodeRef::from_cell(select, &main_thread) };
     set_selected_index(&mut main_thread, select, index);
+}
+
+/// Whether `select` is suffering from being missing, for C++.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
+///
+/// # Safety
+///
+/// The select element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_select_suffering_from_being_missing(select: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The select element is live.
+    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
+    suffering_from_being_missing(&main_thread, select)
 }
