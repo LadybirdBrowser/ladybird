@@ -388,12 +388,17 @@ pub unsafe extern "C" fn render_state_publish_compositor_animations(
     if !publish_pending {
         animations.clear();
     }
+    if animations.is_empty() && !host.has_published_compositor_animations() {
+        return crate::painting::host::FfiCompositorAnimationPublishOutcome::default();
+    }
+    let has_animations = !animations.is_empty();
     let outcome = run_paint_pass(read, host, PassEffect::KeepsPaintPreparation, |arena| {
         crate::painting::visual_context::publish_compositor_animations(
             &mut arena.paint_state_mut().visual_context,
             animations,
         )
     });
+    host.set_has_published_compositor_animations(has_animations);
     if outcome.published {
         host.paint_preparation()
             .visual_context_tree_needs_compositor_update

@@ -74,18 +74,26 @@ pub(crate) fn background_layers_have_image(style: ComputedValuesView<'_>) -> boo
     for_each_comma_item(value, is_abstract_image)
 }
 
+#[inline(always)]
 fn will_change_has_any_property(style: ComputedValuesView<'_>, names: &[&[u8]]) -> bool {
-    let hints = style.misc_interaction().implicit_will_change.as_slice();
+    let misc = style.misc_interaction();
+    let hints = misc.implicit_will_change.as_slice();
+    let will_change = handle_value(&misc.will_change);
+    if hints.is_empty() && !matches!(will_change, Some(StyleValueData::ValueList { .. })) {
+        return false;
+    }
+    will_change_has_any_property_slow(hints, will_change, names)
+}
+
+#[cold]
+fn will_change_has_any_property_slow(hints: &[u16], will_change: Option<&StyleValueData>, names: &[&[u8]]) -> bool {
     if hints
         .iter()
         .any(|&property| names.contains(&property_name(property).as_bytes()))
     {
         return true;
     }
-    let Some(value) = handle_value(&style.misc_interaction().will_change) else {
-        return false;
-    };
-    let StyleValueData::ValueList { values, .. } = value else {
+    let Some(StyleValueData::ValueList { values, .. }) = will_change else {
         return false;
     };
     // NB: will-change names a property by any of its names, legacy aliases included.
