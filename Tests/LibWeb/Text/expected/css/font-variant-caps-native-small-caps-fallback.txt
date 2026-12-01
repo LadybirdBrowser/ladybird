@@ -1,0 +1,10 @@
+small capitals differ from lowercase: true
+petite-caps draws native small capitals: true
+unicase draws uppercase letters as native small capitals: true
+petite-caps with smcp 0 draws lowercase: true
+unicase with smcp 0 draws uppercase: true
+petite-caps with smcp 1 draws native small capitals: true
+small capitals are synthesized: true
+font-feature-settings smcp keeps synthesis: true
+font-feature-settings smcp 0 turns synthesis off: true
+font-feature-settings smcp alone synthesizes nothing: true

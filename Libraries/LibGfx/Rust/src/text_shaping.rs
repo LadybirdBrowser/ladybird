@@ -10,7 +10,7 @@
 
 //! Shaping and measuring text with HarfBuzz.
 
-use crate::font::{FfiShapeFeature, FfiShapingFont, FontHandle};
+use crate::font::{CaseLanguage, CaseMapping, FfiShapeFeature, FfiShapingFont, FontHandle};
 use crate::harfbuzz::{self, HbBuffer, HbFeature, HbFont, HbGlyphInfo, HbGlyphPosition};
 use crate::text_layout::{JoiningContext, ShapedGlyph, TextType};
 use std::ffi::{c_int, c_uint, c_void};
@@ -59,14 +59,122 @@ impl<'a> ShapingText<'a> {
 pub(crate) struct ShapingFont<'a> {
     pub(crate) harfbuzz_font: *mut HbFont,
     pub(crate) features: &'a [FfiShapeFeature],
+    /// The case mapping that a small caps variant shapes text with, and the language of the mapping.
+    pub(crate) case_mapping: CaseMapping,
+    pub(crate) case_language: CaseLanguage,
 }
 
 impl<'a> From<&'a FontHandle> for ShapingFont<'a> {
     fn from(font: &'a FontHandle) -> Self {
+        let (case_mapping, case_language) = font.case_mapping();
         Self {
             harfbuzz_font: font.harfbuzz_font(),
             features: font.shape_features(),
+            case_mapping,
+            case_language,
         }
+    }
+}
+
+/// Where the Unicode library writes a text it maps, as `UnicodeTextMappingOutput` in LibUnicode/TextMapping.h.
+#[repr(C)]
+struct UnicodeTextMappingOutput {
+    context: *mut c_void,
+    allocate_text: unsafe extern "C" fn(*mut c_void, usize) -> *mut u16,
+    append_edit: unsafe extern "C" fn(*mut c_void, usize, usize, usize, usize),
+}
+
+unsafe extern "C" {
+    fn ladybird_gfx_apply_case_mapping(
+        text: *const u16,
+        length: usize,
+        mapping: u8,
+        locale: *const u16,
+        locale_length: usize,
+        output: UnicodeTextMappingOutput,
+    );
+}
+
+/// A text with its case mapped, and the changes of length the mapping made: each the offset and length of the code
+/// units it replaced, then the offset and length of the code units it replaced them with.
+#[derive(Default)]
+struct CaseMappedText {
+    text: Vec<u16>,
+    edits: Vec<[usize; 4]>,
+}
+
+unsafe extern "C" fn allocate_case_mapped_text(context: *mut c_void, length: usize) -> *mut u16 {
+    // SAFETY: for_each_case_mapped_code_point() lends the result exclusively to this synchronous callback.
+    let mapped = unsafe { &mut *context.cast::<CaseMappedText>() };
+    mapped.text.resize(length, 0);
+    mapped.text.as_mut_ptr()
+}
+
+unsafe extern "C" fn append_case_mapping_edit(
+    context: *mut c_void,
+    start: usize,
+    length: usize,
+    mapped_start: usize,
+    mapped_length: usize,
+) {
+    // SAFETY: As above. This callback never touches the lent text.
+    let mapped = unsafe { &mut *context.cast::<CaseMappedText>() };
+    mapped.edits.push([start, length, mapped_start, mapped_length]);
+}
+
+/// The code points that a small caps variant shapes for a text: the text in uppercase or lowercase, as the language
+/// maps its case, where one code point can map to several, as U+00DF LATIN SMALL LETTER SHARP S does to "SS". Each
+/// comes with the offset of the code unit it stands for.
+fn for_each_case_mapped_code_point(
+    text: ShapingText,
+    mapping: CaseMapping,
+    language: CaseLanguage,
+    mut visit: impl FnMut(u32, u32),
+) {
+    let widened: Vec<u16>;
+    let text = match text {
+        ShapingText::Utf16(text) => text,
+        ShapingText::Ascii(text) | ShapingText::Latin1(text) => {
+            widened = text.iter().map(|&byte| u16::from(byte)).collect();
+            &widened
+        }
+    };
+    // These values mirror Unicode::CaseMapping in LibUnicode/TextMapping.h.
+    let mapping = match mapping {
+        CaseMapping::Lowercase => 0,
+        CaseMapping::Uppercase => 1,
+        CaseMapping::None => unreachable!("the font maps no case"),
+    };
+    let mut mapped = CaseMappedText::default();
+    let output = UnicodeTextMappingOutput {
+        context: std::ptr::from_mut(&mut mapped).cast(),
+        allocate_text: allocate_case_mapped_text,
+        append_edit: append_case_mapping_edit,
+    };
+    let (locale, locale_length) = language
+        .locale()
+        .map_or((std::ptr::null(), 0), |locale| (locale.as_ptr(), locale.len()));
+    // SAFETY: The text, the locale and the exclusive output stay live for the call.
+    unsafe { ladybird_gfx_apply_case_mapping(text.as_ptr(), text.len(), mapping, locale, locale_length, output) };
+
+    // NB: The code units that no edit covers map to themselves, at an offset that the edits before them moved.
+    let mut edits = mapped.edits.iter().peekable();
+    let mut offset_shift = 0isize;
+    let mut mapped_offset = 0;
+    for code_point in code_points(&mapped.text) {
+        while let Some(&&[_, length, start, mapped_length]) = edits.peek() {
+            if mapped_offset < start + mapped_length {
+                break;
+            }
+            offset_shift += length as isize - mapped_length as isize;
+            edits.next();
+        }
+        let offset = match edits.peek() {
+            Some(&&[start, _, mapped_start, _]) if mapped_offset >= mapped_start => start,
+            _ => mapped_offset.wrapping_add_signed(offset_shift),
+        };
+        visit(code_point, offset as u32);
+        mapped_offset += if code_point > 0xFFFF { 2 } else { 1 };
     }
 }
 
@@ -123,6 +231,10 @@ fn global_feature(tag: u32, value: u32) -> HbFeature {
     }
 }
 
+/// The text shaped into a HarfBuzz buffer. For a small caps variant, the clusters of the buffer are the indices of the
+/// case mapped code points the font shapes, and the offsets that come with the buffer map each to the
+/// offset of the code unit it stands for. For any other font, the clusters are the offsets themselves, and no offsets
+/// come with the buffer.
 fn shape_into_buffer(
     font: ShapingFont,
     text: ShapingText,
@@ -130,7 +242,7 @@ fn shape_into_buffer(
     letter_spacing: f32,
     joining_context: JoiningContext,
     vertical_forms: bool,
-) -> ShapingBuffer {
+) -> (ShapingBuffer, Vec<u32>) {
     // SAFETY: hb_buffer_create() gives a buffer that only this call refers to, or HarfBuzz's inert empty one, which
     //         every call below takes too.
     let buffer = ShapingBuffer(unsafe { harfbuzz::hb_buffer_create() });
@@ -142,9 +254,21 @@ fn shape_into_buffer(
         unsafe { harfbuzz::hb_buffer_add_codepoints(buffer.0, &ZERO_WIDTH_JOINER, 1, 1, 0) };
     }
 
+    let mut case_mapped_text_offsets = Vec::new();
     // SAFETY: The buffer is live, and each text is as long as the length given with it.
     unsafe {
         match text {
+            _ if font.case_mapping != CaseMapping::None => {
+                harfbuzz::hb_buffer_set_content_type(buffer.0, harfbuzz::BUFFER_CONTENT_TYPE_UNICODE);
+                // NB: Each case mapped code point is a cluster of its own, so that HarfBuzz merges the clusters of the
+                //     letters that one letter maps to only as it merges those of any other letters: a mark joins the
+                //     cluster of its base, as the caron of "J\u{30C}" for U+01F0 LATIN SMALL LETTER J WITH CARON does,
+                //     and the "SS" for U+00DF LATIN SMALL LETTER SHARP S stays two clusters.
+                for_each_case_mapped_code_point(text, font.case_mapping, font.case_language, |code_point, offset| {
+                    harfbuzz::hb_buffer_add(buffer.0, code_point, case_mapped_text_offsets.len() as c_uint);
+                    case_mapped_text_offsets.push(offset);
+                });
+            }
             ShapingText::Ascii(text) => {
                 harfbuzz::hb_buffer_add_utf8(buffer.0, text.as_ptr(), text.len() as c_int, 0, -1);
             }
@@ -230,7 +354,7 @@ fn shape_into_buffer(
     //         FontEntry), the buffer is this thread's own, and the features are feature_count initialized ones.
     unsafe { harfbuzz::hb_shape(font.harfbuzz_font, buffer.0, features.as_ptr(), feature_count as c_uint) };
 
-    buffer
+    (buffer, case_mapped_text_offsets)
 }
 
 // https://drafts.csswg.org/css-text-4/#word-separator
@@ -367,7 +491,7 @@ pub(crate) fn shape_text(
     vertical_forms: bool,
 ) -> Shape {
     let ascent = font.facts().ascent;
-    let buffer = shape_into_buffer(
+    let (buffer, case_mapped_text_offsets) = shape_into_buffer(
         ShapingFont::from(font),
         ShapingText::from_utf16(text),
         text_type,
@@ -375,7 +499,21 @@ pub(crate) fn shape_text(
         joining_context,
         vertical_forms,
     );
-    let glyph_info = buffer.glyph_infos();
+    // The clusters HarfBuzz shaped, which tell the typographic character units apart, and the glyphs with the offsets
+    // of the code units they stand for as their clusters, which everything else goes by.
+    let shaped_clusters = buffer.glyph_infos();
+    let glyph_info: std::borrow::Cow<'_, [HbGlyphInfo]> = if case_mapped_text_offsets.is_empty() {
+        std::borrow::Cow::Borrowed(shaped_clusters)
+    } else {
+        shaped_clusters
+            .iter()
+            .map(|info| HbGlyphInfo {
+                cluster: case_mapped_text_offsets[info.cluster as usize],
+                ..*info
+            })
+            .collect()
+    };
+    let glyph_info = &*glyph_info;
     let positions = buffer.glyph_positions();
     let glyph_count = glyph_info.len();
     let text_length = text.len();
@@ -465,7 +603,11 @@ pub(crate) fn shape_text(
         // NB: A cluster's glyphs (a base and its marks, or a conjunct's parts) are one typographic character unit, so
         //     the spacing goes after the cluster's last glyph only. Spacing after any other glyph of the cluster would
         //     push the glyphs after it away from the ones they attach to.
-        let is_last_glyph_of_cluster = i + 1 == glyph_count || glyph_info[i + 1].cluster != info.cluster;
+        // NB: The clusters are those HarfBuzz shaped, so the letters that a small caps variant shapes for one letter in
+        //     another case, such as the "SS" of U+00DF LATIN SMALL LETTER SHARP S, are each a typographic character
+        //     unit, with the marks among them in the unit of their base.
+        let is_last_glyph_of_cluster =
+            i + 1 == glyph_count || shaped_clusters[i + 1].cluster != shaped_clusters[i].cluster;
         let mut extra_advance = 0.0f32;
         if is_last_glyph_of_cluster {
             if letter_spacing != 0.0 && cluster_takes_letter_spacing(text, info.cluster) {
@@ -525,7 +667,7 @@ pub(crate) fn shape_text(
 
 /// The advance of the text shaped as a whole, without any spacing.
 fn measure_text_width(font: ShapingFont, text: ShapingText) -> f32 {
-    let buffer = shape_into_buffer(font, text, TextType::Common, 0.0, JoiningContext::default(), false);
+    let (buffer, _) = shape_into_buffer(font, text, TextType::Common, 0.0, JoiningContext::default(), false);
     // NB: The advances are added up in a double, which holds their sum exactly.
     let point_x: f64 = buffer
         .glyph_positions()
@@ -567,6 +709,8 @@ pub unsafe extern "C" fn ladybird_gfx_font_measure_text_width(
     let font = ShapingFont {
         harfbuzz_font: font.harfbuzz_font.cast(),
         features,
+        case_mapping: CaseMapping::from_raw(font.case_mapping),
+        case_language: CaseLanguage::from_raw(font.case_language),
     };
     measure_text_width(font, text)
 }

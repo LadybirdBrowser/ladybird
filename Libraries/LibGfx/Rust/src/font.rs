@@ -45,6 +45,10 @@ pub struct FfiShapingFont {
     pub harfbuzz_font: *mut c_void,
     pub features: *const FfiShapeFeature,
     pub feature_count: usize,
+    /// A `Gfx::SmallCapsVariant`: the case mapping the font shapes text with, as a [`CaseMapping`].
+    pub case_mapping: u8,
+    /// A `Gfx::CaseLanguage`: the language of that case mapping, as a [`CaseLanguage`].
+    pub case_language: u8,
 }
 
 impl Default for FfiShapingFont {
@@ -53,6 +57,8 @@ impl Default for FfiShapingFont {
             harfbuzz_font: std::ptr::null_mut(),
             features: std::ptr::null(),
             feature_count: 0,
+            case_mapping: 0,
+            case_language: 0,
         }
     }
 }
@@ -76,6 +82,8 @@ pub struct FfiFontSnapshot {
     pub bounding_box_of_all_glyphs: BoundingBoxInFontUnits,
     pub synthetic_slant: f32,
     pub has_synthetic_bold: bool,
+    /// A `Gfx::SmallCapsSynthesis`: which letters the font draws with its synthetic small caps variant.
+    pub small_caps_synthesis: u8,
     /// Whether the font stands in for one that is still loading, whose glyphs draw nothing.
     pub is_invisible: bool,
     pub glyph_count: u32,
@@ -119,6 +127,136 @@ struct FontEntry {
     // and whether it has a glyph for U+0020 SPACE. Each is unknown until first asked.
     is_emoji_font: LazyVerdict,
     contains_space_glyph: LazyVerdict,
+    small_caps_synthesis: SmallCapsSynthesis,
+    /// The fonts that draw the letters of `small_caps_synthesis`, one for the case mapping of each language, each made
+    /// on first use.
+    synthetic_small_caps_variants: [std::sync::OnceLock<FontHandle>; CaseLanguage::COUNT],
+}
+
+/// Mirrors `Gfx::SmallCapsVariant`: how a font maps the case of the text it shapes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaseMapping {
+    None,
+    Uppercase,
+    Lowercase,
+}
+
+impl CaseMapping {
+    pub(crate) fn from_raw(raw: u8) -> Self {
+        match raw {
+            1 => Self::Uppercase,
+            2 => Self::Lowercase,
+            _ => Self::None,
+        }
+    }
+}
+
+/// Mirrors `Gfx::CaseLanguage`: the languages whose case mapping differs from that of other text, for the small
+/// capitals of text in them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CaseLanguage {
+    #[default]
+    Default,
+    Turkic,
+    Lithuanian,
+    Greek,
+    Armenian,
+}
+
+impl CaseLanguage {
+    const COUNT: usize = 5;
+
+    pub(crate) fn from_raw(raw: u8) -> Self {
+        match raw {
+            1 => Self::Turkic,
+            2 => Self::Lithuanian,
+            3 => Self::Greek,
+            4 => Self::Armenian,
+            _ => Self::Default,
+        }
+    }
+
+    /// The case mapping language of text whose language is the BCP 47 tag.
+    pub fn from_tag(tag: &[u16]) -> Self {
+        let primary = tag
+            .split(|&unit| unit == u16::from(b'-') || unit == u16::from(b'_'))
+            .next()
+            .unwrap_or(&[]);
+        let is = |subtag: &str| {
+            primary.len() == subtag.len()
+                && primary
+                    .iter()
+                    .zip(subtag.bytes())
+                    .all(|(&unit, byte)| unit < 128 && (unit as u8).eq_ignore_ascii_case(&byte))
+        };
+        if is("tr") || is("az") {
+            Self::Turkic
+        } else if is("lt") {
+            Self::Lithuanian
+        } else if is("el") {
+            Self::Greek
+        } else if is("hy") {
+            Self::Armenian
+        } else {
+            Self::Default
+        }
+    }
+
+    /// The locale that the Unicode library maps the case of text in the language with.
+    pub(crate) fn locale(self) -> Option<&'static [u16]> {
+        const TURKISH: [u16; 2] = [b't' as u16, b'r' as u16];
+        const LITHUANIAN: [u16; 2] = [b'l' as u16, b't' as u16];
+        const GREEK: [u16; 2] = [b'e' as u16, b'l' as u16];
+        const ARMENIAN: [u16; 2] = [b'h' as u16, b'y' as u16];
+        match self {
+            Self::Default => None,
+            Self::Turkic => Some(&TURKISH),
+            Self::Lithuanian => Some(&LITHUANIAN),
+            Self::Greek => Some(&GREEK),
+            Self::Armenian => Some(&ARMENIAN),
+        }
+    }
+}
+
+/// Mirrors `Gfx::SmallCapsSynthesis`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SmallCapsSynthesis {
+    None,
+    LowercaseLetters,
+    AllLetters,
+    UppercaseLetters,
+}
+
+impl SmallCapsSynthesis {
+    fn from_raw(raw: u8) -> Self {
+        match raw {
+            1 => Self::LowercaseLetters,
+            2 => Self::AllLetters,
+            3 => Self::UppercaseLetters,
+            _ => Self::None,
+        }
+    }
+
+    /// https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
+    /// "[...] when a user agent simulates small capitals, it must not attempt to simulate alternates for codepoints
+    ///  which are considered caseless."
+    fn applies_to(self, code_point: u32) -> bool {
+        if self == Self::None {
+            return false;
+        }
+        let takes_lowercase_letters = self != Self::UppercaseLetters;
+        let takes_uppercase_letters = self != Self::LowercaseLetters;
+        if code_point < 128 {
+            let byte = code_point as u8;
+            return (takes_lowercase_letters && byte.is_ascii_lowercase())
+                || (takes_uppercase_letters && byte.is_ascii_uppercase());
+        }
+        let Some(character) = char::from_u32(code_point) else {
+            return false;
+        };
+        (takes_lowercase_letters && !character.to_uppercase().eq(std::iter::once(character)))
+            || (takes_uppercase_letters && !character.to_lowercase().eq(std::iter::once(character)))
+    }
 }
 
 /// A yes or no answer that never changes, asked for once: zero until then.
@@ -205,6 +343,8 @@ impl FontHandle {
             math_data: std::sync::OnceLock::new(),
             is_emoji_font: LazyVerdict::default(),
             contains_space_glyph: LazyVerdict::default(),
+            small_caps_synthesis: SmallCapsSynthesis::from_raw(snapshot.small_caps_synthesis),
+            synthetic_small_caps_variants: Default::default(),
         }))
     }
 
@@ -289,6 +429,44 @@ impl FontHandle {
     /// The advance of the text shaped as a whole, without any spacing.
     pub fn measure_text_width(&self, text: &[u16]) -> f32 {
         crate::text_shaping::measure_utf16_text_width(self, text)
+    }
+
+    /// Whether the font may hand some letters to a synthetic small caps variant.
+    #[inline]
+    pub fn synthesizes_small_caps(&self) -> bool {
+        self.0.small_caps_synthesis != SmallCapsSynthesis::None
+    }
+
+    /// Whether the font hands the code point to its synthetic small caps variant.
+    #[inline]
+    pub fn draws_as_synthetic_small_capital(&self, code_point: u32) -> bool {
+        self.0.small_caps_synthesis.applies_to(code_point)
+    }
+
+    /// The font that draws the code point of text in the language as a small capital, if this font draws it with one.
+    pub fn synthetic_small_caps_variant_for(&self, code_point: u32, language: CaseLanguage) -> Option<&FontHandle> {
+        if !self.draws_as_synthetic_small_capital(code_point) {
+            return None;
+        }
+        Some(self.0.synthetic_small_caps_variants[language as usize].get_or_init(|| {
+            // SAFETY: The handle keeps the font live, and the variant arrives with one reference this handle takes
+            //         over.
+            unsafe {
+                FontHandle::adopt(ladybird_gfx_font_synthetic_small_caps_variant(
+                    self.as_raw(),
+                    language as u8,
+                ))
+            }
+        }))
+    }
+
+    /// The case mapping the font shapes text with, as a small caps variant does, and the language of that mapping.
+    #[inline]
+    pub(crate) fn case_mapping(&self) -> (CaseMapping, CaseLanguage) {
+        (
+            CaseMapping::from_raw(self.0.shaping.case_mapping),
+            CaseLanguage::from_raw(self.0.shaping.case_language),
+        )
     }
 
     /// The font's immutable HarfBuzz font, which lives as long as the handle.
@@ -395,8 +573,10 @@ unsafe extern "C" {
         point_size: f32,
         features: *const FfiShapeFeature,
         feature_count: usize,
+        allows_small_caps_synthesis: bool,
     ) -> *const c_void;
     fn ladybird_gfx_font_invisible_variant(font: *const c_void) -> *const c_void;
+    fn ladybird_gfx_font_synthetic_small_caps_variant(font: *const c_void, case_language: u8) -> *const c_void;
 
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     fn ladybird_gfx_process_note_wanted_pending_face(face_id: u64);
@@ -427,16 +607,19 @@ pub struct FfiCascadeSnapshot {
     pub system_fallback_weight: u16,
     pub system_fallback_width: u16,
     pub system_fallback_slope: u8,
+    pub system_fallback_allows_small_caps_synthesis: bool,
     pub has_system_fallback: bool,
 }
 
-/// A `Gfx::ShapeFeature`: an OpenType feature tag, its value, and whether font-feature-settings set it.
+/// A `Gfx::ShapeFeature`: an OpenType feature tag, its value, whether font-feature-settings set it, and whether
+/// font-variant-caps asks for it.
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct FfiShapeFeature {
     pub(crate) tag: [u8; 4],
     pub(crate) value: u32,
     pub(crate) set_by_feature_settings: bool,
+    pub(crate) requested_by_font_variant_caps: bool,
 }
 
 #[repr(C)]
@@ -550,6 +733,7 @@ struct SystemFallbackStyle {
     slope: u8,
     /// The features the cascade's request asks of every font, which the system fallback font applies as well.
     features: Box<[FfiShapeFeature]>,
+    allows_small_caps_synthesis: bool,
 }
 
 /// The index of the first entry with a font and the ASCII code points it resolves, where one does.
@@ -1054,6 +1238,7 @@ impl FrozenFontList {
                 width: snapshot.system_fallback_width,
                 slope: snapshot.system_fallback_slope,
                 features: system_fallback_features.into(),
+                allows_small_caps_synthesis: snapshot.system_fallback_allows_small_caps_synthesis,
             }),
             fonts: fonts.into_boxed_slice(),
             ascii_cache: std::array::from_fn(|_| std::sync::atomic::AtomicU64::new(0)),
@@ -1145,6 +1330,7 @@ impl FrozenFontList {
                 style.point_size,
                 style.features.as_ptr(),
                 style.features.len(),
+                style.allows_small_caps_synthesis,
             )
         };
         // SAFETY: A non-null answer carries the reference this handle takes over.
@@ -1164,14 +1350,50 @@ impl FrozenFontList {
         code_point: u32,
         presentation: EmojiPresentation,
     ) -> Cow<'_, FontHandle> {
+        self.font_for_code_point_in_language_borrowed(code_point, presentation, CaseLanguage::Default)
+    }
+
+    /// The font of a code point of text in the language, whose case mapping the small capitals of the text follow.
+    #[inline]
+    pub fn font_for_code_point_in_language_borrowed(
+        &self,
+        code_point: u32,
+        presentation: EmojiPresentation,
+        language: CaseLanguage,
+    ) -> Cow<'_, FontHandle> {
         let remembered = if Self::ascii_cache_takes(code_point, presentation) {
             self.cached_font(&self.ascii_cache[code_point as usize])
         } else {
             self.remembered_beyond_ascii_font(code_point, presentation)
         };
-        match remembered {
+        let font = match remembered {
             Some(font) => Cow::Borrowed(font),
             None => self.resolve_font_for_code_point(code_point, presentation, false),
+        };
+        Self::with_synthetic_small_caps(font, code_point, language)
+    }
+
+    /// The font that draws the code point with the font the cascade selected for it, which is the small caps variant
+    /// of that font where the font hands the code point to it.
+    #[inline]
+    fn with_synthetic_small_caps(
+        font: Cow<'_, FontHandle>,
+        code_point: u32,
+        language: CaseLanguage,
+    ) -> Cow<'_, FontHandle> {
+        if !font.synthesizes_small_caps() {
+            return font;
+        }
+        match font {
+            Cow::Borrowed(font) => Cow::Borrowed(
+                font.synthetic_small_caps_variant_for(code_point, language)
+                    .unwrap_or(font),
+            ),
+            Cow::Owned(font) => Cow::Owned(
+                font.synthetic_small_caps_variant_for(code_point, language)
+                    .cloned()
+                    .unwrap_or(font),
+            ),
         }
     }
 
@@ -1182,7 +1404,11 @@ impl FrozenFontList {
         if self.entries.iter().all(|entry| entry.pending.is_none()) {
             return self.font_for_code_point_borrowed(code_point, presentation);
         }
-        self.resolve_font_for_code_point(code_point, presentation, true)
+        Self::with_synthetic_small_caps(
+            self.resolve_font_for_code_point(code_point, presentation, true),
+            code_point,
+            CaseLanguage::Default,
+        )
     }
 
     #[inline]
@@ -1227,6 +1453,24 @@ impl FrozenFontList {
         }
     }
 
+    /// Whether font-variant-caps asks the fonts of the cascade for small capitals, which they can draw from text in
+    /// another case, as the language of the text maps it.
+    pub fn asks_for_small_capitals(&self) -> bool {
+        let asks = |features: &[FfiShapeFeature]| {
+            features
+                .iter()
+                .any(|feature| feature.requested_by_font_variant_caps && feature.value != 0)
+        };
+        self.system_fallback.as_ref().is_some_and(|style| asks(&style.features))
+            || self
+                .entries
+                .iter()
+                .chain(self.fallback_entries.iter())
+                .filter_map(FrozenEntry::font)
+                .chain(self.last_resort.as_ref())
+                .any(|font| asks(font.shape_features()))
+    }
+
     pub fn first_font_and_ascii_code_points_it_resolves_in_text_presentation(&self) -> Option<(&FontHandle, u128)> {
         let generation = self.fill_generation();
         // NB: Filling a face in moves which font resolves a code point, so an answer holds for its generation.
@@ -1246,8 +1490,10 @@ impl FrozenFontList {
         if font.is_emoji_font() {
             return None;
         }
+        // NB: A letter that the font draws as a synthesized small capital resolves to the font's variant instead.
         let is_resolved_by_first_font = |code_point: u32| {
-            entry.covers(code_point, &self.ranges)
+            !font.draws_as_synthetic_small_capital(code_point)
+                && entry.covers(code_point, &self.ranges)
                 && font.contains_glyph(code_point)
                 && !self.entries[..index].iter().any(|earlier| {
                     earlier

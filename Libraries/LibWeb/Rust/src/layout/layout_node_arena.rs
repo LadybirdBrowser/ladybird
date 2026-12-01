@@ -5880,6 +5880,21 @@ impl LayoutNodeArena {
         self.with_style_store(|engine| LineBreakLanguage::from_tag(engine.text_line_break_language_tag(node)))
     }
 
+    /// The language whose case mapping the small capitals of the text follow: the one its text-transform maps case in.
+    pub(crate) fn text_case_language(&self, id: NodeSlotId) -> libgfx_rust::font::CaseLanguage {
+        use libgfx_rust::font::CaseLanguage;
+        if self.data(id).kind.get() == NodeKind::GeneratedTextNode {
+            return self
+                .generated_text_language_tag(id)
+                .as_deref()
+                .map_or(CaseLanguage::Default, CaseLanguage::from_tag);
+        }
+        let Some(node) = self.node_style_node(id).filter(|node| node.text_index().is_some()) else {
+            return CaseLanguage::Default;
+        };
+        self.with_style_store(|engine| CaseLanguage::from_tag(engine.text_language_tag(node)))
+    }
+
     pub(crate) fn set_text_content(&mut self, id: NodeSlotId, content: TextContent) {
         let mut state = self.text_node_state_mut(id);
         if let Some(previous) = state.content.as_mut()

@@ -1,0 +1,4 @@
+block period: uppercase has ink = false
+block period: synthesized small capitals have ink = false
+swap period: uppercase has ink = true
+swap period: synthesized small capitals have ink = true

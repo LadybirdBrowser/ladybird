@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: OnlyCapitalA;
+        src: url("../../../Ref/input/wpt-import/css/css-fonts/support/fonts/Exo-DemiBold.otf");
+        unicode-range: U+0041;
+    }
+    span {
+        display: inline-block;
+        font: 40px OnlyCapitalA;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    await document.fonts.load("40px OnlyCapitalA", "A");
+    function widthOf(style) {
+        const element = document.createElement("span");
+        element.style.cssText = style;
+        // NB: No listed family covers the lowercase letter, so the default font draws it.
+        element.textContent = "abc";
+        document.body.append(element);
+        const width = element.getBoundingClientRect().width;
+        element.remove();
+        return width;
+    }
+    const normalWidth = widthOf("");
+    println(`small-caps synthesized by the default font: ${widthOf("font-variant-caps: small-caps") !== normalWidth}`);
+    println(`font-synthesis-small-caps: none keeps lowercase letters: ${widthOf("font-variant-caps: small-caps; font-synthesis-small-caps: none") === normalWidth}`);
+});
+</script>

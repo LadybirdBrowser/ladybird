@@ -17,6 +17,9 @@ struct ShapeFeature {
     // Whether font-feature-settings set this feature, which keeps it in place over the optional ligatures that a
     // non-zero letter-spacing turns off: https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
     bool set_by_feature_settings { false };
+    // Whether font-variant-caps asks for this feature, which font-feature-settings may also set: a request for small
+    // capitals that a face lacks is synthesized. https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
+    bool requested_by_font_variant_caps { false };
 
     bool operator==(ShapeFeature const&) const = default;
     bool operator!=(ShapeFeature const&) const = default;
@@ -51,6 +54,7 @@ struct Traits<Gfx::ShapeFeatures> : public DefaultTraits<Gfx::ShapeFeatures> {
             hash = pair_int_hash(hash, feature.tag[3]);
             hash = pair_int_hash(hash, feature.value);
             hash = pair_int_hash(hash, feature.set_by_feature_settings);
+            hash = pair_int_hash(hash, feature.requested_by_font_variant_caps);
         }
 
         return hash;
