@@ -3845,6 +3845,11 @@ public:
         as<HTML::HTMLTextAreaElement>(*text_area).run_text_area_step(step);
     }
 
+    static void text_control_step(Node* text_control, RustFFI::TextControlStep step, bool flag, RustFFI::SelectionSource source)
+    {
+        as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
+    }
+
     static size_t input_string(Node* input, RustFFI::InputString string, size_t value)
     {
         return as<HTML::HTMLInputElement>(*input).input_string(string, Utf16String::adopt_raw(value)).into_raw();
@@ -4565,6 +4570,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
         .text_area_step = RustDOMHooks::text_area_step,
+        .text_control_step = RustDOMHooks::text_control_step,
         .input_string = RustDOMHooks::input_string,
         .before_stepping_by_user_interaction = RustDOMHooks::before_stepping_by_user_interaction,
         .form_step = RustDOMHooks::form_step,

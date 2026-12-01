@@ -163,66 +163,52 @@ private:
     FACERareData& ensure_face_rare_data();
 };
 
-enum class SelectionSource {
+// NB: libweb_rust has these in the same order, see Rust/src/html/text_control.rs.
+enum class SelectionSource : u8 {
     UI,
     DOM,
     // The selection moved because the value changed, as when an edit or the value setter moves the cursor.
     ValueChange,
 };
 
+// NB: libweb_rust keeps the selection of a text control and runs the APIs of the selection, see
+//     Rust/src/html/text_control.rs. C++ keeps the user interface of the selection: its cursor movement, its rendering
+//     and its events.
 class WEB_API FormAssociatedTextControlElement
     : public InputEventsTarget {
 public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-    virtual Utf16String relevant_value() const = 0;
-    virtual WebIDL::ExceptionOr<void> set_relevant_value(Utf16View) = 0;
-    virtual Optional<Utf16String> selected_text_for_stringifier() const;
+    Utf16String relevant_value() const;
+    Optional<Utf16String> selected_text_for_stringifier() const;
 
-    virtual void set_dirty_value_flag(bool flag) = 0;
+    // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
+    bool selection_applies() const;
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
-    WebIDL::ExceptionOr<void> select();
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-    Optional<WebIDL::UnsignedLong> selection_start_binding() const;
-    WebIDL::ExceptionOr<void> set_selection_start_binding(Optional<WebIDL::UnsignedLong> const&);
-    WebIDL::UnsignedLong selection_start() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-    Optional<WebIDL::UnsignedLong> selection_end_binding() const;
-    WebIDL::ExceptionOr<void> set_selection_end_binding(Optional<WebIDL::UnsignedLong> const&);
-    WebIDL::UnsignedLong selection_end() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-    Optional<Utf16FlyString> selection_direction() const;
-    void set_selection_direction(Optional<Utf16String> const& direction);
-    WebIDL::ExceptionOr<void> set_selection_direction_binding(Utf16View direction);
-    WebIDL::ExceptionOr<void> set_selection_direction_binding(Optional<Utf16String> const& direction);
-    SelectionDirection selection_direction_state() const { return m_selection_direction; }
+    WebIDL::UnsignedLong selection_start() const { return min(m_text_control_core.selection_start, m_text_control_core.selection_end); }
+    WebIDL::UnsignedLong selection_end() const { return max(m_text_control_core.selection_start, m_text_control_core.selection_end); }
+    SelectionDirection selection_direction_state() const { return static_cast<SelectionDirection>(m_text_control_core.selection_direction); }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
-    WebIDL::ExceptionOr<void> set_range_text_binding(Utf16View replacement);
-    WebIDL::ExceptionOr<void> set_range_text_binding(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode = Bindings::SelectionMode::Preserve);
-    WebIDL::ExceptionOr<void> set_range_text(Utf16String const& replacement);
+    // NB: From step 2 on.
     WebIDL::ExceptionOr<void> set_range_text(Utf16View replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, Bindings::SelectionMode = Bindings::SelectionMode::Preserve, SelectionSource = SelectionSource::DOM);
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
     void set_the_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction = SelectionDirection::None, SelectionSource source = SelectionSource::DOM);
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
     WebIDL::ExceptionOr<void> set_selection_range(Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, Optional<Utf16String> const& direction);
 
     // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool has_scheduled_selectionchange_event() const { return m_has_scheduled_selectionchange_event; }
-    void set_scheduled_selectionchange_event(bool value) { m_has_scheduled_selectionchange_event = value; }
+    bool has_scheduled_selectionchange_event() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT); }
+    void set_scheduled_selectionchange_event(bool value) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_SCHEDULED_SELECTIONCHANGE_EVENT, value); }
 
     virtual HTMLElement& text_control_to_html_element() = 0;
     HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
 
     virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) = 0;
 
-    virtual GC::Ptr<DOM::Text> form_associated_element_to_text_node() = 0;
-    virtual GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return const_cast<FormAssociatedTextControlElement&>(*this).form_associated_element_to_text_node(); }
+    GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
+    GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return m_text_node; }
 
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() = 0;
 
@@ -258,8 +244,11 @@ public:
         Immediately,
         InNextRenderingUpdate,
     };
-    void set_cursor_reveal_after_edit(CursorRevealAfterEdit reveal) { m_cursor_reveal_after_edit = reveal; }
+    void set_cursor_reveal_after_edit(CursorRevealAfterEdit reveal) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, reveal == CursorRevealAfterEdit::InNextRenderingUpdate); }
     void reveal_cursor_if_pending();
+
+    // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
+    void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
 
 protected:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
@@ -270,7 +259,8 @@ protected:
     bool value_was_last_changed_by_user_edit() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT); }
     void set_value_was_last_changed_by_user_edit(bool);
 
-    // NB: libweb_rust keeps the value and the flags of a text control in its core, see Rust/src/html/text_control.rs.
+    // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
+    //     Rust/src/html/text_control.rs.
     bool has_text_control_flag(u16 flag) const { return m_text_control_core.flags & flag; }
     void set_text_control_flag(u16 flag, bool value)
     {
@@ -282,10 +272,27 @@ protected:
 
     // NB: This is the first member, so that it starts right after the pointer to the table of virtual functions, where
     //     libweb_rust finds it.
-    DOM::RustFFI::TextControlCore m_text_control_core {};
+    DOM::RustFFI::TextControlCore m_text_control_core {
+        .value = {},
+        .flags = 0,
+        .selection_direction = DOM::RustFFI::SELECTION_DIRECTION_NONE,
+        .selection_end_affinity = DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM,
+        .selection_start = 0,
+        .selection_end = 0,
+        .line_move_inline_coordinate = 0,
+    };
+
+    void visit_edges(JS::Cell::Visitor&);
+
+    // NB: libweb_rust finds this right after the core, see Rust/src/html/text_control.rs.
+    GC::Ptr<DOM::Text> m_text_node;
 
 private:
     virtual GC::Ref<JS::Cell> as_cell() override;
+
+    TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
+    Optional<CSSPixels> line_move_inline_coordinate() const;
+    void set_line_move_inline_coordinate(Optional<CSSPixels>);
 
     void collapse_selection_to_offset(size_t, TextAffinity = TextAffinity::Downstream);
     void move_selection_end_to(size_t offset, TextAffinity, CollapseSelection);
@@ -294,24 +301,6 @@ private:
     void scroll_cursor_into_view();
     void reveal_cursor_after_edit();
     void selection_was_changed(SelectionSource);
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-selection
-    WebIDL::UnsignedLong m_selection_start { 0 };
-    WebIDL::UnsignedLong m_selection_end { 0 };
-    SelectionDirection m_selection_direction { SelectionDirection::None };
-
-    // Disambiguates which visual line the selection end renders on when it sits at a soft wrap boundary.
-    TextAffinity m_selection_end_affinity { TextAffinity::Downstream };
-
-    // The inline coordinate that consecutive moves of the selection end to other lines keep, until the selection changes
-    // another way.
-    Optional<CSSPixels> m_line_move_inline_coordinate;
-
-    // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
-    bool m_has_scheduled_selectionchange_event { false };
-
-    CursorRevealAfterEdit m_cursor_reveal_after_edit { CursorRevealAfterEdit::Immediately };
-    bool m_has_pending_cursor_reveal { false };
 };
 
 }

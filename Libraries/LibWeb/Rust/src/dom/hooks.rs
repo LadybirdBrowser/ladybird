@@ -39,6 +39,7 @@ use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::traversal::NodeFilterCall;
 use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
@@ -546,6 +547,9 @@ pub struct ElementStepHooks {
     pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
     /// See [`text_area_step`].
     pub text_area_step: unsafe extern "C" fn(text_area: RawNodeRef, step: TextAreaStep),
+    /// See [`text_control_step`].
+    pub text_control_step:
+        unsafe extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
     /// See [`input_string`].
     pub input_string: unsafe extern "C" fn(input: RawNodeRef, string: InputString, value: usize) -> usize,
     /// See [`before_stepping_by_user_interaction`].
@@ -705,6 +709,12 @@ fn insertion_hooks<I: Inserter>(main_thread: &mut MainThread<'_>) -> &'static In
 fn document_has_editing_history_or_deferred_style_change_event(document: NodeRef) -> bool {
     document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
         || document.document_core().may_have_deferred_style_change_event()
+}
+
+/// Whether `document` has an editing history.
+#[inline(always)]
+pub(crate) fn document_has_editing_history(document: NodeRef) -> bool {
+    document.document_core().flags() & DOCUMENT_HAS_EDITING_HISTORY != 0
 }
 
 #[inline]
@@ -953,6 +963,8 @@ pub enum InputStep {
     UserInteractionDidChangeValue,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
+    /// Shows or hides the decorations of the text input of the target, which follow its relevant value.
+    UpdateTextInputDecorations,
 }
 
 /// Runs `step` for `input`, with `flag` as `step` says.
@@ -969,15 +981,10 @@ pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step:
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAreaStep {
-    /// Has the target respond to a change of its relevant value: its selection and its directionality.
-    RelevantValueWasChanged,
     /// Has the target, whose API value changed, show it: its text node, its placeholder and its style.
     ShowValue,
     /// Has the target, whose value the reset algorithm just set, show it, as for ShowValue.
     ShowResetValue,
-    /// Moves the text entry cursor position of the target to the end of the text control, unselecting any selected
-    /// text and resetting the selection direction to "none".
-    MoveCursorToEnd,
     /// Forgets the user edit of the target that no change event has committed yet.
     ForgetUserEdit,
     /// Forgets the undo history of the target, a text control whose value a script sets.
@@ -991,6 +998,40 @@ pub enum TextAreaStep {
 pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.text_area_step)(text_area, step) }
+}
+
+/// A step that C++ takes for a text control, an input or textarea element, whose cursor, rendering and events C++
+/// keeps, see [`text_control_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextControlStep {
+    /// Scrolls the cursor of the target into view, which ends a reveal of it that an edit left pending.
+    ScrollCursorIntoView,
+    /// Responds to a change of the selection of the target that the source made: queues an element task to fire a
+    /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
+    /// selectionchange event, and repaints the target.
+    SelectionWasChanged,
+    /// Ends typing coalescence in the editing history of the node document of the target.
+    EndTypingCoalescence,
+    /// Restyles the target, whose directionality may have changed with its relevant value.
+    InvalidateStyleAfterDirectionalityChange,
+    /// Focuses the target without scrolling it into view.
+    FocusWithoutScrolling,
+}
+
+/// Runs `step` for `text_control`, with `flag` and `source` as `step` says.
+///
+/// Can run script for FocusWithoutScrolling, and allocates. The other steps run no script, and leave the tree as it is.
+#[inline]
+pub(crate) fn text_control_step(
+    main_thread: &mut MainThread<'_>,
+    text_control: NodeRef,
+    step: TextControlStep,
+    flag: bool,
+    source: SelectionSource,
+) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.text_control_step)(text_control, step, flag, source) }
 }
 
 /// A string that C++ works out for an input element, see [`input_string`].

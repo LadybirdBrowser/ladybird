@@ -78,7 +78,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 736);
+static_assert(sizeof(HTMLInputElement) <= 720);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -120,6 +120,7 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
     static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
+    static_assert(offsetof(HTMLInputElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
 #pragma GCC diagnostic pop
 }
 
@@ -140,7 +141,7 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_inner_text_element);
-    visitor.visit(m_text_node);
+    FormAssociatedTextControlElement::visit_edges(visitor);
     visitor.visit(m_date_time_fields_container);
     for (auto const& field : m_date_time_fields)
         visitor.visit(field.element);
@@ -791,6 +792,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         if (auto history = document().editing_history_if_exists())
             history->forget_steps_for(*this);
         return false;
+    case DOM::RustFFI::InputStep::UpdateTextInputDecorations:
+        update_text_input_decorations();
+        return false;
     }
     VERIFY_NOT_REACHED();
 }
@@ -806,63 +810,6 @@ Utf16String HTMLInputElement::input_string(DOM::RustFFI::InputString string, Utf
         return {};
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://infra.spec.whatwg.org/#strip-newlines
-static Utf16String strip_newlines(Utf16View value)
-{
-    if (!value.contains('\r') && !value.contains('\n'))
-        return Utf16String::from_utf16(value);
-
-    Utf16StringBuilder builder;
-
-    for (size_t i = 0; i < value.length_in_code_units(); ++i) {
-        auto code_unit = value.code_unit_at(i);
-        if (code_unit != '\r' && code_unit != '\n')
-            builder.append_code_unit(code_unit);
-    }
-
-    return builder.to_string();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-Utf16String HTMLInputElement::relevant_value() const
-{
-    // AD-HOC: If a text node is present, use that as the raw text buffer, so that it can differ from the sanitized
-    //         or canonicalized value.
-    if (m_text_node)
-        return m_text_node->data();
-    return value();
-}
-
-WebIDL::ExceptionOr<void> HTMLInputElement::set_relevant_value(Utf16View raw_value)
-{
-    // AD-HOC: A single-line text control can not hold line breaks, so strip them from the raw text buffer as well.
-    //         Otherwise, offsets into the relevant value would count line breaks that the value does not have.
-    auto stripped_value = strip_newlines(raw_value);
-    auto value = stripped_value.utf16_view();
-
-    if (m_text_node)
-        m_text_node->set_data(value);
-
-    // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number)
-    // If the user agent provides a user interface for selecting a number, then the value must be set to the best
-    // representation of the number representing the user's selection as a floating-point number.
-    auto old_value = move(m_text_control_core.value);
-    if (type_state() == TypeAttributeState::Number) {
-        m_text_control_core.value = {};
-        if (auto parsed = parse_floating_point_number(value); parsed.has_value() && isfinite(*parsed))
-            m_text_control_core.value = convert_number_to_string(*parsed);
-    } else {
-        m_text_control_core.value = value_sanitization_algorithm(value);
-    }
-
-    // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    if (m_text_control_core.value != old_value)
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-    update_text_input_decorations();
-    return {};
 }
 
 // NB: libweb_rust sets the value, see Rust/src/html/input_state.rs.
@@ -2067,7 +2014,7 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     //    beginning of the text control, and set its selection direction to "none".
     if (!previously_selectable && now_selectable) {
         set_the_selection_range(0, 0);
-        set_selection_direction(OptionalNone {});
+        m_text_control_core.selection_direction = to_underlying(SelectionDirection::None);
     }
 }
 
@@ -2764,20 +2711,6 @@ void HTMLInputElement::set_width(WebIDL::UnsignedLong value)
     set_attribute_value(HTML::AttributeNames::width, Utf16String::number(value));
 }
 
-WebIDL::ExceptionOr<void> HTMLInputElement::set_range_text(Utf16String const& replacement)
-{
-    if (!selection_or_range_applies())
-        return WebIDL::InvalidStateError::create("setRangeText does not apply to this input type"_utf16);
-    return FormAssociatedTextControlElement::set_range_text(replacement.utf16_view(), selection_start(), selection_end());
-}
-
-WebIDL::ExceptionOr<void> HTMLInputElement::set_range_text(Utf16String const& replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, SelectionMode selection_mode)
-{
-    if (!selection_or_range_applies())
-        return WebIDL::InvalidStateError::create("setRangeText does not apply to this input type"_utf16);
-    return FormAssociatedTextControlElement::set_range_text(replacement, start, end, selection_mode);
-}
-
 // AD-HOC: Fires the cancelable beforeinput event with the value that the user steps the element's value to, and answers
 //         whether the stepping goes ahead.
 bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& value_as_string)
@@ -3177,33 +3110,6 @@ bool HTMLInputElement::is_mutable() const
         // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute:concept-fe-mutable
         // The readonly attribute is a boolean attribute that controls whether or not the user can edit the form control. When specified, the element is not mutable.
         && !(has_attribute(AttributeNames::readonly) && is_allowed_to_be_readonly());
-}
-
-Optional<Utf16String> HTMLInputElement::selected_text_for_stringifier() const
-{
-    // https://w3c.github.io/selection-api/#dom-selection-stringifier
-    // Used for clipboard copy and window.getSelection().toString() when this element is active.
-    if (!has_selectable_text())
-        return {};
-
-    size_t start = this->selection_start();
-    size_t end = this->selection_end();
-    if (start >= end)
-        return {};
-
-    switch (type_state()) {
-    case TypeAttributeState::Text:
-    case TypeAttributeState::Search:
-    case TypeAttributeState::Telephone:
-    case TypeAttributeState::URL:
-    case TypeAttributeState::Email:
-        return Utf16String::from_utf16(relevant_value().substring_view(start, end - start));
-
-    case TypeAttributeState::Password:
-        return Utf16String::repeated(0x2022, end - start); // 0x2022 is BULLET character
-    default:
-        return {};
-    }
 }
 
 }

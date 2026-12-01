@@ -62,12 +62,6 @@ public:
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_area_step(DOM::RustFFI::TextAreaStep);
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-    virtual Utf16String relevant_value() const override { return api_value(); }
-    virtual WebIDL::ExceptionOr<void> set_relevant_value(Utf16View value) override;
-
-    virtual void set_dirty_value_flag(bool flag) override { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
-
     bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
@@ -76,25 +70,10 @@ public:
     WebIDL::UnsignedLong cols() const;
     WebIDL::UnsignedLong rows() const;
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-    WebIDL::UnsignedLong selection_start_binding() const;
-    WebIDL::ExceptionOr<void> set_selection_start_binding(WebIDL::UnsignedLong const&);
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-    WebIDL::UnsignedLong selection_end_binding() const;
-    WebIDL::ExceptionOr<void> set_selection_end_binding(WebIDL::UnsignedLong const&);
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-    Utf16FlyString selection_direction_binding() const;
-    void set_selection_direction_binding(Utf16View direction);
-
-    void set_dirty_value_flag(Badge<FormAssociatedElement>, bool flag) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
-
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
     virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) override;
     void record_user_edit(Utf16View previous_value);
-    virtual GC::Ptr<DOM::Text> form_associated_element_to_text_node() override { return m_text_node; }
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return this; }
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
@@ -130,7 +109,6 @@ private:
     GC::Ptr<DOM::Text> m_placeholder_text_node;
 
     GC::Ptr<DOM::Element> m_inner_text_element;
-    GC::Ptr<DOM::Text> m_text_node;
 
     // NB: A missing value means that no uncommitted user edit remains.
     Optional<Utf16String> m_value_before_first_user_edit;

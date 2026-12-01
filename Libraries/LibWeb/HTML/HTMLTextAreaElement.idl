@@ -31,11 +31,11 @@ interface HTMLTextAreaElement : HTMLElement {
 
     readonly attribute NodeList labels;
 
-    undefined select();
-    [ImplementedAs=selection_start_binding] attribute unsigned long selectionStart;
-    [ImplementedAs=selection_end_binding] attribute unsigned long selectionEnd;
-    [ImplementedAs=selection_direction_binding] attribute DOMString selectionDirection;
-    [ImplementedAs=set_range_text] undefined setRangeText(DOMString replacement);
-    [ImplementedAs=set_range_text] undefined setRangeText(DOMString replacement, unsigned long start, unsigned long end, optional SelectionMode selectionMode = "preserve");
-    undefined setSelectionRange(unsigned long start, unsigned long end, optional DOMString direction);
+    [ImplementedIn=Rust] undefined select();
+    [ImplementedIn=Rust] attribute unsigned long selectionStart;
+    [ImplementedIn=Rust] attribute unsigned long selectionEnd;
+    [ImplementedIn=Rust] attribute DOMString selectionDirection;
+    [ImplementedIn=Rust, ImplementedAs=set_range_text] undefined setRangeText(DOMString replacement);
+    [ImplementedIn=Rust, ImplementedAs=set_range_text_in_range] undefined setRangeText(DOMString replacement, unsigned long start, unsigned long end, optional SelectionMode selectionMode = "preserve");
+    [ImplementedIn=Rust] undefined setSelectionRange(unsigned long start, unsigned long end, optional DOMString direction);
 };

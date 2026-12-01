@@ -891,6 +891,8 @@ pub enum InputException {
     TypeError(&'static str),
     /// An "InvalidStateError" DOMException with the message.
     InvalidState(&'static str),
+    /// An "IndexSizeError" DOMException with the message.
+    IndexSize(&'static str),
 }
 
 /// Sets the value of `input` to `value`, as the value IDL attribute's setter does.

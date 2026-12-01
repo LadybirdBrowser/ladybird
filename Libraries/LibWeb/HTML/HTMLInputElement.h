@@ -98,13 +98,6 @@ public:
     bool run_input_step(DOM::RustFFI::InputStep, bool flag);
     Utf16String input_string(DOM::RustFFI::InputString, Utf16String value);
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-    virtual Utf16String relevant_value() const override;
-    WebIDL::ExceptionOr<void> set_relevant_value(Utf16View value) override;
-    virtual Optional<Utf16String> selected_text_for_stringifier() const override;
-
-    virtual void set_dirty_value_flag(bool flag) override { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, flag); }
-
     bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
 
@@ -248,21 +241,9 @@ public:
     bool is_open() const { return m_is_open; }
     void set_is_open(bool);
 
-    WebIDL::ExceptionOr<void> set_range_text(Utf16String const& replacement);
-    WebIDL::ExceptionOr<void> set_range_text(Utf16String const& replacement, WebIDL::UnsignedLong start, WebIDL::UnsignedLong end, SelectionMode = SelectionMode::Preserve);
-
-    Optional<String> selection_direction_binding()
-    {
-        auto direction = selection_direction();
-        if (!direction.has_value())
-            return {};
-        return direction->to_utf16_string().to_utf8();
-    }
-
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
     virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) override;
-    virtual GC::Ptr<DOM::Text> form_associated_element_to_text_node() override { return m_text_node; }
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return m_inner_text_element; }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
@@ -378,7 +359,6 @@ private:
     bool m_date_time_fields_show_seconds { false };
 
     GC::Ptr<DOM::Element> m_inner_text_element;
-    GC::Ptr<DOM::Text> m_text_node;
     GC::Ptr<DOM::Text> m_image_button_alt_text_node;
     GC::Ptr<DOM::Element> m_up_button_element;
     GC::Ptr<DOM::Element> m_down_button_element;
