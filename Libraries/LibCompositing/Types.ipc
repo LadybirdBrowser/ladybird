@@ -244,8 +244,13 @@ struct Compositing::CompositorLayerNodeDescription {
 [Equatable, RustDerive=Eq+Default]
 struct Compositing::CompositorLayerDescription {
     u64 id;
+    u32 index;
+    // Without the index and the raster space.
     String name;
+    String raster_space;
     String details;
+    // Empty for a layer the window server shows.
+    Optional<String> why_window_server_does_not_show_it;
     u32 rgb_of_outline;
     bool hidden;
     // In the device pixels of the viewport: what of the layer's outline the frame shows.

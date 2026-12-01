@@ -1796,14 +1796,24 @@ impl LayerStack {
 
     fn name_of_node(&self, node_index: PlacementNodeIndex, node_namer: &dyn VisualContextNodeNamer) -> String {
         let mut name = self.name_of_space(self.nodes[node_index.0].raster_space_index, node_namer);
+        name.push_str(&self.names_of_effects_around_node(node_index, node_namer));
+        name
+    }
+
+    fn names_of_effects_around_node(
+        &self,
+        node_index: PlacementNodeIndex,
+        node_namer: &dyn VisualContextNodeNamer,
+    ) -> String {
+        let mut names = String::new();
         let mut node_on_way_out = Some(node_index);
         while let Some(index) = node_on_way_out {
             if let Some(effect) = self.nodes[index.0].composited_effect {
-                name.push_str(&format!(" inside {}", node_namer.name_of_effect_node(effect)));
+                names.push_str(&format!(" inside {}", node_namer.name_of_effect_node(effect)));
             }
             node_on_way_out = self.nodes[index.0].parent_index;
         }
-        name
+        names
     }
 
     // The layer right below a layer above a cut is the layer of the cut's live content, or the topmost layer of the cut's
@@ -1829,45 +1839,71 @@ impl LayerStack {
         if self.why_list_is_one_layer.is_some() {
             return "[L0] single layer replaying the whole list".into();
         }
-        let index = layer_index.0;
-        let layer = &self.layers[index];
-        let node_name = self.name_of_node(layer.placement_node_index, node_namer);
-        match (&layer.identity, &layer.content) {
-            (
-                LayerIdentity::Painted {
-                    band_ordinal_in_node,
-                    above_barrier,
-                    ..
-                },
-                _,
-            ) => {
-                let kind = if layer_index == self.base_layer {
+        let raster_space = self.name_of_raster_space_of_layer(layer_index, node_namer);
+        let (content, placement_in_space) = self.content_and_placement_in_space_of_layer(layer_index, node_namer);
+        format!(
+            "[L{}] {content} space={raster_space}{placement_in_space}",
+            layer_index.0
+        )
+    }
+
+    /// The name of the layer without its index and the space it is rastered in.
+    pub fn name_of_layer_without_index_and_raster_space(
+        &self,
+        layer_index: LayerIndex,
+        node_namer: &dyn VisualContextNodeNamer,
+    ) -> String {
+        if self.why_list_is_one_layer.is_some() {
+            return "single layer replaying the whole list".into();
+        }
+        let (content, placement_in_space) = self.content_and_placement_in_space_of_layer(layer_index, node_namer);
+        content + &placement_in_space
+    }
+
+    pub fn name_of_raster_space_of_layer(
+        &self,
+        layer_index: LayerIndex,
+        node_namer: &dyn VisualContextNodeNamer,
+    ) -> String {
+        self.name_of_space(self.space_of_layer(layer_index), node_namer)
+    }
+
+    fn content_and_placement_in_space_of_layer(
+        &self,
+        layer_index: LayerIndex,
+        node_namer: &dyn VisualContextNodeNamer,
+    ) -> (String, String) {
+        let layer = &self.layers[layer_index.0];
+        let mut placement_in_space = self.names_of_effects_around_node(layer.placement_node_index, node_namer);
+        match &layer.identity {
+            LayerIdentity::Painted {
+                band_ordinal_in_node,
+                above_barrier,
+                ..
+            } => {
+                let content = if layer_index == self.base_layer {
                     "base"
                 } else {
                     "painted"
                 };
-                let mut name = format!("[L{index}] {kind} space={node_name}");
                 if *band_ordinal_in_node != 0 {
-                    name.push_str(&format!(" band={band_ordinal_in_node}"));
+                    placement_in_space.push_str(&format!(" band={band_ordinal_in_node}"));
                 }
                 if above_barrier.is_some() {
-                    name.push_str(&format!(
+                    placement_in_space.push_str(&format!(
                         " above {}",
                         self.name_of_barrier_below(layer_index, node_namer)
                     ));
                 }
-                name
+                (content.into(), placement_in_space)
             }
-            (LayerIdentity::Media { content, ordinal }, _) => {
+            LayerIdentity::Media { content, ordinal } => {
                 let reach = layer.reach;
-                format!(
-                    "[L{index}] {} #{ordinal} space={node_name} region=[{},{} {}x{}]",
-                    media_name(*content),
-                    reach.x,
-                    reach.y,
-                    reach.width,
-                    reach.height
-                )
+                placement_in_space.push_str(&format!(
+                    " region=[{},{} {}x{}]",
+                    reach.x, reach.y, reach.width, reach.height
+                ));
+                (format!("{} #{ordinal}", media_name(*content)), placement_in_space)
             }
         }
     }
