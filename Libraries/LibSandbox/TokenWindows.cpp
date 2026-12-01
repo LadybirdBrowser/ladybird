@@ -126,6 +126,16 @@ static ErrorOr<FixedArray<u8>> information_of_token(HANDLE token, TOKEN_INFORMAT
     return information;
 }
 
+ErrorOr<Sid> Sid::of_this_user()
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return Error::from_windows_error();
+    OwnedHandle close_token { token };
+    auto user = TRY(information_of_token(token, TokenUser));
+    return copy_of(reinterpret_cast<TOKEN_USER const*>(user.data())->User.Sid);
+}
+
 namespace {
 
 // The token that this process runs on, which every token of a helper is made from, and who it says this process is.
