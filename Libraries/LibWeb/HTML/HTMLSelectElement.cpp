@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/IDLEventListener.h>
@@ -29,7 +28,6 @@
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLSelectedContentElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Numbers.h>
@@ -241,7 +239,7 @@ void HTMLSelectElement::send_select_update_notifications()
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
     // 2. Run update a select's selectedcontent given element.
-    MUST(update_selectedcontent());
+    DOM::RustFFI::rust_html_select_update_selectedcontent(this);
 
     // 4. Fire an event named input at element, with the bubbles and composed attributes initialized to true.
     auto input_event = DOM::Event::create(HTML::relevant_global_object(*this), HTML::EventNames::input);
@@ -416,14 +414,6 @@ void HTMLSelectElement::select_step(DOM::RustFFI::SelectStep step)
 {
     switch (step) {
     case DOM::RustFFI::SelectStep::SelectionChanged:
-        clone_selected_option_into_select_button();
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
-        return;
-    case DOM::RustFFI::SelectStep::UpdateSelectedcontent:
-        MUST(update_selectedcontent());
-        return;
-    case DOM::RustFFI::SelectStep::UpdateSelectedcontentAndSelectionChanged:
-        MUST(update_selectedcontent());
         clone_selected_option_into_select_button();
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
         return;
@@ -678,50 +668,6 @@ void HTMLSelectElement::clone_selected_option_into_select_button()
     m_selected_label_element->string_replace_all(move(text));
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:clone-an-option-into-a-selectedcontent
-WebIDL::ExceptionOr<void> HTMLSelectElement::maybe_clone_option_into_selectedcontent(HTMLOptionElement& option)
-{
-    // To maybe clone an option into selectedcontent, given an option option:
-
-    // 1. Let select be option's option element nearest ancestor select.
-    auto* select = as_if<HTMLSelectElement>(option_cached_nearest_ancestor_select(option));
-
-    // 2. If all of the following conditions are true:
-    //      - select is not null;
-    //      - option's selectedness is true; and
-    //      - select's enabled selectedcontent is not null,
-    //    then run clone an option into a selectedcontent given option and select's enabled selectedcontent.
-    if (select && option_selectedness(option)) {
-        if (auto selectedcontent = select->enabled_selectedcontent())
-            TRY(clone_option_into_selectedcontent(option, *selectedcontent));
-    }
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#clone-an-option-into-a-selectedcontent
-WebIDL::ExceptionOr<void> HTMLSelectElement::clone_option_into_selectedcontent(HTMLOptionElement& option, HTMLSelectedContentElement& selectedcontent)
-{
-    // To clone an option into a selectedcontent, given an option element option and a selectedcontent element selectedcontent:
-
-    // 1. Let documentFragment be a new DocumentFragment whose node document is option's node document.
-    auto fragment = DOM::DocumentFragment::create(option.document());
-
-    // 2. For each child of option's children:
-    for (auto* child = option.first_child(); child; child = child->next_sibling()) {
-        // 1. Let childClone be the result of running clone given child with subtree set to true.
-        auto child_clone = TRY(child->clone_node(&option.document(), true));
-
-        // 2. Append childClone to documentFragment.
-        TRY(fragment->append_child(child_clone));
-    }
-
-    // 3. Replace all with documentFragment within selectedcontent.
-    selectedcontent.replace_all(fragment);
-
-    return {};
-}
-
 bool HTMLSelectElement::is_focusable() const
 {
     return enabled() && meets_focusable_area_rendering_requirements();
@@ -742,87 +688,6 @@ HTMLOptionElement* HTMLSelectElement::placeholder_label_option() const
                 return first_option_element;
         }
     }
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#select-enabled-selectedcontent
-GC::Ptr<HTMLSelectedContentElement> HTMLSelectElement::enabled_selectedcontent() const
-{
-    // To get a select's enabled selectedcontent given a select element select:
-
-    // 1. If select has the multiple attribute, then return null.
-    if (has_attribute(AttributeNames::multiple))
-        return nullptr;
-
-    // 2. Let selectedcontent be the first selectedcontent element descendant of select in tree order if any such
-    //    element exists; otherwise return null.
-    GC::Ptr<HTMLSelectedContentElement> selectedcontent;
-    for_each_in_subtree_of_type<HTMLSelectedContentElement>([&](auto& element) {
-        selectedcontent = const_cast<HTMLSelectedContentElement*>(&element);
-        return TraversalDecision::Break;
-    });
-    if (!selectedcontent)
-        return nullptr;
-
-    // 3. If selectedcontent is disabled, then return null.
-    if (selectedcontent->disabled())
-        return nullptr;
-
-    // 4. Return selectedcontent.
-    return selectedcontent;
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#clear-a-select%27s-non-primary-selectedcontent-elements
-void HTMLSelectElement::clear_non_primary_selectedcontent()
-{
-    // To clear a select's non-primary selectedcontent elements, given a select element select:
-
-    // 1. Let passedFirstSelectedcontent be false.
-    bool passed_first_selectedcontent = false;
-
-    // 2. For each descendant of select's descendants in tree order that is a selectedcontent element:
-    for_each_in_subtree_of_type<HTMLSelectedContentElement>([&](auto& element) {
-        // 1. If passedFirstSelectedcontent is false, then set passedFirstSelectedcontent to true.
-        if (!passed_first_selectedcontent)
-            passed_first_selectedcontent = true;
-        // 2. Otherwise, run clear a selectedcontent given descendant.
-        else
-            element.clear_selectedcontent();
-
-        return TraversalDecision::Continue;
-    });
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent
-WebIDL::ExceptionOr<void> HTMLSelectElement::update_selectedcontent()
-{
-    // To update a select's selectedcontent given a select element select:
-
-    // 1. Let selectedcontent be the result of get a select's enabled selectedcontent given select.
-    auto selectedcontent = enabled_selectedcontent();
-
-    // 2. If selectedcontent is null, then return.
-    if (!selectedcontent)
-        return {};
-
-    // 3. Let option be the first option in select's list of options whose selectedness is true,
-    //    if any such option exists, otherwise null.
-    GC::Ptr<HTML::HTMLOptionElement> option;
-    for (auto const& candidate : list_of_options()) {
-        if (option_selectedness(*candidate)) {
-            option = candidate;
-            break;
-        }
-    }
-
-    // 4. If option is null, then run clear a selectedcontent given selectedcontent.
-    if (!option) {
-        selectedcontent->clear_selectedcontent();
-        return {};
-    }
-
-    // 5. Otherwise, run clone an option into a selectedcontent given option and selectedcontent.
-    TRY(clone_option_into_selectedcontent(*option, *selectedcontent));
     return {};
 }
 

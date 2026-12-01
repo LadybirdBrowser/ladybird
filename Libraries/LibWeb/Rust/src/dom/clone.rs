@@ -47,6 +47,17 @@ pub(crate) struct Cloning<'a> {
     pub(super) document: NodeRef,
 }
 
+impl<'a> Cloning<'a> {
+    /// The steps of a clone into `document`, with a null fallbackRegistry, whose exception goes in `exception`.
+    pub(crate) fn new(exception: &'a mut HookException, document: NodeRef) -> Self {
+        Self {
+            exception,
+            fallback_registry: FallbackRegistry::null(),
+            document,
+        }
+    }
+}
+
 impl Cloning<'_> {
     /// The steps of a clone that is part of this one, and puts its exception in the same slot, but clones into
     /// `document`.

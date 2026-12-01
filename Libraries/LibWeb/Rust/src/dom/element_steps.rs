@@ -32,6 +32,7 @@ use super::node_class::NODE_CLASS_HAS_BOX_KIND;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
+use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
 use super::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
@@ -67,6 +68,7 @@ use crate::html::option;
 use crate::html::output;
 use crate::html::presentational_hints as html;
 use crate::html::select;
+use crate::html::selected_content;
 use crate::html::summary;
 use crate::html::template;
 use crate::html::title;
@@ -166,6 +168,9 @@ pub(crate) struct ElementSteps {
     pub(crate) insertion_steps: Option<InsertionStep>,
     pub(crate) removing_steps: Option<RemovingStep>,
     pub(crate) moving_steps: Option<MovingStep>,
+    /// The post-connection steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
+    /// that Rust has none for are those of its C++ class.
+    pub(crate) post_connection_steps: Option<InsertionStep>,
     /// The children changed steps of a class, which its C++ class forwards to, see RUST_FORWARDED_STEPS. Those of a class
     /// that Rust has none for are those of its C++ class.
     pub(crate) children_changed_steps: Option<ChildrenChangedStep>,
@@ -209,6 +214,7 @@ impl ElementSteps {
         insertion_steps: None,
         removing_steps: None,
         moving_steps: None,
+        post_connection_steps: None,
         children_changed_steps: None,
         activation_behavior: None,
         has_activation_behavior: None,
@@ -254,6 +260,14 @@ impl ElementSteps {
     const fn with_moving_steps(self, moving_steps: MovingStep) -> Self {
         Self {
             moving_steps: Some(moving_steps),
+            ..self
+        }
+    }
+
+    /// These steps, with `post_connection_steps` as the post-connection steps.
+    const fn with_post_connection_steps(self, post_connection_steps: InsertionStep) -> Self {
+        Self {
+            post_connection_steps: Some(post_connection_steps),
             ..self
         }
     }
@@ -527,6 +541,12 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_form_value(select::form_value),
     ),
     (
+        NodeClassId::HTMLSelectedContentElement,
+        ElementSteps::NONE
+            .with_removing_steps(selected_content::removing_steps)
+            .with_post_connection_steps(selected_content::post_connection_steps),
+    ),
+    (
         NodeClassId::HTMLSlotElement,
         ElementSteps::NONE.with_payload(&slots::PAYLOAD),
     ),
@@ -674,10 +694,10 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 /// The NODE_CLASS_HAS_* bits of the steps that Rust has for each class whose C++ class forwards to them, by class id:
-/// the insertion, removing, moving, children changed and adopting steps, and the activation behavior. The C++ class of
-/// each class with such steps forwards to them from its overrides of inserted(), removed_from(), moved_from(),
-/// children_changed() and adopted_from(), after those of its base class, so they run where the steps of a C++ class
-/// run. That of each
+/// the insertion, removing, moving, post-connection, children changed and adopting steps, and the activation behavior.
+/// The C++ class of each class with such steps forwards to them from its overrides of inserted(), removed_from(),
+/// moved_from(), post_connection(), children_changed() and adopted_from(), after those of its base class, so they run
+/// where the steps of a C++ class run. That of each
 /// class with activation behavior in Rust says it has some from its override of has_activation_behavior(), which the
 /// dispatch then runs itself. The classes whose steps C++ has bits for are thus those that have them in either
 /// language.
@@ -696,6 +716,9 @@ const RUST_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         }
         if steps.moving_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_MOVING_STEPS;
+        }
+        if steps.post_connection_steps.is_some() {
+            bits[index] |= NODE_CLASS_HAS_POST_CONNECTION_STEPS;
         }
         if steps.children_changed_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
@@ -895,6 +918,24 @@ pub unsafe extern "C" fn rust_dom_run_class_moving_steps(
         .moving_steps
         .expect("only the C++ class of a class with moving steps in Rust forwards to them");
     moving_steps(&mut main_thread, node, is_subtree_root, old_ancestor);
+}
+
+/// Runs the post-connection steps that Rust has for the class of `node`, for the override of
+/// DOM::Node::post_connection() in its C++ class, after those of its base class.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_class_post_connection_steps(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let post_connection_steps = element_steps(node.class_id())
+        .post_connection_steps
+        .expect("only the C++ class of a class with post-connection steps in Rust forwards to them");
+    post_connection_steps(&mut main_thread, node);
 }
 
 /// Runs the children changed steps that Rust has for the class of `node`, for the override of

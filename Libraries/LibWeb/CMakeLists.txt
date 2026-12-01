@@ -388,7 +388,6 @@ set(SOURCES
     HTML/HTMLOrSVGOrMathMLElement.cpp
     HTML/HTMLOrSVGScriptElement.cpp
     HTML/HTMLScriptElement.cpp
-    HTML/HTMLSelectedContentElement.cpp
     HTML/HTMLSelectElement.cpp
     HTML/HTMLSourceElement.cpp
     HTML/HTMLStyleElement.cpp
@@ -974,6 +973,7 @@ sync_rust_crate_ffi_headers(
         HTML/HTMLPreElement.h
         HTML/HTMLProgressElement.h
         HTML/HTMLQuoteElement.h
+        HTML/HTMLSelectedContentElement.h
         HTML/HTMLSlotElement.h
         HTML/HTMLSpanElement.h
         HTML/HTMLSummaryElement.h

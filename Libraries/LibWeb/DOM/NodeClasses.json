@@ -69,7 +69,7 @@
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": {},
                     "HTML::HTMLSelectElement": {},
-                    "HTML::HTMLSelectedContentElement": {},
+                    "HTML::HTMLSelectedContentElement": ["shell", "removing steps", "post-connection steps"],
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": {},
                     "HTML::HTMLSpanElement": "shell",
