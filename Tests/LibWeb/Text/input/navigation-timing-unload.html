@@ -58,9 +58,16 @@
             headers: { Location: intermediateURL.href },
         });
 
+        // A javascript: URL's document is created after the source document unloads.
+        const javascriptDestination = "javascript:" + JSON.stringify(`<!DOCTYPE html><script>
+            const entry = performance.getEntriesByType("navigation")[0];
+            parent.postMessage({ type: "navigation-timing-unload-result", label: "javascript-url", unloadEventStart: entry.unloadEventStart, unloadEventEnd: entry.unloadEventEnd }, "*");
+        <\/script>`);
+
         const destinations = {
             "same-origin": sameOriginDestination,
             "cross-origin-redirect": crossOriginRedirectDestination,
+            "javascript-url": javascriptDestination,
         };
         const results = {};
 
@@ -74,7 +81,7 @@
                 return;
 
             results[event.data.label] = event.data;
-            if (Object.keys(results).length !== 2)
+            if (Object.keys(results).length !== 3)
                 return;
 
             const sameOrigin = results["same-origin"];
@@ -84,6 +91,10 @@
             const crossOriginRedirect = results["cross-origin-redirect"];
             println(`cross-origin redirect unload start: ${crossOriginRedirect.unloadEventStart}`);
             println(`cross-origin redirect unload end: ${crossOriginRedirect.unloadEventEnd}`);
+
+            const javascriptURL = results["javascript-url"];
+            println(`javascript: URL unload start is not negative: ${javascriptURL.unloadEventStart >= 0}`);
+            println(`javascript: URL unload end follows start: ${javascriptURL.unloadEventEnd >= javascriptURL.unloadEventStart}`);
             done();
         });
 
