@@ -7,8 +7,10 @@
 #include <AK/AllOf.h>
 #include <AK/IDAllocator.h>
 #include <AK/Math.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/WeakPtr.h>
+#include <AK/kmalloc.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Socket.h>
 #include <LibHTTP/Cache/DiskCache.h>
@@ -171,17 +173,35 @@ ConnectionFromClient::~ConnectionFromClient()
     s_client_ids.deallocate(client_id());
 }
 
+// NB: The heap is shared by all connections, and requests often complete one right after another, so the collection
+//     waits until no connection has drained for a while instead of running on every drain.
+static void schedule_idle_memory_collection()
+{
+    static constexpr auto idle_memory_collection_delay = AK::Duration::from_seconds(1);
+    static NeverDestroyed<RefPtr<Core::Timer>> s_timer;
+    if (!*s_timer)
+        *s_timer = Core::Timer::create_single_shot(idle_memory_collection_delay, [] { ak_kmalloc_collect(); });
+    (*s_timer)->restart();
+}
+
 void ConnectionFromClient::request_complete(Badge<Request>, Request const& request)
 {
     if (request.has_transfer_lease())
         return;
 
-    Core::deferred_invoke([weak_self = make_weak_ptr<ConnectionFromClient>(), request_id = request.request_id(), type = request.type()] {
+    remove_completed_request_later(request.request_id(), request.type());
+}
+
+void ConnectionFromClient::remove_completed_request_later(u64 request_id, RequestType type)
+{
+    Core::deferred_invoke([weak_self = make_weak_ptr<ConnectionFromClient>(), request_id, type] {
         if (auto self = weak_self.strong_ref()) {
             if (type == RequestType::BackgroundRevalidation)
                 self->m_active_revalidation_requests.remove(request_id);
             else
                 self->m_active_requests.remove(request_id);
+            if (self->m_active_requests.is_empty() && self->m_active_revalidation_requests.is_empty())
+                schedule_idle_memory_collection();
         }
     });
 }
@@ -422,6 +442,7 @@ void ConnectionFromClient::adopt_request(int source_client_id, u64 source_reques
     }
 
     auto should_remove_after_transfer = (*request)->is_complete() && !preserve_transfer_lease;
+    auto request_type = (*request)->type();
     m_active_requests.set(target_request_id, request.release_value());
     if (preserve_transfer_lease) {
         transfer_lease->owner = *this;
@@ -430,12 +451,8 @@ void ConnectionFromClient::adopt_request(int source_client_id, u64 source_reques
     } else {
         m_request_transfer_leases.remove(lease_key);
     }
-    if (should_remove_after_transfer) {
-        Core::deferred_invoke([weak_self = make_weak_ptr<ConnectionFromClient>(), target_request_id] {
-            if (auto self = weak_self.strong_ref())
-                self->m_active_requests.remove(target_request_id);
-        });
-    }
+    if (should_remove_after_transfer)
+        remove_completed_request_later(target_request_id, request_type);
 }
 
 void ConnectionFromClient::release_request_transfer_lease(int source_client_id, u64 source_request_id)
@@ -453,12 +470,8 @@ void ConnectionFromClient::release_request_transfer_lease(int source_client_id, 
         return;
 
     (*request)->release_transfer_lease();
-    if ((*request)->is_complete()) {
-        Core::deferred_invoke([weak_owner = owner->make_weak_ptr<ConnectionFromClient>(), request_id] {
-            if (auto owner = weak_owner.strong_ref())
-                owner->m_active_requests.remove(request_id);
-        });
-    }
+    if ((*request)->is_complete())
+        owner->remove_completed_request_later(request_id, (*request)->type());
 }
 
 void ConnectionFromClient::start_revalidation_request(Badge<Request>, HTTP::NetworkIsolationKey network_isolation_key, ByteString method, URL::URL url, NonnullRefPtr<HTTP::HeaderList> request_headers, ByteBuffer request_body, HTTP::Cookie::IncludeCredentials include_credentials, HTTP::Cookie::SameSiteContext same_site_context)
@@ -819,12 +832,8 @@ Messages::RequestServer::ExportRequestResponse ConnectionFromClient::export_requ
         m_request_transfer_leases.remove(*transfer_lease);
 
     // A finished transfer has nothing left to do here once its outcome is on its way.
-    if ((*request)->is_complete()) {
-        Core::deferred_invoke([weak_self = make_weak_ptr<ConnectionFromClient>(), request_id] {
-            if (auto self = weak_self.strong_ref())
-                self->m_active_requests.remove(request_id);
-        });
-    }
+    if ((*request)->is_complete())
+        remove_completed_request_later(request_id, (*request)->type());
 
     return exported.release_value();
 }
