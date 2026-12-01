@@ -18,7 +18,9 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name)
     auto executable_path = TRY(Core::System::current_executable_path());
 
     Vector<Sandbox::SeatbeltPath> paths;
-    TRY(Sandbox::add_seatbelt_path_if_exists(paths, WebView::s_ladybird_resource_root, Sandbox::SeatbeltPath::Access::ReadOnly));
+    auto shared_policy = sandbox_policy(WebView::s_ladybird_resource_root);
+    for (auto const& path : shared_policy.paths)
+        TRY(Sandbox::add_seatbelt_path_if_exists(paths, path.path, path.access));
     TRY(Sandbox::add_seatbelt_path_if_exists(paths, executable_path, Sandbox::SeatbeltPath::Access::ReadOnly));
 
     // The helpers read their own application bundle, for example when CoreFoundation looks up the main bundle.
@@ -26,12 +28,11 @@ ErrorOr<void> apply_sandbox(StringView mach_server_name)
         TRY(Sandbox::add_seatbelt_path_if_exists(paths, *bundle, Sandbox::SeatbeltPath::Access::ReadOnly));
 
     // Every renderer draws and runs WebAssembly. Media decodes in the MediaServer and audio plays in the AudioServer.
-    auto system_services = Sandbox::SystemService::Fonts | Sandbox::SystemService::IOSurface | Sandbox::SystemService::JIT;
-
     return Sandbox::apply_macos_sandbox({
         .paths = paths.span(),
+        .network_access = shared_policy.network_access,
         .mach_server_name = mach_server_name,
-        .system_services = system_services,
+        .system_services = shared_policy.system_services,
     });
 }
 
