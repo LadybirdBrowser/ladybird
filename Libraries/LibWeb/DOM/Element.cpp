@@ -1063,6 +1063,14 @@ void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints
             append_link_color(*active_link_color);
     }
 
+    if (auto const* svg_element = as_if<SVG::SVGElement>(*this)) {
+        auto const& presentation_style = svg_element->presentation_attribute_style();
+        hints.ensure_capacity(hints.size() + presentation_style.size());
+        for (auto const& property : presentation_style)
+            hints.unchecked_append({ property.property_id, CSS::RustStyleValueHandle::retained(property.value->rust_style_value_data()) });
+        return;
+    }
+
     RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
 }
 
