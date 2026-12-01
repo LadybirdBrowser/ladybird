@@ -1544,13 +1544,13 @@ void CanonicalTraversable::continue_history_navigation_population(HistoryOperati
             did_fail_history_navigation_population(*operation, *changing_navigable);
             return;
         }
-        populating->loader->let_host_adopt_response_body(*endpoint, [this, operation_id, navigable_id, weak_loader, endpoint, job_page] {
+        populating->loader->let_host_adopt_response_body(*endpoint, [this, operation_id, navigable_id, weak_loader, endpoint, job_page](bool designated) {
             auto* operation = find_history_operation(operation_id);
             auto* changing_navigable = operation ? operation->pending_changing_job(navigable_id) : nullptr;
             auto* populating = changing_navigable ? changing_navigable->population.get_pointer<ChangingNavigable::Populating>() : nullptr;
             if (!populating || !weak_loader || populating->loader.ptr() != weak_loader.ptr())
                 return;
-            if (!endpoint->is_open()) {
+            if (!designated || !endpoint->is_open()) {
                 did_fail_history_navigation_population(*operation, *changing_navigable);
                 return;
             }

@@ -435,7 +435,7 @@ bool WebContentPage::continue_navigation_population_in_selected_process(Web::HTM
             navigable->did_cancel_navigation(navigation_id);
             return;
         }
-        weak_loader->let_host_adopt_response_body(*host, [host, navigable_id, navigation_id, weak_loader] {
+        weak_loader->let_host_adopt_response_body(*host, [host, navigable_id, navigation_id, weak_loader](bool designated) {
             if (!weak_loader || !host->is_open())
                 return;
             auto navigable = host->traversable().top_level_traversable().find(navigable_id);
@@ -444,6 +444,10 @@ bool WebContentPage::continue_navigation_population_in_selected_process(Web::HTM
             auto navigation = navigable->navigation_with_id(navigation_id);
             if (!navigation || !navigation->state.has<CanonicalNavigation::Populating>() || navigation->loader().ptr() != weak_loader.ptr())
                 return;
+            if (!designated) {
+                navigable->did_cancel_navigation(navigation_id);
+                return;
+            }
 
             // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
             // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run
