@@ -282,7 +282,8 @@ struct EventLoopProcess {
     pid_t pid;
     ULONG_PTR completion_key;
     Function<void(pid_t)> exit_handler;
-    OwnHandle jobobject;
+    // Queued to the completion port of the thread that registered the process, once the process has exited.
+    OwnHandle wait_packet;
 };
 
 static ULONG_PTR allocate_process_completion_key()
@@ -434,17 +435,11 @@ int EventLoopImplementationWindows::exec()
 
 static constexpr bool debug_event_loop = false;
 
-static void handle_process_message(OVERLAPPED_ENTRY const& entry)
+static void handle_process_exit(OVERLAPPED_ENTRY const& entry)
 {
-    // A job delivers its message identifier in place of the byte count, which propagates through lpNumberOfBytes to
-    // dwNumberOfBytesTransferred.
-    // See: https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port#remarks
-    DWORD const event_type = entry.dwNumberOfBytesTransferred;
-    if (event_type != JOB_OBJECT_MSG_EXIT_PROCESS && event_type != JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS)
-        return;
-
-    // A job also reports the exits of its process's descendants, which may have jobs of their own, so the exit is only
-    // taken from the job that was registered for the exiting process.
+    // The packet of a process carries the ID of the process where an operation would carry its OVERLAPPED. The ID of a
+    // process that was unregistered may name another by now, so the exit is only taken with the key it was registered
+    // under.
     auto const process_id = static_cast<pid_t>(reinterpret_cast<intptr_t>(entry.lpOverlapped));
     auto owned_process = s_processes.with_locked([&](auto& processes) -> Optional<NonnullOwnPtr<EventLoopProcess>> {
         auto process = processes.get(process_id);
@@ -647,7 +642,7 @@ static void cancel_pipe_read(EventLoopPipeNotifier& notifier_data)
 static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& entry, ThreadEventQueue& event_queue)
 {
     if (is_process_completion_key(entry.lpCompletionKey)) {
-        handle_process_message(entry);
+        handle_process_exit(entry);
         return;
     }
     auto* packet = reinterpret_cast<CompletionPacket*>(entry.lpCompletionKey);
@@ -944,25 +939,24 @@ void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void
         if (processes.contains(pid))
             return;
 
-        HANDLE process_handle = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+        // NB: Waiting for a process takes no more than the right to wait for it. A job would tell of its exit as well, but
+        //     a process can only be put in a second job if neither job limits what it may do with windows, and the
+        //     sandbox of a helper is a job that does.
+        HANDLE process_handle = OpenProcess(SYNCHRONIZE, FALSE, pid);
         VERIFY(process_handle);
-
-        HANDLE job_object_handle = CreateJobObject(nullptr, nullptr);
-        VERIFY(job_object_handle);
-
-        BOOL succeeded = AssignProcessToJobObject(job_object_handle, process_handle);
-        VERIFY(succeeded);
 
         auto process_data = make<EventLoopProcess>();
         process_data->process.handle = process_handle;
         process_data->pid = pid;
         process_data->completion_key = allocate_process_completion_key();
         process_data->exit_handler = move(exit_handler);
-        process_data->jobobject.handle = job_object_handle;
 
-        JOBOBJECT_ASSOCIATE_COMPLETION_PORT joacp = { .CompletionKey = reinterpret_cast<PVOID>(process_data->completion_key), .CompletionPort = thread_data->iocp.handle };
-        succeeded = SetInformationJobObject(job_object_handle, JobObjectAssociateCompletionPortInformation, &joacp, sizeof(JOBOBJECT_ASSOCIATE_COMPLETION_PORT));
-        VERIFY(succeeded);
+        NTSTATUS status = g_system.NtCreateWaitCompletionPacket(&process_data->wait_packet.handle, GENERIC_READ | GENERIC_WRITE, NULL);
+        VERIFY(NT_SUCCESS(status));
+        // A process is signaled once it has exited, and stays so, which queues the packet at once for one that already
+        // has.
+        status = g_system.NtAssociateWaitCompletionPacket(process_data->wait_packet.handle, thread_data->iocp.handle, process_handle, reinterpret_cast<PVOID>(process_data->completion_key), reinterpret_cast<PVOID>(static_cast<intptr_t>(pid)), 0, 0, NULL);
+        VERIFY(NT_SUCCESS(status));
 
         processes.set(pid, move(process_data));
     });
@@ -977,9 +971,9 @@ void EventLoopManagerWindows::unregister_process(pid_t pid)
         return;
 
     auto process_data = maybe_process.release_value();
-    JOBOBJECT_ASSOCIATE_COMPLETION_PORT joacp = { .CompletionKey = nullptr, .CompletionPort = nullptr };
-    BOOL succeeded = SetInformationJobObject(process_data->jobobject.handle, JobObjectAssociateCompletionPortInformation, &joacp, sizeof(JOBOBJECT_ASSOCIATE_COMPLETION_PORT));
-    VERIFY(succeeded);
+    // This takes the packet out of the queue as well, if the process has exited meanwhile. A packet that a pump has
+    // already taken finds its process gone, and is dropped.
+    (void)g_system.NtCancelWaitCompletionPacket(process_data->wait_packet.handle, TRUE);
 }
 
 void EventLoopManagerWindows::did_post_event()
