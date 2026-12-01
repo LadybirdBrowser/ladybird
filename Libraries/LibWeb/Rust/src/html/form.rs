@@ -73,6 +73,7 @@ use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_listed;
 use crate::html::form_submission;
 use crate::html::html_element;
+use crate::html::input_state;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -659,6 +660,9 @@ pub(crate) fn submit_form(
 /// The optional value of `element`, a submit button.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
 fn optional_value(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<ak::Utf16String> {
+    if element.class_id() == NodeClassId::HTMLInputElement {
+        return input_state::optional_value(main_thread, element);
+    }
     if let Some(form_value) = element_steps::form_value(element.class_id()) {
         return form_value(main_thread, element);
     }

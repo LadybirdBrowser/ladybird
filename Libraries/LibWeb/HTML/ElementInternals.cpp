@@ -228,7 +228,8 @@ WebIDL::ExceptionOr<Utf16String> ElementInternals::validation_message() const
         return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
 
     // 3. Return element's validation message.
-    return element->face_validation_message();
+    // NB: libweb_rust keeps the validation message, see Rust/src/html/constraint_validation.rs.
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_face_validation_message(element.ptr()));
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-checkvalidity
@@ -242,7 +243,8 @@ WebIDL::ExceptionOr<bool> ElementInternals::check_validity() const
         return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
 
     // 3. Run the check validity steps on element.
-    return element->check_validity_steps();
+    // NB: libweb_rust runs the steps, see Rust/src/html/constraint_validation.rs.
+    return DOM::RustFFI::rust_html_check_validity_steps(element.ptr());
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-reportvalidity
@@ -256,7 +258,8 @@ WebIDL::ExceptionOr<bool> ElementInternals::report_validity() const
         return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
 
     // 3. Run the report validity steps on element.
-    return element->report_validity_steps();
+    // NB: libweb_rust runs the steps, see Rust/src/html/constraint_validation.rs.
+    return DOM::RustFFI::rust_html_report_validity_steps(element.ptr());
 }
 
 // https://html.spec.whatwg.org/multipage/forms.html#dom-elementinternals-labels

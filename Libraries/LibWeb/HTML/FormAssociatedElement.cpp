@@ -70,40 +70,9 @@ HTMLFormElement const* FormAssociatedElement::form() const
     return static_cast<HTMLFormElement const*>(DOM::RustFFI::rust_html_form_owner(&form_associated_element_to_html_element()));
 }
 
-Utf16String FormAssociatedElement::face_validation_message() const
-{
-    return Utf16String::from_raw(DOM::RustFFI::rust_html_face_validation_message(&form_associated_element_to_html_element()));
-}
-
 FormAssociatedElement::FACESubmissionValue const& FormAssociatedElement::face_submission_value() const
 {
     return face_rare_data().submission_value;
-}
-
-// NB: HTML::HTMLElement answers these from the categories of its class.
-bool FormAssociatedElement::is_form_associated_element() const
-{
-    return form_associated_element_to_html_element().is_form_associated_element();
-}
-
-bool FormAssociatedElement::is_listed() const
-{
-    return form_associated_element_to_html_element().is_listed();
-}
-
-bool FormAssociatedElement::is_submittable() const
-{
-    return form_associated_element_to_html_element().is_submittable();
-}
-
-bool FormAssociatedElement::is_resettable() const
-{
-    return form_associated_element_to_html_element().is_resettable();
-}
-
-bool FormAssociatedElement::is_autocapitalize_and_autocorrect_inheriting() const
-{
-    return form_associated_element_to_html_element().is_autocapitalize_and_autocorrect_inheriting();
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
@@ -146,16 +115,6 @@ bool FormAssociatedElement::is_submit_button() const
 void FormAssociatedElement::clear_algorithm()
 {
     DOM::RustFFI::rust_html_run_clear_algorithm(&form_associated_element_to_html_element());
-}
-
-bool FormAssociatedElement::check_validity_steps()
-{
-    return DOM::RustFFI::rust_html_check_validity_steps(&form_associated_element_to_html_element());
-}
-
-bool FormAssociatedElement::report_validity_steps()
-{
-    return DOM::RustFFI::rust_html_report_validity_steps(&form_associated_element_to_html_element());
 }
 
 bool FormAssociatedElement::is_candidate_for_constraint_validation() const
