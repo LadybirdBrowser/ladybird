@@ -122,8 +122,10 @@ CorsPreflightId FetchEngineRecord::start_cors_preflight()
 void FetchEngineRecord::add_network_transport(NetworkTransportHandle& handle, FetchBodyDeliveryGate& delivery_gate)
 {
     ASSERT(is_on_owner_thread());
-    if (auto* records = m_records.ptr())
+    if (auto* records = m_records.ptr()) {
+        handle.set_control_executor(records->executor());
         records->add_network_transport(handle, delivery_gate);
+    }
 }
 
 void FetchEngineRecord::deliver_body(FetchByteChannel& channel)

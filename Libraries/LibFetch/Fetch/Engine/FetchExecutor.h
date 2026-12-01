@@ -13,6 +13,7 @@
 #include <AK/Mutex.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Queue.h>
+#include <AK/ThreadSafeWeakable.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/EngineCommand.h>
 #include <LibFetch/Fetch/Engine/EngineCommandSink.h>
@@ -23,7 +24,8 @@ namespace Web::Fetch::Engine {
 class FetchEngineRecords;
 
 // Commands reach the engine on its thread, in posting order, and never after shutdown.
-class FETCH_API FetchExecutor : public AtomicRefCounted<FetchExecutor> {
+class FETCH_API FetchExecutor : public AtomicRefCounted<FetchExecutor>
+    , public ThreadSafeWeakable<FetchExecutor> {
 public:
     virtual ~FetchExecutor();
 

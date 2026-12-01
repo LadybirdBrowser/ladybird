@@ -60,35 +60,42 @@ void NetworkTransportHandle::release_transfer_lease()
     m_request->release_transfer_lease();
 }
 
-void NetworkTransportHandle::post_transport_control(FetchExecutor& executor, auto operation)
+void NetworkTransportHandle::set_control_executor(FetchExecutor& executor)
+{
+    ASSERT(is_on_owner_thread());
+    m_control_executor = executor.make_weak_ref();
+}
+
+void NetworkTransportHandle::post_transport_control(auto operation)
 {
     Command::TransportControl control {
         .transport_id = id(),
         .operation = move(operation),
     };
-    executor.post(move(control));
+    if (auto executor = m_control_executor.strong_ref())
+        executor->post(move(control));
 }
 
-void NetworkTransportHandle::post_stop(FetchExecutor& executor)
+void NetworkTransportHandle::post_stop()
 {
     NonnullRefPtr protector = *this;
     ASSERT(is_on_owner_thread());
     m_stop_requested = true;
     if (auto on_stop_requested = exchange(m_on_stop_requested, nullptr))
         on_stop_requested();
-    post_transport_control(executor, Command::TransportControl::StopTransport {});
+    post_transport_control(Command::TransportControl::StopTransport {});
 }
 
-void NetworkTransportHandle::post_release_navigation_hold(FetchExecutor& executor)
+void NetworkTransportHandle::post_release_navigation_hold()
 {
     ASSERT(is_on_owner_thread());
-    post_transport_control(executor, Command::TransportControl::ReleaseNavigationHold {});
+    post_transport_control(Command::TransportControl::ReleaseNavigationHold {});
 }
 
-void NetworkTransportHandle::post_release_navigation_hold_up_to(FetchExecutor& executor, u64 byte_count)
+void NetworkTransportHandle::post_release_navigation_hold_up_to(u64 byte_count)
 {
     ASSERT(is_on_owner_thread());
-    post_transport_control(executor, Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = byte_count });
+    post_transport_control(Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = byte_count });
 }
 
 void NetworkTransportHandle::set_on_stop_requested(Function<void()> on_stop_requested)
