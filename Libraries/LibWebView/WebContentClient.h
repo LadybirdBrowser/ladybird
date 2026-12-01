@@ -46,6 +46,7 @@
 #include <LibWebCommon/HTML/MuteState.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
 #include <LibWebCommon/HTML/SameDocumentNavigationEntry.h>
+#include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/HTML/Scripting/ScriptRegistryTypes.h>
 #include <LibWebCommon/HTML/SelectItem.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
@@ -110,10 +111,11 @@ public:
     // Null outside test mode: the test endpoint is only connected when the UI process runs tests.
     WebContentTestClient* test_connection() { return m_test_connection; }
 
-    void set_initial_top_level_history_entry(Badge<Application>, Web::HTML::SessionHistoryEntryDescriptor entry, Web::HTML::CrossProcessId document_id)
+    void set_initial_top_level_history_entry(Badge<Application>, Web::HTML::SessionHistoryEntryDescriptor entry, Web::HTML::CrossProcessId document_id, Web::HTML::EnvironmentId environment_id)
     {
         m_initial_top_level_history_entry = move(entry);
         m_initial_top_level_document_id = document_id;
+        m_initial_top_level_environment_id = move(environment_id);
     }
     WebContentPage& open_initial_page_for_new_top_level_traversable();
     WebContentPage& open_page_for_new_top_level_traversable(Web::PageId, CanonicalTraversable&);
@@ -318,6 +320,7 @@ private:
     Web::HTML::CrossProcessId m_root_navigable_id;
     Optional<Web::HTML::SessionHistoryEntryDescriptor> m_initial_top_level_history_entry;
     Web::HTML::CrossProcessId m_initial_top_level_document_id;
+    Optional<Web::HTML::EnvironmentId> m_initial_top_level_environment_id;
 
     ChildIdentity m_child_identity;
 

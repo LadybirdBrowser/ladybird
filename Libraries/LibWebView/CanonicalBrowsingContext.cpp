@@ -132,7 +132,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-top-level-browsing-context
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-browsing-context-group-and-document
-CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document(Web::HTML::CrossProcessId document_id, Optional<URL::Origin> given_origin)
+CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document(Web::HTML::CrossProcessId document_id, Optional<URL::Origin> given_origin, Optional<Web::HTML::EnvironmentId> environment_id)
 {
     // NB: A group is kept alive by the browsing contexts in its browsing context set, so creating a new browsing context
     //     group and document is folded in here, where the browsing context holding the group is returned.
@@ -144,7 +144,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     CanonicalBrowsingContextGroup::append_to_user_agent_browsing_context_group_set(*group);
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document with null, null, and group.
-    auto browsing_context_and_document = create_a_new_browsing_context_and_document(nullptr, {}, *group, document_id, {}, move(given_origin));
+    auto browsing_context_and_document = create_a_new_browsing_context_and_document(nullptr, {}, *group, document_id, move(environment_id), move(given_origin));
 
     // 4. Append browsingContext to group.
     group->append(*browsing_context_and_document.browsing_context);
