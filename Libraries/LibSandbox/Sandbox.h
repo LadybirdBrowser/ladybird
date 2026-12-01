@@ -10,12 +10,31 @@
 #include <AK/Error.h>
 #include <AK/Optional.h>
 #include <AK/Platform.h>
+#include <AK/RefPtr.h>
 #include <AK/Span.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
 #include <LibSandbox/Policy.h>
 
+namespace Core {
+
+class ProcessLaunchSandbox;
+
+}
+
 namespace Sandbox {
+
+// A policy is enforced at two points. The process that starts a helper prepares the launch before the helper exists,
+// which returns what to start the helper in on a system that confines a process from outside, and nothing on the
+// others. The helper then enters its sandbox once it has opened what it needs, which is where the other systems
+// confine it.
+[[nodiscard]] ErrorOr<RefPtr<Core::ProcessLaunchSandbox>> prepare_launch(Policy const&);
+
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+// On Linux and macOS, a helper enters through the apply_sandbox() of its own, which adds what only that system and
+// that helper need.
+[[nodiscard]] ErrorOr<void> enter(Policy const&);
+#endif
 
 #if defined(AK_OS_MACOS)
 using SeatbeltPath = PathRule;

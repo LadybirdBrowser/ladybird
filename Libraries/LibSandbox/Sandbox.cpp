@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/Process.h>
 #include <LibSandbox/Sandbox.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,18 @@ int sandbox_init_with_parameters(char const* profile, u64 flags, char const* con
 #endif
 
 namespace Sandbox {
+
+ErrorOr<RefPtr<Core::ProcessLaunchSandbox>> prepare_launch(Policy const&)
+{
+    return RefPtr<Core::ProcessLaunchSandbox> {};
+}
+
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+ErrorOr<void> enter(Policy const&)
+{
+    return {};
+}
+#endif
 
 ErrorOr<void> install_no_new_privileges()
 {
