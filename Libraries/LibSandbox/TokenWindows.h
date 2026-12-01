@@ -40,10 +40,6 @@ enum class Confinement : u8 {
 
 Confinement confinement_of(Policy const&);
 
-// Whether a helper with this policy is launched on a restricted token yet.
-// FIXME: This is here while the helpers are moved onto their tokens one by one. Every helper is to end up on one.
-bool runs_on_a_restricted_token(Policy const&);
-
 // Whether a helper with this policy may be kept from making memory that it wrote executable.
 bool may_be_kept_from_generating_code(Policy const&);
 

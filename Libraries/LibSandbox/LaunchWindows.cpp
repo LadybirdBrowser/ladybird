@@ -5,7 +5,6 @@
  */
 
 #include <AK/NonnullRefPtr.h>
-#include <AK/Optional.h>
 #include <AK/Vector.h>
 #include <LibCore/Process.h>
 #include <LibSandbox/ReadablePathsWindows.h>
@@ -38,8 +37,8 @@ private:
 
     WindowsAttributes m_attributes;
     NonnullRefPtr<Core::ProcessFileAccess const> m_readable_paths;
-    // The tokens that the helper is launched with, if it is launched on a token of its own.
-    Optional<HelperTokens> m_tokens;
+    // The tokens that the helper is launched with.
+    HelperTokens m_tokens;
 };
 
 }
@@ -167,12 +166,9 @@ static ErrorOr<void> have_libraries_loaded_on_the_first_thread(HANDLE process)
 
 ErrorOr<void> WindowsLaunchSandbox::did_create_suspended_process(void* process, void* first_thread)
 {
-    if (!m_tokens.has_value())
-        return {};
-
     TRY(have_libraries_loaded_on_the_first_thread(process));
 
-    if (!SetThreadToken(&first_thread, m_tokens->initial.get()))
+    if (!SetThreadToken(&first_thread, m_tokens.initial.get()))
         return Error::from_windows_error();
 
     // The system does not refuse a token that the thread may not act on. It quietly gives the thread one that it can
@@ -195,15 +191,13 @@ ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy
     auto readable_paths = TRY(readable_paths_of(policy));
     auto sandbox = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) WindowsLaunchSandbox(move(readable_paths))));
     sandbox->m_attributes.job = TRY(create_job(policy));
-    if (runs_on_a_restricted_token(policy)) {
-        sandbox->m_tokens = TRY(create_tokens_for_helper(policy));
-        sandbox->m_attributes.primary_token = sandbox->m_tokens->primary.get();
+    sandbox->m_tokens = TRY(create_tokens_for_helper(policy));
+    sandbox->m_attributes.primary_token = sandbox->m_tokens.primary.get();
 
-        // NB: A helper in lockdown opens nothing by name, whatever is written on it. The Browser opens its files.
-        if (confinement_of(policy) != Confinement::Lockdown)
-            TRY(mark_paths_for_helper(policy, *sandbox->m_tokens));
-        keep_helpers_from_this_process();
-    }
+    // NB: A helper in lockdown opens nothing by name, whatever is written on it. The Browser opens its files.
+    if (confinement_of(policy) != Confinement::Lockdown)
+        TRY(mark_paths_for_helper(policy, sandbox->m_tokens));
+    keep_helpers_from_this_process();
     sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation();
     sandbox->m_attributes.forbids_child_processes = policy.child_executables.is_empty();
     return sandbox;

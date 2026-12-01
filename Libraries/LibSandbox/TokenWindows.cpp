@@ -40,12 +40,6 @@ Confinement confinement_of(Policy const& policy)
     return Confinement::Limited;
 }
 
-bool runs_on_a_restricted_token(Policy const& policy)
-{
-    static constexpr Array helpers_that_do_not_yet { "render"sv };
-    return !helpers_that_do_not_yet.contains_slow(policy.name);
-}
-
 bool may_be_kept_from_generating_code(Policy const& policy)
 {
     // A JIT compiler generates code, and so do the drivers and codecs that the system loads into the helpers that

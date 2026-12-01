@@ -17,9 +17,6 @@ namespace Sandbox {
 
 ErrorOr<void> enter(Policy const& policy)
 {
-    if (!runs_on_a_restricted_token(policy))
-        return {};
-
     // The process runs on the token that it is confined by, which is too little to start a process on. So its launcher
     // has its first thread start on another, which is allowed what the Browser is. That thread is this one.
     HANDLE token_of_this_thread = nullptr;
