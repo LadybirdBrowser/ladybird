@@ -11,7 +11,7 @@
 
 namespace Web::HTML {
 
-static constexpr size_t compiled_script_cache_size_limit = 16 * MiB;
+static constexpr size_t compiled_script_cache_size_limit = 8 * MiB;
 
 CompiledScriptFingerprint CompiledScriptFingerprint::of(Utf16String const& source_text)
 {
@@ -67,8 +67,11 @@ void CompiledScriptCache::store(CompiledScriptCacheKey key, CompiledScriptFinger
     if (auto entry = m_entries.take(key); entry.has_value())
         release(*entry);
 
-    // NB: However large the program is, it costs nothing while a document runs it, which the one that stores it is about
-    //     to, and goes once none does.
+    // NB: Do not pin multi-megabyte bundles in the cache; their top-level ExecutableData and precompiled IIFE bytecode
+    //     would otherwise stay alive even after the page finishes executing them and code flushing runs.
+    if (program.memory_size() > compiled_script_cache_size_limit)
+        return;
+
     program.set_retains_compiled_functions(true);
     m_entries.set(key, Entry { fingerprint, program.clone(), ++m_next_touch_serial, {} });
     evict_until_within_limit(key);
@@ -81,7 +84,8 @@ void CompiledScriptCache::note_linked(CompiledScriptCacheKey const& key, JS::Sou
         return;
     entry->linked_source_codes.remove_all_matching([](auto const& linked) { return !linked.is_alive(); });
     entry->linked_source_codes.append(JS::WeakSourceCode { source_code });
-    evict_until_within_limit();
+    // NB: The entry was just linked, so it is never the one to go here, however much it has grown.
+    evict_until_within_limit(key);
 }
 
 void CompiledScriptCache::clear()
@@ -105,30 +109,40 @@ bool CompiledScriptCache::is_linked(Entry& entry)
 
 void CompiledScriptCache::evict_until_within_limit(Optional<CompiledScriptCacheKey const&> about_to_be_linked)
 {
-    auto counts_against_limit = [&](auto& it) {
-        if (about_to_be_linked.has_value() && it.key == *about_to_be_linked)
-            return false;
-        return !is_linked(it.value);
+    auto can_evict = [&](auto const& it) {
+        return !about_to_be_linked.has_value() || it.key != *about_to_be_linked;
     };
 
     size_t size = 0;
-    for (auto& it : m_entries) {
-        if (counts_against_limit(it))
+    for (auto const& it : m_entries) {
+        if (can_evict(it))
             size += it.value.program.memory_size();
     }
 
     while (size > compiled_script_cache_size_limit) {
-        Optional<CompiledScriptCacheKey const&> least_recently_used_key;
-        u64 least_recently_used_serial = NumericLimits<u64>::max();
+        Optional<CompiledScriptCacheKey const&> victim_key;
+        bool victim_is_linked = true;
+        u64 victim_serial = NumericLimits<u64>::max();
         for (auto& it : m_entries) {
-            if (it.value.touch_serial >= least_recently_used_serial || !counts_against_limit(it))
+            if (!can_evict(it))
                 continue;
-            least_recently_used_key = it.key;
-            least_recently_used_serial = it.value.touch_serial;
+            auto linked = is_linked(it.value);
+            // NB: Prefer evicting unlinked entries first, then oldest linked entries so total retained bytecode stays
+            //     bounded.
+            if (victim_key.has_value() && linked != victim_is_linked) {
+                if (linked)
+                    continue;
+            } else if (it.value.touch_serial >= victim_serial) {
+                continue;
+            }
+            victim_key = it.key;
+            victim_is_linked = linked;
+            victim_serial = it.value.touch_serial;
         }
-        VERIFY(least_recently_used_key.has_value());
+        if (!victim_key.has_value())
+            break;
 
-        auto entry = m_entries.take(*least_recently_used_key);
+        auto entry = m_entries.take(*victim_key);
         size -= entry->program.memory_size();
         release(*entry);
     }
