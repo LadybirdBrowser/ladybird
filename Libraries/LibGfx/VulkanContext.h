@@ -10,12 +10,12 @@
 
 #    include <AK/Error.h>
 #    include <AK/Span.h>
+#    include <LibGfx/DrmRenderNode.h>
 #    include <LibGfx/GpuDeviceIdentity.h>
 #    include <vulkan/vulkan.h>
 
 #    ifdef USE_VULKAN_DMABUF_IMAGES
 #        include <AK/Optional.h>
-#        include <sys/types.h>
 #    endif
 
 namespace Gfx {
@@ -37,7 +37,7 @@ struct VulkanContext {
     VkCommandPool command_pool { VK_NULL_HANDLE };
     VkCommandBuffer command_buffer { VK_NULL_HANDLE };
     // The DRM render node of the device, for allocating memory outside of Vulkan.
-    Optional<dev_t> render_node;
+    Optional<DrmRenderNode> render_node;
     struct
     {
         PFN_vkGetMemoryFdKHR get_memory_fd { nullptr };
@@ -53,6 +53,10 @@ ErrorOr<VulkanContext> create_vulkan_context(Optional<GpuDeviceIdentity> const& 
 ErrorOr<VkPhysicalDevice> pick_physical_device(VkInstance, Optional<GpuDeviceIdentity> const& preferred_device);
 bool device_can_sample_through_ycbcr_conversion(VkPhysicalDevice);
 GpuDeviceIdentity gpu_device_identity_of(VkPhysicalDevice);
+
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+Optional<DrmRenderNode> render_node_of(VkPhysicalDevice);
+#    endif
 
 }
 
