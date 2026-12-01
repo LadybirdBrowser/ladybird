@@ -209,6 +209,15 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
     if (browser_options.debug_helper_processes.contains_slow(process_type))
         arguments.append("--wait-for-debugger"sv);
 
+    // Every helper is told whether to do without its sandbox, and where to find the Browser on a system that has it
+    // look the Browser up by name.
+    if (browser_options.disable_sandbox == DisableSandbox::Yes)
+        arguments.append("--disable-sandbox"sv);
+    if (auto server = mach_server_name(); server.has_value()) {
+        arguments.append("--mach-server-name"sv);
+        arguments.append(server.value());
+    }
+
     for (auto [i, path] : enumerate(candidate_server_paths)) {
         auto process_arguments = arguments;
         Core::ProcessSpawnOptions options { .name = server_name };
@@ -382,8 +391,6 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
         arguments.append("--disable-scrollbar-painting"sv);
     if (web_content_options.file_scheme_urls_have_tuple_origins == FileSchemeUrlsHaveTupleOrigins::Yes)
         arguments.append("--tuple-file-origins"sv);
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
 
     if (auto const maybe_echo_server_port = web_content_options.echo_server_port; maybe_echo_server_port.has_value()) {
         arguments.append("--echo-server-port"sv);
@@ -402,10 +409,6 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
 
     if (web_content_options.proxy_autoconfig_url.has_value())
         arguments.append(ByteString::formatted("--proxy-autoconfig-url={}", *web_content_options.proxy_autoconfig_url));
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
 
     auto client = TRY(launch_server_process<WebView::WebContentClient>("ladybird-render"sv, move(arguments), session.is_private(), session, initial_page_id, root_navigable_id));
     TRY(connect_to_font_service(*client));
@@ -424,17 +427,7 @@ ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(Bro
 
 ErrorOr<NonnullRefPtr<ImageDecoderControlClient>> launch_image_decoder_process(u64 owner_child_id, IsPrivate is_private, Optional<Utf16String> const& site)
 {
-    auto const& browser_options = WebView::Application::browser_options();
-
-    Vector<ByteString> arguments;
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
-
-    return launch_server_process_for<ImageDecoderControlClient>(owner_child_id, is_private, "ladybird-image"sv, move(arguments), site);
+    return launch_server_process_for<ImageDecoderControlClient>(owner_child_id, is_private, "ladybird-image"sv, {}, site);
 }
 
 ErrorOr<IPC::TransportHandle> launch_webrtc_client_process(WebContentClient& client)
@@ -450,16 +443,10 @@ ErrorOr<IPC::TransportHandle> launch_webrtc_client_process(WebContentClient& cli
         (void)Application::process_manager().terminate_child(child_id, Core::Process::TerminationMode::Forceful);
 
     Vector<ByteString> arguments;
-    if (WebView::Application::browser_options().disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
     // None of WebRTC's traffic could go through a proxy, so with one configured the helper gets no network access at
     // all rather than reveal the user's address.
     if (!Application::request_server_options().proxy_configuration.is_empty() || Application::web_content_options().proxy_autoconfig_url.has_value())
         arguments.append("--disable-network"sv);
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
 
     // NB: The renderer's sandbox does not let it spawn processes, so the Browser launches the helper and hands its end
     //     of the transport over.
@@ -481,12 +468,6 @@ ErrorOr<NonnullRefPtr<AudioServerControlClient>> launch_audio_server_process(u64
     Vector<ByteString> arguments;
     if (browser_options.headless_mode.has_value())
         arguments.append("--headless"sv);
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
 
     return launch_server_process_for<AudioServerControlClient>(owner_child_id, is_private, "ladybird-audio"sv, arguments);
 }
@@ -498,29 +479,13 @@ static ErrorOr<NonnullRefPtr<CameraServerControlClient>> launch_camera_server_pr
     Vector<ByteString> arguments;
     if (browser_options.headless_mode.has_value())
         arguments.append("--headless"sv);
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
 
     return launch_server_process_for<CameraServerControlClient>(owner_child_id, is_private, "ladybird-camera"sv, arguments);
 }
 
 ErrorOr<NonnullRefPtr<MediaClient::Client>> launch_media_server_process(u64 owner_child_id, IsPrivate is_private)
 {
-    auto const& browser_options = WebView::Application::browser_options();
-
-    Vector<ByteString> arguments;
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
-
-    return launch_server_process_for<MediaClient::Client>(owner_child_id, is_private, "ladybird-media"sv, arguments);
+    return launch_server_process_for<MediaClient::Client>(owner_child_id, is_private, "ladybird-media"sv, {});
 }
 
 static NeverDestroyed<Vector<WeakPtr<VideoDecoderServerControlClient>>> s_video_decoder_servers;
@@ -554,8 +519,6 @@ ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_ser
     auto const& browser_options = WebView::Application::browser_options();
 
     Vector<ByteString> arguments;
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
     if (browser_options.force_video_decoder_server == ForceVideoDecoderServer::Yes)
         arguments.append("--host-software-decoders"sv);
     if (gpu_device_identity.has_value()) {
@@ -567,10 +530,6 @@ ErrorOr<NonnullRefPtr<VideoDecoderServerControlClient>> launch_video_decoder_ser
         arguments.append(gpu_render_node->to_byte_string());
     }
     arguments.append(ByteString::formatted("--platform-features={}", WebView::Application::the().platform_features_for(PlatformFeatures::FeatureProcess::VideoDecoderServer).to_byte_string()));
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
-    }
 
     auto server = TRY(launch_server_process_for<VideoDecoderServerControlClient>(owner_child_id, is_private, "ladybird-video"sv, arguments));
     s_launch_epochs_of_video_decoder_servers->set(server->child_id(), s_recent_video_decoder_server_losses->current_epoch());
@@ -590,7 +549,6 @@ void shut_down_video_decoder_servers()
 
 ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(ByteString const& platform_features)
 {
-    auto const& browser_options = WebView::Application::browser_options();
     auto const& web_content_options = WebView::Application::web_content_options();
 
     Vector<ByteString> arguments;
@@ -601,8 +559,6 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
     }
     arguments.append("--resource-root"sv);
     arguments.append(s_ladybird_resource_root);
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
     if (web_content_options.is_test_mode == WebView::IsTestMode::Yes)
         arguments.append("--test-mode"sv);
     arguments.append(ByteString::formatted("--platform-features={}", platform_features));
@@ -621,10 +577,6 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
         }
         arguments.append("--drm-format-modifiers"sv);
         arguments.append(builder.to_byte_string());
-    }
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
     }
 
     auto client = TRY(launch_server_process<WebView::CompositorClient>("ladybird-gpu"sv, move(arguments), IsPrivate::No));
@@ -650,7 +602,6 @@ void apply_dns_settings(Requests::RequestControlClient& client)
 
 ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_process(ByteString const& cache_path, Optional<Utf16String> const& site, IsPrivate is_private, HTTPDiskCacheMode http_disk_cache_mode)
 {
-    auto const& browser_options = Application::browser_options();
     auto const& request_server_options = Application::request_server_options();
 
     Vector<ByteString> arguments;
@@ -658,8 +609,6 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     arguments.append("--cache-path"sv);
     arguments.append(cache_path);
 
-    if (browser_options.disable_sandbox == DisableSandbox::Yes)
-        arguments.append("--disable-sandbox"sv);
     for (auto const& certificate : request_server_options.certificates)
         arguments.append(ByteString::formatted("--certificate={}", certificate));
 
@@ -675,11 +624,6 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     case HTTPDiskCacheMode::Testing:
         arguments.append("testing"sv);
         break;
-    }
-
-    if (auto server = mach_server_name(); server.has_value()) {
-        arguments.append("--mach-server-name"sv);
-        arguments.append(server.value());
     }
 
     if (request_server_options.resource_substitution_map_path.has_value())
