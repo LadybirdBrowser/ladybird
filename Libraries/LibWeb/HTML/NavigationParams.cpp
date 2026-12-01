@@ -15,6 +15,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/HTML/XFrameOptions.h>
 
 namespace Web::HTML {
 
@@ -66,79 +67,15 @@ void NonFetchSchemeNavigationParams::visit_edges(Visitor& visitor)
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#check-a-navigation-response's-adherence-to-x-frame-options
 bool check_a_navigation_responses_adherence_to_x_frame_options(GC::Ptr<Fetch::Infrastructure::ResponseView> response, LocalNavigable* navigable, ContentSecurityPolicy::PolicyList const& csp_list, URL::Origin destination_origin)
 {
-    // 1. If navigable is not a child navigable, then return true.
-    if (!navigable->parent()) {
-        return true;
+    // NB: Each container document is the next parent navigable's active document, and a parent navigable answers for
+    //     a document hosted in another process.
+    Vector<URL::Origin> container_document_origins;
+    for (auto ancestor = navigable->parent(); ancestor; ancestor = ancestor->parent()) {
+        // AD-HOC: An ancestor whose document was destroyed has no active document, so its origin counts as opaque.
+        auto origin = ancestor->active_document_origin();
+        container_document_origins.append(origin.has_value() ? origin.release_value() : URL::Origin::create_opaque());
     }
-
-    // 2. For each policy of cspList:
-    for (auto const& policy : csp_list.policies()) {
-        // 1. If policy's disposition is not "enforce", then continue.
-        if (policy->disposition() != ContentSecurityPolicy::Policy::Disposition::Enforce)
-            continue;
-
-        // 2. If policy's directive set contains a frame-ancestors directive, then return true.
-        auto maybe_frame_ancestors = policy->directives().find_if([](auto const& directive) {
-            return directive.kind() == ContentSecurityPolicy::Directives::Directive::Kind::FrameAncestors;
-        });
-
-        if (!maybe_frame_ancestors.is_end())
-            return true;
-    }
-
-    // 3. Let rawXFrameOptions be the result of getting, decoding, and splitting `X-Frame-Options` from response's header list.
-    auto raw_x_frame_options = response->header_list()->get_decode_and_split("X-Frame-Options"sv.bytes());
-
-    // 4. Let xFrameOptions be a new set.
-    Vector<StringView> x_frame_options;
-
-    // 5. For each value of rawXFrameOptions, append value, converted to ASCII lowercase, to xFrameOptions.
-    if (raw_x_frame_options.has_value()) {
-        for (auto const& value : raw_x_frame_options.value()) {
-            auto value_view = value.bytes_as_string_view();
-            if (!x_frame_options.contains([&](auto const& option) { return option.equals_ignoring_ascii_case(value_view); }))
-                x_frame_options.append(value_view);
-        }
-    }
-
-    auto is_recognized_x_frame_option = [](StringView option) {
-        return option.equals_ignoring_ascii_case("deny"sv)
-            || option.equals_ignoring_ascii_case("allowall"sv)
-            || option.equals_ignoring_ascii_case("sameorigin"sv);
-    };
-
-    // 6. If xFrameOptions's size is greater than 1, and xFrameOptions contains any of "deny", "allowall", or "sameorigin", then return false.
-    if (x_frame_options.size() > 1 && x_frame_options.contains(is_recognized_x_frame_option)) {
-        return false;
-    }
-
-    // 7. If xFrameOptions's size is greater than 1, then return true.
-    if (x_frame_options.size() > 1) {
-        return true;
-    }
-
-    // 8. If xFrameOptions[0] is "deny", then return false.
-    auto first_x_frame_option = x_frame_options.begin();
-    if (!x_frame_options.is_empty() && first_x_frame_option->equals_ignoring_ascii_case("deny"sv)) {
-        return false;
-    }
-
-    // 9. If xFrameOptions[0] is "sameorigin", then:
-    if (!x_frame_options.is_empty() && first_x_frame_option->equals_ignoring_ascii_case("sameorigin"sv)) {
-        // 1. Let containerDocument be navigable's container document.
-        // 2. While containerDocument is not null:
-        //     1. If containerDocument's origin is not same origin with destinationOrigin, then return false.
-        //     2. Set containerDocument to containerDocument's container document.
-        // NB: Each container document is the next parent navigable's active document, and a parent navigable
-        //     answers for a document hosted in another process.
-        for (auto ancestor = navigable->parent(); ancestor; ancestor = ancestor->parent()) {
-            if (!ancestor->active_document_origin()->is_same_origin(destination_origin))
-                return false;
-        }
-    }
-
-    // 10. Return true.
-    return true;
+    return check_a_navigation_responses_adherence_to_x_frame_options(*response->header_list(), container_document_origins, csp_list, destination_origin);
 }
 
 }

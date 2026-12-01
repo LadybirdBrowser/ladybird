@@ -56,6 +56,7 @@ set(SOURCES
     HTML/URLRewriting.cpp
     HTML/WebViewHints.cpp
     HTML/WorkerAgentTypes.cpp
+    HTML/XFrameOptions.cpp
     Infra/Strings.cpp
     Loader/ContentBlocking.cpp
     Loader/DownloadFilename.cpp
