@@ -2507,6 +2507,27 @@ void paint_progress_ring(QPainter& painter, QPalette const& palette, QPointF cen
     painter.restore();
 }
 
+// NB: Whole dashes go evenly around the ring, starting from twelve o'clock, so that the ring looks the same at every
+//     size and has no seam where a dash pattern would wrap around.
+static constexpr int UNLOADED_RING_DASH_COUNT = 10;
+static constexpr qreal UNLOADED_RING_DASH_FRACTION = 0.65;
+
+void paint_unloaded_ring(QPainter& painter, QPalette const& palette, QPointF center)
+{
+    auto ring_rect = loading_ring_rect(center, LoadingRingSize::Favicon);
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(Theme::chrome(palette).disabled, LOADING_RING_LINE_WIDTH, Qt::SolidLine, Qt::FlatCap));
+    // NB: Qt's angles are in sixteenths of a degree, counterclockwise from three o'clock.
+    auto dash_period = 360.0 / UNLOADED_RING_DASH_COUNT;
+    auto dash_span = qRound(dash_period * UNLOADED_RING_DASH_FRACTION * 16);
+    for (int dash = 0; dash < UNLOADED_RING_DASH_COUNT; ++dash)
+        painter.drawArc(ring_rect, qRound((90.0 - (dash * dash_period)) * 16), -dash_span);
+    painter.restore();
+}
+
 void paint_loading_ring(QPainter& painter, QPalette const& palette, QPointF center, LoadingRingSize size, LoadingPhase loading_phase)
 {
     static QElapsedTimer clock;

@@ -136,7 +136,7 @@ public:
     // How strongly the tab's loading ring shows: fully while the tab loads, then fading out once it has loaded.
     qreal loading_ring_opacity() const;
     // How far the favicon has shrunk to sit inside the loading ring: it shrinks as the tab starts loading, and grows back
-    // as the ring fades out.
+    // as the ring fades out. The favicon of a tab that isn't loaded sits shrunk inside its dashed ring.
     qreal loading_favicon_shrink() const;
     // A tab in the background whose title changes after it has loaded has news, until it is selected.
     bool needs_attention() const { return m_needs_attention; }
@@ -256,6 +256,9 @@ private:
     bool m_is_loading { false };
     bool m_needs_attention { false };
     bool m_is_waiting_for_response { false };
+    // A tab that was not loaded keeps its favicon shrunk until its first load ends, as the loading ring takes the place
+    // of the dashed ring.
+    bool m_favicon_shrunk_until_loaded { false };
     QElapsedTimer m_load_started_clock;
     QElapsedTimer m_load_finished_clock;
     bool m_has_had_real_size { false };
