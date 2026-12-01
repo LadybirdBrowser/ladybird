@@ -64,7 +64,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef
 
 /// Step 2 of resetting `form`, once the reset event it fired was not canceled.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: NodeRef) {
     // 2. If reset is true, then invoke the reset algorithm of each resettable element whose form owner is form.
     // NB: Whether an element is resettable depends on its class and on whether it is a form-associated custom element,
     //     which no reset algorithm changes, so the elements are picked out before any of them runs. A reset algorithm
@@ -86,22 +86,6 @@ fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: NodeRef) {
             }
         });
     }
-}
-
-/// Invokes the reset algorithm of each resettable element whose form owner is `form`, for C++, which fired the reset
-/// event at it that was not canceled.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_reset_resettable_elements(form: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The form is live.
-    let form = unsafe { NodeRef::from_cell(form, &main_thread) };
-    reset_resettable_elements(&mut main_thread, form);
 }
 
 /// The raw word of a reference to the optional value of `element`, a form-associated element whose class has its value

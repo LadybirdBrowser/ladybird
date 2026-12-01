@@ -130,7 +130,7 @@ pub(crate) fn attribute_change_steps(
     // NB: The type, command and commandfor attributes decide whether the button is a submit button.
     submit_button_state_changed(main_thread, button);
     if let Some(form) = form_owner(button) {
-        hooks::default_button_state_maybe_changed(main_thread, form);
+        crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
     }
 }
 
@@ -320,13 +320,19 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         // 1. If element is a submit button, then submit element's form owner from element with userInvolvement set to
         //    event's user navigation involvement, and return.
         if is_submit_button(main_thread, element) {
-            hooks::submit_form(main_thread, form, element, event);
+            crate::html::form::submit_form(
+                main_thread,
+                form,
+                element,
+                false,
+                crate::html::form::user_navigation_involvement(event),
+            );
             return;
         }
 
         // 2. If element's type attribute is in the Reset Button state, then reset element's form owner, and return.
         if type_state(element) == BUTTON_TYPE_STATE_RESET {
-            hooks::reset_form(main_thread, form);
+            crate::html::form::reset_form(main_thread, form);
             return;
         }
 

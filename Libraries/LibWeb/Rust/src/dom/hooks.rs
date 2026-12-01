@@ -441,8 +441,6 @@ pub struct ElementStepHooks {
     pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`form_owner_changed`].
     pub form_owner_changed: unsafe extern "C" fn(element: RawNodeRef, old_form: RawNullableNodeRef),
-    /// See [`default_button_state_maybe_changed`].
-    pub default_button_state_maybe_changed: unsafe extern "C" fn(form: RawNodeRef),
     /// See [`enqueue_form_associated_callback_reaction`].
     pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
     /// See [`set_has_form_or_fieldset_element`].
@@ -539,10 +537,37 @@ pub struct ElementStepHooks {
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`clear_search_input_of_cancel_button`].
     pub clear_search_input_of_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
-    /// See [`submit_form`].
-    pub submit_form: unsafe extern "C" fn(form: RawNodeRef, submitter: RawNodeRef, event: RawEventRef),
-    /// See [`reset_form`].
-    pub reset_form: unsafe extern "C" fn(form: RawNodeRef),
+    /// See [`form_step`].
+    pub form_step:
+        unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef, flag: bool) -> bool,
+    /// See [`form_string`].
+    pub form_string: unsafe extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
+    /// See [`construct_entry_list`].
+    pub construct_entry_list:
+        unsafe extern "C" fn(form: RawNodeRef, submitter: RawNodeRef, encoding: usize) -> Option<NonNull<c_void>>,
+    /// See [`submit_entry_list`].
+    pub submit_entry_list: unsafe extern "C" fn(
+        form: RawNodeRef,
+        form_document: RawNodeRef,
+        submitter: RawNodeRef,
+        entry_list: NonNull<c_void>,
+        action: usize,
+        method: u8,
+        encoding_type: u8,
+        encoding: usize,
+        user_involvement: u8,
+    ),
+    /// See [`discard_entry_list`].
+    pub discard_entry_list: unsafe extern "C" fn(entry_list: NonNull<c_void>),
+    /// See [`close_the_dialog`].
+    pub close_the_dialog: unsafe extern "C" fn(dialog: RawNodeRef, result: usize),
+    /// See [`create_form_controls_collection`].
+    pub create_form_controls_collection: unsafe extern "C" fn(form: RawNodeRef) -> NonNull<c_void>,
+    /// See [`form_controls_collection_length`].
+    pub form_controls_collection_length: unsafe extern "C" fn(collection: NonNull<c_void>) -> u32,
+    /// See [`form_controls_collection_item`].
+    pub form_controls_collection_item:
+        unsafe extern "C" fn(collection: NonNull<c_void>, index: u32) -> RawNullableNodeRef,
     /// See [`command_step`].
     pub command_step:
         unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize, step: CommandStep) -> bool,
@@ -765,15 +790,6 @@ pub(crate) fn form_owner_changed(main_thread: &mut MainThread<'_>, element: Node
     unsafe { (hooks(main_thread).element_steps.form_owner_changed)(element, old_form.into()) };
 }
 
-/// Has `form` update the style of its old and new default button, where its default button may have changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn default_button_state_maybe_changed(main_thread: &mut MainThread<'_>, form: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live form element.
-    unsafe { (hooks(main_thread).element_steps.default_button_state_maybe_changed)(form) };
-}
-
 /// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
 /// "formAssociatedCallback", and « `form` ».
 ///
@@ -857,25 +873,204 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
     unsafe { (hooks(main_thread).element_steps.clear_search_input_of_cancel_button)(button) }
 }
 
-/// Submits `form` from `submitter` with userInvolvement set to the user navigation involvement of `event`.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#event-uni
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn submit_form(main_thread: &mut MainThread<'_>, form: NodeRef, submitter: NodeRef, event: EventRef) {
-    // SAFETY: The callback is called on the main thread with a live form, submitter and event.
-    unsafe { (hooks(main_thread).element_steps.submit_form)(form, submitter, event) };
+/// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,
+/// see [`form_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormStep {
+    /// Fires an event named submit at the target, a form, using SubmitEvent, with the submitter attribute initialized
+    /// to the other node, the bubbles attribute initialized to true, and the cancelable attribute initialized to true,
+    /// and answers whether the event was not canceled.
+    FireSubmitEvent,
+    /// Fires an event named reset at the target, a form, with the bubbles and cancelable attributes initialized to
+    /// true, and answers whether the event was not canceled.
+    FireResetEvent,
+    /// Fires an event named invalid at the target, with the cancelable attribute initialized to true, and answers
+    /// whether the event was not canceled.
+    FireInvalidEvent,
+    /// Answers whether the target, a submittable element, is a candidate for constraint validation.
+    IsCandidateForConstraintValidation,
+    /// Answers whether the target, a submittable element, satisfies its constraints.
+    SatisfiesItsConstraints,
+    /// Reports the problems with the constraints of the target to the user, and answers whether it did.
+    ShowValidationMessage,
+    /// Sets the user validity of the target, a submittable element, to the flag, where it has one.
+    SetUserValidity,
+    /// Answers whether the active sandboxing flag set of the target, a document, has its sandboxed forms browsing
+    /// context flag set.
+    IsSandboxedForms,
+    /// Answers whether the target, a default button, has activation behavior.
+    HasActivationBehavior,
+    /// Runs the click() steps of the target, a default button.
+    Click,
+    /// Restyles the target, whose :default state was the flag, as it may have changed.
+    InvalidateStyleAfterDefaultStateChange,
 }
 
-/// Resets `form`.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
+/// Runs `step` for `target`, with `other` and `flag` as `step` says.
+///
+/// Can run script, allocate and change the tree, where `step` fires an event or clicks.
+#[inline]
+pub(crate) fn form_step(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    step: FormStep,
+    other: Option<NodeRef>,
+    flag: bool,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.form_step)(target, step, other.into(), flag) }
+}
+
+/// A string that C++ works out for a form element or one of its controls, see [`form_string`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormString {
+    /// The result of picking an encoding for the target, a form.
+    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#picking-an-encoding-for-the-form
+    PickAnEncoding,
+    /// The URL of the target, a document, serialized.
+    /// https://dom.spec.whatwg.org/#concept-document-url
+    DocumentUrl,
+    /// The selected coordinate of the target, an input element in the Image Button state, as x, "," and y.
+    /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-image-coordinate
+    SelectedCoordinate,
+    /// The optional value of the target, a submit button whose class keeps its value in C++.
+    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+    OptionalValue,
+}
+
+/// The string `string` of `target`, or none where it is null.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn form_string(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    string: FormString,
+) -> Option<ak::Utf16String> {
+    // SAFETY: The callback is called on the main thread with a live node, and passes one reference to the string it
+    //         returns to the caller.
+    let raw = unsafe { (hooks(main_thread).element_steps.form_string)(target, string) };
+    // SAFETY: See above.
+    (raw != 0).then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
+}
+
+/// An entry list that C++ constructed and keeps rooted, which the caller hands to [`submit_entry_list`] or
+/// [`discard_entry_list`].
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#entry-list
+pub(crate) struct EntryList(NonNull<c_void>);
+
+/// The result of constructing the entry list with `form`, `submitter` and `encoding`, or none where it is null.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn construct_entry_list(
+    main_thread: &mut MainThread<'_>,
+    form: NodeRef,
+    submitter: NodeRef,
+    encoding: &ak::Utf16String,
+) -> Option<EntryList> {
+    // SAFETY: The callback is called on the main thread with live nodes and a string that lives for the call.
+    unsafe { (hooks(main_thread).element_steps.construct_entry_list)(form, submitter, encoding.raw_identity()) }
+        .map(EntryList)
+}
+
+/// Takes the steps of submitting `form`, whose node document was `form_document` as submission started, from
+/// `submitter` that follow working out its action: encoding-parses
+/// `action` relative to the node document of `submitter`, chooses the target navigable, serializes `entry_list` with
+/// `method`, `encoding_type` and `encoding` as the scheme of the action says, and plans to navigate, with
+/// userInvolvement set to `user_involvement`.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
+///
+/// Allocates and queues a task. Runs no script, and leaves the tree as it is.
+#[allow(clippy::too_many_arguments, reason = "the arguments are those of the steps")]
+#[inline]
+pub(crate) fn submit_entry_list(
+    main_thread: &mut MainThread<'_>,
+    form: NodeRef,
+    form_document: NodeRef,
+    submitter: NodeRef,
+    entry_list: EntryList,
+    action: &ak::Utf16String,
+    method: u8,
+    encoding_type: u8,
+    encoding: &ak::Utf16String,
+    user_involvement: u8,
+) {
+    // SAFETY: The callback is called on the main thread with live nodes, an entry list that C++ keeps, and strings that
+    //         live for the call.
+    unsafe {
+        (hooks(main_thread).element_steps.submit_entry_list)(
+            form,
+            form_document,
+            submitter,
+            entry_list.0,
+            action.raw_identity(),
+            method,
+            encoding_type,
+            encoding.raw_identity(),
+            user_involvement,
+        );
+    }
+}
+
+/// Drops `entry_list`, which form submission does not use.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn discard_entry_list(main_thread: &mut MainThread<'_>, entry_list: EntryList) {
+    // SAFETY: The callback is called on the main thread with an entry list that C++ keeps.
+    unsafe { (hooks(main_thread).element_steps.discard_entry_list)(entry_list.0) }
+}
+
+/// Closes `dialog`, a dialog element, with `result` and null.
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog
+///
+/// Can run script, allocate and change the tree.
+#[inline]
+pub(crate) fn close_the_dialog(main_thread: &mut MainThread<'_>, dialog: NodeRef, result: Option<&ak::Utf16String>) {
+    // SAFETY: The callback is called on the main thread with a live element and a string that lives for the call.
+    unsafe {
+        (hooks(main_thread).element_steps.close_the_dialog)(dialog, result.map_or(0, ak::Utf16String::raw_identity));
+    }
+}
+
+/// A new HTMLFormControlsCollection that C++ allocates for the elements IDL attribute of `form`, as the start of its
+/// cell.
+/// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
+///
+/// Allocates from the heap. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn create_form_controls_collection(main_thread: &mut MainThread<'_>, form: NodeRef) -> NonNull<c_void> {
     // SAFETY: The callback is called on the main thread with a live form.
-    unsafe { (hooks(main_thread).element_steps.reset_form)(form) };
+    unsafe { (hooks(main_thread).element_steps.create_form_controls_collection)(form) }
+}
+
+/// The number of nodes represented by the HTMLFormControlsCollection whose cell starts at `collection`, which C++ keeps
+/// until the tree or the form controls change.
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-length
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn form_controls_collection_length(main_thread: &mut MainThread<'_>, collection: NonNull<c_void>) -> u32 {
+    // SAFETY: The callback is called on the main thread with a live collection.
+    unsafe { (hooks(main_thread).element_steps.form_controls_collection_length)(collection) }
+}
+
+/// The node at `index` in the HTMLFormControlsCollection whose cell starts at `collection`, if any.
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-item
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn form_controls_collection_item(
+    main_thread: &mut MainThread<'_>,
+    collection: NonNull<c_void>,
+    index: u32,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live collection.
+    unsafe { (hooks(main_thread).element_steps.form_controls_collection_item)(collection, index) }.into()
 }
 
 /// A step of the activation behavior of a button element that acts on the target of its command, see

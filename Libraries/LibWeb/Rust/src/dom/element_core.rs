@@ -669,6 +669,18 @@ pub const ELEMENT_REFLECTION_HAS_CLASS_LIST: u8 = 1 << 0;
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
 pub const INPUT_TYPE_STATE_HIDDEN: u8 = 0;
+pub const INPUT_TYPE_STATE_TEXT: u8 = 1;
+pub const INPUT_TYPE_STATE_SEARCH: u8 = 2;
+pub const INPUT_TYPE_STATE_TELEPHONE: u8 = 3;
+pub const INPUT_TYPE_STATE_URL: u8 = 4;
+pub const INPUT_TYPE_STATE_EMAIL: u8 = 5;
+pub const INPUT_TYPE_STATE_PASSWORD: u8 = 6;
+pub const INPUT_TYPE_STATE_DATE: u8 = 7;
+pub const INPUT_TYPE_STATE_MONTH: u8 = 8;
+pub const INPUT_TYPE_STATE_WEEK: u8 = 9;
+pub const INPUT_TYPE_STATE_TIME: u8 = 10;
+pub const INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME: u8 = 11;
+pub const INPUT_TYPE_STATE_NUMBER: u8 = 12;
 pub const INPUT_TYPE_STATE_SUBMIT_BUTTON: u8 = 18;
 pub const INPUT_TYPE_STATE_IMAGE_BUTTON: u8 = 19;
 pub const INPUT_TYPE_STATE_RESET_BUTTON: u8 = 20;
@@ -684,6 +696,19 @@ pub const BUTTON_TYPE_STATE_AUTO: u8 = 3;
 /// The selectedness of an option element, as a bit of the class state of the element, which Rust keeps.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-selectedness
 pub const OPTION_SELECTEDNESS: u8 = 1 << 0;
+
+/// Whether a form element is firing submission events, as a bit of the class state of the element, which Rust keeps.
+/// https://html.spec.whatwg.org/multipage/forms.html#firing-submission-events
+pub const FORM_FIRING_SUBMISSION_EVENTS: u8 = 1 << 0;
+
+/// Whether a form element is locked for reset, as a bit of the class state of the element, which Rust keeps.
+/// https://html.spec.whatwg.org/multipage/forms.html#locked-for-reset
+pub const FORM_LOCKED_FOR_RESET: u8 = 1 << 1;
+
+/// Whether a form element is constructing an entry list, as a bit of the class state of the element, which C++ sets
+/// while it constructs one.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-entry-list
+pub const FORM_CONSTRUCTING_ENTRY_LIST: u8 = 1 << 2;
 /// The dirtiness of an option element, as a bit of the class state of the element, which Rust keeps.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-dirtiness
 pub const OPTION_DIRTINESS: u8 = 1 << 1;

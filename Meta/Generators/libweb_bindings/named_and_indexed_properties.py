@@ -160,6 +160,9 @@ def indexed_property_getter_call(interface: Interface) -> Optional[str]:
         "CSSUnparsedValue": "token_at",
         "CSSKeyframesRule": "item",
     }
+    # NB: HTMLFormElement is a shell, whose indexed properties a free function in HTMLFormElementInlines.h finds.
+    if interface.name == "HTMLFormElement":
+        return f"HTML::form_item(impl, {index_argument})"
     method_name = idl_implementation_cpp_name(operation) or method_name_by_interface.get(interface.name, "item")
     receiver = "const_cast<HTML::HTMLSelectElement&>(impl)" if interface.name == "HTMLSelectElement" else "impl"
     return f"{receiver}.{method_name}({index_argument})"
@@ -505,7 +508,7 @@ def write_named_item_value_implementation(
         value_source_by_interface = {
             "HTMLAllCollection": "impl.named_item(name)",
             "HTMLFormControlsCollection": "impl.named_item_or_radio_node_list(name)",
-            "HTMLFormElement": "impl.named_item_or_radio_node_list(name)",
+            "HTMLFormElement": "HTML::form_named_item_or_radio_node_list(impl, name)",
         }
         out.write(
             f"""{legacy_platform_object_function_signature(interface, "named_item_value")}
