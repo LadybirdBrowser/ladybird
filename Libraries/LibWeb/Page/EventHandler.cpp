@@ -1867,21 +1867,24 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
         target = scroll_target->layout_node(read);
     if (!target)
         return snapshot;
-    // The compositor starts a key scroll at the first box a wheel can scroll. If a box around the target keeps the
-    // scrolls of keys to itself, the keys are scrolled by here, where every box in the chain is seen.
-    for (auto delta : { Gfx::FloatPoint { 1, 0 }, Gfx::FloatPoint { 0, 1 } }) {
-        auto const* box_ending_scroll_chain = Painting::box_ending_scroll_chain(*target, delta.x(), delta.y());
-        if (!box_ending_scroll_chain || box_ending_scroll_chain->is_viewport())
-            continue;
-        auto wheel_scrollable_axes = Painting::wheel_scrollable_axes(*box_ending_scroll_chain);
-        if (!wheel_scrollable_axes.horizontal && !wheel_scrollable_axes.vertical)
+    Layout::Node* scrolling_box = target;
+    if (!target->is_viewport()) {
+        // The compositor starts a key scroll at the first box a wheel can scroll. If a box around the target keeps the
+        // scrolls of keys to itself, the keys are scrolled by here, where every box in the chain is seen.
+        for (auto delta : { Gfx::FloatPoint { 1, 0 }, Gfx::FloatPoint { 0, 1 } }) {
+            auto const* box_ending_scroll_chain = Painting::box_ending_scroll_chain(*target, delta.x(), delta.y());
+            if (!box_ending_scroll_chain || box_ending_scroll_chain->is_viewport())
+                continue;
+            auto wheel_scrollable_axes = Painting::wheel_scrollable_axes(*box_ending_scroll_chain);
+            if (!wheel_scrollable_axes.horizontal && !wheel_scrollable_axes.vertical)
+                return snapshot;
+        }
+        scrolling_box = Painting::first_wheel_scrollable_box_in_containing_block_chain(*target);
+        if (!scrolling_box)
+            scrolling_box = document->layout_node(read);
+        if (!scrolling_box)
             return snapshot;
     }
-    auto* scrolling_box = Painting::first_wheel_scrollable_box_in_containing_block_chain(*target);
-    if (!scrolling_box)
-        scrolling_box = document->layout_node(read);
-    if (!scrolling_box)
-        return snapshot;
     snapshot.state = {
         .target = Painting::async_scroll_node_stable_id(*scrolling_box),
         .page_scroll_distance = static_cast<float>(page_scroll_distance_for_key_input() * document->page().client().device_pixels_per_css_pixel()),
