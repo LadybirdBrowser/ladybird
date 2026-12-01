@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/BinarySearch.h>
+#include <AK/Noncopyable.h>
 #include <AK/StdLibExtras.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -54,6 +55,8 @@ protected:
 
 // A reference to an immutable keyframe set, which Rust owns and shares between everything that runs it.
 class KeyframeSetHandle : public KeyframeSetView {
+    AK_MAKE_NONCOPYABLE(KeyframeSetHandle);
+
 public:
     KeyframeSetHandle() = default;
 
@@ -65,29 +68,9 @@ public:
         return handle;
     }
 
-    // Takes a reference of its own to a set something else holds one to.
-    static KeyframeSetHandle retained(RustFFI::KeyframeSet const* set)
-    {
-        if (set)
-            RustFFI::animations_keyframe_set_retain(set);
-        return adopt(set);
-    }
-
-    KeyframeSetHandle(KeyframeSetHandle const& other)
-        : KeyframeSetHandle(retained(other.m_set))
-    {
-    }
-
     KeyframeSetHandle(KeyframeSetHandle&& other)
         : KeyframeSetView(exchange(other.m_set, nullptr))
     {
-    }
-
-    KeyframeSetHandle& operator=(KeyframeSetHandle const& other)
-    {
-        if (this != &other)
-            *this = retained(other.m_set);
-        return *this;
     }
 
     KeyframeSetHandle& operator=(KeyframeSetHandle&& other)

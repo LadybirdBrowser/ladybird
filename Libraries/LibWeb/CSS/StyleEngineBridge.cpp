@@ -686,9 +686,11 @@ Vector<CollectedStyleSheetResourceContext> collect_style_sheet_resource_contexts
 // What a style update's document computation inputs lend the engine for the call that takes them, which copies
 // what it keeps.
 struct StyleEngine::LentComputationInputs {
+    ~LentComputationInputs() { StyleEngineFFI::style_engine_lent_custom_functions_release(custom_functions); }
+
     StyleEngineFFI::FfiDocumentStyleComputationInputs inputs {};
     String document_base_url;
-    Vector<StyleEngineFFI::FfiCustomFunctionEntry> custom_functions;
+    StyleEngineFFI::LentCustomFunctions* custom_functions { nullptr };
 };
 
 void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
@@ -731,32 +733,18 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
     //               visits them only after one, and a document with many shadow trees pays nothing per update.
     if (m_function_rules_checked_generation != document.style_sheet_set_generation()) {
         m_function_rules_checked_generation = document.style_sheet_set_generation();
-        auto has_function_rules = [](StyleScope const& scope) { return !scope.rule_cache().function_rules.is_empty(); };
+        auto has_function_rules = [](StyleScope const& scope) { return scope.rule_cache().has_functions(); };
         m_document_has_function_rules = has_function_rules(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
             m_document_has_function_rules = m_document_has_function_rules || has_function_rules(shadow_root.style_scope());
         });
     }
     if (m_document_has_function_rules) {
-        auto& style_engine = m_style_computer->style_engine();
+        lent.custom_functions = StyleEngineFFI::style_engine_lent_custom_functions_create();
         auto publish_scope = [&](StyleScope const& scope) {
-            StyleEngineFFI::FfiCustomFunctionEntry entry {
-                .function = nullptr,
-                .scope = bit_cast<FlatPtr>(&scope),
-                .parent_scope = bit_cast<FlatPtr>(scope.parent_style_scope()),
-                .tree_scope = scope.style_engine_tree_scope().value(),
-                .layer = 0,
-                .origin = 0,
-            };
-            auto const& rules = scope.rule_cache().function_rules;
-            if (rules.is_empty())
-                lent.custom_functions.append(entry);
-            for (auto const& rule : rules) {
-                entry.function = rule.rule.handle();
-                entry.layer = rule.qualified_layer_name.is_empty() ? 0 : style_engine.intern_atom(rule.qualified_layer_name).value();
-                entry.origin = cascade_origin_precedence(rule.cascade_origin);
-                lent.custom_functions.append(entry);
-            }
+            StyleEngineFFI::style_engine_lent_custom_functions_add_scope(
+                lent.custom_functions, host(), scope.rule_cache().handle(), bit_cast<FlatPtr>(&scope),
+                bit_cast<FlatPtr>(scope.parent_style_scope()), scope.style_engine_tree_scope().value());
         };
         publish_scope(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(shadow_root.style_scope()); });
@@ -798,8 +786,8 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .media_feature_values = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.values),
         .media_feature_value_count = media_environment.value_count,
         .media_length_resolution_context = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.length_resolution_context),
-        .custom_functions = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(lent.custom_functions.data()),
-        .custom_function_count = lent.custom_functions.size(),
+        .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
+        .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
     };
     if (auto supported = m_style_computer->document().supported_color_schemes(); supported.has_value()) {
         lent.inputs.has_document_supported_schemes = true;

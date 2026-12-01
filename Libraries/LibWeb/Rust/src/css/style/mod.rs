@@ -93,6 +93,7 @@ mod publication;
 mod random_bases;
 pub mod reaction_application;
 mod resource_contexts;
+pub(crate) mod rule_cache;
 pub(crate) mod rule_writes;
 mod style_invalidation;
 pub(crate) use style_invalidation::SampleBounds;

@@ -10,7 +10,6 @@ use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::custom_properties::{
     SubstitutionFunctionDeclaration, prepare_function_declarations, prepare_function_parameter_defaults,
 };
-use crate::css::ffi_support::OwnedArc;
 use crate::css::function_signature::FunctionSignature;
 use crate::css::media_list::MediaListData;
 use crate::css::parser::component_value::ComponentValueList;
@@ -38,7 +37,7 @@ pub struct CompiledFunction {
 }
 
 impl CompiledFunction {
-    fn compile(view: &NativeRuleView<'_>) -> Self {
+    pub(crate) fn compile(view: &NativeRuleView<'_>) -> Self {
         fn walk(
             rule: RuleRef<'_>,
             outer_containers: &[Arc<ContainerConditionsData>],
@@ -129,23 +128,6 @@ pub(super) fn note_attr_names_read_by_function(host: &crate::render_state::Docum
     for tokens in defaults.map(|tokens| tokens.as_ref()).chain(bodies) {
         crate::css::style::host_atoms::note_attr_names_read_by_tokens(host, tokens);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_compile_function(view: &NativeRuleView<'_>) -> *const CompiledFunction {
-    Arc::into_raw(Arc::new(CompiledFunction::compile(view)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compiled_function_release(function: OwnedArc<CompiledFunction>) {
-    drop(function);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compiled_function_retain(
-    function: crate::css::ffi_support::ArcRef<'_, CompiledFunction>,
-) -> *const CompiledFunction {
-    Arc::into_raw(function.to_arc())
 }
 
 /// The functions a style sheet's top-level `@function` rules compile to, in order, with no rule

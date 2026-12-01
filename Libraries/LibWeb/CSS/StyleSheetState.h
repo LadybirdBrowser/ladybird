@@ -43,7 +43,7 @@ namespace Web::CSS {
 class SharedCompiledStyleSheet;
 class StyleSheetImport;
 class StyleScope;
-struct StyleRuleCache;
+class StyleRuleCache;
 
 // https://drafts.csswg.org/cssom/#dictdef-cssstylesheetinit
 struct CSSStyleSheetOptions {

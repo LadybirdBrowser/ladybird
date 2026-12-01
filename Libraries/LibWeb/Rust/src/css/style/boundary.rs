@@ -516,7 +516,6 @@ style_boundary! {
             let entries = retained.live_counters.trace_entries(&retained.projection, root);
             entries.get(index as usize).copied().unwrap_or(0)
         });
-        layer_index(tree_scope: TreeScopeID, layer: CascadeLayerID) -> u32;
     }
 }
 

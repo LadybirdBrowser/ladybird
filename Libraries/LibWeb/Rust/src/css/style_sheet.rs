@@ -893,7 +893,6 @@ mod tests {
 
     #[test]
     fn effective_rules_preserve_order_conditions_and_layer_context() {
-        use crate::css::container_conditions::rust_container_conditions_contains_size_feature;
         use crate::css::rule::NativeRuleType as Type;
 
         let sheet = sheet(&parse(
@@ -913,9 +912,7 @@ mod tests {
                 visited.types.push(rule.rule_type() as u16);
                 visited.layers.push(prefix.to_vec());
                 if rule.rule_type() == Type::Container {
-                    assert!(rust_container_conditions_contains_size_feature(
-                        rule.container().unwrap()
-                    ));
+                    assert!(rule.container().unwrap().contains_size_feature());
                 }
             });
             assert_eq!(crate::css::rule::RULE_OWNER_ALLOCATIONS.get(), owners);

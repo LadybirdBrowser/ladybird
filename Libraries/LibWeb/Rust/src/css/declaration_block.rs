@@ -464,21 +464,10 @@ impl SharedDeclarationBlock {
     ///
     /// # Safety
     /// `pointer` must point at the header of a live block.
-    pub(crate) unsafe fn increment_count(pointer: *const DeclarationBlockHeader) {
+    unsafe fn increment_count(pointer: *const DeclarationBlockHeader) {
         let previous = unsafe { &*pointer }.references.fetch_add(1, Ordering::Relaxed);
         if previous > MAXIMUM_BLOCK_REFERENCES {
             std::process::abort();
-        }
-    }
-
-    /// A reference of its own to the live block `pointer` points at.
-    ///
-    /// # Safety
-    /// `pointer` must point at the header of a live block.
-    pub(crate) unsafe fn retain(pointer: *const DeclarationBlockHeader) -> Self {
-        unsafe {
-            Self::increment_count(pointer);
-            Self::from_raw(pointer)
         }
     }
 
@@ -1059,18 +1048,6 @@ pub extern "C" fn rust_declaration_block_share(block: &DeclarationBlock) -> *mut
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_declaration_block_snapshot(block: &DeclarationBlock) -> *const DeclarationBlockHeader {
     SharedDeclarationBlock::into_raw(block.data())
-}
-
-/// Retain an immutable declaration snapshot without creating a live declaration owner.
-///
-/// # Safety
-/// `data` must point at the header of a live block.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_declaration_data_retain(
-    data: *const DeclarationBlockHeader,
-) -> *const DeclarationBlockHeader {
-    unsafe { SharedDeclarationBlock::increment_count(data) };
-    data
 }
 
 /// Release an immutable declaration snapshot returned by the style engine or retained from a view.

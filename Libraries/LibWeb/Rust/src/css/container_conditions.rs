@@ -27,11 +27,6 @@ const _: () = {
     assert_send_sync::<ContainerConditionsData>();
 };
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_container_conditions_contains_size_feature(conditions: &ContainerConditionsData) -> bool {
-    conditions.contains_size_feature()
-}
-
 impl ContainerConditionsData {
     // A scroll-state feature is answered from the container's post-layout snapshot, so a style that
     // asks one depends on its container the same way a size feature makes it.

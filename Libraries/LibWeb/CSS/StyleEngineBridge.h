@@ -104,7 +104,6 @@ bool style_engine_begin_style_trace(DocumentHost const*, BegunRead const*);
 bool style_engine_end_style_trace(DocumentHost const*, BegunRead const*);
 u32 style_engine_style_trace_size(DocumentHost const*, BegunRead const*, StyleNodeID root);
 u64 style_engine_style_trace_entry(DocumentHost const*, BegunRead const*, StyleNodeID root, u32 index);
-u32 style_engine_layer_index(DocumentHost const*, BegunRead const*, TreeScopeID tree_scope, u32 layer);
 }
 
 // A view of the code units of a string, Latin-1 or UTF-16 as it stores them, which the engine copies if it keeps them.
