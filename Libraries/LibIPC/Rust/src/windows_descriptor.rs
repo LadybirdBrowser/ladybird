@@ -12,10 +12,9 @@ use std::sync::Once;
 
 use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
 use windows_sys::Win32::Networking::WinSock::{
-    FROM_PROTOCOL_INFO, INVALID_SOCKET, SO_TYPE, SOCKET, SOL_SOCKET, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
-    WSADATA, WSADuplicateSocketW, WSAGetLastError, WSAPROTOCOL_INFOW, WSASocketW, WSAStartup, closesocket, getsockopt,
+    SO_TYPE, SOCKET, SOL_SOCKET, WSADATA, WSAGetLastError, WSAStartup, closesocket, getsockopt,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 pub(crate) fn handle_of(descriptor: i32) -> HANDLE {
     descriptor as isize as HANDLE
@@ -81,26 +80,10 @@ impl OwnedDescriptor {
     }
 
     pub fn try_clone(&self) -> io::Result<Self> {
-        if self.is_socket() {
-            let mut info: WSAPROTOCOL_INFOW = unsafe { std::mem::zeroed() };
-            if unsafe { WSADuplicateSocketW(socket_of(self.0), GetCurrentProcessId(), &raw mut info) } != 0 {
-                return Err(last_socket_error());
-            }
-            let socket = unsafe {
-                WSASocketW(
-                    FROM_PROTOCOL_INFO,
-                    FROM_PROTOCOL_INFO,
-                    FROM_PROTOCOL_INFO,
-                    &raw const info,
-                    0,
-                    WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT,
-                )
-            };
-            if socket == INVALID_SOCKET {
-                return Err(last_socket_error());
-            }
-            return Ok(Self(socket as i32));
-        }
+        // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its
+        //     ID. A process in a sandbox may be kept from opening anything that way, itself included. A socket is a
+        //     handle like any other, though, and Winsock takes up a handle to a socket that it has not seen before the
+        //     first time it is used. Core::System::dup() copies a socket the same way.
         let mut duplicate: HANDLE = std::ptr::null_mut();
         let duplicated = unsafe {
             DuplicateHandle(
