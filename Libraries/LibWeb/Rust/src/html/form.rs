@@ -60,6 +60,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::WrappableMember;
+use crate::html::dialog;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::reset_resettable_elements;
@@ -626,7 +627,7 @@ pub(crate) fn submit_form(
         };
 
         // 6. Close the dialog subject with result and null.
-        hooks::close_the_dialog(main_thread, subject, result.as_ref());
+        dialog::close_the_dialog(main_thread, subject, result, None);
 
         // 7. Return.
         return;

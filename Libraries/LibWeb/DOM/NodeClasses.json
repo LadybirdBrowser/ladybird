@@ -30,7 +30,7 @@
                     "HTML::HTMLDataElement": "shell",
                     "HTML::HTMLDataListElement": ["shell", "insertion steps", "removing steps", "children changed steps"],
                     "HTML::HTMLDetailsElement": ["shell", "insertion steps", "children changed steps"],
-                    "HTML::HTMLDialogElement": {},
+                    "HTML::HTMLDialogElement": ["shell", "inlines", "insertion steps", "removing steps"],
                     "HTML::HTMLDirectoryElement": "shell",
                     "HTML::HTMLDivElement": "shell",
                     "HTML::HTMLFieldSetElement": ["shell", "insertion steps", "children changed steps"],

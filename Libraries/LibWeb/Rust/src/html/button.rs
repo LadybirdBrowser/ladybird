@@ -25,7 +25,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::CommandStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -36,6 +35,7 @@ use crate::dom::strings::units_equal_ascii;
 use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::attr_associated::get_the_attr_associated_element;
+use crate::html::dialog;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
@@ -258,12 +258,7 @@ fn command_is(command: &ak::Utf16String, keyword: &str) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#determine-if-command-is-valid
-fn determine_if_a_command_is_valid_for_a_target(
-    main_thread: &mut MainThread<'_>,
-    command: &ak::Utf16String,
-    target: NodeRef,
-    source: NodeRef,
-) -> bool {
+fn determine_if_a_command_is_valid_for_a_target(command: &ak::Utf16String, target: NodeRef) -> bool {
     // 1. If command is in the Unknown state, then return false.
     if command.is_empty() {
         return false;
@@ -293,7 +288,8 @@ fn determine_if_a_command_is_valid_for_a_target(
 
     // 5. If this standard does not define is valid command steps for target's local name, then return false.
     // 6. Otherwise, return the result of running target's corresponding is valid command steps given command.
-    hooks::command_step(main_thread, target, source, command, CommandStep::IsValidCommand)
+    // NB: Only dialog elements have is valid command steps.
+    target.class_id() == NodeClassId::HTMLDialogElement && dialog::is_valid_command(command)
 }
 
 /// The activation behavior of button elements.
@@ -353,7 +349,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
 
         // 2. If the result of determining if a command is valid for a target given command and target is false, then
         //    return.
-        if !determine_if_a_command_is_valid_for_a_target(main_thread, &command, target, element) {
+        if !determine_if_a_command_is_valid_for_a_target(&command, target) {
             return;
         }
 
@@ -363,7 +359,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         // NOTE: DOM standard issue #1328 tracks how to better standardize associated event data in a way which makes
         //       sense on Events. Currently an event attribute initialized to a value cannot also have a getter, and so
         //       an internal slot (or map of additional fields) is required to properly specify this.
-        let continue_ = hooks::command_step(main_thread, target, element, &command, CommandStep::FireCommandEvent);
+        let continue_ = hooks::fire_command_event(main_thread, target, element, &command);
 
         // 4. If continue is false, then return.
         if !continue_ {
@@ -428,8 +424,9 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         }
         // 10. Otherwise, if this standard defines command steps for target's local name, then run the corresponding
         //     command steps given target, element, and command.
-        else {
-            hooks::command_step(main_thread, target, element, &command, CommandStep::RunCommandSteps);
+        // NB: Only dialog elements have command steps.
+        else if target.class_id() == NodeClassId::HTMLDialogElement {
+            dialog::command_steps(main_thread, target, element, &command);
         }
     }
     // 6. Otherwise, run the popover target attribute activation behavior given element and event's target.

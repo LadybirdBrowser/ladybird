@@ -700,6 +700,11 @@ pub const BUTTON_TYPE_STATE_AUTO: u8 = 3;
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-selectedness
 pub const OPTION_SELECTEDNESS: u8 = 1 << 0;
 
+/// The is modal flag of a dialog element, as a bit of the class state of the element, which Rust keeps and the style
+/// engine reads.
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#is-modal
+pub const DIALOG_IS_MODAL: u8 = 1 << 0;
+
 /// Whether a form element is firing submission events, as a bit of the class state of the element, which Rust keeps.
 /// https://html.spec.whatwg.org/multipage/forms.html#firing-submission-events
 pub const FORM_FIRING_SUBMISSION_EVENTS: u8 = 1 << 0;
@@ -750,7 +755,7 @@ pub struct ElementCore {
     /// A state of the element that its class keeps here: the type attribute state of an input element or a button
     /// element, see INPUT_TYPE_STATE_* and BUTTON_TYPE_STATE_*, which C++ writes for an input element and Rust for a
     /// button element as the state changes, or the flags of a label element, an option element, see OPTION_*, a datalist
-    /// element, or a selectedcontent element, which Rust keeps.
+    /// element, a selectedcontent element, or a dialog element, see DIALOG_IS_MODAL, which Rust keeps.
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     shadow_root: ShadowRootMember,

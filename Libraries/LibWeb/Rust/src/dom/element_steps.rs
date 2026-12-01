@@ -54,6 +54,7 @@ use crate::html::box_kinds;
 use crate::html::button;
 use crate::html::data_list;
 use crate::html::details;
+use crate::html::dialog;
 use crate::html::field_set;
 use crate::html::form;
 use crate::html::form_controls;
@@ -437,6 +438,14 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_insertion_steps(details::insertion_steps)
             .with_attribute_change_steps(details::attribute_change_steps)
             .with_children_changed_steps(details::children_changed_steps),
+    ),
+    (
+        NodeClassId::HTMLDialogElement,
+        ElementSteps::NONE
+            .with_payload(&dialog::PAYLOAD)
+            .with_insertion_steps(dialog::insertion_steps)
+            .with_removing_steps(dialog::removing_steps)
+            .with_attribute_change_steps(dialog::attribute_change_steps),
     ),
     (NodeClassId::HTMLDivElement, html::DIV),
     (

@@ -89,7 +89,6 @@
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
-#include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -3925,14 +3924,6 @@ public:
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
     }
 
-    static void close_the_dialog(Node* dialog, size_t result)
-    {
-        Optional<Utf16String> result_string;
-        if (result)
-            result_string = Utf16String::from_raw(result);
-        as<HTML::HTMLDialogElement>(*dialog).close_the_dialog(move(result_string), nullptr);
-    }
-
     static void* create_form_controls_collection(Node* form)
     {
         return HTML::create_form_controls_collection(as<HTML::HTMLFormElement>(*form)).ptr();
@@ -3948,22 +3939,12 @@ public:
         return static_cast<HTML::HTMLFormControlsCollection*>(collection)->item(index);
     }
 
-    static bool command_step(Node* target, Node* source, size_t raw_command, RustFFI::CommandStep step)
+    static bool fire_command_event(Node* target, Node* source, size_t raw_command)
     {
         auto command = Utf16String::from_raw(raw_command);
-        switch (step) {
-        case RustFFI::CommandStep::IsValidCommand:
-            return as<HTML::HTMLElement>(*target).is_valid_command(command);
-        case RustFFI::CommandStep::FireCommandEvent: {
-            auto& source_element = as<Element>(*source);
-            auto event = HTML::create_command_event(HTML::relevant_realm(source_element), HTML::EventNames::command, { .cancelable = true }, source_element, command);
-            return target->dispatch_event(event);
-        }
-        case RustFFI::CommandStep::RunCommandSteps:
-            as<HTML::HTMLElement>(*target).command_steps(as<Element>(*source), command);
-            return false;
-        }
-        VERIFY_NOT_REACHED();
+        auto& source_element = as<Element>(*source);
+        auto event = HTML::create_command_event(HTML::relevant_realm(source_element), HTML::EventNames::command, { .cancelable = true }, source_element, command);
+        return target->dispatch_event(event);
     }
 
     static Node* popover_step(Node* node, RustFFI::PopoverStep step, Node* argument)
@@ -3995,8 +3976,10 @@ public:
         case RustFFI::PopoverStep::VisibilityStateChangedToHidden:
             CSS::record_element_state_changed(as<Element>(*node), CSS::PseudoClass::PopoverOpen, step == RustFFI::PopoverStep::VisibilityStateChangedToShowing);
             return nullptr;
-        case RustFFI::PopoverStep::DialogIsModal:
-            return as<HTML::HTMLDialogElement>(*node).is_modal() ? node : nullptr;
+        case RustFFI::PopoverStep::IsContainedInTopLayer:
+            return node->document().top_layer_elements().contains(as<Element>(*node)) ? node : nullptr;
+        case RustFFI::PopoverStep::IsPendingTopLayerRemoval:
+            return node->document().top_layer_pending_removals_contains(as<Element>(*node)) ? node : nullptr;
         }
         VERIFY_NOT_REACHED();
     }
@@ -4032,6 +4015,41 @@ public:
             close_watcher->add_event_listener(HTML::EventNames::close, IDLEventListener::create(close_callback), {});
             return close_watcher.ptr();
         }
+        case RustFFI::CloseWatcherKind::Dialog: {
+            // - cancelAction given canPreventClose being to return the result of firing an event named cancel at
+            //   dialog, with the cancelable attribute initialized to canPreventClose.
+            auto cancel_callback_function = JS::NativeFunction::create(
+                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM& vm) {
+                    auto* event = Bindings::event_from_callback_argument(vm);
+                    VERIFY(event);
+                    bool can_prevent_close = event->cancelable();
+                    auto should_continue = self.dispatch_event(Event::create(HTML::EventNames::cancel, { .cancelable = can_prevent_close }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+                    if (!should_continue)
+                        event->prevent_default();
+                    return JS::js_undefined();
+                }),
+                0, Utf16FlyString {}, &realm);
+            auto cancel_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*cancel_callback_function, realm);
+            // - closeAction being to close the dialog given dialog, dialog's request close return value, and dialog's
+            //   request close source element.
+            auto close_callback_function = JS::NativeFunction::create(
+                realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(element), [](auto& self, JS::VM&) {
+                    RustFFI::rust_html_dialog_close_watcher_closed(&self);
+                    return JS::js_undefined();
+                }),
+                0, Utf16FlyString {}, &realm);
+            auto close_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*close_callback_function, realm);
+            // - getEnabledState being to return true if dialog's enable close watcher for request close is true or
+            //   dialog's computed closed-by state is not None; otherwise false.
+            auto get_enabled_state = GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& dialog) {
+                return RustFFI::rust_html_dialog_close_watcher_is_enabled(&dialog);
+            });
+
+            auto close_watcher = HTML::CloseWatcher::establish(*element.document().window(), move(get_enabled_state));
+            close_watcher->add_event_listener(HTML::EventNames::cancel, IDLEventListener::create(cancel_callback), {});
+            close_watcher->add_event_listener(HTML::EventNames::close, IDLEventListener::create(close_callback), {});
+            return close_watcher.ptr();
+        }
         }
         VERIFY_NOT_REACHED();
     }
@@ -4042,8 +4060,39 @@ public:
         case RustFFI::CloseWatcherStep::Destroy:
             static_cast<HTML::CloseWatcher*>(close_watcher)->destroy();
             return;
+        case RustFFI::CloseWatcherStep::RequestClose:
+            static_cast<HTML::CloseWatcher*>(close_watcher)->request_close(false);
+            return;
         }
         VERIFY_NOT_REACHED();
+    }
+
+    static void dialog_step(Node* dialog, RustFFI::DialogStep step, bool flag)
+    {
+        auto& element = as<HTML::HTMLElement>(*dialog);
+        switch (step) {
+        case RustFFI::DialogStep::ModalStateChanged:
+            CSS::Invalidation::invalidate_style_after_modal_state_change(element, flag);
+            return;
+        case RustFFI::DialogStep::OpenStateChanged:
+            CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);
+            return;
+        case RustFFI::DialogStep::RunDialogFocusingSteps:
+            HTML::run_dialog_focusing_steps(element);
+            return;
+        case RustFFI::DialogStep::QueueCloseEventTask:
+            element.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
+                auto close_event = Event::create(HTML::EventNames::close, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self)));
+                self.dispatch_event(close_event);
+            }));
+            return;
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static bool bounding_client_rect_contains(Node* element, double x, double y)
+    {
+        return as<Element>(*element).get_bounding_client_rect().to_type<double>().contains(x, y);
     }
 
     static Node* details_step(Node* details, RustFFI::DetailsStep step, bool flag)
@@ -4447,15 +4496,16 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .face_submission_value = RustDOMHooks::face_submission_value,
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
-        .close_the_dialog = RustDOMHooks::close_the_dialog,
         .create_form_controls_collection = RustDOMHooks::create_form_controls_collection,
         .form_controls_collection_length = RustDOMHooks::form_controls_collection_length,
         .form_controls_collection_item = RustDOMHooks::form_controls_collection_item,
-        .command_step = RustDOMHooks::command_step,
+        .fire_command_event = RustDOMHooks::fire_command_event,
         .popover_step = RustDOMHooks::popover_step,
         .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .establish_close_watcher = RustDOMHooks::establish_close_watcher,
         .close_watcher_step = RustDOMHooks::close_watcher_step,
+        .dialog_step = RustDOMHooks::dialog_step,
+        .bounding_client_rect_contains = RustDOMHooks::bounding_client_rect_contains,
         .details_step = RustDOMHooks::details_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,

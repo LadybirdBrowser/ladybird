@@ -44,7 +44,6 @@
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -5921,21 +5920,15 @@ void EventHandler::release_pointer_capture_implicitly(Layout::BegunRead const& r
 // https://html.spec.whatwg.org/multipage/interactive-elements.html#run-light-dismiss-activities
 static void light_dismiss_activities(UIEvents::PointerEvent const& event, GC::Ref<DOM::Node> const target)
 {
-    // To run light dismiss activities, given a PointerEvent event:
-
-    // 1. Run light dismiss open popovers with event.
-    // NB: libweb_rust runs it, see Rust/src/html/popover.rs. The event's target is not set yet, so it is passed
-    //     instead.
+    // NB: libweb_rust runs light dismiss activities, see Rust/src/html/dialog.rs. The event's target is not set yet, so
+    //     it is passed instead.
     VERIFY(event.is_trusted());
     auto event_type = DOM::RustFFI::LightDismissEventType::Other;
     if (event.type() == UIEvents::EventNames::pointerdown)
         event_type = DOM::RustFFI::LightDismissEventType::PointerDown;
     else if (event.type() == UIEvents::EventNames::pointerup)
         event_type = DOM::RustFFI::LightDismissEventType::PointerUp;
-    DOM::RustFFI::rust_html_light_dismiss_open_popovers(target.ptr(), event_type);
-
-    // 2. Run light dismiss open dialogs with event.
-    HTML::HTMLDialogElement::light_dismiss_open_dialogs(event, target);
+    DOM::RustFFI::rust_html_run_light_dismiss_activities(target.ptr(), event_type, event.client_x(), event.client_y());
 }
 
 static void set_node_and_ancestors_being_activated(GC::Ptr<DOM::Node> node, bool activated)

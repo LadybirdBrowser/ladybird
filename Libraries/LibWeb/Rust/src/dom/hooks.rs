@@ -565,8 +565,6 @@ pub struct ElementStepHooks {
     /// See [`plan_form_navigation`].
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    /// See [`close_the_dialog`].
-    pub close_the_dialog: unsafe extern "C" fn(dialog: RawNodeRef, result: usize),
     /// See [`create_form_controls_collection`].
     pub create_form_controls_collection: unsafe extern "C" fn(form: RawNodeRef) -> NonNull<c_void>,
     /// See [`form_controls_collection_length`].
@@ -574,9 +572,8 @@ pub struct ElementStepHooks {
     /// See [`form_controls_collection_item`].
     pub form_controls_collection_item:
         unsafe extern "C" fn(collection: NonNull<c_void>, index: u32) -> RawNullableNodeRef,
-    /// See [`command_step`].
-    pub command_step:
-        unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize, step: CommandStep) -> bool,
+    /// See [`fire_command_event`].
+    pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
     /// See [`popover_step`].
     pub popover_step:
         unsafe extern "C" fn(element: RawNodeRef, step: PopoverStep, node: RawNullableNodeRef) -> RawNullableNodeRef,
@@ -591,6 +588,10 @@ pub struct ElementStepHooks {
     pub establish_close_watcher: unsafe extern "C" fn(element: RawNodeRef, kind: CloseWatcherKind) -> NonNull<c_void>,
     /// See [`close_watcher_step`].
     pub close_watcher_step: unsafe extern "C" fn(close_watcher: NonNull<c_void>, step: CloseWatcherStep),
+    /// See [`dialog_step`].
+    pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
+    /// See [`bounding_client_rect_contains`].
+    pub bounding_client_rect_contains: unsafe extern "C" fn(element: RawNodeRef, x: f64, y: f64) -> bool,
     /// See [`details_step`].
     pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
     /// See [`queue_toggle_event_task`].
@@ -1146,18 +1147,6 @@ pub(crate) fn plan_form_navigation(
     unsafe { (hooks(main_thread).element_steps.plan_form_navigation)(form, navigation, submitter) }
 }
 
-/// Closes `dialog`, a dialog element, with `result` and null.
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn close_the_dialog(main_thread: &mut MainThread<'_>, dialog: NodeRef, result: Option<&ak::Utf16String>) {
-    // SAFETY: The callback is called on the main thread with a live element and a string that lives for the call.
-    unsafe {
-        (hooks(main_thread).element_steps.close_the_dialog)(dialog, result.map_or(0, ak::Utf16String::raw_identity));
-    }
-}
-
 /// A new HTMLFormControlsCollection that C++ allocates for the elements IDL attribute of `form`, as the start of its
 /// cell.
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
@@ -1194,40 +1183,22 @@ pub(crate) fn form_controls_collection_item(
     unsafe { (hooks(main_thread).element_steps.form_controls_collection_item)(collection, index) }.into()
 }
 
-/// A step of the activation behavior of a button element that acts on the target of its command, see
-/// [`command_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommandStep {
-    /// Runs the is valid command steps of the target, given the command, which answer whether the target supports
-    /// it, or answers false where this standard defines none for the target's local name.
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#is-valid-command-steps
-    IsValidCommand,
-    /// Fires an event named command at the target, using CommandEvent, with its command attribute initialized to the
-    /// command, its source attribute initialized to the source, and its cancelable attribute initialized to true,
-    /// and answers whether it was not canceled.
-    FireCommandEvent,
-    /// Runs the command steps of the target, given the source and the command, where this standard defines them for
-    /// the target's local name.
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#command-steps
-    RunCommandSteps,
-}
-
-/// Runs `step` for `target`, an HTML element but for FireCommandEvent, with `source`, a button element, and `command`,
-/// and answers what the step answers, or false.
+/// Fires an event named command at `target`, using CommandEvent, with its command attribute initialized to `command`,
+/// its source attribute initialized to `source`, a button element, and its cancelable attribute initialized to true,
+/// and answers whether it was not canceled.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:activation-behaviour
 ///
-/// Can run script, allocate and change the tree, but for IsValidCommand, which runs no script.
+/// Can run script, allocate and change the tree.
 #[inline]
-pub(crate) fn command_step(
+pub(crate) fn fire_command_event(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
     source: NodeRef,
     command: &ak::Utf16String,
-    step: CommandStep,
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live target and source, and takes the reference to the
     //         command it is given.
-    unsafe { (hooks(main_thread).element_steps.command_step)(target, source, command.clone().into_raw(), step) }
+    unsafe { (hooks(main_thread).element_steps.fire_command_event)(target, source, command.clone().into_raw()) }
 }
 
 /// A step that C++ takes for the popover algorithms in Rust, see [`popover_step`].
@@ -1260,9 +1231,12 @@ pub enum PopoverStep {
     VisibilityStateChangedToShowing,
     /// Tells the style engine that the popover visibility state of the element is now hidden.
     VisibilityStateChangedToHidden,
-    /// Answers the element, a dialog element, if its is modal flag is true, and null otherwise.
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#is-modal
-    DialogIsModal,
+    /// Answers the element if its node document's top layer contains it, and null otherwise.
+    /// https://drafts.csswg.org/css-position-4/#document-top-layer
+    IsContainedInTopLayer,
+    /// Answers the element if its node document's pending top layer removals contain it, and null otherwise.
+    /// https://drafts.csswg.org/css-position-4/#document-pending-top-layer-removals
+    IsPendingTopLayerRemoval,
 }
 
 /// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
@@ -1313,6 +1287,12 @@ pub enum CloseWatcherKind {
     /// rust_html_popover_close_watcher_closed() with the element, and whose getEnabledState is to return true.
     /// https://html.spec.whatwg.org/multipage/popover.html#popover-close-watcher
     Popover,
+    /// The close watcher of a dialog element, whose cancelAction given canPreventClose is to return the result of
+    /// firing an event named cancel at the dialog, with the cancelable attribute initialized to canPreventClose, whose
+    /// closeAction is to call rust_html_dialog_close_watcher_closed() with the dialog, and whose getEnabledState is to
+    /// return what rust_html_dialog_close_watcher_is_enabled() answers for the dialog.
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#set-the-dialog-close-watcher
+    Dialog,
 }
 
 /// The result of establishing a close watcher given the relevant global object of `element`, which acts as `kind`
@@ -1337,11 +1317,15 @@ pub enum CloseWatcherStep {
     /// Destroys the close watcher.
     /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-destroy
     Destroy,
+    /// Requests to close the close watcher with false.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-request-close
+    RequestClose,
 }
 
 /// Runs `step` for the close watcher whose cell starts at `close_watcher`.
 ///
-/// Runs no script, and leaves the tree as it is.
+/// Can run script, allocate and change the tree where the step requests to close the close watcher. Destroying it runs
+/// no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn close_watcher_step(
     main_thread: &mut MainThread<'_>,
@@ -1380,6 +1364,49 @@ pub(crate) fn details_step(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+}
+
+/// A step that C++ takes for a dialog element, see [`dialog_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogStep {
+    /// Has the style engine restyle the element, whose is modal flag changed to the flag, and the elements whose style
+    /// depends on it.
+    ModalStateChanged,
+    /// Has the style engine restyle the element, whose open attribute was set where the flag is true, and removed
+    /// otherwise, and the elements whose style depends on it.
+    OpenStateChanged,
+    /// Runs the dialog focusing steps given the element.
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
+    RunDialogFocusingSteps,
+    /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
+    QueueCloseEventTask,
+}
+
+/// Runs `step` for `dialog`, a dialog element, with `flag`.
+///
+/// Can run script, allocate and change the tree where the step runs the focusing steps. The other steps run no script
+/// and leave the tree as it is.
+#[inline]
+pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep, flag: bool) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.dialog_step)(dialog, step, flag) }
+}
+
+/// Whether the rectangle that getBoundingClientRect() answers for `element` contains the point (`x`, `y`), in the
+/// coordinates of the viewport.
+/// https://drafts.csswg.org/cssom-view-1/#dom-element-getboundingclientrect
+///
+/// Allocates and updates the layout. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn bounding_client_rect_contains(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    x: f64,
+    y: f64,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.bounding_client_rect_contains)(element, x, y) }
 }
 
 /// A step that C++ takes for an option element, whose selectedness the style engine and the accessibility tree report,
@@ -1466,6 +1493,8 @@ pub enum ToggleTaskTracker {
     Details,
     /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute:toggle-task-tracker
     Popover,
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-toggle-task-tracker
+    Dialog,
 }
 
 /// Queues an element task given the DOM manipulation task source and `element` to fire an event named toggle at it,
