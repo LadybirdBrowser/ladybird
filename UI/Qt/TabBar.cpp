@@ -1303,7 +1303,9 @@ void TabBar::paintEvent(QPaintEvent*)
         auto favicon_shrink = tab_for_index ? tab_for_index->loading_favicon_shrink() : 0;
         auto favicon_opacity = tab_for_index && !tab_for_index->is_loaded() ? UNLOADED_TAB_FAVICON_OPACITY : 1.0;
         auto paint_icon = [&](QRect const& icon_rect, Optional<QRect> favicon_clip = {}) {
-            if (ring_opacity > 0) {
+            if (tab_for_index && !tab_for_index->is_loaded()) {
+                ChromeStyle::paint_unloaded_ring(painter, Theme::chrome_palette(*this), QRectF(icon_rect).center());
+            } else if (ring_opacity > 0) {
                 painter.save();
                 painter.setOpacity(ring_opacity);
                 ChromeStyle::paint_loading_ring(painter, Theme::chrome_palette(*this), QRectF(icon_rect).center(), ChromeStyle::LoadingRingSize::Favicon, tab_for_index && tab_for_index->is_waiting_for_response() ? ChromeStyle::LoadingPhase::WaitingForResponse : ChromeStyle::LoadingPhase::Receiving);

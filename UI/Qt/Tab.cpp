@@ -106,6 +106,8 @@ static QIcon calendar_month_chevron_icon(QWidget const& widget, ChevronDirection
 }
 
 static constexpr int PRIVATE_SESSION_POPOVER_WIDTH = 320;
+// How long a tab that was not loaded keeps its favicon shrunk while it waits for its first load to start.
+static constexpr int LOAD_START_WAIT_FOR_SHRUNK_FAVICON_MS = 1000;
 
 // The page's zoom, with buttons to change it and a way back to the default.
 class ZoomPopover final : public Popover {
@@ -1053,6 +1055,14 @@ void Tab::ensure_loaded()
     auto discarded_tab_state_id = m_deferred_tab->discarded_tab_state_id;
     initialize({});
     m_deferred_tab.clear();
+    m_favicon_shrunk_until_loaded = true;
+    // NB: The view tells that its load started only later. Should no load start by then, the favicon grows back.
+    QTimer::singleShot(LOAD_START_WAIT_FOR_SHRUNK_FAVICON_MS, this, [this] {
+        if (m_is_loading || !m_favicon_shrunk_until_loaded)
+            return;
+        m_favicon_shrunk_until_loaded = false;
+        emit loading_changed();
+    });
 
     if (discarded_tab_state_id.has_value())
         view().restore_state_of_discarded_tab(*discarded_tab_state_id);
@@ -1267,6 +1277,8 @@ qreal Tab::loading_ring_opacity() const
 
 qreal Tab::loading_favicon_shrink() const
 {
+    if (!is_loaded() || m_favicon_shrunk_until_loaded)
+        return 1;
     if (!m_is_loading)
         return loading_ring_opacity();
     auto elapsed = static_cast<qreal>(m_load_started_clock.elapsed());
@@ -1280,10 +1292,12 @@ void Tab::set_loading(bool is_loading)
 
     m_is_loading = is_loading;
     m_is_waiting_for_response = is_loading;
-    if (is_loading)
+    if (is_loading) {
         m_load_started_clock.start();
-    else
+    } else {
+        m_favicon_shrunk_until_loaded = false;
         m_load_finished_clock.start();
+    }
     emit loading_changed();
 }
 
