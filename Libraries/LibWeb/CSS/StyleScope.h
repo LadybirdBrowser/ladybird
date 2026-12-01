@@ -9,6 +9,7 @@
 #include <AK/FlyString.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/Noncopyable.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
@@ -16,7 +17,6 @@
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
-#include <LibWeb/Animations/KeyframeSetHandle.h>
 #include <LibWeb/CSS/CascadeOrigin.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/RustRule.h>
@@ -27,6 +27,13 @@
 namespace Web::CSS::Parser::ValueParserFFI {
 
 struct RegisteredCounterStyles;
+
+}
+
+namespace Web::CSS::StyleEngineFFI {
+
+struct PublishedPositionTryRules;
+struct StyleRuleCache;
 
 }
 
@@ -55,32 +62,29 @@ struct StyleEngineRuleTarget {
 // The precedence of a cascade origin among rules that are not cascaded: user agent, then user, then author.
 u8 cascade_origin_precedence(CascadeOrigin);
 
-struct CachedFunctionRule {
-    RustCompiledFunction rule;
-    Utf16FlyString qualified_layer_name;
-    CascadeOrigin cascade_origin { CascadeOrigin::Author };
-};
+// What one style scope holds that is about the program rather than about any element, which Rust collects and keeps.
+class StyleRuleCache {
+    AK_MAKE_NONCOPYABLE(StyleRuleCache);
+    AK_MAKE_NONMOVABLE(StyleRuleCache);
 
-// What one style scope holds that is about the program rather than about any element: the keyframes
-// each `@keyframes` name resolves to, the visible `@function` rules, and whether a size container query
-// is in play. Which rules match and how cascade layers are ordered are StyleEngine's answers and are
-// not filed here. A scope's cache is what each of its sheets defines, taken in sheet order.
-struct StyleRuleCache {
+public:
     AK_ALLOC_WITH_KMALLOC;
 
-    // Take in what the effective rules of a later sheet define: its keyframes replace those of the same name.
+    StyleRuleCache();
+    ~StyleRuleCache();
+
+    // Take in what the effective rules of a later sheet define.
     void add_rules_from_sheet(StyleSheetState&, CascadeOrigin);
     // Take in what another cache collected, as if from a later sheet.
     void add_rules_from_cache(StyleRuleCache const&);
 
-    HashMap<Utf16FlyString, Animations::KeyframeSetHandle> rules_by_animation_keyframes;
-    // https://drafts.csswg.org/css-anchor-position-1/#fallback-rule
-    // If multiple @position-try rules are declared with the same name, they cascade (overriding each other) the same
-    // as @keyframes rules do.
-    // NB: These are the declarations of the @position-try rule each name resolves to.
-    HashMap<Utf16FlyString, RustDeclarationBlockSnapshot> rules_by_position_try;
-    Vector<CachedFunctionRule> function_rules;
-    bool has_size_container_queries { false };
+    bool has_functions() const;
+    bool has_size_container_queries() const;
+
+    StyleEngineFFI::StyleRuleCache const* handle() const { return m_cache; }
+
+private:
+    StyleEngineFFI::StyleRuleCache* m_cache;
 };
 
 class StyleScope {
@@ -167,9 +171,8 @@ public:
     // Whether the style engine holds a `@keyframes` row this scope published.
     bool m_has_published_animation_keyframes { false };
 
-    // The names and declarations of the @position-try rules this scope last published.
-    Vector<Utf16FlyString> m_published_position_try_names;
-    Vector<void const*> m_published_position_try_declarations;
+    // The @position-try rules the style engine holds of this scope; null when it holds none.
+    StyleEngineFFI::PublishedPositionTryRules* m_published_position_try_rules { nullptr };
 
     RefPtr<StyleSheetState> m_user_style_sheet;
 

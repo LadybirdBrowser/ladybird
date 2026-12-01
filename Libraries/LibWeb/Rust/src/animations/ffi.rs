@@ -20,9 +20,7 @@ use super::effect::{AnimationEffectCell, AnimationEffectId, EffectFlag, EffectHa
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, StyleEngineTarget, TransitionProperty};
 use super::host_effects::{HostEffectKind, HostEffects, PlaybackEventType};
 use super::host_timing::FfiAnimationKind;
-use super::keyframes::{
-    CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, ResourceContext, key_of_offset,
-};
+use super::keyframes::{CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
 use super::pending_animation_events::{
     FfiPendingAnimationEvent, PendingAnimationEvent, PendingAnimationEventKind, TimeEventType,
 };
@@ -265,16 +263,6 @@ fn into_host(set: KeyframeSet) -> *const KeyframeSet {
     Arc::into_raw(Arc::new(set))
 }
 
-/// Takes another reference to a keyframe set the host holds one to.
-///
-/// # Safety
-/// `set` must be a keyframe set the host holds a reference to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_keyframe_set_retain(set: *const KeyframeSet) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Arc::increment_strong_count(set) };
-}
-
 /// Gives up one of the references the host holds to a keyframe set.
 ///
 /// # Safety
@@ -283,29 +271,6 @@ pub unsafe extern "C" fn animations_keyframe_set_retain(set: *const KeyframeSet)
 pub unsafe extern "C" fn animations_keyframe_set_release(set: *const KeyframeSet) {
     // SAFETY: Guaranteed by the caller.
     unsafe { Arc::decrement_strong_count(set) };
-}
-
-/// The keyframe set of the `@keyframes` rule `rule` views, from a style sheet whose base URL, where
-/// `has_resource_context`, is `base_url`, with the reference to it the host takes over.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_keyframe_set_from_keyframes_rule(
-    rule: &crate::css::rule::read::NativeRuleView<'_>,
-    has_resource_context: bool,
-    base_url: ak::Span<'_, u8>,
-    origin_clean: bool,
-) -> *const KeyframeSet {
-    let resource_context = has_resource_context.then(|| ResourceContext {
-        base_url: base_url.as_slice().into(),
-        origin_clean,
-    });
-    let mut blocks = Vec::new();
-    rule.for_each_keyframe(|keys, declarations| blocks.push((keys.to_vec(), declarations)));
-    into_host(KeyframeSet::from_keyframes_rule(
-        blocks
-            .iter()
-            .map(|(keys, declarations)| (keys.as_slice(), &**declarations)),
-        resource_context,
-    ))
 }
 
 /// One keyframe script gave a `KeyframeEffect`, as processing the keyframes argument made it: its computed offset, its

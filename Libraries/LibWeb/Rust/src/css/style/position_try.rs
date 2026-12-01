@@ -36,6 +36,13 @@ pub(crate) struct PositionTryRule {
 }
 
 impl PositionTryRule {
+    pub(crate) fn new(declarations: SharedDeclarationBlock) -> Self {
+        Self {
+            declarations,
+            id: PositionTryRuleID::NONE,
+        }
+    }
+
     pub(crate) fn declarations(&self) -> &SharedDeclarationBlock {
         &self.declarations
     }
@@ -59,36 +66,6 @@ pub(crate) struct PositionTryRules {
 }
 
 impl PositionTryRules {
-    /// The row of the names, packed into one buffer of code units with a length each, and the declarations of each.
-    ///
-    /// # Safety
-    /// Each declaration pointer must point at the header of a live declaration block.
-    pub(crate) unsafe fn row(
-        name_lengths: &[u32],
-        name_units: &[u16],
-        declarations: &[*const std::ffi::c_void],
-    ) -> PositionTryRow {
-        debug_assert_eq!(name_lengths.len(), declarations.len());
-        let mut offset = 0;
-        name_lengths
-            .iter()
-            .zip(declarations)
-            .map(|(&length, &declarations)| {
-                let units = &name_units[offset..offset + length as usize];
-                offset += length as usize;
-                // SAFETY: Guaranteed by the caller; the row takes a reference of its own.
-                let declarations = unsafe { SharedDeclarationBlock::retain(declarations.cast()) };
-                (
-                    Box::from(units),
-                    PositionTryRule {
-                        declarations,
-                        id: PositionTryRuleID::NONE,
-                    },
-                )
-            })
-            .collect()
-    }
-
     /// Replaces one scope's row. An empty row gives the scope's row up.
     pub(crate) fn set(&mut self, tree_scope: TreeScopeID, mut row: PositionTryRow) {
         if row.is_empty() {

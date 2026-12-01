@@ -357,7 +357,7 @@ void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElemen
 // passes.
 void StyleComputer::record_transition_baseline_for_later_passes(DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
 {
-    if (abstract_element.style_scope().rule_cache().has_size_container_queries || document().is_in_style_stabilization_feedback_epoch())
+    if (abstract_element.style_scope().rule_cache().has_size_container_queries() || document().is_in_style_stabilization_feedback_epoch())
         record_transition_stabilization_baseline(abstract_element, before_change_style);
 }
 

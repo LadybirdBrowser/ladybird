@@ -123,11 +123,6 @@ pub extern "C" fn rust_rule_view_property(view: &NativeRuleView<'_>) -> *const P
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_container(view: &NativeRuleView<'_>) -> *const ContainerConditionsData {
-    view.rule.container().map_or(std::ptr::null(), Arc::as_ptr)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_view_descriptors(view: &NativeRuleView<'_>) -> *mut FfiDescriptorBlock {
     Box::into_raw(Box::new(FfiDescriptorBlock::new(view.rule.descriptors().unwrap())))
 }
@@ -199,32 +194,6 @@ pub extern "C" fn rust_rule_view_font_feature_values(view: &NativeRuleView<'_>) 
         }
     };
     Arc::into_raw(data)
-}
-
-/// # Safety
-/// The callback must not mutate the graph or retain borrowed name text.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_rule_view_name(
-    view: &NativeRuleView<'_>,
-    context: *mut std::ffi::c_void,
-    visit: unsafe extern "C" fn(*mut std::ffi::c_void, *const u16, usize),
-) {
-    let name = view.rule.definition_name().unwrap();
-    unsafe {
-        visit(context, name.units().as_ptr(), name.units().len());
-    }
-}
-
-/// The declarations of a `@position-try` rule, retained for the caller.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_position_try_declarations(
-    view: &NativeRuleView<'_>,
-) -> *const crate::css::declaration_block::DeclarationBlockHeader {
-    assert!(view.rule.rule_type() == NativeRuleType::PositionTry);
-    view.rule.position_try_declarations().map_or(
-        std::ptr::null(),
-        crate::css::declaration_block::SharedDeclarationBlock::into_raw,
-    )
 }
 
 impl NativeRuleView<'_> {

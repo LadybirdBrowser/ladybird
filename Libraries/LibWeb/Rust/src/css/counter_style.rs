@@ -14,13 +14,18 @@ use crate::css::css_enums::{
 use crate::css::css_string::CssString;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
 use crate::css::descriptor_metadata::descriptor_metadata;
-use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
+use crate::css::ffi_support::{FfiUtf16View, OwnedBox, ascii_lowercase};
 use crate::css::parser::descriptor_parser::resolve_descriptor_integer;
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
+use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleType};
+use crate::css::style::rule_cache::layer_precedences;
+use crate::css::style::tree::TreeScopeID;
 use crate::css::style_compute::FfiLengthResolutionContext;
+use crate::css::style_sheet::NativeStyleSheet;
 use crate::css::style_value::CounterStyleSystemPayload;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
+use crate::render_state::{BegunRead, DocumentHost};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -496,70 +501,107 @@ fn register(
     style
 }
 
-/// One `@counter-style` rule in effect in a tree scope.
-#[repr(C)]
-pub struct FfiCounterStyleRule<'a> {
-    pub name: FfiUtf16View<'a>,
-    pub descriptors: *const FfiDescriptorBlock,
+/// The `@counter-style` rules in effect in a tree scope, in cascade order.
+#[derive(Default)]
+pub struct CounterStyleRules(Vec<CounterStyleRule>);
+
+struct CounterStyleRule {
+    name: Symbol,
+    descriptors: Arc<DescriptorBlockData>,
     /// The precedence of the rule's cascade origin: 0 user agent, 1 user, 2 author.
-    pub origin: u8,
-    /// The precedence of the rule's cascade layer within its origin.
-    pub layer: u32,
+    origin: u8,
+    qualified_layer_name: Box<[u16]>,
 }
 
-/// Resolves the counter styles a tree scope registers from the `@counter-style` rules in effect in
-/// it, in cascade order, and the complex predefined styles when `registers_predefined_styles`. A
-/// name the scope does not register is looked up in `outer_scopes`, nearest first. Null stands for
-/// a scope that registers none, and a scope that registers the styles `previous` holds gets a new
-/// reference to it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_counter_style_rules_create() -> *mut CounterStyleRules {
+    Box::into_raw(Box::default())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_counter_style_rules_release(rules: OwnedBox<CounterStyleRules>) {
+    drop(rules);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_counter_style_rules_is_empty(rules: &CounterStyleRules) -> bool {
+    rules.0.is_empty()
+}
+
+/// Adds the effective `@counter-style` rules of a later sheet, whose cascade origin has the precedence `origin`.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_counter_style_rules_add_rules_from_sheet(
+    rules: &mut CounterStyleRules,
+    sheet: &NativeStyleSheet,
+    origin: u8,
+) {
+    let preorder = FfiRuleTraversalOrder::Preorder;
+    sheet.visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, _| {
+        if rule.rule_type() == NativeRuleType::CounterStyle {
+            rules.0.push(CounterStyleRule {
+                name: rule.definition_name().expect("the rule has a name").units().into(),
+                descriptors: rule.descriptors().expect("the rule has descriptors"),
+                origin,
+                qualified_layer_name: layer_prefix.into(),
+            });
+        }
+    });
+}
+
+/// Resolves the counter styles the tree scope `tree_scope` registers from `rules`, the
+/// `@counter-style` rules in effect in it, and the complex predefined styles when
+/// `registers_predefined_styles`. A name the scope does not register is looked up in
+/// `outer_scopes`, nearest first. Null stands for a scope that registers none, and a scope that
+/// registers the styles `previous` holds gets a new reference to it.
 ///
 /// # Safety
 ///
-/// `rules` and `outer_scopes` must address their stated number of live elements, `previous` must be
-/// null or a live reference from this function, and `length_resolution_context` null or a live
+/// `outer_scopes` must address its stated number of live elements, `previous` must be null or a
+/// live reference from this function, and `length_resolution_context` null or a live
 /// `FfiLengthResolutionContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_counter_styles_resolve(
-    rules: *const FfiCounterStyleRule,
-    rule_count: usize,
+    rules: &CounterStyleRules,
+    host: &DocumentHost,
+    read: &BegunRead,
+    tree_scope: u32,
     registers_predefined_styles: bool,
     outer_scopes: *const &RegisteredCounterStyles,
     outer_scope_count: usize,
     previous: *const RegisteredCounterStyles,
     length_resolution_context: *const c_void,
 ) -> *const RegisteredCounterStyles {
+    let CounterStyleRules(rules) = rules;
     // SAFETY: Guaranteed by the caller.
-    let (rules, outer_scopes, length_context) = unsafe {
+    let (outer_scopes, length_context) = unsafe {
         (
-            ak::slice_from_raw_parts(rules, rule_count),
             ak::slice_from_raw_parts(outer_scopes, outer_scope_count),
             length_resolution_context.cast::<FfiLengthResolutionContext>().as_ref(),
         )
     };
+    // NB: Asking the style engine waits on it, and the predefined counter styles alone are over a hundred rules in one
+    //     layer, so it is asked once, for the layers of every rule.
+    let layers = layer_precedences(
+        host,
+        read,
+        TreeScopeID(tree_scope),
+        rules.iter().map(|rule| &*rule.qualified_layer_name),
+    );
     // A rule wins over the ones before it unless their origin or layer takes precedence, and a
     // complex predefined style is a user agent one.
     let mut winners: HashMap<Symbol, ((u8, u32), Definition)> = HashMap::new();
     if registers_predefined_styles {
         winners.extend(complex_predefined_definitions().map(|(name, definition)| (name, ((0, 0), definition))));
     }
-    for rule in rules {
-        // SAFETY: The caller keeps the block alive for this synchronous call.
-        let descriptors = unsafe { &*rule.descriptors }.data();
-        let Some(definition) = Definition::from_descriptors(&descriptors, length_context) else {
+    for (rule, layer) in rules.iter().zip(layers) {
+        let Some(definition) = Definition::from_descriptors(&rule.descriptors, length_context) else {
             continue;
         };
-        // SAFETY: The caller keeps the name alive for this synchronous call.
-        let Some(name) = rule.name.to_utf16() else {
-            continue;
-        };
-        let precedence = (rule.origin, rule.layer);
-        if winners
-            .get(name.as_slice())
-            .is_some_and(|(winner, _)| *winner > precedence)
-        {
+        let precedence = (rule.origin, layer);
+        if winners.get(&*rule.name).is_some_and(|(winner, _)| *winner > precedence) {
             continue;
         }
-        winners.insert(name.into_boxed_slice(), (precedence, definition));
+        winners.insert(rule.name.clone(), (precedence, definition));
     }
     let definitions: HashMap<Symbol, Definition> = winners
         .into_iter()
