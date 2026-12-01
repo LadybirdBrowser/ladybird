@@ -913,6 +913,8 @@ Media::DecoderErrorOr<Media::CodedFrame> SourceBufferDemuxer::get_next_sample_fo
 {
     MutexLocker locker { m_mutex };
     auto& data = track_data(track);
+    // Eviction protects the frames that a reader's first seek would land on, so a reader must seek before reading.
+    VERIFY(data.cursor.presentation_timestamp.has_value());
 
     auto progress = advance_cursor_to_next_readable_frame_while_locked(data, data.cursor);
     while (progress == ReadProgress::Blocked) {
