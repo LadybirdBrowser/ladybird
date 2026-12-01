@@ -60,6 +60,7 @@ struct SerializedEnvironmentSettingsObject {
     URL::URL api_base_url;
     URL::Origin origin;
     bool has_cross_site_ancestor;
+    bool is_part_of_the_browser;
     SerializedPolicyContainer policy_container;
     CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability;
 

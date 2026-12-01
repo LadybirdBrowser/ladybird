@@ -284,6 +284,24 @@ void upgrade_request_to_https(Infrastructure::Request& request)
     request.current_url().set_scheme("https"sv);
 }
 
+static bool is_part_of_the_browser(Infrastructure::Request const& request)
+{
+    auto const& client = request.client_snapshot();
+    return client && client->is_part_of_the_browser == Infrastructure::ClientContext::IsPartOfTheBrowser::Yes;
+}
+
+static bool can_load_bundled_resources(Infrastructure::Request const& request)
+{
+    if (is_part_of_the_browser(request))
+        return true;
+
+    auto const* origin = request.origin().get_pointer<URL::Origin>();
+    if (!origin)
+        return false;
+    // The directory listings of local files show bundled icons.
+    return origin->is_file_origin() || (!origin->is_opaque() && origin->scheme() == "resource"sv);
+}
+
 // https://fetch.spec.whatwg.org/#concept-main-fetch
 static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams const& fetch_params)
 {
@@ -349,9 +367,13 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
         && request->current_url().scheme() == "file"sv
         && request->destination() == Infrastructure::Request::Destination::Font;
 
+    // AD-HOC: A bundled resource is same origin to the browser's own pages.
+    auto is_bundled_resource_load = request->current_url().scheme() == "resource"sv && is_part_of_the_browser(request);
+
     if (
         (origin && request->current_url().origin().is_same_origin(*origin) && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic)
         || is_file_to_file_font_load
+        || is_bundled_resource_load
         || request->current_url().scheme() == "data"sv
         || (request->mode() == Infrastructure::Request::Mode::Navigate || request->mode() == Infrastructure::Request::Mode::WebSocket)) {
         // 1. Set request’s response tainting to "basic".
@@ -384,9 +406,9 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
     }
 
     // -> request’s current URL’s scheme is not an HTTP(S) scheme
-    // AD-HOC: We allow CORS requests for resource:// URLs from opaque origins to enable requesting JS modules from internal pages.
+    // AD-HOC: Local files load bundled resources too.
     if (!Infrastructure::is_http_or_https_scheme(request->current_url().scheme())
-        && !(origin && origin->is_opaque() && request->current_url().scheme() == "resource"sv)) {
+        && !(request->current_url().scheme() == "resource"sv && can_load_bundled_resources(request))) {
         // NOTE: At this point all other request modes have been handled. Ensure we're not lying in the error message :^)
         VERIFY(request->mode() == Infrastructure::Request::Mode::CORS);
 
@@ -1082,9 +1104,7 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
             if (request->current_url().scheme() == "file"sv)
                 return origin->is_file_origin() || (request->mode() == Infrastructure::Request::Mode::Navigate && request->history_navigation());
 
-            // resource:// URLs are bundled browser assets rather than user data, and the internal pages that
-            // load them do have a standard opaque origin, so any opaque origin is accepted for those.
-            return origin->is_opaque() || origin->scheme() == "file"sv || origin->scheme() == "resource"sv;
+            return can_load_bundled_resources(request);
         };
 
         bool browser_initiated_navigation = !request->client_snapshot() && request->mode() == Infrastructure::Request::Mode::Navigate;
@@ -1106,7 +1126,7 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
         // Requests made via fetch() have an empty destination, so we use that to distinguish between
         // subresource loads initiated by the browser (which have a destination) and programmatic fetches
         // (which do not). This prevents data exfiltration via fetch() from file:// pages.
-        if (!request->destination().has_value())
+        if (request->current_url().scheme() == "file"sv && !request->destination().has_value())
             return error;
 
         return nonstandard_resource_loader_file_or_http_network_fetch(fetch_params);

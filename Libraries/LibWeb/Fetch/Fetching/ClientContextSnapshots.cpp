@@ -11,6 +11,7 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
@@ -109,6 +110,20 @@ static Optional<URL::URL> referrer_source_of_client(HTML::EnvironmentSettingsObj
     return environment.creation_url;
 }
 
+static bool is_one_of_the_pages_of_the_browser(DOM::Document const& document)
+{
+    return document.is_pdf_viewer() || HTML::is_url_of_an_about_page_of_the_browser(document.url());
+}
+
+bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
+{
+    if (auto const* window = HTML::window_from_global_object(client.global_object()))
+        return is_one_of_the_pages_of_the_browser(window->associated_document());
+    if (auto const* worker_settings = as_if<HTML::WorkerEnvironmentSettingsObject>(client))
+        return worker_settings->outside_settings_is_part_of_the_browser();
+    return false;
+}
+
 NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_context(HTML::EnvironmentSettingsObject& client)
 {
     using Context = Infrastructure::ClientContext;
@@ -136,6 +151,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .global_kind = global_kind,
         .is_window_of_a_top_level_navigable = navigable && navigable->is_top_level_traversable() ? Context::IsWindowOfATopLevelNavigable::Yes : Context::IsWindowOfATopLevelNavigable::No,
         .is_window_of_a_decoded_svg_image = window && window->associated_document().is_decoded_svg() ? Context::IsWindowOfADecodedSVGImage::Yes : Context::IsWindowOfADecodedSVGImage::No,
+        .is_part_of_the_browser = is_part_of_the_browser(client) ? Context::IsPartOfTheBrowser::Yes : Context::IsPartOfTheBrowser::No,
         .has_cross_site_ancestor = client.has_cross_site_ancestor() ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = client.cross_origin_isolated_capability(),
         .is_secure_context = HTML::is_secure_context(client) ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
@@ -169,6 +185,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .is_window_of_a_top_level_navigable = window && window->navigable_is_top_level ? Context::IsWindowOfATopLevelNavigable::Yes : Context::IsWindowOfATopLevelNavigable::No,
         // NB: Only its own process fetches for the document of a decoded SVG image.
         .is_window_of_a_decoded_svg_image = Context::IsWindowOfADecodedSVGImage::No,
+        .is_part_of_the_browser = settings.is_part_of_the_browser ? Context::IsPartOfTheBrowser::Yes : Context::IsPartOfTheBrowser::No,
         .has_cross_site_ancestor = settings.has_cross_site_ancestor ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = settings.cross_origin_isolated_capability,
         .is_secure_context = relevant_settings_object_is_secure_context ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
