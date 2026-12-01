@@ -148,3 +148,13 @@ test("an element segment has at most 10000000 entries", () => {
 test("a module has at most 100000 data segments", () => {
     expectLimit(100000, count => moduleOf(vectorSection(11, count, [1, 0])));
 });
+
+test("array.new_fixed has at most 10000 operands", () => {
+    const arrayType = section(1, [2, 0x5e, 0x7f, 0, ...FUNCTION_TYPE]);
+    const arrayOf = count => concatenated(repeated(count, [0x41, 0]), [0xfb, 0x08, 0], uleb(count));
+    expectLimit(10000, count => {
+        const body = concatenated([0], arrayOf(count), [0x1a, 0x0b]);
+        return moduleOf(arrayType, vectorSection(3, 1, [1]), section(10, [1], uleb(body.length), body));
+    });
+    expectLimit(10000, count => moduleOf(arrayType, section(6, [1, 0x64, 0, 0], arrayOf(count), [0x0b])));
+});

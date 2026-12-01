@@ -44,8 +44,8 @@
 use crate::error::{Error, Result};
 use crate::instruction_tables::{AtomicKind, SimdKind, atomic_kind, simd_kind};
 use crate::limits::{
-    MAX_FUNCTION_LOCALS, MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS, MAX_FUNCTION_STACK_SLOTS, MAX_STRUCT_FIELDS,
-    MAX_SUBTYPING_DEPTH,
+    MAX_ARRAY_NEW_FIXED_OPERANDS, MAX_FUNCTION_LOCALS, MAX_FUNCTION_PARAMS, MAX_FUNCTION_RESULTS,
+    MAX_FUNCTION_STACK_SLOTS, MAX_STRUCT_FIELDS, MAX_SUBTYPING_DEPTH,
 };
 use crate::module::{ConstantExpression, DataMode, ElementItems, ElementMode, ExternalKind, ImportDescription, Module};
 use crate::opcode;
@@ -1538,6 +1538,9 @@ impl FunctionValidator<'_> {
             opcode::gc::ARRAY_NEW_FIXED => {
                 let type_index = reader.read_u32()?;
                 let count = reader.read_u32()?;
+                if count > MAX_ARRAY_NEW_FIXED_OPERANDS {
+                    return invalid("too many operands to array.new_fixed");
+                }
                 let element = self.array_type(type_index)?;
                 // NB: Beyond the operands on the stack, an unreachable frame's stack is polymorphic and every pop
                 //     succeeds; those pops change nothing, so they are skipped rather than done up to 2^32 times.
@@ -2062,6 +2065,9 @@ fn validate_constant_expression(
                     opcode::gc::ARRAY_NEW_FIXED => {
                         let type_index = reader.read_u32()?;
                         let count = reader.read_u32()?;
+                        if count > MAX_ARRAY_NEW_FIXED_OPERANDS {
+                            return invalid("too many operands to array.new_fixed");
+                        }
                         let CompositeType::Array(element) = composite(type_index)? else {
                             return type_mismatch();
                         };
