@@ -131,13 +131,6 @@ FormAssociatedElement::RareData& HTMLElement::ensure_form_associated_rare_data()
     return ensure_html_element_rare_data();
 }
 
-static Optional<Utf16View> optional_utf16_view(Optional<Utf16String> const& string)
-{
-    if (!string.has_value())
-        return {};
-    return string->utf16_view();
-}
-
 HTMLElement::HTMLElement(DOM::VtableProbe probe)
     : Element(probe)
 {
@@ -163,47 +156,6 @@ HTMLElement::~HTMLElement() = default;
 // `:popover-open` is a fact about the element, and the style engine is told what an element now
 // holds rather than asking. The top layer marks the element for its own reasons; that says nothing
 // about which selectors reach it.
-// https://html.spec.whatwg.org/multipage/dom.html#dom-translate
-bool HTMLElement::translate() const
-{
-    // The translate IDL attribute must, on getting, return true if the element's translation mode is
-    // translate-enabled, and false otherwise
-    return translation_mode() == TranslationMode::TranslateEnabled;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-translate
-void HTMLElement::set_translate(bool new_value)
-{
-    // On setting, it must set the content attribute's value to "yes" if the new value is true, and set the content
-    // attribute's value to "no" otherwise.
-    if (new_value)
-        set_attribute_value(HTML::AttributeNames::translate, "yes"_utf16);
-    else
-        set_attribute_value(HTML::AttributeNames::translate, "no"_utf16);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-dir
-Utf16FlyString HTMLElement::dir() const
-{
-    // FIXME: This should probably be `Reflect` in the IDL.
-    // The dir IDL attribute on an element must reflect the dir content attribute of that element, limited to only known values.
-    auto dir = attribute(HTML::AttributeNames::dir);
-
-    if (dir.has_value() && dir->equals_ignoring_ascii_case(u"ltr"sv))
-        return "ltr"_utf16_fly_string;
-    if (dir.has_value() && dir->equals_ignoring_ascii_case(u"rtl"sv))
-        return "rtl"_utf16_fly_string;
-    if (dir.has_value() && dir->equals_ignoring_ascii_case(u"auto"sv))
-        return "auto"_utf16_fly_string;
-
-    return {};
-}
-
-void HTMLElement::set_dir(Utf16View dir)
-{
-    set_attribute_value(HTML::AttributeNames::dir, dir);
-}
-
 bool HTMLElement::is_focusable() const
 {
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-button-element
@@ -1368,60 +1320,6 @@ GC::Ptr<DOM::NodeList> HTMLElement::labels()
     return labels;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-hidden
-Variant<bool, double, Utf16String, Empty> HTMLElement::hidden() const
-{
-    // 1. If the hidden attribute is in the hidden until found state, then return "until-found".
-    auto const& hidden = get_attribute(HTML::AttributeNames::hidden);
-    if (hidden.has_value() && hidden->equals_ignoring_ascii_case(u"until-found"sv))
-        return "until-found"_utf16;
-    // 2. If the hidden attribute is set, then return true.
-    if (hidden.has_value())
-        return true;
-    // 3. Return false.
-    return false;
-}
-
-void HTMLElement::set_hidden(Variant<bool, double, Utf16String, Empty> const& given_value)
-{
-    // 1. If the given value is a string that is an ASCII case-insensitive match for "until-found", then set the hidden attribute to "until-found".
-    if (given_value.has<Utf16String>()) {
-        auto const& string = given_value.get<Utf16String>();
-        if (string.equals_ignoring_ascii_case(u"until-found"sv)) {
-            set_attribute_value(HTML::AttributeNames::hidden, "until-found"_utf16);
-            return;
-        }
-        // 3. Otherwise, if the given value is the empty string, then remove the hidden attribute.
-        if (string.is_empty()) {
-            remove_attribute(HTML::AttributeNames::hidden);
-            return;
-        }
-    }
-    // 2. Otherwise, if the given value is false, then remove the hidden attribute.
-    else if (given_value.has<bool>()) {
-        if (!given_value.get<bool>()) {
-            remove_attribute(HTML::AttributeNames::hidden);
-            return;
-        }
-    }
-    // 5. Otherwise, if the given value is 0, then remove the hidden attribute.
-    // 6. Otherwise, if the given value is NaN, then remove the hidden attribute.
-    else if (given_value.has<double>()) {
-        auto const& double_value = given_value.get<double>();
-        if (double_value == 0 || isnan(double_value)) {
-            remove_attribute(HTML::AttributeNames::hidden);
-            return;
-        }
-    }
-    // 4. Otherwise, if the given value is null, then remove the hidden attribute.
-    else if (given_value.has<Empty>()) {
-        remove_attribute(HTML::AttributeNames::hidden);
-        return;
-    }
-    // 7. Otherwise, set the hidden attribute to the empty string.
-    set_attribute_value(HTML::AttributeNames::hidden, ""_utf16);
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-click
 void HTMLElement::click()
 {
@@ -2101,301 +1999,24 @@ Utf16String HTMLElement::access_key_label() const
     // 5. If this step is reached, the element has no assigned access key.
 }
 
-// https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
 bool HTMLElement::draggable() const
 {
-    auto attribute = this->attribute(HTML::AttributeNames::draggable);
-
-    // If an element's draggable content attribute has the state True, the draggable IDL attribute must return true.
-    if (attribute.has_value() && attribute->equals_ignoring_ascii_case(u"true"sv)) {
-        return true;
-    }
-
-    // If an element's draggable content attribute has the state False, the draggable IDL attribute must return false.
-    if (attribute.has_value() && attribute->equals_ignoring_ascii_case(u"false"sv)) {
-        return false;
-    }
-
-    // Otherwise, the element's draggable content attribute has the state Auto.
-
-    // If the element is an img element, the draggable IDL attribute must return true.
-    if (is<HTML::HTMLImageElement>(*this)) {
-        return true;
-    }
-
-    // If the element is an object element that represents an image, the draggable IDL attribute must return true.
-    if (is<HTML::HTMLObjectElement>(*this)) {
-        if (auto type_attribute = this->attribute(HTML::AttributeNames::type); type_attribute.has_value() && type_attribute->equals_ignoring_ascii_case(u"image"sv))
-            return true;
-    }
-
-    // If the element is an a element with an href content attribute, the draggable IDL attribute must return true.
-    if (is<HTML::HTMLAnchorElement>(*this) && has_attribute(HTML::AttributeNames::href)) {
-        return true;
-    }
-
-    // Otherwise, the draggable IDL attribute must return false.
-    return false;
+    return DOM::RustFFI::rust_html_draggable(this);
 }
 
-void HTMLElement::set_draggable(bool draggable)
-{
-    set_attribute_value(HTML::AttributeNames::draggable, draggable ? "true"_utf16 : "false"_utf16);
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
 bool HTMLElement::spellcheck() const
 {
-    // The spellcheck attribute is an enumerated attribute with the following keywords and states:
-    // Keyword            | State | Brief description
-    // true               | True  | Spelling and grammar will be checked.
-    // (the empty string) |       |
-    // false              | False | and grammar will not be checked.
-
-    // The attribute's missing value default and invalid value default are both the Default state. The default state
-    // indicates that the element is to act according to a default behavior, possibly based on the parent element's
-    // own spellcheck state, as defined below.
-
-    // For each element, user agents must establish a default behavior, either through defaults or through preferences
-    // expressed by the user. There are three possible default behaviors for each element:
-
-    // true-by-default
-    //     The element will be checked for spelling and grammar if its contents are editable and spellchecking is not
-    //     explicitly disabled through the spellcheck attribute.
-    // false-by-default
-    //     The element will never be checked for spelling and grammar unless spellchecking is explicitly enabled
-    //     through the spellcheck attribute.
-    // inherit-by-default
-    //     The element's default behavior is the same as its parent element's. Elements that have no parent element
-    //     cannot have this as their default behavior.
-
-    // NOTE: We use "true-by-default" for elements which are editable, editing hosts, or form associated text control
-    //       elements "false-by-default" for root elements, and "inherit-by-default" for other elements.
-
-    auto maybe_spellcheck_attribute = attribute(HTML::AttributeNames::spellcheck);
-
-    // The spellcheck IDL attribute, on getting, must return true if the element's spellcheck content attribute is in the True state,
-    if (maybe_spellcheck_attribute.has_value() && (maybe_spellcheck_attribute.value().equals_ignoring_ascii_case(u"true"sv) || maybe_spellcheck_attribute.value().is_empty()))
-        return true;
-
-    if (!maybe_spellcheck_attribute.has_value() || !maybe_spellcheck_attribute.value().equals_ignoring_ascii_case(u"false"sv)) {
-        // or if the element's spellcheck content attribute is in the Default state and the element's default behavior is true-by-default,
-        if (is_editable_or_editing_host() || is<FormAssociatedTextControlElement>(this))
-            return true;
-
-        // or if the element's spellcheck content attribute is in the Default state and the element's default behavior is inherit-by-default
-        if (auto* parent_html_element = first_ancestor_of_type<HTMLElement>()) {
-            // and the element's parent element's spellcheck IDL attribute would return true;
-            if (parent_html_element->spellcheck())
-                return true;
-        }
-    }
-
-    // if none of those conditions applies, then the attribute must instead return false.
-    return false;
+    return DOM::RustFFI::rust_html_spellcheck(this);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
-void HTMLElement::set_spellcheck(bool spellcheck)
+bool HTMLElement::writing_suggestions_are_false() const
 {
-    // On setting, if the new value is true, then the element's spellcheck content attribute must be set to "true", otherwise it must be set to "false".
-    if (spellcheck)
-        set_attribute_value(HTML::AttributeNames::spellcheck, "true"_utf16);
-    else
-        set_attribute_value(HTML::AttributeNames::spellcheck, "false"_utf16);
+    return DOM::RustFFI::rust_html_writing_suggestions_are_false(this);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
-Utf16FlyString HTMLElement::writing_suggestions() const
-{
-    // The writingsuggestions content attribute is an enumerated attribute with the following keywords and states:
-    // Keyword            | State | Brief description
-    // true               | True  | Writing suggestions should be offered on this element.
-    // (the empty string) |       |
-    // false              | False | Writing suggestions should not be offered on this element.
-
-    // The attribute's missing value default is the Default state. The default state indicates that the element is to
-    // act according to a default behavior, possibly based on the parent element's own writingsuggestions state, as
-    // defined below.
-
-    // The attribute's invalid value default is the True state.
-
-    // 1. If element's writingsuggestions content attribute is in the False state, return "false".
-    auto maybe_writing_suggestions_attribute = attribute(HTML::AttributeNames::writingsuggestions);
-
-    if (maybe_writing_suggestions_attribute.has_value() && maybe_writing_suggestions_attribute.value().equals_ignoring_ascii_case(u"false"sv))
-        return "false"_utf16_fly_string;
-
-    // 2. If element's writingsuggestions content attribute is in the Default state, element has a parent element, and the computed writing suggestions value of element's parent element is "false", then return "false".
-    if (!maybe_writing_suggestions_attribute.has_value() && first_ancestor_of_type<HTMLElement>() && first_ancestor_of_type<HTMLElement>()->writing_suggestions() == u"false"sv) {
-        return "false"_utf16_fly_string;
-    }
-
-    // 3. Return "true".
-    return "true"_utf16_fly_string;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
-void HTMLElement::set_writing_suggestions(Utf16View given_value)
-{
-    // 1. Set this's writingsuggestions content attribute to the given value.
-    set_attribute_value(HTML::AttributeNames::writingsuggestions, given_value);
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#own-autocapitalization-hint
-HTMLElement::AutocapitalizationHint HTMLElement::own_autocapitalization_hint() const
-{
-    // The autocapitalization processing model is based on selecting among five autocapitalization hints, defined as follows:
-    //
-    // Default
-    //     The user agent and input method should make their own determination of whether or not to enable autocapitalization.
-    // none
-    //     No autocapitalization should be applied (all letters should default to lowercase).
-    // Sentences
-    //     The first letter of each sentence should default to a capital letter; all other letters should default to lowercase.
-    // Words
-    //     The first letter of each word should default to a capital letter; all other letters should default to lowercase.
-    // Characters
-    //     All letters should default to uppercase.
-
-    // The autocapitalize attribute is an enumerated attribute whose states are the possible autocapitalization hints.
-    // The autocapitalization hint specified by the attribute's state combines with other considerations to form the
-    // used autocapitalization hint, which informs the behavior of the user agent. The keywords for this attribute and
-    // their state mappings are as follows:
-
-    // Keyword    | State
-    // off        | None
-    // none       |
-    // on         | Sentences
-    // sentences  |
-    // words      | Words
-    // characters | Characters
-
-    // The attribute's missing value default is the Default state, and its invalid value default is the Sentences state.
-
-    // To compute the own autocapitalization hint of an element element, run the following steps:
-    // 1. If the autocapitalize content attribute is present on element, and its value is not the empty string, return the
-    //    state of the attribute.
-    auto maybe_autocapitalize_attribute = attribute(HTML::AttributeNames::autocapitalize);
-
-    if (maybe_autocapitalize_attribute.has_value() && !maybe_autocapitalize_attribute.value().is_empty()) {
-        if (maybe_autocapitalize_attribute->equals_ignoring_ascii_case(u"off"sv)
-            || maybe_autocapitalize_attribute->equals_ignoring_ascii_case(u"none"sv))
-            return AutocapitalizationHint::None;
-
-        if (maybe_autocapitalize_attribute->equals_ignoring_ascii_case(u"words"sv))
-            return AutocapitalizationHint::Words;
-
-        if (maybe_autocapitalize_attribute->equals_ignoring_ascii_case(u"characters"sv))
-            return AutocapitalizationHint::Characters;
-
-        return AutocapitalizationHint::Sentences;
-    }
-
-    // 2. If element is an autocapitalize-and-autocorrect inheriting element and has a non-null form owner, return the
-    //    own autocapitalization hint of element's form owner.
-    auto const* form_associated_element = as_if<FormAssociatedElement>(this);
-    if (form_associated_element && form_associated_element->is_autocapitalize_and_autocorrect_inheriting() && form_associated_element->form())
-        return form_associated_element->form()->own_autocapitalization_hint();
-
-    // 3. Return Default.
-    return AutocapitalizationHint::Default;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#attr-autocapitalize
-Utf16FlyString HTMLElement::autocapitalize() const
-{
-    // The autocapitalize getter steps are to:
-    // 1. Let state be the own autocapitalization hint of this.
-    auto state = own_autocapitalization_hint();
-
-    // 2. If state is Default, then return the empty string.
-    // 3. If state is None, then return "none".
-    // 4. If state is Sentences, then return "sentences".
-    // 5. Return the keyword value corresponding to state.
-    switch (state) {
-    case AutocapitalizationHint::Default:
-        return {};
-    case AutocapitalizationHint::None:
-        return "none"_utf16_fly_string;
-    case AutocapitalizationHint::Sentences:
-        return "sentences"_utf16_fly_string;
-    case AutocapitalizationHint::Words:
-        return "words"_utf16_fly_string;
-    case AutocapitalizationHint::Characters:
-        return "characters"_utf16_fly_string;
-    }
-
-    VERIFY_NOT_REACHED();
-}
-
-void HTMLElement::set_autocapitalize(Utf16View given_value)
-{
-    // The autocapitalize setter steps are to set the autocapitalize content attribute to the given value.
-    set_attribute_value(HTML::AttributeNames::autocapitalize, given_value);
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
 HTMLElement::AutocorrectionState HTMLElement::used_autocorrection_state() const
 {
-    // The autocorrect attribute is an enumerated attribute with the following keywords and states:
-    // Keyword            | State | Brief description
-    // on                 | On    | The user agent is permitted to automatically correct spelling errors while the user
-    // (the empty string) |       | types. Whether spelling is automatically corrected while typing left is for the user
-    //                    |       | agent to decide, and may depend on the element as well as the user's preferences.
-    // off                | Off   | The user agent is not allowed to automatically correct spelling while the user types.
-
-    // The attribute's invalid value default and missing value default are both the On state.
-
-    auto autocorrect_attribute_state = [](Optional<Utf16View> attribute) {
-        if (attribute.has_value() && attribute->equals_ignoring_ascii_case(u"off"sv))
-            return AutocorrectionState::Off;
-
-        return AutocorrectionState::On;
-    };
-
-    // To compute the used autocorrection state of an element element, run these steps:
-    // 1. If element is an input element whose type attribute is in one of the URL, E-mail, or Password states, then
-    //    return Off.
-    if (auto const* input_element = as_if<HTMLInputElement>(this)) {
-        if (first_is_one_of(input_element->type_state(), HTMLInputElement::TypeAttributeState::URL, HTMLInputElement::TypeAttributeState::Email, HTMLInputElement::TypeAttributeState::Password))
-            return AutocorrectionState::Off;
-    }
-
-    // 2. If the autocorrect content attribute is present on element, then return the state of the attribute.
-    auto maybe_autocorrect_attribute = attribute(HTML::AttributeNames::autocorrect);
-
-    if (maybe_autocorrect_attribute.has_value())
-        return autocorrect_attribute_state(optional_utf16_view(maybe_autocorrect_attribute));
-
-    // 3. If element is an autocapitalize-and-autocorrect inheriting element and has a non-null form owner, then return
-    //    the state of element's form owner's autocorrect attribute.
-    if (auto const* form_associated_element = as_if<FormAssociatedElement>(this)) {
-        if (form_associated_element->is_autocapitalize_and_autocorrect_inheriting() && form_associated_element->form())
-            return autocorrect_attribute_state(optional_utf16_view(form_associated_element->form()->attribute(HTML::AttributeNames::autocorrect)));
-    }
-
-    // 4. Return On.
-    return AutocorrectionState::On;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
-bool HTMLElement::autocorrect() const
-{
-    // The autocorrect getter steps are: return true if the element's used autocorrection state is On and false if the
-    // element's used autocorrection state is Off.
-    return used_autocorrection_state() == AutocorrectionState::On;
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-autocorrect
-void HTMLElement::set_autocorrect(bool given_value)
-{
-    // The setter steps are: if the given value is true, then the element's autocorrect attribute must be set to "on";
-    // otherwise it must be set to "off".
-    if (given_value)
-        set_attribute_value(HTML::AttributeNames::autocorrect, "on"_utf16);
-    else
-        set_attribute_value(HTML::AttributeNames::autocorrect, "off"_utf16);
+    return DOM::RustFFI::rust_html_used_autocorrection_state(this);
 }
 
 // https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level

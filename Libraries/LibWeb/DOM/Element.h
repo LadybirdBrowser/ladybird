@@ -814,10 +814,9 @@ public:
     u8 last_relative_scroll_direction() const;
     void set_last_relative_scroll_direction(u8);
 
-    enum class TranslationMode {
-        TranslateEnabled,
-        NoTranslate
-    };
+    // https://html.spec.whatwg.org/multipage/dom.html#translation-mode
+    // NB: libweb_rust works out the translation mode, see Rust/src/html/html_element.rs.
+    using TranslationMode = RustFFI::TranslationMode;
     TranslationMode translation_mode() const;
 
     enum class Dir {

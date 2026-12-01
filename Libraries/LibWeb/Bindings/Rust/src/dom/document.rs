@@ -291,6 +291,21 @@ pub(crate) fn document_element(this: &DomNode, _: &mut CallContext) -> WebIdlRes
     Ok(unsafe { dom_bindings::document_element(this.cell()) }.map(node_of))
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
+pub(crate) fn dir(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(Utf16String::from_utf8(unsafe {
+        dom_bindings::document_dir(this.cell())
+    }))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
+pub(crate) fn set_dir(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    unsafe { dom_bindings::set_document_dir(this.cell(), value) };
+    Ok(())
+}
+
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
 #[inline(always)]
 pub(crate) fn create_document_fragment(this: &DomNode, _: &mut CallContext) -> WebIdlResult<DomNode> {

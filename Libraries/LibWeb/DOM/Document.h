@@ -541,9 +541,6 @@ public:
     HTML::HTMLHeadElement* head();
     GC::Ptr<HTML::HTMLTitleElement> title_element();
 
-    Utf16FlyString dir() const;
-    void set_dir(Utf16View);
-
     HTML::HTMLElement* body();
 
     HTML::HTMLHtmlElement const* html_element() const

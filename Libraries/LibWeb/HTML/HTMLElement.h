@@ -45,12 +45,6 @@ class WEB_API HTMLElement
 public:
     Optional<Utf16String> title() const { return attribute(HTML::AttributeNames::title); }
 
-    bool translate() const;
-    void set_translate(bool);
-
-    Utf16FlyString dir() const;
-    void set_dir(Utf16View);
-
     virtual bool is_focusable() const override;
     bool is_content_editable() const;
     Utf16FlyString content_editable() const;
@@ -70,39 +64,20 @@ public:
     GC::Ptr<Element> offset_parent() const;
     GC::Ptr<Element> scroll_parent() const;
 
-    Variant<bool, double, Utf16String, Empty> hidden() const;
-    void set_hidden(Variant<bool, double, Utf16String, Empty> const&);
-
     void click();
 
     [[nodiscard]] Utf16String access_key_label() const;
 
+    // NB: libweb_rust implements these and the IDL attributes that read and write the content attributes they are
+    //     built on, see Rust/src/html/html_element.rs.
+    // https://html.spec.whatwg.org/multipage/interaction.html#dom-spellcheck
     bool spellcheck() const;
-    void set_spellcheck(bool);
+    // https://html.spec.whatwg.org/multipage/interaction.html#dom-writingsuggestions
+    bool writing_suggestions_are_false() const;
 
-    Utf16FlyString writing_suggestions() const;
-    void set_writing_suggestions(Utf16View);
-
-    enum class AutocapitalizationHint {
-        Default,
-        None,
-        Sentences,
-        Words,
-        Characters
-    };
-
-    AutocapitalizationHint own_autocapitalization_hint() const;
-    Utf16FlyString autocapitalize() const;
-    void set_autocapitalize(Utf16View);
-
-    enum class AutocorrectionState {
-        On,
-        Off
-    };
-
+    using AutocorrectionState = DOM::RustFFI::AutocorrectionState;
+    // https://html.spec.whatwg.org/multipage/interaction.html#used-autocorrection-state
     AutocorrectionState used_autocorrection_state() const;
-    bool autocorrect() const;
-    void set_autocorrect(bool);
 
     enum class NotTrusted {
         No,
@@ -164,8 +139,9 @@ public:
 
     bool is_inert() const { return has_element_core_flag(DOM::RustFFI::ELEMENT_IS_INERT); }
 
+    // https://html.spec.whatwg.org/multipage/dnd.html#dom-draggable
+    // NB: libweb_rust works this out, see Rust/src/html/html_element.rs.
     bool draggable() const;
-    void set_draggable(bool draggable);
 
     // An autonomous custom element is called a form-associated custom element if the element is associated with a
     // custom element definition whose form-associated field is set to true.

@@ -23,6 +23,7 @@ pub(crate) mod form_owner;
 pub(crate) mod form_submission;
 pub(crate) mod frameset;
 pub(crate) mod gauges;
+pub(crate) mod html_element;
 pub(crate) mod hyperlink;
 pub(crate) mod label;
 pub(crate) mod legend;

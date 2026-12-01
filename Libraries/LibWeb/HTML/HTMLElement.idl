@@ -7,20 +7,20 @@ interface HTMLElement : Element {
     // metadata attributes
     [Reflect, CEReactions] attribute DOMString title;
     [Reflect, CEReactions] attribute DOMString lang;
-    [CEReactions] attribute boolean translate;
-    [CEReactions] attribute DOMString dir;
+    [CEReactions, ImplementedIn=Rust] attribute boolean translate;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
 
     // user interaction
-    [CEReactions] attribute (boolean or unrestricted double or DOMString)? hidden;
+    [CEReactions, ImplementedIn=Rust] attribute (boolean or unrestricted double or DOMString)? hidden;
     [Reflect, CEReactions] attribute boolean inert;
     undefined click();
     [Reflect=accesskey, CEReactions] attribute DOMString accessKey;
     readonly attribute DOMString accessKeyLabel;
-    [CEReactions] attribute boolean draggable;
-    [CEReactions] attribute boolean spellcheck;
-    [CEReactions] attribute DOMString writingSuggestions;
-    [CEReactions] attribute DOMString autocapitalize;
-    [CEReactions] attribute boolean autocorrect;
+    [CEReactions, ImplementedIn=Rust] attribute boolean draggable;
+    [CEReactions, ImplementedIn=Rust] attribute boolean spellcheck;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString writingSuggestions;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString autocapitalize;
+    [CEReactions, ImplementedIn=Rust] attribute boolean autocorrect;
 
     [LegacyNullToEmptyString, CEReactions] attribute DOMString innerText;
     [LegacyNullToEmptyString, CEReactions] attribute DOMString outerText;
