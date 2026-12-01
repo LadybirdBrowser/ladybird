@@ -228,7 +228,6 @@ impl EcmascriptFunctionObject {
         parent_environment: Option<Gc<Environment>>,
         private_environment: Option<Gc<PrivateEnvironment>>,
         home_object: Gc<Object>,
-        prototype: Gc<Object>,
     ) -> Gc<EcmascriptFunctionObject> {
         Self::create(
             vm,
@@ -237,7 +236,7 @@ impl EcmascriptFunctionObject {
             parent_environment,
             private_environment,
             Some(home_object),
-            prototype,
+            prototype_for_function_kind(realm, shared_data.kind()),
         )
     }
 
