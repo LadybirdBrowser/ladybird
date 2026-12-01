@@ -45,6 +45,7 @@ use crate::dom::top_layer;
 use crate::html::button;
 use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
+use crate::html::focus;
 use crate::html::popover;
 use crate::html::popover::LightDismissEventType;
 use crate::html::presentational_hints::attribute;
@@ -364,7 +365,7 @@ pub(crate) fn show(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<()
     popover::hide_all_popovers_until_topmost_popover_ancestor(main_thread, this);
 
     // 13. Run the dialog focusing steps given this.
-    hooks::dialog_step(main_thread, this, DialogStep::RunDialogFocusingSteps, false);
+    focus::run_dialog_focusing_steps(main_thread, this);
 
     Ok(())
 }
@@ -463,7 +464,7 @@ fn show_a_modal_dialog(
     popover::hide_all_popovers_until_topmost_popover_ancestor(main_thread, subject);
 
     // 22. Run the dialog focusing steps given subject.
-    hooks::dialog_step(main_thread, subject, DialogStep::RunDialogFocusingSteps, false);
+    focus::run_dialog_focusing_steps(main_thread, subject);
 
     Ok(())
 }

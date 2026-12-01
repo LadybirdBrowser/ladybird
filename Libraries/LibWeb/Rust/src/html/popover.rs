@@ -42,6 +42,7 @@ use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::details;
 use crate::html::dialog;
+use crate::html::focus;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
@@ -685,7 +686,7 @@ pub(crate) fn show_popover(
     hooks::popover_step(main_thread, element, PopoverStep::SetImplicitAnchorElement, source);
 
     // 25. Run the popover focusing steps given element.
-    hooks::popover_step(main_thread, element, PopoverStep::RunPopoverFocusingSteps, None);
+    focus::run_popover_focusing_steps(main_thread, element);
 
     // 26. If shouldRestoreFocus is true and element's popover attribute is not in the No Popover state, then set
     //     element's previously focused element to originallyFocusedElement.

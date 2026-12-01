@@ -106,6 +106,12 @@ pub(crate) fn parse_integer(input: &[u16]) -> Option<i32> {
     i32::try_from(integer_digits_value(parse_integer_digits(input)?)?).ok()
 }
 
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
+/// NB: As parse_integer(), reading the code units of `string` in place rather than copying them first.
+pub(crate) fn parse_integer_units(string: Utf16StringUnits<'_>) -> Option<i32> {
+    i32::try_from(integer_value_of_units(string)?).ok()
+}
+
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
 /// NB: As in HTML/Numbers.cpp, which checks step 4 on the digits, and where a value above u32::MAX is an error.
 pub(crate) fn parse_non_negative_integer(input: &[u16]) -> Option<u32> {
@@ -125,6 +131,50 @@ pub(crate) fn parse_non_negative_integer(input: &[u16]) -> Option<u32> {
     // 5. Return value.
     let value = integer_digits_value(digits)?;
     u32::try_from(value).ok()
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
+/// NB: As parse_non_negative_integer(), reading the code units of `string` in place rather than copying them first. A
+///     value of zero with a sign is not less than zero there either.
+pub(crate) fn parse_non_negative_integer_units(string: Utf16StringUnits<'_>) -> Option<u32> {
+    u32::try_from(integer_value_of_units(string)?).ok()
+}
+
+/// The value of the integer that `string` starts with, as the rules for parsing integers have it, but for its range.
+fn integer_value_of_units(string: Utf16StringUnits<'_>) -> Option<i64> {
+    match string {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            integer_value_from(units.iter().map(|&unit| u16::from(unit)))
+        }
+        Utf16StringUnits::Utf16(units) => integer_value_from(units.iter().copied()),
+    }
+}
+
+fn integer_value_from(mut units: impl Iterator<Item = u16>) -> Option<i64> {
+    // NB: The steps are those of parse_integer_digits() and integer_digits_value(), on one code unit at a time.
+    let mut unit = units.find(|&unit| !is_ascii_whitespace(unit))?;
+    let is_negative = unit == u16::from(b'-');
+    if is_negative || unit == u16::from(b'+') {
+        unit = units.next()?;
+    }
+    if !is_ascii_digit(unit) {
+        return None;
+    }
+    let mut value: i64 = 0;
+    loop {
+        let digit = i64::from(unit - u16::from(b'0'));
+        value = value.checked_mul(10)?;
+        value = if is_negative {
+            value.checked_sub(digit)?
+        } else {
+            value.checked_add(digit)?
+        };
+        match units.next() {
+            Some(next) if is_ascii_digit(next) => unit = next,
+            _ => break,
+        }
+    }
+    Some(value)
 }
 
 /// A dimension value, which the rules for parsing dimension values return.
@@ -718,6 +768,30 @@ mod tests {
         assert_eq!(parse_integer(&units("2147483648")), None);
         assert_eq!(parse_integer(&units("-")), None);
         assert_eq!(parse_integer(&units("")), None);
+        for input in [
+            "  42",
+            "+7x",
+            "-2147483648",
+            "2147483648",
+            "-",
+            "",
+            "-1",
+            "\t3",
+            "x1",
+            "99999999999999999999",
+        ] {
+            let utf16 = units(input);
+            assert_eq!(
+                parse_integer_units(Utf16StringUnits::Utf16(&utf16)),
+                parse_integer(&utf16),
+                "{input}"
+            );
+            assert_eq!(
+                parse_integer_units(Utf16StringUnits::Ascii(input.as_bytes())),
+                parse_integer(&utf16),
+                "{input}"
+            );
+        }
         assert_eq!(parse_non_negative_integer(&units("-0")), Some(0));
         assert_eq!(parse_non_negative_integer(&units("-00")), Some(0));
         assert_eq!(parse_non_negative_integer(&units("-01")), None);
@@ -725,6 +799,30 @@ mod tests {
         assert_eq!(parse_non_negative_integer(&units("-1")), None);
         assert_eq!(parse_non_negative_integer(&units("4294967295")), Some(u32::MAX));
         assert_eq!(parse_non_negative_integer(&units("4294967296")), None);
+        for input in [
+            "  42",
+            "+7x",
+            "-0",
+            "-00",
+            "-01",
+            "-1",
+            "4294967295",
+            "4294967296",
+            "x1",
+            "",
+        ] {
+            let utf16 = units(input);
+            assert_eq!(
+                parse_non_negative_integer_units(Utf16StringUnits::Utf16(&utf16)),
+                parse_non_negative_integer(&utf16),
+                "{input}"
+            );
+            assert_eq!(
+                parse_non_negative_integer_units(Utf16StringUnits::Ascii(input.as_bytes())),
+                parse_non_negative_integer(&utf16),
+                "{input}"
+            );
+        }
     }
 
     #[test]

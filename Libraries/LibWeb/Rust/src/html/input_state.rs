@@ -38,9 +38,8 @@ use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::input;
 use crate::html::input::InputException;
-use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_floating_point_number;
-use crate::html::microsyntaxes::parse_non_negative_integer;
+use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -582,7 +581,7 @@ pub(crate) fn form_value(main_thread: &mut MainThread<'_>, input: NodeRef) -> Op
 /// has none.
 pub(crate) fn non_negative_attribute(element: Element<'_>, name: &str) -> i64 {
     attribute(element, name)
-        .and_then(|value| parse_non_negative_integer(&code_units(value.units())))
+        .and_then(|value| parse_non_negative_integer_units(value.units()))
         .filter(|&value| value <= 2147483647)
         .map_or(-1, i64::from)
 }

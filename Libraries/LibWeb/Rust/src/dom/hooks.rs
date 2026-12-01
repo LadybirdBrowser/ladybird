@@ -607,6 +607,8 @@ pub struct ElementStepHooks {
     pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
     /// See [`is_editable_or_editing_host`].
     pub is_editable_or_editing_host: unsafe extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`focus_step`].
+    pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     /// See [`fullscreen_step`].
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
@@ -1393,9 +1395,6 @@ pub(crate) fn fire_command_event(
 pub enum PopoverStep {
     /// Sets the implicit anchor element of the element to the node, or to null.
     SetImplicitAnchorElement,
-    /// Runs the popover focusing steps given the element.
-    /// https://html.spec.whatwg.org/multipage/popover.html#popover-focusing-steps
-    RunPopoverFocusingSteps,
     /// Answers the focused area of the element, a document, or null.
     /// https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     FocusedArea,
@@ -1504,6 +1503,44 @@ pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRe
 pub(crate) fn is_editable_or_editing_host(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.is_editable_or_editing_host)(element) }
+}
+
+/// A step that C++ takes for the focus algorithms in Rust, see [`focus_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusStep {
+    /// Answers whether the node, an element, is focusable, as DOM::Node::is_focusable() works it out from its kind,
+    /// its attributes and its rendering.
+    IsFocusable,
+    /// Answers whether the viewport of the node, a document, is a focusable area: whether the document has a browsing
+    /// context and is not inert.
+    HasFocusableViewport,
+    /// Answers whether the allow focus steps given the node, a document, return true.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
+    AllowFocus,
+    /// Answers whether the node, a navigable container, meets the rendering requirements of a focusable area and has a
+    /// content navigable, and gives the focusable area that stands for that navigable: its active document, or null,
+    /// where the navigable is in this process, and the container otherwise.
+    ContentNavigableFocusableArea,
+    /// Gives the currently focused area of the top-level traversable of the node, a document, or the area that would
+    /// be focused with system focus, or null.
+    CurrentlyFocusedAreaOfFocusRoot,
+    /// Takes steps 7 to 10 of the dialog focusing steps, which the popover focusing steps share, given the node as
+    /// control: empties the autofocus candidates of its top-level traversable's active document, where that has the
+    /// same origin, and sets its autofocus processed flag.
+    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
+    ClearAutofocusCandidatesOfTopDocument,
+}
+
+/// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
+///
+/// Allocates and updates the style where the step is IsFocusable. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: FocusStep) -> (bool, Option<NodeRef>) {
+    let mut result = NullableNodeRef::from(None);
+    // SAFETY: The callback is called on the main thread with a live node.
+    let answer = unsafe { (hooks(main_thread).element_steps.focus_step)(node, step, &mut result) };
+    (answer, result.into())
 }
 
 /// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].
@@ -1640,17 +1677,13 @@ pub enum DialogStep {
     /// Has the style engine restyle the element, whose open attribute was set where the flag is true, and removed
     /// otherwise, and the elements whose style depends on it.
     OpenStateChanged,
-    /// Runs the dialog focusing steps given the element.
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
-    RunDialogFocusingSteps,
     /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
     QueueCloseEventTask,
 }
 
 /// Runs `step` for `dialog`, a dialog element, with `flag`.
 ///
-/// Can run script, allocate and change the tree where the step runs the focusing steps. The other steps run no script
-/// and leave the tree as it is.
+/// Can allocate. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep, flag: bool) {
     // SAFETY: The callback is called on the main thread with a live element.

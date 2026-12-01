@@ -3490,9 +3490,7 @@ EventResult EventHandler::focus_sequentially(HTML::SequentialFocusDirection dire
     auto selection_mechanism = starting_point.visit(
         [](GC::Ref<HTML::LocalNavigable>) { return HTML::SelectionMechanism::Sequential; },
         [](GC::Ref<DOM::Node> node) {
-            auto order = HTML::sequential_focus_navigation_order(node->document());
-            auto is_in_order = order.find_first_index_if([&](auto const& element) { return element.ptr() == node.ptr(); }).has_value();
-            return is_in_order ? HTML::SelectionMechanism::Sequential : HTML::SelectionMechanism::DOM;
+            return HTML::is_in_sequential_focus_navigation_order(node) ? HTML::SelectionMechanism::Sequential : HTML::SelectionMechanism::DOM;
         });
 
     // 5. Let candidate be the result of running the sequential navigation search algorithm with starting point,
