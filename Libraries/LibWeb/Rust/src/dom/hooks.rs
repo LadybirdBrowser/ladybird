@@ -349,6 +349,8 @@ pub struct DomHooks {
     pub call_node_filter: unsafe extern "C" fn(filter: *const c_void, node: RawNodeRef) -> NodeFilterCall,
     /// See [`collection_filter_matches`].
     pub collection_filter_matches: unsafe extern "C" fn(collection: &CollectionCell, node: RawNodeRef) -> bool,
+    /// See [`collection_named_item`].
+    pub collection_named_item: unsafe extern "C" fn(collection: &CollectionCell, key: usize) -> RawNullableNodeRef,
     /// See [`ensure_rare_data`].
     pub ensure_rare_data: unsafe extern "C" fn(node: RawNodeRef),
     /// See [`create_collection`].
@@ -460,8 +462,8 @@ pub struct ElementStepHooks {
     pub enqueue_form_reset_callback_reaction: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`run_reset_algorithm`].
     pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
-    /// See [`create_table_element`].
-    pub create_table_element: unsafe extern "C" fn(document: RawNodeRef, name: TableElementName) -> RawNodeRef,
+    /// See [`create_html_element`].
+    pub create_html_element: unsafe extern "C" fn(document: RawNodeRef, name: CreatedElementName) -> RawNodeRef,
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -1049,7 +1051,7 @@ pub(crate) fn create_form_controls_collection(main_thread: &mut MainThread<'_>, 
 }
 
 /// The number of nodes represented by the HTMLFormControlsCollection whose cell starts at `collection`, which C++ keeps
-/// until the tree or the form controls change.
+/// in its own order until the tree or the form controls change.
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -1687,16 +1689,18 @@ pub(crate) fn event_handler_content_attribute_changed(
     }
 }
 
-/// The local names of the elements that the methods of tables, table sections and rows create.
+/// The local names of the HTML elements that Rust creates through [`create_html_element`]: those that the methods of
+/// tables, table sections and rows create, and the option elements that an HTMLOptionsCollection appends.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableElementName {
+pub enum CreatedElementName {
     Caption,
     THead,
     TBody,
     TFoot,
     Tr,
     Td,
+    Option,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,
@@ -1706,13 +1710,13 @@ pub enum TableElementName {
 /// Allocates from the heap. Runs no script, as no custom element definition has such a name, and leaves the tree as it
 /// is.
 #[inline]
-pub(crate) fn create_table_element(
+pub(crate) fn create_html_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    name: TableElementName,
+    name: CreatedElementName,
 ) -> NodeRef {
     // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.create_table_element)(document, name) }
+    unsafe { (hooks(main_thread).element_steps.create_html_element)(document, name) }
 }
 
 /// Tells the page of the theme color of `document`, which the meta elements named theme-color give.
@@ -2175,6 +2179,21 @@ pub(crate) fn collection_filter_matches(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live collection and node.
     unsafe { (hooks(main_thread).collection_filter_matches)(collection, node) }
+}
+
+/// The first element in `collection`, an HTMLCollection, whose id or name is `key`, as C++ finds it in the map from
+/// names to elements that it keeps for the collection until the tree or the attributes change.
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-nameditem-key
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn collection_named_item(
+    main_thread: &mut MainThread<'_>,
+    collection: &CollectionCell,
+    key: &ak::Utf16String,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live collection and a string that lives for the call.
+    unsafe { (hooks(main_thread).collection_named_item)(collection, key.raw_identity()) }.into()
 }
 
 /// A new HTMLCollection that C++ allocates, rooted at `root`, with the scope `scope` and the filter `filter`, which

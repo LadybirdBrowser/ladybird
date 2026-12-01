@@ -51,6 +51,7 @@ use super::tree_version::dom_tree_version;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
 use crate::html::form_owner::is_listed;
+use crate::html::option;
 use crate::html::table;
 use crate::stage::MainThread;
 
@@ -119,6 +120,16 @@ pub enum CollectionFilter {
     /// The listed elements, which the elements attribute of a fieldset element matches.
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-fieldset-elements
     ListedElements,
+    /// The option elements whose cached nearest ancestor select element is the root, which the options attribute of a
+    /// select element matches.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
+    SelectOptions,
+    /// The option elements whose cached nearest ancestor select element is the root and whose selectedness is true,
+    /// which the selectedOptions attribute of a select element matches. NB: No tree version counts a change to the
+    ///     selectedness of an option, so C++ has the collection find its nodes again as the document's option
+    ///     selectedness version changes.
+    /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedoptions
+    SelectedOptions,
 }
 
 impl CollectionFilter {
@@ -144,6 +155,8 @@ impl CollectionFilter {
                 | Self::TBodyElements
                 | Self::TableRows
                 | Self::ListedElements
+                | Self::SelectOptions
+                | Self::SelectedOptions
         )
     }
 }
@@ -381,6 +394,12 @@ pub struct CollectionCell {
 }
 
 impl CollectionCell {
+    /// https://dom.spec.whatwg.org/#concept-collection
+    #[inline(always)]
+    pub(crate) fn root(&self) -> NodeRef {
+        self.core().root()
+    }
+
     #[inline(always)]
     fn core(&self) -> &CollectionCore {
         // SAFETY: Every HTMLCollection and LiveNodeList embeds its core COLLECTION_CORE_OFFSET bytes into its cell, which
@@ -451,7 +470,9 @@ fn element_matches(collection: &CollectionCell, element: Element<'_>) -> bool {
         | CollectionFilter::CellElements
         | CollectionFilter::TBodyElements
         | CollectionFilter::TableRows
-        | CollectionFilter::ListedElements => unreachable!("the filter is a named one"),
+        | CollectionFilter::ListedElements
+        | CollectionFilter::SelectOptions
+        | CollectionFilter::SelectedOptions => unreachable!("the filter is a named one"),
         CollectionFilter::QualifiedName => qualified_name() == name().raw_identity(),
         CollectionFilter::QualifiedNameInHtmlDocument => {
             // NB: An element is in the HTML namespace exactly when it is an HTMLElement.
@@ -514,8 +535,16 @@ fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionC
         CollectionFilter::TBodyElements => units_equal_ascii(element().local_name().units(), "tbody"),
         CollectionFilter::TableRows => unreachable!("a table's rows are found in an order of their own"),
         CollectionFilter::ListedElements => is_listed(node),
+        CollectionFilter::SelectOptions => is_option_of_select(node, core.root()),
+        CollectionFilter::SelectedOptions => is_option_of_select(node, core.root()) && option::selectedness(node),
         _ => element_matches(collection, element()),
     }
+}
+
+/// Whether `node` is an option element whose cached nearest ancestor select element is `select`.
+#[inline(always)]
+fn is_option_of_select(node: NodeRef, select: NodeRef) -> bool {
+    node.class_id() == NodeClassId::HTMLOptionElement && option::cached_nearest_ancestor_select(node) == Some(select)
 }
 
 /// The node after `node` in tree order that is in the scope of `core`, or none after the last.
@@ -600,7 +629,7 @@ fn find_backward(
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
 /// https://dom.spec.whatwg.org/#dom-nodelist-length
 #[inline(always)]
-fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
+pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     let core = collection.core();
     if core.versions_are_current(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
         return core.length.get();
@@ -646,7 +675,7 @@ fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
 /// https://dom.spec.whatwg.org/#dom-nodelist-item
 #[inline(always)]
-fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
+pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
     let core = collection.core();
     // NB: Asking for the nodes in turn asks for the cursor's node or the one after it.
     if core.versions_are_current(main_thread)

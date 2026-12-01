@@ -648,34 +648,6 @@ pub unsafe extern "C" fn rust_html_select_list_of_options(select: &NodeCell, res
     });
 }
 
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_selected_index(select: &NodeCell) -> i32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    selected_index(select)
-}
-
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-///
-/// # Safety
-///
-/// The element must be a live select element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_select_set_selected_index(select: &NodeCell, index: i32) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let select = unsafe { NodeRef::from_cell(select, &main_thread) };
-    set_selected_index(&mut main_thread, select, index);
-}
-
 /// Whether `select` is suffering from being missing, for C++.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
 ///

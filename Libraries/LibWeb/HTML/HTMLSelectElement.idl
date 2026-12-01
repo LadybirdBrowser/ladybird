@@ -13,16 +13,16 @@ interface HTMLSelectElement : HTMLElement {
 
     [ImplementedIn=Rust] readonly attribute DOMString type;
 
-    [SameObject] readonly attribute HTMLOptionsCollection options;
-    [CEReactions] attribute unsigned long length;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLOptionsCollection options;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long length;
     getter HTMLOptionElement? item(unsigned long index);
-    HTMLOptionElement? namedItem(DOMString name);
-    [CEReactions] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
-    [CEReactions] undefined remove(); // ChildNode overload
-    [CEReactions] undefined remove(long index);
+    [ImplementedIn=Rust] HTMLOptionElement? namedItem(DOMString name);
+    [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
+    [CEReactions, ImplementedIn=Rust, ImplementedAs=remove] undefined remove(); // ChildNode overload
+    [CEReactions, ImplementedIn=Rust, ImplementedAs=remove_option] undefined remove(long index);
     [FIXME, CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
 
-    [SameObject] readonly attribute HTMLCollection selectedOptions;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection selectedOptions;
     [ImplementedIn=Rust] attribute long selectedIndex;
     [ImplementedIn=Rust] attribute DOMString value;
 

@@ -27,6 +27,7 @@ pub(crate) mod map;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
 pub(crate) mod option;
+pub(crate) mod options_collection;
 pub(crate) mod output;
 pub(crate) mod presentational_hints;
 pub(crate) mod select;

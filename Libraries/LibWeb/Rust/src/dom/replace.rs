@@ -33,7 +33,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 ///
 /// `nodes` are the nodes of step 8, which the caller collects with with_nodes_to_insert(). Answers which DOMException to
 /// throw where step 1 throws one.
-pub(super) fn replace(
+pub(crate) fn replace(
     main_thread: &mut MainThread<'_>,
     child: NodeRef,
     node: NodeRef,

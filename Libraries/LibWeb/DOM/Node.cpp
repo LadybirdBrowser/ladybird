@@ -101,6 +101,7 @@
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
+#include <LibWeb/HTML/HTMLOptionsCollection.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
@@ -3334,6 +3335,11 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-collection
+    static Node* collection_named_item(Bindings::GCAllocatedWrappable const* collection, size_t key)
+    {
+        return static_cast<HTMLCollection const*>(collection)->named_item(Utf16String::from_raw(key));
+    }
+
     static bool collection_filter_matches(Bindings::GCAllocatedWrappable const* collection, Node* node)
     {
         // NB: Every HTMLCollection and LiveNodeList keeps its core at the same offset into its cell.
@@ -3351,6 +3357,8 @@ public:
     static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
     {
         auto attribute_invalidation_type = filter == RustFFI::CollectionFilter::ListedElements ? HTMLCollection::AttributeInvalidationType::FormControls : HTMLCollection::AttributeInvalidationType::None;
+        if (filter == RustFFI::CollectionFilter::SelectOptions)
+            return HTML::HTMLOptionsCollection::create(as<HTML::HTMLSelectElement>(*root)).ptr();
         auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter }, attribute_invalidation_type);
         return collection.ptr();
     }
@@ -3623,26 +3631,28 @@ public:
         as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
     }
 
-    static Node* create_table_element(Node* document, RustFFI::TableElementName name)
+    static Node* create_html_element(Node* document, RustFFI::CreatedElementName name)
     {
         auto local_name = [&] {
             switch (name) {
-            case RustFFI::TableElementName::Caption:
+            case RustFFI::CreatedElementName::Caption:
                 return HTML::TagNames::caption;
-            case RustFFI::TableElementName::THead:
+            case RustFFI::CreatedElementName::THead:
                 return HTML::TagNames::thead;
-            case RustFFI::TableElementName::TBody:
+            case RustFFI::CreatedElementName::TBody:
                 return HTML::TagNames::tbody;
-            case RustFFI::TableElementName::TFoot:
+            case RustFFI::CreatedElementName::TFoot:
                 return HTML::TagNames::tfoot;
-            case RustFFI::TableElementName::Tr:
+            case RustFFI::CreatedElementName::Tr:
                 return HTML::TagNames::tr;
-            case RustFFI::TableElementName::Td:
+            case RustFFI::CreatedElementName::Td:
                 return HTML::TagNames::td;
+            case RustFFI::CreatedElementName::Option:
+                return HTML::TagNames::option;
             }
             VERIFY_NOT_REACHED();
         }();
-        // NB: No custom element definition has the name of a table element, so creating one runs no script, and throws
+        // NB: No custom element definition has the name of an HTML element, so creating one runs no script, and throws
         //     nothing.
         return MUST(DOM::create_element(as<Document>(*document), local_name, Namespace::HTML)).ptr();
     }
@@ -4275,6 +4285,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .range_collapsed = RustRangeHooks::range_collapsed,
     .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
+    .collection_named_item = RustDOMHooks::collection_named_item,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .create_collection = RustDOMHooks::create_collection,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
@@ -4309,7 +4320,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,
         .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
-        .create_table_element = RustDOMHooks::create_table_element,
+        .create_html_element = RustDOMHooks::create_html_element,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,

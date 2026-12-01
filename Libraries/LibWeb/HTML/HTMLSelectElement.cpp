@@ -76,8 +76,6 @@ void HTMLSelectElement::set_user_validity(bool flag)
 void HTMLSelectElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_options);
-    visitor.visit(m_selected_options);
     visitor.visit(m_inner_text_element);
     visitor.visit(m_selected_label_element);
     visitor.visit(m_label_sizer_element);
@@ -88,96 +86,10 @@ void HTMLSelectElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_list_box_options);
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
-GC::Ptr<HTMLOptionsCollection> const& HTMLSelectElement::options() const
-{
-    // The options IDL attribute must return an HTMLOptionsCollection rooted at the select node,
-    // whose filter matches the elements in the list of options.
-    if (!m_options) {
-        m_options = HTMLOptionsCollection::create(const_cast<HTMLSelectElement&>(*this), GC::create_function(heap(), GC::captures(*this), [](HTMLSelectElement const& select, DOM::Element const& element) {
-            auto const* maybe_option = as_if<HTML::HTMLOptionElement>(element);
-            return maybe_option && option_cached_nearest_ancestor_select(*maybe_option) == &select;
-        }));
-    }
-    return m_options;
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
-WebIDL::UnsignedLong HTMLSelectElement::length()
-{
-    // The length IDL attribute must return the number of nodes represented by the options collection. On setting, it must act like the attribute of the same name on the options collection.
-    return const_cast<HTMLOptionsCollection&>(*options()).length();
-}
-
-WebIDL::ExceptionOr<void> HTMLSelectElement::set_length(WebIDL::UnsignedLong length)
-{
-    // On setting, it must act like the attribute of the same name on the options collection.
-    return const_cast<HTMLOptionsCollection&>(*options()).set_length(length);
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
-HTMLOptionElement* HTMLSelectElement::item(WebIDL::UnsignedLong index)
+HTMLOptionElement* select_item(HTMLSelectElement const& select, WebIDL::UnsignedLong index)
 {
-    // The item(index) method must return the value returned by the method of the same name on the options collection, when invoked with the same argument.
-    return as<HTMLOptionElement>(const_cast<HTMLOptionsCollection&>(*options()).item(index));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
-HTMLOptionElement* HTMLSelectElement::named_item(Utf16String const& name)
-{
-    // The namedItem(name) method must return the value returned by the method of the same name on the options collection, when invoked with the same argument.
-    return as<HTMLOptionElement>(const_cast<HTMLOptionsCollection&>(*options()).named_item(name.utf16_view()));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add
-WebIDL::ExceptionOr<void> HTMLSelectElement::add(HTMLOptionOrOptGroupElement element, NullableHTMLElementOrElementIndex before)
-{
-    // Similarly, the add(element, before) method must act like its namesake method on that same options collection.
-    TRY(const_cast<HTMLOptionsCollection&>(*options()).add(move(element), move(before)));
-
-    update_selectedness(); // Not in spec
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:set-the-value-of-a-new-indexed-property
-WebIDL::ExceptionOr<void> HTMLSelectElement::set_value_of_indexed_property(u32 n, Optional<GC::Ref<DOM::Element>> new_value)
-{
-    // When the user agent is to set the value of a new indexed property or set the value of an existing indexed property
-    // for a select element, it must instead run the corresponding algorithm on the select element's options collection.
-    TRY(const_cast<HTMLOptionsCollection&>(*options()).set_value_of_indexed_property(n, move(new_value)));
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
-void HTMLSelectElement::remove()
-{
-    // The remove() method must act like its namesake method on that same options collection when it has arguments,
-    // and like its namesake method on the ChildNode interface implemented by the HTMLSelectElement ancestor interface Element when it has no arguments.
-    ChildNode::remove_from_parent();
-}
-
-void HTMLSelectElement::remove(WebIDL::Long index)
-{
-    const_cast<HTMLOptionsCollection&>(*options()).remove(index);
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedoptions
-GC::Ref<DOM::HTMLCollection> HTMLSelectElement::selected_options()
-{
-    // The selectedOptions IDL attribute must return an HTMLCollection rooted at the select node,
-    // whose filter matches the elements in the list of options that have their selectedness set to true.
-    if (!m_selected_options) {
-        auto filter = GC::create_function(heap(), GC::captures(*this), [](HTMLSelectElement const& select, Element const& element) {
-            auto const* maybe_option = as_if<HTML::HTMLOptionElement>(element);
-            if (maybe_option && option_cached_nearest_ancestor_select(*maybe_option) == &select)
-                return option_selectedness(*maybe_option);
-            return false;
-        });
-        m_selected_options = DOM::HTMLCollection::create(*this, DOM::HTMLCollection::Scope::Descendants, filter, DOM::HTMLCollection::AttributeInvalidationType::None, DOM::HTMLCollection::Kind::SelectedOptions);
-    }
-    return *m_selected_options;
+    return static_cast<HTMLOptionElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_select_item(&select, index)));
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-select-option-list

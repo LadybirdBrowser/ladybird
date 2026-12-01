@@ -39,6 +39,7 @@ use super::character_data::split_text_after_checking_offset;
 use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
+use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
 use super::event_listeners::callback_object_identity;
@@ -144,6 +145,9 @@ use crate::html::label;
 use crate::html::legend;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
+use crate::html::options_collection;
+use crate::html::options_collection::AddBefore;
+pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::select;
 use crate::html::table;
@@ -935,6 +939,118 @@ pub unsafe fn set_select_size(this: &NodeCell, size: u32) {
     // SAFETY: The node is live.
     let select = unsafe { NodeRef::from_cell(this, &main_thread) };
     select::set_size(&mut main_thread, select, size);
+}
+
+/// The select element on which the options collection whose cell starts at `collection` is rooted.
+///
+/// # Safety
+///
+/// The collection must be a live HTMLOptionsCollection, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn options_collection_select<'a>(collection: NonNull<c_void>) -> &'a NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let select = unsafe { collection.cast::<CollectionCell>().as_ref() }.root();
+    // SAFETY: The collection keeps its root alive for as long as the caller holds the collection.
+    unsafe { &*core::ptr::from_ref(select.cell()) }
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_length(this: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    options_collection::length(&mut main_thread, select)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), OptionsException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    options_collection::set_length(&mut main_thread, select, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_named_item<'a>(this: &'a NodeCell, name: &ak::Utf16String) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let option = options_collection::named_item(&mut main_thread, select, name)?;
+    Some(cell_of(this, option))
+}
+
+/// The before argument of add() of HTMLOptionsCollection and HTMLSelectElement.
+#[derive(Clone, Copy)]
+pub enum OptionsAddBefore<'a> {
+    Null,
+    Element(&'a NodeCell),
+    Index(i32),
+}
+
+/// The add() method of the options collection of `this`, or of `this` itself, as `of_select` says.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-add
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add
+///
+/// # Safety
+///
+/// The nodes must be live, `this` a select element and `element` an option or optgroup element, and the call must be
+/// made on the main thread.
+#[inline(always)]
+pub unsafe fn select_options_add(
+    this: &NodeCell,
+    element: &NodeCell,
+    before: OptionsAddBefore<'_>,
+    of_select: bool,
+) -> Result<(), OptionsException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (select, element) = (reference(this), reference(element));
+    let before = match before {
+        OptionsAddBefore::Null => AddBefore::Null,
+        OptionsAddBefore::Element(before) => AddBefore::Element(reference(before)),
+        OptionsAddBefore::Index(index) => AddBefore::Index(index),
+    };
+    match of_select {
+        true => options_collection::select_add(&mut main_thread, select, element, before),
+        false => options_collection::add(&mut main_thread, select, element, before),
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-remove
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_options_remove(this: &NodeCell, index: i32) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control

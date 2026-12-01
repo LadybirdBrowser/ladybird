@@ -14,7 +14,7 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLOptionsCollection.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectItem.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -29,20 +29,6 @@ class WEB_API HTMLSelectElement final
 
 public:
     virtual ~HTMLSelectElement() override;
-
-    GC::Ptr<HTMLOptionsCollection> const& options() const;
-
-    WebIDL::UnsignedLong length();
-    WebIDL::ExceptionOr<void> set_length(WebIDL::UnsignedLong);
-    HTMLOptionElement* item(WebIDL::UnsignedLong index);
-    HTMLOptionElement* named_item(Utf16String const& name);
-    WebIDL::ExceptionOr<void> add(HTMLOptionOrOptGroupElement element, NullableHTMLElementOrElementIndex before = { Empty {} });
-    WebIDL::ExceptionOr<void> set_value_of_indexed_property(u32, Optional<GC::Ref<DOM::Element>>);
-    void remove();
-    void remove(WebIDL::Long);
-
-    GC::Ref<DOM::HTMLCollection> selected_options();
-    GC::Ref<DOM::HTMLCollection> selected_options() const { return const_cast<HTMLSelectElement*>(this)->selected_options(); }
 
     bool is_open() const { return m_is_open; }
     void set_is_open(bool);
@@ -118,8 +104,6 @@ private:
     //     HTMLSelectElement.cpp asserts.
     DOM::RustFFI::SelectCore m_select_core { 0, false };
 
-    mutable GC::Ptr<HTMLOptionsCollection> m_options;
-    GC::Ptr<DOM::HTMLCollection> m_selected_options;
     bool m_is_open { false };
     Vector<GC::Ref<HTMLOptionElement>> m_select_item_option_elements;
     GC::Ptr<DOM::Element> m_inner_text_element;
@@ -140,6 +124,10 @@ private:
     Optional<size_t> m_list_box_focus_index;
     bool m_list_box_update_queued { false };
 };
+
+// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
+// NB: The bindings of the indexed properties of a select element call this, see Rust/src/html/options_collection.rs.
+HTMLOptionElement* select_item(HTMLSelectElement const&, WebIDL::UnsignedLong index);
 
 GC::Ptr<HTMLSelectElement> get_nearest_ancestor_select(DOM::Element&);
 GC::Ptr<HTMLSelectElement const> get_nearest_ancestor_select(DOM::Element const&);

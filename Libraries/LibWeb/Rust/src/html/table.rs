@@ -10,7 +10,7 @@
 use core::ops::ControlFlow;
 
 use crate::dom::hooks;
-use crate::dom::hooks::TableElementName;
+use crate::dom::hooks::CreatedElementName;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
@@ -209,10 +209,10 @@ fn pre_insert_element(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#create-a-table-element
-fn create_a_table_element(main_thread: &mut MainThread<'_>, table: NodeRef, local_name: TableElementName) -> NodeRef {
+fn create_a_table_element(main_thread: &mut MainThread<'_>, table: NodeRef, local_name: CreatedElementName) -> NodeRef {
     // To create a table element given a table element tableElement and a string localName, return the result of
     // creating an element given tableElement's node document, localName, and the HTML namespace.
-    hooks::create_table_element(main_thread, table.document(), local_name)
+    hooks::create_html_element(main_thread, table.document(), local_name)
 }
 
 /// The first child of `table` that is a caption element, if any.
@@ -257,7 +257,7 @@ pub(crate) fn create_caption(main_thread: &mut MainThread<'_>, table: NodeRef) -
     }
 
     // 2. Let caption be the result of creating a table element given this and "caption".
-    let caption = create_a_table_element(main_thread, table, TableElementName::Caption);
+    let caption = create_a_table_element(main_thread, table, CreatedElementName::Caption);
 
     // 3. Insert caption as the first node of this.
     pre_insert_element(main_thread, caption, table, table.first_child())?;
@@ -324,7 +324,7 @@ pub(crate) fn create_t_head(main_thread: &mut MainThread<'_>, table: NodeRef) ->
     }
 
     // 2. Let thead be the result of creating a table element given this and "thead".
-    let thead = create_a_table_element(main_thread, table, TableElementName::THead);
+    let thead = create_a_table_element(main_thread, table, CreatedElementName::THead);
 
     // 3. Insert thead immediately before the first element child of this that is neither a caption element nor a
     //    colgroup element, if any; otherwise insert thead at the end of this.
@@ -380,7 +380,7 @@ pub(crate) fn create_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) ->
     }
 
     // 2. Let tfoot be the result of creating a table element given this and "tfoot".
-    let tfoot = create_a_table_element(main_thread, table, TableElementName::TFoot);
+    let tfoot = create_a_table_element(main_thread, table, CreatedElementName::TFoot);
 
     // 3. Insert tfoot at the end of this.
     pre_insert_element(main_thread, tfoot, table, None)?;
@@ -400,7 +400,7 @@ pub(crate) fn delete_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) {
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
 pub(crate) fn create_t_body(main_thread: &mut MainThread<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
     // 1. Let tbody be the result of creating a table element given this and "tbody".
-    let tbody = create_a_table_element(main_thread, table, TableElementName::TBody);
+    let tbody = create_a_table_element(main_thread, table, CreatedElementName::TBody);
 
     // 2. Insert tbody immediately after the last tbody element child of this, if any; otherwise insert tbody at the end
     //    of this.
@@ -432,7 +432,7 @@ pub(crate) fn insert_row_into_table(
     }
 
     // 2. Let tr be the result of creating a table element given this and "tr".
-    let tr = create_a_table_element(main_thread, table, TableElementName::Tr);
+    let tr = create_a_table_element(main_thread, table, CreatedElementName::Tr);
 
     let last_row = last_row(main_thread, table);
     let is_tbody = |child: NodeRef| has_local_name(main_thread, child, "tbody");
@@ -442,7 +442,7 @@ pub(crate) fn insert_row_into_table(
     // NB: The tbody elements counted are the children of this that the tBodies collection holds.
     if last_row.is_none() && last_tbody.is_none() {
         // 1. Let tbody be the result of creating a table element given this and "tbody".
-        let tbody = create_a_table_element(main_thread, table, TableElementName::TBody);
+        let tbody = create_a_table_element(main_thread, table, CreatedElementName::TBody);
 
         // 2. Append tr to tbody.
         pre_insert_element(main_thread, tr, tbody, None)?;
@@ -509,7 +509,7 @@ fn insert_child_into(
     parent: NodeRef,
     index: i32,
     matches: fn(NodeRef) -> bool,
-    local_name: TableElementName,
+    local_name: CreatedElementName,
     message: &'static str,
 ) -> Result<NodeRef, TableException> {
     // OPTIMIZATION: An index of −1 is never out of range, so the children are only counted for another index.
@@ -523,7 +523,7 @@ fn insert_child_into(
 
     // 2. Let table row be the result of creating an element given this element's node document, "tr", and the HTML
     //    namespace.
-    let child = hooks::create_table_element(main_thread, parent.document(), local_name);
+    let child = hooks::create_html_element(main_thread, parent.document(), local_name);
 
     // 3. If index is −1 or equal to the number of items in the rows collection, then append table row to this element.
     if index == -1 || Some(index) == length {
@@ -583,7 +583,7 @@ pub(crate) fn insert_row_into_section(
         section,
         index,
         is_row,
-        TableElementName::Tr,
+        CreatedElementName::Tr,
         "Index is negative or greater than the number of rows",
     )
 }
@@ -624,7 +624,7 @@ pub(crate) fn insert_cell(
         row,
         index,
         is_cell,
-        TableElementName::Td,
+        CreatedElementName::Td,
         "Index is negative or greater than the number of cells",
     )
 }
