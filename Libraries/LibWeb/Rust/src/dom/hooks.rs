@@ -489,8 +489,6 @@ pub struct ElementStepHooks {
     /// See [`parse_and_serialize_url_with_fallback_base_url`].
     pub parse_and_serialize_url_with_fallback_base_url:
         unsafe extern "C" fn(document: RawNodeRef, url: usize, serialized: &mut usize) -> bool,
-    /// See [`restamp_frameset_layout`].
-    pub restamp_frameset_layout: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`navigable_container`].
     pub navigable_container: unsafe extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
@@ -1819,15 +1817,6 @@ pub(crate) fn parse_and_serialize_url_with_fallback_base_url(
             .parse_and_serialize_url_with_fallback_base_url)(document, url.raw_identity(), &mut serialized)
         .then(|| ak::Utf16String::from_raw_owned(serialized))
     }
-}
-
-/// Has the box of `element`, a frameset element, take the layout data it published last, where it has a box.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn restamp_frameset_layout(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.restamp_frameset_layout)(element) }
 }
 
 /// The container of the node navigable of the node document of `node`, if it has one.
