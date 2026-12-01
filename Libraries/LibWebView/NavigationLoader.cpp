@@ -339,6 +339,12 @@ void NavigationLoader::move_response_body_to(RequestServerSiteBindings const& ho
     VERIFY(!m_completion_steps);
     m_completion_steps = move(completion_steps);
 
+    auto* body_handle = response_body_handle(*m_result);
+    if (!body_handle) {
+        did_acquire(true);
+        return;
+    }
+
     // The host adopts the response through its client of the RequestServer of the document's top-level site.
     auto top_level_site = m_top_level_site;
     auto client_id = host_bindings.client_id_for(top_level_site);
@@ -352,20 +358,13 @@ void NavigationLoader::move_response_body_to(RequestServerSiteBindings const& ho
         return;
     }
     auto& request_server = *request_server_or_null;
-    if (auto* body_handle = response_body_handle(*m_result))
-        body_handle->request_server_top_level_site = top_level_site;
+    body_handle->request_server_top_level_site = top_level_site;
 
     if (request_server.is_retired() || (m_response_body_request_server && m_response_body_request_server->is_retired())) {
         did_acquire(false);
         return;
     }
     if (!m_response_body_request || !m_response_body_request_server || m_response_body_request_server.ptr() == &request_server) {
-        did_acquire(true);
-        return;
-    }
-
-    auto* body_handle = response_body_handle(*m_result);
-    if (!body_handle) {
         did_acquire(true);
         return;
     }
