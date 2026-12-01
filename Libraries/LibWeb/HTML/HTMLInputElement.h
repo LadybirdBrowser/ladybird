@@ -163,17 +163,13 @@ public:
     FileFilter parse_accept_attribute() const;
 
     WebIDL::Long max_length() const;
-    WebIDL::ExceptionOr<void> set_max_length(WebIDL::Long);
-
     WebIDL::Long min_length() const;
 
     bool suffering_from_being_too_long() const;
     bool suffering_from_being_too_short() const;
-    WebIDL::ExceptionOr<void> set_min_length(WebIDL::Long);
 
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
-    WebIDL::ExceptionOr<void> set_size(WebIDL::UnsignedLong value);
 
     WebIDL::UnsignedLong height() const;
     void set_height(WebIDL::UnsignedLong value);

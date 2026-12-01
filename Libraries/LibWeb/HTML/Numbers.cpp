@@ -457,13 +457,6 @@ bool is_valid_floating_point_number(Utf16View string)
     return is_valid_floating_point_number_impl(string);
 }
 
-WebIDL::ExceptionOr<String> convert_non_negative_integer_to_string(WebIDL::Long value)
-{
-    if (value < 0)
-        return WebIDL::IndexSizeError::create("The attribute is limited to only non-negative numbers"_utf16);
-    return String::number(value);
-}
-
 extern "C" {
 
 // Called from Bindings/Rust/src/html/numbers.rs.
