@@ -581,6 +581,7 @@ impl ContextState {
                 stable_node_id,
                 compositor_scroll_offset,
                 last_relative_scroll_delta,
+                device_pixels_per_css_pixel: self.async_scroll_tree.device_pixels_per_css_pixel(),
                 visual_viewport_scale,
                 applied_scroll_request_id: self
                     .applied_scroll_request_ids
