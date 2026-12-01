@@ -92,7 +92,7 @@ NonnullOwnPtr<MediaStreamPlayback> MediaStreamPlayback::create(MediaClient::Remo
 {
     auto playback = adopt_own(*new MediaStreamPlayback(playback_manager, stream, activity_of));
     stream.add_observer(*playback);
-    playback->m_playback_manager.on_live_source_key_frame_needed = [playback = playback.ptr()](u64 live_source_id) {
+    playback->m_playback_manager.on_live_source_keyframe_needed = [playback = playback.ptr()](u64 live_source_id) {
         auto* subscription = playback->find_subscription_for_live_source(live_source_id);
         if (!subscription)
             return;
@@ -127,7 +127,7 @@ MediaStreamPlayback::~MediaStreamPlayback()
 {
     // This can run while the garbage collector is sweeping, when the stream and its tracks may already be gone, so the
     // sinks are only switched off here. Owners stop() beforehand to let go of them properly.
-    m_playback_manager.on_live_source_key_frame_needed = nullptr;
+    m_playback_manager.on_live_source_keyframe_needed = nullptr;
     for (auto& subscription : m_subscriptions) {
         if (subscription.audio_sink)
             subscription.audio_sink->deactivate();
@@ -140,7 +140,7 @@ MediaStreamPlayback::~MediaStreamPlayback()
 
 void MediaStreamPlayback::stop()
 {
-    m_playback_manager.on_live_source_key_frame_needed = nullptr;
+    m_playback_manager.on_live_source_keyframe_needed = nullptr;
     if (auto stream = m_stream.ptr())
         stream->remove_observer(*this);
     m_stream = nullptr;

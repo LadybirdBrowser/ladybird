@@ -99,10 +99,10 @@ public:
     // Whole frames of interleaved 32-bit float samples, in the format the source was added with.
     void add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples);
     // The source timestamp only needs to advance at the rate the frames were captured at.
-    void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_key_frame, AK::Duration source_timestamp, ReadonlyBytes);
+    void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes);
     void end_live_source(u64 source_id);
-    // The video that the source is given can't be decoded until it includes a key frame.
-    Function<void(u64 source_id)> on_live_source_key_frame_needed;
+    // The video that the source is given can't be decoded until it includes a keyframe.
+    Function<void(u64 source_id)> on_live_source_keyframe_needed;
 
     void start();
     void play();
@@ -159,7 +159,7 @@ public:
     void video_resized(Badge<Client>, Media::VideoSinkHandle, Gfx::Size<u32>);
     void live_source_added(Badge<Client>, u64 source_id, Media::Track);
     void live_source_failed(Badge<Client>, u64 source_id, Media::DecoderError);
-    void live_source_key_frame_needed(Badge<Client>, u64 source_id);
+    void live_source_keyframe_needed(Badge<Client>, u64 source_id);
     void source_buffer_duration_received(Badge<Client>, u64 source_buffer_id, double duration);
     void source_buffer_first_initialization_segment_received(Badge<Client>, u64 source_buffer_id, Vector<Media::Track> const& audio_tracks, Vector<Media::Track> const& video_tracks, Vector<Media::Track> const& text_tracks);
     void source_buffer_coded_frames_processed(Badge<Client>, u64 source_buffer_id, AK::Duration group_end_timestamp);

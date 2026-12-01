@@ -55,7 +55,7 @@ endpoint MediaServer
     add_live_audio_source(u64 session_id, u64 source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
     add_live_video_source(u64 session_id, u64 source_id, Utf16String label, Gfx::IntSize size) =|
     add_to_live_audio_source(u64 session_id, u64 source_id, ByteBuffer interleaved_samples) =|
-    add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_key_frame, AK::Duration source_timestamp, ByteBuffer data) =|
+    add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ByteBuffer data) =|
     end_live_source(u64 session_id, u64 source_id) =|
 
     create_source_buffer(u64 session_id, u64 source_buffer_id) =|

@@ -18,14 +18,14 @@
 
 namespace Media::FFmpeg {
 
-// Encodes each picture before the next arrives, using only earlier frames as references. Produces key frames on request.
+// Encodes each picture before the next arrives, using only earlier frames as references. Produces keyframes on request.
 class MEDIA_API FFmpegVideoEncoder final {
     AK_ALLOC_WITH_KMALLOC;
 
 public:
     struct Frame {
         ByteBuffer data;
-        bool is_key_frame { false };
+        bool is_keyframe { false };
     };
 
     static DecoderErrorOr<NonnullOwnPtr<FFmpegVideoEncoder>> try_create(CodecID, u32 width, u32 height, int bitrate);
@@ -36,7 +36,7 @@ public:
     u32 height() const;
 
     // Timestamps must increase. Returns no frame when the encoder drops a picture to meet its bitrate.
-    DecoderErrorOr<Optional<Frame>> encode(I420Picture const&, AK::Duration timestamp, bool as_key_frame);
+    DecoderErrorOr<Optional<Frame>> encode(I420Picture const&, AK::Duration timestamp, bool as_keyframe);
 
 private:
     FFmpegFunctions const& m_functions;

@@ -54,7 +54,7 @@ PlaybackSession::~PlaybackSession()
 {
     // The decoding threads may hold on to the sources for a while longer.
     for (auto& [_, live_source] : m_live_sources)
-        live_source->on_key_frame_needed = nullptr;
+        live_source->on_keyframe_needed = nullptr;
 }
 
 void PlaybackSession::add_live_source(u64 source_id, NonnullRefPtr<Media::LiveDemuxer> live_source)
@@ -81,8 +81,8 @@ void PlaybackSession::add_live_audio_source(u64 source_id, Audio::SampleSpecific
 void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize size)
 {
     auto live_source = Media::LiveDemuxer::create_for_video(source_id, label, size);
-    live_source->on_key_frame_needed = [this, source_id] {
-        m_connection.async_playback_session_live_source_key_frame_needed(m_id, source_id);
+    live_source->on_keyframe_needed = [this, source_id] {
+        m_connection.async_playback_session_live_source_keyframe_needed(m_id, source_id);
     };
     add_live_source(source_id, move(live_source));
 }
@@ -98,7 +98,7 @@ bool PlaybackSession::add_to_live_audio_source(u64 source_id, ReadonlyBytes inte
     return true;
 }
 
-bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_key_frame, AK::Duration source_timestamp, ReadonlyBytes data)
+bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes data)
 {
     auto live_source = m_live_sources.get(source_id);
     if (!live_source.has_value())
@@ -108,7 +108,7 @@ bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID cod
     auto frame_data = FixedArray<u8>::create(data);
     if (frame_data.is_error())
         return true;
-    m_manager->add_to_live_video_source(**live_source, codec_id, is_key_frame ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, source_timestamp, frame_data.release_value());
+    m_manager->add_to_live_video_source(**live_source, codec_id, is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, source_timestamp, frame_data.release_value());
     return true;
 }
 
@@ -118,7 +118,7 @@ void PlaybackSession::end_live_source(u64 source_id)
     if (!live_source.has_value())
         return;
     // The decoding threads may hold on to the source for a while longer.
-    (*live_source)->on_key_frame_needed = nullptr;
+    (*live_source)->on_keyframe_needed = nullptr;
     (*live_source)->end();
     m_ended_live_sources.set(source_id, (*live_source)->track().type());
 }
