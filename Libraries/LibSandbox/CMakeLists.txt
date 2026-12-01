@@ -12,10 +12,18 @@ if (LINUX)
 elseif (WIN32)
     list(APPEND SOURCES
         LaunchWindows.cpp
+        PathMarksWindows.cpp
         ReadablePathsWindows.cpp
+        SandboxWindows.cpp
+        TokenWindows.cpp
     )
 endif()
 
 ladybird_lib(LibSandbox sandbox)
 
 target_link_libraries(LibSandbox PRIVATE LibCore)
+
+if (WIN32)
+    # What a new process is passed is only reachable through what ntdll exports.
+    target_link_libraries(LibSandbox PRIVATE ntdll.dll)
+endif()

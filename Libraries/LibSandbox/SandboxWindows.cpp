@@ -1,0 +1,65 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibSandbox/Sandbox.h>
+#include <LibSandbox/TokenWindows.h>
+
+#include <AK/Windows.h>
+
+// Windows confines a helper from outside, as the helper is created, so most of its sandbox is already around a helper
+// when it gets here: see LaunchWindows.cpp. What is left to the helper is to give up what it was only given to start
+// with.
+
+namespace Sandbox {
+
+ErrorOr<void> enter(Policy const& policy)
+{
+    if (!runs_on_a_restricted_token(policy))
+        return {};
+
+    // The process runs on the token that it is confined by, which is too little to start a process on. So its launcher
+    // has its first thread start on another, which is allowed what the Browser is. That thread is this one.
+    HANDLE token_of_this_thread = nullptr;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE, &token_of_this_thread)) {
+        if (GetLastError() == ERROR_NO_TOKEN)
+            return Error::from_string_literal("This process was not launched in a sandbox, and Windows has no way for a process to enter one by itself");
+        return Error::from_windows_error();
+    }
+    CloseHandle(token_of_this_thread);
+
+    // The helper may have started with more integrity than it is to have, where the system would not have let it start
+    // with less. It can lower its own, for good.
+    {
+        HANDLE token_of_this_process = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &token_of_this_process))
+            return Error::from_windows_error();
+        OwnedHandle close_token { token_of_this_process };
+
+        auto integrity_level = final_integrity_level_of(confinement_of(policy));
+        if (TRY(integrity_level_of_token(token_of_this_process)) > to_underlying(integrity_level))
+            TRY(set_integrity_level_of_token(token_of_this_process, integrity_level));
+    }
+
+    // From here on, this thread runs on the token of the process, like every other thread of it.
+    if (!RevertToSelf())
+        return Error::from_windows_error();
+
+#if !defined(HAS_ADDRESS_SANITIZER)
+    // What gets a helper to run code of its choosing often does so by having it make memory that it wrote executable.
+    // A helper that has no need to do that is kept from it.
+    // NB: The address sanitizer does need to.
+    if (may_be_kept_from_generating_code(policy)) {
+        PROCESS_MITIGATION_DYNAMIC_CODE_POLICY dynamic_code {};
+        dynamic_code.ProhibitDynamicCode = 1;
+        if (!SetProcessMitigationPolicy(ProcessDynamicCodePolicy, &dynamic_code, sizeof(dynamic_code)))
+            return Error::from_windows_error();
+    }
+#endif
+
+    return {};
+}
+
+}

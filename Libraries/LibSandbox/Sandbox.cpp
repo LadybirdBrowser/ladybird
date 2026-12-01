@@ -61,7 +61,7 @@ ErrorOr<RefPtr<Core::ProcessLaunchSandbox>> prepare_launch(Policy const&)
 }
 #endif
 
-#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
+#if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
 ErrorOr<void> enter(Policy const&)
 {
     return {};
