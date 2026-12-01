@@ -216,8 +216,9 @@ NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_deco
     return job;
 }
 
-void ConnectionFromClient::decode_image(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, i64 request_id)
+void ConnectionFromClient::decode_image(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, i64 request_id)
 {
+    auto encoded_buffer = encoded_data.buffer();
     if (!encoded_buffer.is_valid()) {
         dbgln_if(IMAGE_DECODER_DEBUG, "Encoded data is invalid");
         async_did_fail_to_decode_image(request_id, "Encoded data is invalid"_string);
@@ -233,11 +234,12 @@ void ConnectionFromClient::decode_image(Core::AnonymousBuffer encoded_buffer, Op
     m_pending_jobs.set(request_id, start_decode_image_job(request_id, move(encoded_buffer), ideal_size, move(mime_type)));
 }
 
-Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
+Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(IPC::BufferCopiedOnReceipt encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
 {
     // NB: The client asks for this when it needs the pixels of an image it decoded before, either again after it
     //     discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
     //     instead of on the thread pool.
+    auto encoded_buffer = encoded_data.buffer();
     if (!encoded_buffer.is_valid())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
 
