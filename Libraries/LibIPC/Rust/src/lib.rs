@@ -29,7 +29,7 @@ pub mod attachment;
 pub mod cpp_connection;
 #[cfg(all(target_os = "macos", feature = "cpp_transport"))]
 pub mod cpp_mach_bootstrap;
-#[cfg(all(unix, feature = "cpp_transport"))]
+#[cfg(feature = "cpp_transport")]
 pub mod cpp_transport;
 #[cfg(windows)]
 mod handle_broker;

@@ -26,9 +26,9 @@ use crate::transport::{
 pub use crate::windows_descriptor::OwnedDescriptor;
 use crate::windows_descriptor::{handle_of, is_socket, socket_of, start_winsock};
 use crate::windows_io::{
-    CompletionPort, Event, OverlappedSlot, WaitPacket, WriteStart, cancel_and_wait, finished_transfer,
+    CompletionPort, Event, OverlappedSlot, ReadStart, WaitPacket, WriteStart, cancel_and_wait, finished_transfer,
     is_end_of_stream, means_peer_hung_up, peek_available, read_available, select_socket_events, set_socket_nonblocking,
-    socket_readable_byte_count, socket_receive, socket_send, start_write, start_zero_byte_read,
+    socket_readable_byte_count, socket_receive, socket_send, start_read, start_write, start_zero_byte_read,
     stop_selecting_socket_events, take_socket_events, wait_for_transfer, write_quota_available,
 };
 use crate::windows_section::{copy_payload_from_section, copy_payload_to_section};
@@ -1312,6 +1312,92 @@ impl Drop for TransportWindows {
         self.close_descriptor();
         self.shared.inbox.close_read_notification_pipe();
         drop(self.set_incoming_message_observer(None));
+    }
+}
+
+pub struct BlockingChannel {
+    descriptor: OwnedDescriptor,
+    state: Mutex<BlockingChannelState>,
+}
+
+struct BlockingChannelState {
+    read: OverlappedSlot,
+    write: OverlappedSlot,
+    unprocessed_bytes: Vec<u8>,
+    read_buffer: Vec<u8>,
+    is_broken: bool,
+}
+
+impl BlockingChannel {
+    pub fn new(descriptor: OwnedDescriptor) -> io::Result<Self> {
+        Ok(Self {
+            descriptor,
+            state: Mutex::new(BlockingChannelState {
+                read: OverlappedSlot::new(Event::new_auto_reset()?),
+                write: OverlappedSlot::new(Event::new_auto_reset()?),
+                unprocessed_bytes: Vec::new(),
+                read_buffer: vec![0; READ_BUFFER_SIZE],
+                is_broken: false,
+            }),
+        })
+    }
+
+    pub fn exchange(&self, request: &[u8]) -> io::Result<Vec<u8>> {
+        if request.len() > MAX_INLINE_PAYLOAD_SIZE {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut state = lock(&self.state);
+        if state.is_broken {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        let result = self.exchange_on(&mut state, request);
+        if result.is_err() {
+            state.is_broken = true;
+        }
+        result
+    }
+
+    fn exchange_on(&self, state: &mut BlockingChannelState, request: &[u8]) -> io::Result<Vec<u8>> {
+        let handle = handle_of(self.descriptor.as_raw());
+        let frame = build_frame(request.len(), request, 0, INLINE_PAYLOAD, None);
+        match start_write(handle, &frame, &state.write)? {
+            WriteStart::Done => {}
+            WriteStart::Pending => {
+                wait_for_transfer(handle, &state.write)?;
+            }
+        }
+        loop {
+            let mut frames = Vec::new();
+            let parsed = parse_frames(&state.unprocessed_bytes, &mut frames)
+                .map_err(|what| io::Error::new(io::ErrorKind::InvalidData, what))?;
+            if let Some(frame) = frames.into_iter().next() {
+                if frame.attachments.is_some() || parsed != state.unprocessed_bytes.len() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                state.unprocessed_bytes.clear();
+                let ParsedPayload::Inline(bytes) = frame.payload else {
+                    return Err(io::ErrorKind::InvalidData.into());
+                };
+                return Ok(bytes);
+            }
+            if state.unprocessed_bytes.len() > HEADER_SIZE + MAX_INLINE_PAYLOAD_SIZE {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let BlockingChannelState {
+                read,
+                read_buffer,
+                unprocessed_bytes,
+                ..
+            } = state;
+            let read = match start_read(handle, read_buffer, read)? {
+                ReadStart::Done(read) => read,
+                ReadStart::Pending => wait_for_transfer(handle, read)?,
+            };
+            if read == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            unprocessed_bytes.extend_from_slice(&read_buffer[..read]);
+        }
     }
 }
 

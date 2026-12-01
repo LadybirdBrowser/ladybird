@@ -593,3 +593,37 @@ fn a_raw_peer_hanging_up_is_seen() {
     drop(transport);
     until(|| peer.sees_end().then_some(()));
 }
+
+#[test]
+fn a_blocking_channel_exchanges_requests_with_a_transport() {
+    let (ours, theirs) = duplex_pipe().unwrap();
+    let server = TransportWindows::new(ours.into()).unwrap();
+    let channel = BlockingChannel::new(theirs.into()).unwrap();
+    let server = std::thread::spawn(move || {
+        while let Some(message) = server.receive() {
+            let mut reply = message.bytes().to_vec();
+            reply.reverse();
+            if server.post_message(reply, Vec::new()).is_err() {
+                break;
+            }
+        }
+    });
+    for i in 0..50u8 {
+        assert_eq!(channel.exchange(&[i, 1, 2]).unwrap(), [2, 1, i]);
+    }
+    let large = payload_of_size(200 * 1024);
+    let mut reversed = large.clone();
+    reversed.reverse();
+    assert_eq!(channel.exchange(&large).unwrap(), reversed);
+    drop(channel);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_blocking_channel_fails_once_its_peer_is_gone() {
+    let (ours, theirs) = duplex_pipe().unwrap();
+    let channel = BlockingChannel::new(theirs.into()).unwrap();
+    drop(ours);
+    assert!(channel.exchange(&[1]).is_err());
+    assert!(channel.exchange(&[1]).is_err());
+}

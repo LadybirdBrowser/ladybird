@@ -32,8 +32,7 @@ ErrorOr<NonnullOwnPtr<Transport>> take_over_startup_transport(StringView mach_se
 #    if defined(AK_OS_WINDOWS)
 ErrorOr<int> take_over_startup_descriptor()
 {
-    auto broker_transport = TRY(Transport::adopt_fd(TRY(Core::take_over_descriptor_from_system_server("handle-broker"))));
-    HandleBroker::install(make<HandleBrokerClient>(move(broker_transport)));
+    HandleBroker::install(TRY(HandleBrokerClient::create(TRY(Core::take_over_descriptor_from_system_server("handle-broker")))));
     return Core::take_over_descriptor_from_system_server("ipc");
 }
 #    endif

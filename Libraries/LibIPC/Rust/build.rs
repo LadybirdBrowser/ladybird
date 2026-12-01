@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     // NB: Only LibIPC's copy of the crate, which C++ calls, has the C++ interface.
-    if env::var_os("CARGO_FEATURE_CPP_TRANSPORT").is_none() || env::var_os("CARGO_CFG_UNIX").is_none() {
+    if env::var_os("CARGO_FEATURE_CPP_TRANSPORT").is_none() {
         return Ok(());
     }
 
