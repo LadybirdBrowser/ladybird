@@ -31,6 +31,14 @@ download_exclude_list = {
 }
 visited_destinations = set()
 
+GENERATED_FROM_ANY_SCRIPT = re.compile(
+    r"\.any\.(?:"
+    r"html|window-module\.html|(?:shared|service)?worker(?:-module)?\.html"
+    r"|shadowrealm-in-(?:window|shadowrealm|dedicatedworker|sharedworker)\.html"
+    r"|worker(?:-module)?\.js"
+    r")$"
+)
+
 
 class TestType(Enum):
     TEXT = 1, "Tests/LibWeb/Text/input/wpt-import", "Tests/LibWeb/Text/expected/wpt-import"
@@ -318,11 +326,18 @@ def download_files(filepaths, wpt_base_url, skip_existing):
     return downloaded_files
 
 
+def headers_file_sources(path):
+    yield path + ".headers"
+
+    if match := GENERATED_FROM_ANY_SCRIPT.search(path):
+        yield path[: match.start()] + ".any.js.headers"
+    elif path.endswith((".window.html", ".worker.html")):
+        yield path.removesuffix(".html") + ".js.headers"
+
+
 def download_headers_files(filepaths, wpt_base_url, skip_existing):
     for file in filepaths:
         normalized_path = remove_repeated_url_slashes(file.source)
-        headers_path = normalized_path + ".headers"
-        source = urljoin(wpt_base_url, headers_path)
         destination = Path(os.path.normpath(str(file.destination) + ".headers"))
 
         if destination in visited_destinations:
@@ -333,20 +348,22 @@ def download_headers_files(filepaths, wpt_base_url, skip_existing):
             print(f"Skipping {destination} as it already exists")
             continue
 
-        try:
-            connection = urlopen(source)
-        except HTTPError:
-            continue
+        for headers_path in headers_file_sources(normalized_path):
+            try:
+                connection = urlopen(urljoin(wpt_base_url, headers_path))
+            except HTTPError:
+                continue
 
-        if connection.status != 200:
-            continue
+            if connection.status != 200:
+                continue
 
-        os.makedirs(destination.parent, exist_ok=True)
+            os.makedirs(destination.parent, exist_ok=True)
 
-        with open(destination, "wb") as f:
-            f.write(connection.read())
+            with open(destination, "wb") as f:
+                f.write(connection.read())
 
-        print(f"Downloaded headers file: {destination}")
+            print(f"Downloaded headers file: {destination}")
+            break
 
 
 def create_expectation_files(files, skip_existing):
