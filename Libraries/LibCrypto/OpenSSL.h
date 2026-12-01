@@ -102,4 +102,11 @@ public:
 
 #undef OPENSSL_WRAPPER_CLASS
 
+// OpenSSL keeps generators of random numbers of its own, which it seeds when it is first asked for a number, and again
+// from time to time. This has it take those seeds from the generator of the system that AK::fill_with_random() takes
+// its numbers from, in place of how OpenSSL gets seeds from the system by itself. It is for a process in which OpenSSL
+// cannot get them: what it gets them through on Windows is refused a process that may open nothing by name. This has
+// to be called before OpenSSL is first asked for a random number.
+ErrorOr<void> seed_random_numbers_from_the_system();
+
 }
