@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Atomic.h>
 #include <AK/Math.h>
 #include <AK/NumericLimits.h>
@@ -15,6 +16,7 @@
 #include <LibGfx/Font/FontTable.h>
 #include <RustFFI.h>
 
+#include <harfbuzz/hb-aat.h>
 #include <harfbuzz/hb-ot.h>
 #include <harfbuzz/hb.h>
 
@@ -24,11 +26,13 @@ static_assert(alignof(Gfx::FFI::FfiShapeFeature) == alignof(Gfx::ShapeFeature));
 static_assert(offsetof(Gfx::FFI::FfiShapeFeature, tag) == offsetof(Gfx::ShapeFeature, tag));
 static_assert(offsetof(Gfx::FFI::FfiShapeFeature, value) == offsetof(Gfx::ShapeFeature, value));
 static_assert(offsetof(Gfx::FFI::FfiShapeFeature, set_by_feature_settings) == offsetof(Gfx::ShapeFeature, set_by_feature_settings));
+static_assert(offsetof(Gfx::FFI::FfiShapeFeature, requested_by_font_variant_caps) == offsetof(Gfx::ShapeFeature, requested_by_font_variant_caps));
 static_assert(IsTriviallyCopyable<Gfx::ShapeFeature>);
 
 extern "C" {
 void ladybird_gfx_font_snapshot(void const*, Gfx::FFI::FfiFontSnapshot*);
 bool ladybird_gfx_font_is_emoji_font(void const*);
+void const* ladybird_gfx_font_synthetic_small_caps_variant(void const*, u8);
 void ladybird_gfx_font_ref(void const*);
 void ladybird_gfx_font_unref(void const*);
 }
@@ -153,6 +157,8 @@ static FFI::FfiShapingFont shaping_font_of(Font const& font)
         .harfbuzz_font = font.harfbuzz_font(),
         .features = reinterpret_cast<FFI::FfiShapeFeature const*>(features.data()),
         .feature_count = features.size(),
+        .case_mapping = to_underlying(font.synthesis().small_caps),
+        .case_language = to_underlying(font.synthesis().case_language),
     };
 }
 
@@ -169,6 +175,180 @@ float Font::width(Utf16View const& view) const
 NonnullRefPtr<Font> Font::invisible_variant() const
 {
     return m_typeface->invisible_font(m_point_height, m_font_variation_settings, m_shape_features, m_synthesis);
+}
+
+static bool aat_feature_has_selector(hb_face_t* face, hb_aat_layout_feature_type_t type, hb_aat_layout_feature_selector_t selector)
+{
+    Array<hb_aat_layout_feature_selector_info_t, 16> selectors;
+    unsigned start_offset = 0;
+    while (true) {
+        unsigned count = selectors.size();
+        hb_aat_layout_feature_type_get_selector_infos(face, type, start_offset, &count, selectors.data(), nullptr);
+        for (unsigned index = 0; index < count; ++index) {
+            if (selectors[index].enable == selector)
+                return true;
+        }
+        if (count < selectors.size())
+            return false;
+        start_offset += count;
+    }
+}
+
+static bool face_has_aat_feature_type(hb_face_t* face, hb_aat_layout_feature_type_t type)
+{
+    Array<hb_aat_layout_feature_type_t, 32> types;
+    unsigned start_offset = 0;
+    while (true) {
+        unsigned count = types.size();
+        hb_aat_layout_get_feature_types(face, start_offset, &count, types.data());
+        for (unsigned index = 0; index < count; ++index) {
+            if (types[index] == type)
+                return true;
+        }
+        if (count < types.size())
+            return false;
+        start_offset += count;
+    }
+}
+
+// Whether the face substitutes glyphs for the OpenType feature, which HarfBuzz maps to the AAT features of a face that
+// has a morx table rather than a GSUB table.
+static bool face_supports_caps_feature(hb_face_t* face, FourCC tag)
+{
+    if (hb_ot_layout_has_substitution(face)) {
+        Array<hb_tag_t, 64> tags;
+        unsigned start_offset = 0;
+        while (true) {
+            unsigned count = tags.size();
+            hb_ot_layout_table_get_feature_tags(face, HB_OT_TAG_GSUB, start_offset, &count, tags.data());
+            for (unsigned index = 0; index < count; ++index) {
+                if (tags[index] == tag.to_u32())
+                    return true;
+            }
+            if (count < tags.size())
+                return false;
+            start_offset += count;
+        }
+    }
+    if (!face_has_table(face, FourCC { "morx" }))
+        return false;
+    if (tag == FourCC { "smcp" }) {
+        return (face_has_aat_feature_type(face, HB_AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE) && aat_feature_has_selector(face, HB_AAT_LAYOUT_FEATURE_TYPE_LOWER_CASE, HB_AAT_LAYOUT_FEATURE_SELECTOR_LOWER_CASE_SMALL_CAPS))
+            || (face_has_aat_feature_type(face, HB_AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE) && aat_feature_has_selector(face, HB_AAT_LAYOUT_FEATURE_TYPE_LETTER_CASE, HB_AAT_LAYOUT_FEATURE_SELECTOR_SMALL_CAPS));
+    }
+    if (tag == FourCC { "c2sc" })
+        return face_has_aat_feature_type(face, HB_AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE) && aat_feature_has_selector(face, HB_AAT_LAYOUT_FEATURE_TYPE_UPPER_CASE, HB_AAT_LAYOUT_FEATURE_SELECTOR_UPPER_CASE_SMALL_CAPS);
+    return false;
+}
+
+SmallCapsSynthesis Font::small_caps_synthesis() const
+{
+    if (m_synthesis.small_caps != SmallCapsVariant::None)
+        return SmallCapsSynthesis::None;
+
+    // NB: font-variant-caps asks for the features, and font-feature-settings can turn them off again. Only the former
+    //     decides which letters are drawn as small capitals the face lacks.
+    auto is_requested = [&](FourCC tag) {
+        return any_of(m_shape_features, [&](ShapeFeature const& feature) {
+            return feature.requested_by_font_variant_caps && feature.value != 0 && FourCC { feature.tag } == tag;
+        });
+    };
+    auto turns_off_by_feature_settings = [&](FourCC tag) {
+        return any_of(m_shape_features, [&](ShapeFeature const& feature) {
+            return feature.set_by_feature_settings && feature.value == 0 && FourCC { feature.tag } == tag;
+        });
+    };
+    auto const smcp = FourCC { "smcp" };
+    auto const pcap = FourCC { "pcap" };
+    auto const unic = FourCC { "unic" };
+    bool wants_small_caps = is_requested(smcp);
+    bool wants_petite_caps = is_requested(pcap);
+    bool wants_unicase = is_requested(unic);
+    if (!wants_small_caps && !wants_petite_caps && !wants_unicase)
+        return SmallCapsSynthesis::None;
+    bool wants_all_letters = is_requested(FourCC { "c2sc" }) || is_requested(FourCC { "c2pc" });
+
+    auto* face = m_typeface->harfbuzz_typeface();
+    auto supports = [&](FourCC tag) { return face_supports_caps_feature(face, tag); };
+
+    // NB: A face that has small capitals draws them for the letters it lacks other forms for, from its small caps
+    //     variant, which is no synthesis. A face without them synthesizes them, where font-synthesis-small-caps allows.
+    // https://drafts.csswg.org/css-fonts-4/#font-synthesis-small-caps
+    if (!m_synthesis.allows_small_caps && !supports(smcp))
+        return SmallCapsSynthesis::None;
+
+    // NB: font-feature-settings applies last, so its "smcp" 0 turns off the face's own small capitals, which the
+    //     fallbacks below would otherwise draw with.
+    // https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
+    if (supports(smcp) && turns_off_by_feature_settings(smcp))
+        return SmallCapsSynthesis::None;
+
+    // https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
+    // "If unicase is specified for a font that doesn't support that feature, the property behaves as if small-caps was
+    //  applied only to lowercased uppercase letters."
+    if (wants_unicase)
+        return supports(unic) ? SmallCapsSynthesis::None : SmallCapsSynthesis::UppercaseLetters;
+
+    // https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
+    // "If either petite-caps or all-petite-caps is specified for a font that doesn't support these features, the
+    //  property behaves as if small-caps or all-small-caps, respectively, had been specified."
+    if (wants_petite_caps && supports(pcap) && (!wants_all_letters || supports(FourCC { "c2pc" })))
+        return SmallCapsSynthesis::None;
+    // NB: The face draws the small capitals that small-caps and all-small-caps ask for with its own features. Those that
+    //     petite-caps and all-petite-caps fall back to come from the small caps variant, which turns them on.
+    if (!wants_petite_caps && supports(smcp) && (!wants_all_letters || supports(FourCC { "c2sc" })))
+        return SmallCapsSynthesis::None;
+
+    // "For backwards compatibility with CSS 2.1, if small-caps or all-small-caps is specified but small-caps glyphs are
+    //  not available for a given font, user agents should simulate a small-caps font, for example by taking a normal
+    //  font and replacing the glyphs for lowercase letters with scaled versions of the glyphs for uppercase characters
+    //  (replacing the glyphs for both upper and lowercase letters in the case of all-small-caps)."
+    return wants_all_letters ? SmallCapsSynthesis::AllLetters : SmallCapsSynthesis::LowercaseLetters;
+}
+
+NonnullRefPtr<Font> Font::synthetic_small_caps_variant(CaseLanguage case_language) const
+{
+    auto synthesis = m_synthesis;
+    synthesis.case_language = case_language;
+
+    // NB: The variant leaves out the features that font-variant-caps turns on to substitute the face's own small,
+    //     petite or unicase capitals for the letters it draws, so that it draws each letter as a small capital once.
+    //     Those that font-feature-settings sets stay, as it applies last.
+    ShapeFeatures shape_features;
+    for (auto const& feature : m_shape_features) {
+        auto tag = FourCC { feature.tag };
+        bool is_caps_feature = tag == FourCC { "smcp" } || tag == FourCC { "c2sc" } || tag == FourCC { "pcap" } || tag == FourCC { "c2pc" } || tag == FourCC { "unic" };
+        if (!is_caps_feature || feature.set_by_feature_settings)
+            shape_features.append(feature);
+    }
+
+    // NB: A face that has small capitals draws its letters in lowercase with them.
+    if (face_supports_caps_feature(m_typeface->harfbuzz_typeface(), FourCC { "smcp" })) {
+        synthesis.small_caps = SmallCapsVariant::Native;
+        if (!any_of(shape_features, [](ShapeFeature const& feature) { return FourCC { feature.tag } == FourCC { "smcp" }; }))
+            shape_features.append({ { 's', 'm', 'c', 'p' }, 1 });
+        return derived_variant(m_point_height, shape_features, synthesis);
+    }
+
+    // NB: Small capitals are drawn at 70% of the font size, as in other engines.
+    static constexpr float small_caps_font_size_multiplier = 0.7f;
+    synthesis.small_caps = SmallCapsVariant::Synthesized;
+    return derived_variant(m_point_height * small_caps_font_size_multiplier, shape_features, synthesis);
+}
+
+NonnullRefPtr<Font> Font::with_small_caps_synthesis_allowed(bool allowed) const
+{
+    auto synthesis = m_synthesis;
+    synthesis.allows_small_caps = allowed;
+    return derived_variant(m_point_height, m_shape_features, synthesis);
+}
+
+NonnullRefPtr<Font> Font::derived_variant(float point_size, ShapeFeatures const& shape_features, FontSynthesis synthesis) const
+{
+    // NB: A variant of the invisible fallback of a face in its block period must draw nothing either.
+    if (m_is_invisible)
+        return m_typeface->invisible_font(point_size, m_font_variation_settings, shape_features, synthesis);
+    return m_typeface->font(point_size, m_font_variation_settings, shape_features, synthesis);
 }
 
 float Font::pixel_size() const
@@ -301,9 +481,18 @@ extern "C" void ladybird_gfx_font_snapshot(void const* font, Gfx::FFI::FfiFontSn
         },
         .synthetic_slant = hb_font_get_synthetic_slant(typed_font.harfbuzz_font()),
         .has_synthetic_bold = typed_font.synthesis().bold,
+        .small_caps_synthesis = to_underlying(typed_font.small_caps_synthesis()),
         .is_invisible = typed_font.is_invisible(),
         .glyph_count = typed_font.typeface().glyph_count(),
     };
+}
+
+// Transfers one reference to the caller.
+extern "C" void const* ladybird_gfx_font_synthetic_small_caps_variant(void const* font, u8 case_language)
+{
+    VERIFY(font);
+    VERIFY(case_language <= to_underlying(Gfx::CaseLanguage::Armenian));
+    return &static_cast<Gfx::Font const*>(font)->synthetic_small_caps_variant(static_cast<Gfx::CaseLanguage>(case_language)).leak_ref();
 }
 
 extern "C" bool ladybird_gfx_font_is_emoji_font(void const* font)

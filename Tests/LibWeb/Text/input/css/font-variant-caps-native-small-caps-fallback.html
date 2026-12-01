@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: Exo;
+        src: url("../../../Ref/input/wpt-import/css/css-fonts/support/fonts/Exo-DemiBold.otf");
+    }
+    @font-face {
+        font-family: SerenitySansFace;
+        src: url("../../../Assets/SerenitySans-with-line-gap.ttf");
+    }
+    span {
+        display: inline-block;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    await document.fonts.load("40px Exo");
+    await document.fonts.load("40px SerenitySansFace");
+    function widthOf(text, style) {
+        const element = document.createElement("span");
+        element.style.cssText = style;
+        element.textContent = text;
+        document.body.append(element);
+        const width = element.getBoundingClientRect().width;
+        element.remove();
+        return width;
+    }
+    // NB: Exo has small capitals, but neither petite capitals nor unicase forms.
+    const smallCaps = widthOf("abc", "font: 40px Exo; font-variant-caps: small-caps");
+    println(`small capitals differ from lowercase: ${smallCaps !== widthOf("abc", "font: 40px Exo")}`);
+    println(`petite-caps draws native small capitals: ${widthOf("abc", "font: 40px Exo; font-variant-caps: petite-caps") === smallCaps}`);
+    println(`unicase draws uppercase letters as native small capitals: ${widthOf("ABC", "font: 40px Exo; font-variant-caps: unicase") === smallCaps}`);
+    // NB: font-feature-settings applies last, so "smcp" 0 turns off the small capitals that the fallbacks draw with.
+    println(`petite-caps with smcp 0 draws lowercase: ${widthOf("abc", "font: 40px Exo; font-variant-caps: petite-caps; font-feature-settings: 'smcp' 0") === widthOf("abc", "font: 40px Exo")}`);
+    println(`unicase with smcp 0 draws uppercase: ${widthOf("ABC", "font: 40px Exo; font-variant-caps: unicase; font-feature-settings: 'smcp' 0") === widthOf("ABC", "font: 40px Exo")}`);
+    println(`petite-caps with smcp 1 draws native small capitals: ${widthOf("abc", "font: 40px Exo; font-variant-caps: petite-caps; font-feature-settings: 'smcp' 1") === smallCaps}`);
+    // NB: SerenitySans has no small capitals, so font-variant-caps synthesizes them, whether or not font-feature-settings asks for smcp as well.
+    const synthesized = widthOf("abc", "font: 40px SerenitySansFace; font-variant-caps: small-caps");
+    println(`small capitals are synthesized: ${synthesized !== widthOf("abc", "font: 40px SerenitySansFace")}`);
+    println(`font-feature-settings smcp keeps synthesis: ${widthOf("abc", "font: 40px SerenitySansFace; font-variant-caps: small-caps; font-feature-settings: 'smcp'") === synthesized}`);
+    println(`font-feature-settings smcp 0 turns synthesis off: ${widthOf("abc", "font: 40px SerenitySansFace; font-variant-caps: small-caps; font-feature-settings: 'smcp' 0") === widthOf("abc", "font: 40px SerenitySansFace")}`);
+    println(`font-feature-settings smcp alone synthesizes nothing: ${widthOf("abc", "font: 40px SerenitySansFace; font-feature-settings: 'smcp'") === widthOf("abc", "font: 40px SerenitySansFace")}`);
+});
+</script>

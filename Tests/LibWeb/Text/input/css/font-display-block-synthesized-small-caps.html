@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const server = httpTestServer();
+    const token = crypto.randomUUID();
+    const url = await server.createEcho("GET", "/font-display-block-small-caps.woff", {
+        status: 404,
+        headers: { "Access-Control-Allow-Origin": "*" },
+        wait_for_unblock: token,
+    });
+    const face = new FontFace("BlockedSmallCaps", `url("${url}")`, { display: "block" });
+    internals.setFontDisplayTime(face, 0);
+    document.fonts.add(face);
+    const context = document.createElement("canvas").getContext("2d");
+    // NB: SerenitySans has no small capitals, so its lowercase letters are synthesized small capitals.
+    context.font = "small-caps 40px BlockedSmallCaps, SerenitySans";
+    function hasInk(text) {
+        context.clearRect(0, 0, 300, 150);
+        context.fillText(text, 10, 60);
+        return context.getImageData(0, 0, 300, 150).data.some((value, index) => index % 4 === 3 && value !== 0);
+    }
+    println(`block period: uppercase has ink = ${hasInk("AAAA")}`);
+    println(`block period: synthesized small capitals have ink = ${hasInk("aaaa")}`);
+    internals.setFontDisplayTime(face, 3000);
+    println(`swap period: uppercase has ink = ${hasInk("AAAA")}`);
+    println(`swap period: synthesized small capitals have ink = ${hasInk("aaaa")}`);
+    const failed = face.loaded.catch(() => {});
+    await fetch(`${server.baseURL}/unblock/${token}`);
+    await failed;
+});
+</script>

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: LatoMedium;
+        src: url("../wpt-import/fonts/Lato-Medium.ttf");
+    }
+    span {
+        display: inline-block;
+        font: 40px LatoMedium;
+        font-variant-caps: small-caps;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    await document.fonts.load("40px LatoMedium");
+    function spacingOf(text) {
+        const element = document.createElement("span");
+        element.textContent = text;
+        document.body.append(element);
+        const width = element.getBoundingClientRect().width;
+        element.style.letterSpacing = "20px";
+        const spacedWidth = element.getBoundingClientRect().width;
+        element.remove();
+        return Math.round(spacedWidth - width);
+    }
+    // U+00DF LATIN SMALL LETTER SHARP S is synthesized as two small capitals, each taking letter-spacing.
+    println(`sharp s: ${spacingOf("ß")}`);
+    // U+01F0 LATIN SMALL LETTER J WITH CARON is synthesized as a small capital J with a combining caron, which together
+    // take letter-spacing once.
+    println(`j with caron: ${spacingOf("ǰ")}`);
+    println(`sharp s with acute: ${spacingOf("ß́")}`);
+});
+</script>

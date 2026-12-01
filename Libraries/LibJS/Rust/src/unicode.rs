@@ -94,7 +94,7 @@ fn map_text(text: Utf16View<'_>, map: impl FnOnce(&[u16], UnicodeTextMappingOutp
     Utf16String::from_utf16(&output)
 }
 
-/// Unicode::apply_case_mapping: the full case mapping of `text`, in `locale` or else the default locale.
+/// Unicode::apply_case_mapping: the full case mapping of `text`, in `locale` or else the root locale.
 pub fn apply_case_mapping(
     text: Utf16View<'_>,
     mapping: CaseMapping,

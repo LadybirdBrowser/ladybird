@@ -1,0 +1,3 @@
+sharp s: 40
+j with caron: 20
+sharp s with acute: 40

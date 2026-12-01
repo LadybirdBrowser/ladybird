@@ -537,6 +537,8 @@ u8 ComputedStyleWorkingSet::font_synthesis() const
         synthesis |= StyleEngineFFI::FONT_SYNTHESIS_STYLE_NONE << StyleEngineFFI::FONT_SYNTHESIS_STYLE_SHIFT;
     else if (style == Keyword::ObliqueOnly)
         synthesis |= StyleEngineFFI::FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY << StyleEngineFFI::FONT_SYNTHESIS_STYLE_SHIFT;
+    if (property(PropertyID::FontSynthesisSmallCaps).to_keyword() == Keyword::None)
+        synthesis |= StyleEngineFFI::FONT_SYNTHESIS_NO_SMALL_CAPS;
     return synthesis;
 }
 
