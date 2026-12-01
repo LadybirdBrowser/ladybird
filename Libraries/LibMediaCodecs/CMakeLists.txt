@@ -47,6 +47,7 @@ endif()
 
 if (USE_VULKAN_DMABUF_IMAGES)
     list(APPEND SOURCES
+        FFmpeg/FFmpegHardwareVideoDecoder.cpp
         FFmpeg/FFmpegVulkanVideoDecoder.cpp
         FFmpeg/FFmpegVulkanVideoDecoderImplementation.cpp
         Vulkan/VulkanExportableImagePool.cpp
@@ -54,7 +55,7 @@ if (USE_VULKAN_DMABUF_IMAGES)
     )
 endif()
 
-# The Vulkan decoder reaches into FFmpeg's structs, so the code that does is also compiled against the headers of each
+# The hardware decoders reach into FFmpeg's structs, so the code that does is also compiled against the headers of each
 # other FFmpeg release, to decode with a system FFmpeg of that version.
 set(SYSTEM_FFMPEG_HEADER_MAJORS "")
 if (LINUX AND NOT ANDROID AND USE_VULKAN_DMABUF_IMAGES)
@@ -64,6 +65,7 @@ foreach(major IN LISTS SYSTEM_FFMPEG_HEADER_MAJORS)
     set(objects LibMediaCodecsForLibAVCodec${major})
     add_library(${objects} OBJECT
         FFmpeg/FFmpegFunctions.cpp
+        FFmpeg/FFmpegHardwareVideoDecoder.cpp
         FFmpeg/FFmpegHelpers.cpp
         FFmpeg/FFmpegVulkanVideoDecoderImplementation.cpp
     )
