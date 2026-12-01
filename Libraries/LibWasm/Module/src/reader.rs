@@ -194,10 +194,38 @@ impl<'a> Reader<'a> {
         Ok(length)
     }
 
+    /// The length of a vector that may have `limit` elements at most. `message` says which limit a longer one exceeds.
+    pub fn read_count(&mut self, limit: u32, message: &'static str) -> Result<u32> {
+        let count = self.read_vector_length()?;
+        if count > limit {
+            return Err(Error::invalid(message));
+        }
+        Ok(count)
+    }
+
     /// A vector of elements, each read by `read_element`. Its storage is reserved up front, and a length whose storage
     /// cannot be allocated is an error rather than an abort.
-    pub fn read_vector<T>(&mut self, mut read_element: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+    pub fn read_vector<T>(&mut self, read_element: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         let length = self.read_vector_length()?;
+        self.read_elements(length, read_element)
+    }
+
+    /// A vector of `limit` elements at most (see `read_count`).
+    pub fn read_vector_of_at_most<T>(
+        &mut self,
+        limit: u32,
+        message: &'static str,
+        read_element: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        let length = self.read_count(limit, message)?;
+        self.read_elements(length, read_element)
+    }
+
+    fn read_elements<T>(
+        &mut self,
+        length: u32,
+        mut read_element: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<Vec<T>> {
         let mut elements = Vec::new();
         elements
             .try_reserve_exact(length as usize)

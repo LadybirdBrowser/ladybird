@@ -8,6 +8,7 @@
 //! byte ranges, which validation decodes as it checks them.
 
 use crate::error::{Error, Result};
+use crate::limits;
 use crate::module::CustomSection;
 use crate::module::{
     ConstantExpression, Data, DataMode, Element, ElementItems, ElementMode, Export, ExternalKind, FunctionBody, Global,
@@ -19,10 +20,6 @@ use crate::types::{
     AddressType, CompositeType, FieldType, FuncType, GlobalType, HeapType, Limits, MemoryType, RefType, StorageType,
     SubType, TableType, TagType, ValType,
 };
-
-// https://webassembly.github.io/spec/js-api/#limits
-// The maximum size of a function body, including locals declarations, is 7,654,321 bytes.
-const MAX_FUNCTION_SIZE: u32 = 7_654_321;
 
 const SECTION_CUSTOM: u8 = 0;
 const SECTION_TYPE: u8 = 1;
@@ -60,6 +57,9 @@ fn section_order(id: u8) -> Option<u8> {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Module> {
+    if bytes.len() > limits::MAX_MODULE_SIZE {
+        return Err(Error::invalid("module too large"));
+    }
     let mut module = Module {
         bytes: bytes.into(),
         ..Module::default()
@@ -99,7 +99,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
             SECTION_TYPE => parse_type_section(&mut section, &mut module)?,
             SECTION_IMPORT => parse_import_section(&mut section, &mut module)?,
             SECTION_FUNCTION => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_FUNCTIONS, "too many functions")?;
                 for _ in 0..count {
                     let type_index = section.read_u32()?;
                     module.functions.push(type_index);
@@ -108,7 +108,8 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 function_count = Some(count);
             }
             SECTION_TABLE => {
-                let count = section.read_vector_length()?;
+                let imported = module.table_space.len() as u32;
+                let count = section.read_count(limits::MAX_TABLES - imported, "too many tables")?;
                 for _ in 0..count {
                     let table = parse_table(&mut section)?;
                     module.table_space.push(table.ty);
@@ -116,7 +117,8 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 }
             }
             SECTION_MEMORY => {
-                let count = section.read_vector_length()?;
+                let imported = module.memory_space.len() as u32;
+                let count = section.read_count(limits::MAX_MEMORIES - imported, "too many memories")?;
                 for _ in 0..count {
                     let memory = parse_memory_type(&mut section)?;
                     module.memory_space.push(memory);
@@ -124,7 +126,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 }
             }
             SECTION_TAG => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_TAGS, "too many tags")?;
                 for _ in 0..count {
                     let tag = parse_tag_type(&mut section)?;
                     module.tag_space.push(tag);
@@ -132,7 +134,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 }
             }
             SECTION_GLOBAL => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_GLOBALS, "too many globals")?;
                 for _ in 0..count {
                     let ty = parse_global_type(&mut section)?;
                     let initializer = parse_constant_expression(&mut section)?;
@@ -141,7 +143,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 }
             }
             SECTION_EXPORT => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_EXPORTS, "too many exports")?;
                 for _ in 0..count {
                     let name = section.read_name()?.to_string();
                     let kind = match section.read_u8()? {
@@ -158,7 +160,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
             }
             SECTION_START => module.start = Some(section.read_u32()?),
             SECTION_ELEMENT => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_ELEMENT_SEGMENTS, "too many element segments")?;
                 for _ in 0..count {
                     module.elements.push(parse_element(&mut section)?);
                 }
@@ -174,7 +176,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
                 }
             }
             SECTION_DATA => {
-                let count = section.read_vector_length()?;
+                let count = section.read_count(limits::MAX_DATA_SEGMENTS, "too many data segments")?;
                 if let Some(data_count) = module.data_count
                     && data_count != count
                 {
@@ -204,19 +206,24 @@ pub fn parse(bytes: &[u8]) -> Result<Module> {
 }
 
 fn parse_type_section(section: &mut Reader<'_>, module: &mut Module) -> Result<()> {
-    let count = section.read_vector_length()?;
-    for _ in 0..count {
+    let group_count = section.read_count(limits::MAX_RECURSION_GROUPS, "too many recursion groups")?;
+    for _ in 0..group_count {
         let start = module.types.len() as u32;
-        if section.peek_u8()? == 0x4e {
+        let count = if section.peek_u8()? == 0x4e {
             section.read_u8()?;
-            let group_size = section.read_vector_length()?;
-            for _ in 0..group_size {
-                module.types.push(parse_sub_type(section)?);
-            }
+            section.read_count(
+                limits::MAX_TYPES_PER_RECURSION_GROUP,
+                "too many types in a recursion group",
+            )?
         } else {
+            1
+        };
+        if count > limits::MAX_TYPES - start {
+            return Err(Error::invalid("too many types"));
+        }
+        for _ in 0..count {
             module.types.push(parse_sub_type(section)?);
         }
-        let count = module.types.len() as u32 - start;
         module.recursion_groups.push(RecursionGroup { start, count });
     }
     Ok(())
@@ -409,7 +416,7 @@ fn parse_tag_type(reader: &mut Reader<'_>) -> Result<TagType> {
 }
 
 fn parse_import_section(section: &mut Reader<'_>, module: &mut Module) -> Result<()> {
-    let count = section.read_vector_length()?;
+    let count = section.read_count(limits::MAX_IMPORTS, "too many imports")?;
     for _ in 0..count {
         let module_name = section.read_name()?.to_string();
         let name = section.read_name()?.to_string();
@@ -422,11 +429,17 @@ fn parse_import_section(section: &mut Reader<'_>, module: &mut Module) -> Result
             }
             0x01 => {
                 let table = parse_table_type(section)?;
+                if module.table_space.len() == limits::MAX_TABLES as usize {
+                    return Err(Error::invalid("too many tables"));
+                }
                 module.table_space.push(table);
                 ImportDescription::Table(table)
             }
             0x02 => {
                 let memory = parse_memory_type(section)?;
+                if module.memory_space.len() == limits::MAX_MEMORIES as usize {
+                    return Err(Error::invalid("too many memories"));
+                }
                 module.memory_space.push(memory);
                 ImportDescription::Memory(memory)
             }
@@ -517,13 +530,19 @@ pub fn parse_constant_expression(reader: &mut Reader<'_>) -> Result<ConstantExpr
 }
 
 fn parse_function_indices(reader: &mut Reader<'_>) -> Result<ElementItems> {
-    Ok(ElementItems::Functions(reader.read_vector(Reader::read_u32)?))
+    Ok(ElementItems::Functions(reader.read_vector_of_at_most(
+        limits::MAX_TABLE_INITIALIZATION_ENTRIES,
+        "too many table initialization entries",
+        Reader::read_u32,
+    )?))
 }
 
 fn parse_element_expressions(reader: &mut Reader<'_>) -> Result<ElementItems> {
-    Ok(ElementItems::Expressions(
-        reader.read_vector(parse_constant_expression)?,
-    ))
+    Ok(ElementItems::Expressions(reader.read_vector_of_at_most(
+        limits::MAX_TABLE_INITIALIZATION_ENTRIES,
+        "too many table initialization entries",
+        parse_constant_expression,
+    )?))
 }
 
 /// Segments of function indices hold non-null function references.
@@ -626,7 +645,7 @@ fn parse_data(reader: &mut Reader<'_>) -> Result<Data> {
 fn parse_function_body(section: &mut Reader<'_>) -> Result<FunctionBody> {
     let size = section.read_u32()?;
     let mut body = section.sub_reader(size as usize)?;
-    if size > MAX_FUNCTION_SIZE {
+    if size > limits::MAX_FUNCTION_SIZE {
         return Err(Error::invalid("function body too large"));
     }
     let run_count = body.read_u32()?;
@@ -649,4 +668,15 @@ fn parse_function_body(section: &mut Reader<'_>) -> Result<FunctionBody> {
         declared_local_count,
         code: start..body.end() as u32,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_a_module_over_the_size_limit_before_reading_it() {
+        let bytes = vec![0; limits::MAX_MODULE_SIZE + 1];
+        assert_eq!(parse(&bytes).unwrap_err().message(), "module too large");
+    }
 }
