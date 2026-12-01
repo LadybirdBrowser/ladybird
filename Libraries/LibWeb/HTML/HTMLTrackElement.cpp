@@ -30,6 +30,9 @@
 
 namespace Web::HTML {
 
+// NB: The track element is not to grow.
+static_assert(sizeof(HTMLTrackElement) == 376);
+
 HTMLTrackElement::HTMLTrackElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {

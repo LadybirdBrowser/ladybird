@@ -77,6 +77,11 @@
 
 namespace Web::HTML {
 
+// NB: The media elements are not to grow.
+static_assert(sizeof(HTMLMediaElement) == 1208);
+static_assert(sizeof(HTMLAudioElement) == 1208);
+static_assert(sizeof(HTMLSourceElement) == 320);
+
 class HTMLMediaElement::ActiveVideoSink {
 public:
     AK_ALLOC_WITH_KMALLOC;
