@@ -11,6 +11,7 @@
 pub mod abi;
 pub mod error;
 pub mod instruction_tables;
+pub mod limits;
 pub mod module;
 pub mod opcode;
 pub mod parser;
