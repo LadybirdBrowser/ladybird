@@ -742,7 +742,7 @@ fn text_prefix(
 }
 
 /// A new Text node with the node document `document` and the data `data`.
-pub(super) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
+pub(crate) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
     let document_pointer = document.pointer();
     allocate(main_thread, document, &objects.text, |node| TextObject {
