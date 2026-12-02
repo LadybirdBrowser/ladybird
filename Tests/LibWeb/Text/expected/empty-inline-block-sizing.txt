@@ -25,3 +25,9 @@ scrollable overflow, empty again: PASS
 size containment, empty: PASS
 size containment, populated: PASS
 size containment, empty again: PASS
+stretch minimum, empty: PASS
+stretch minimum, populated: PASS
+stretch minimum, empty again: PASS
+calc-size height, empty: PASS
+calc-size height, populated: PASS
+calc-size height, empty again: PASS
