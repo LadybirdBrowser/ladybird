@@ -179,7 +179,7 @@ if (ANDROID)
 endif()
 
 if ((APPLE AND NOT IOS) OR LINUX)
-    target_sources(LibCore PRIVATE CrashHandlerPOSIX.cpp)
+    target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerPOSIX.cpp)
 else()
     target_sources(LibCore PRIVATE CrashHandlerUnimplemented.cpp)
 endif()

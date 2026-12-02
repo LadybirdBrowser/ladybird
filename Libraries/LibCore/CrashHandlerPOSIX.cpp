@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AssertionFailure.h>
 #include <LibCore/CrashHandler.h>
+#include <LibCore/CrashHandlerPlatform.h>
 #include <LibCore/System.h>
 #if defined(AK_OS_MACOS)
 #    include <LibCore/CrashReportDataMacOS.h>
@@ -34,20 +34,10 @@ struct ImageList {
 static Array<ImageList, 2> s_image_lists;
 static ImageList const* s_published_image_list;
 static bool s_refreshing_images;
-static BinaryID s_executable;
 static int s_report_fd = -1;
 #if defined(AK_OS_LINUX)
 static int s_memory_fd = -1;
 #endif
-static int s_crashing;
-static int s_assertion_state;
-static Assertion s_assertion;
-static int s_backtrace_state;
-static u32 s_backtrace_frame_count;
-static u32 s_backtrace_generation;
-static thread_local bool s_owns_assertion;
-static thread_local u32 s_captured_backtrace_generation;
-static thread_local bool s_writing_backtrace;
 alignas(16) static Array<u8, 64 * 1024> s_signal_stack;
 
 #if defined(AK_OS_MACOS)
@@ -57,7 +47,7 @@ static void collect_images(ImageList& list)
     for (u32 i = 0; i < _dyld_image_count() && list.count < list.images.size(); i++) {
         auto image = image_at_index(i);
         if (i == 0 && !s_published_image_list)
-            s_executable = image.binary;
+            CrashHandler::set_executable(image.binary);
         if (image.end > image.start)
             list.images[list.count++] = image;
     }
@@ -71,7 +61,7 @@ static int collect_image(dl_phdr_info* info, size_t, void* data)
         return 1;
     auto image = image_from_phdr_info(*info);
     if (list.count == 0 && !s_published_image_list)
-        s_executable = image.binary;
+        CrashHandler::set_executable(image.binary);
     if (image.end > image.start)
         list.images[list.count++] = image;
     return 0;
@@ -84,11 +74,11 @@ static void collect_images(ImageList& list)
 }
 #endif
 
-static bool write_record(void const* data, size_t size, off_t offset)
+bool CrashHandler::write_record(void const* data, size_t size, u64 offset)
 {
     auto const* bytes = static_cast<u8 const*>(data);
     while (size) {
-        auto written = pwrite(s_report_fd, bytes, size, offset);
+        auto written = pwrite(s_report_fd, bytes, size, static_cast<off_t>(offset));
         if (written < 0 && errno == EINTR)
             continue;
         if (written <= 0)
@@ -98,26 +88,6 @@ static bool write_record(void const* data, size_t size, off_t offset)
         offset += written;
     }
     return true;
-}
-
-static void capture_assertion(AK::AssertionFailureKind kind, char const* message)
-{
-    s_owns_assertion = false;
-    // Keep the first fatal assertion, including when reporting recursively fails.
-    int expected = 0;
-    if (!__atomic_compare_exchange_n(&s_assertion_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-        return;
-
-    s_owns_assertion = true;
-    s_assertion = sanitize_assertion(kind, message);
-
-    // Persist before stderr formatting and symbolization, which may themselves
-    // crash or fail. Publish the immutable record to the signal handler last.
-    ReportHeader header;
-    header.executable = s_executable;
-    header.assertion = s_assertion;
-    write_record(&header, sizeof(header), 0);
-    __atomic_store_n(&s_assertion_state, 2, __ATOMIC_RELEASE);
 }
 
 static bool read_stack_frame(FlatPtr address, FlatPtr (&frame)[2])
@@ -139,7 +109,7 @@ static FlatPtr strip_return_address(FlatPtr address)
 }
 #endif
 
-static ReportFrame frame_for_address(FlatPtr address)
+ReportFrame CrashHandler::frame_for_address(FlatPtr address)
 {
     ReportFrame frame;
     auto const* list = __atomic_load_n(&s_published_image_list, __ATOMIC_ACQUIRE);
@@ -156,45 +126,7 @@ static ReportFrame frame_for_address(FlatPtr address)
     return frame;
 }
 
-static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame> frames)
-{
-    // Without an assertion of its own, a thread captures the backtrace of a Rust panic that may still turn out to be
-    // caught. That backtrace stays provisional (state 3) and gives way to any later one.
-    bool provisional = !s_owns_assertion;
-    if (frames.is_empty() || (provisional && !AK::current_rust_panic_message()))
-        return;
-    int expected = 0;
-    if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
-        expected = 3;
-        if (!__atomic_compare_exchange_n(&s_backtrace_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-            return;
-    }
-    s_writing_backtrace = true;
-    auto count = min(frames.size(), maximum_frames);
-    for (size_t i = 0; i < count; ++i) {
-        auto frame = frame_for_address(frames[i].address);
-        if (frame.binary.size)
-            describe_backtrace_frame(frame, frames[i]);
-        if (!write_record(&frame, sizeof(frame), sizeof(ReportHeader) + i * sizeof(frame))) {
-            __atomic_store_n(&s_backtrace_state, 0, __ATOMIC_RELEASE);
-            s_writing_backtrace = false;
-            return;
-        }
-    }
-    s_backtrace_frame_count = count;
-    if (provisional) {
-        s_captured_backtrace_generation = __atomic_add_fetch(&s_backtrace_generation, 1, __ATOMIC_RELAXED);
-        __atomic_store_n(&s_backtrace_state, 3, __ATOMIC_RELEASE);
-        s_writing_backtrace = false;
-        return;
-    }
-    write_record(&s_backtrace_frame_count, sizeof(s_backtrace_frame_count), offsetof(ReportHeader, frame_count));
-    // Only publish a complete trace. Signal capture remains available if resolution fails.
-    __atomic_store_n(&s_backtrace_state, 2, __ATOMIC_RELEASE);
-    s_writing_backtrace = false;
-}
-
-static u32 capture_native_stack(void* context)
+u32 CrashHandler::capture_native_stack(void* context)
 {
     FlatPtr program_counter = 0;
     FlatPtr frame_pointer = 0;
@@ -286,38 +218,10 @@ static u32 capture_native_stack(void* context)
 // moment can't replace it.
 [[noreturn]] static void handle_fatal_signal_with_reason(int signal, siginfo_t* info, void* context, char const* sandbox_violation)
 {
-    if (__atomic_exchange_n(&s_crashing, 1, __ATOMIC_RELAXED))
+    if (!CrashHandler::begin_crash())
         _exit(128 + signal);
 
-    ReportHeader header { report_magic, signal, info ? info->si_code : 0, s_executable, {} };
-    // NB: A completed assertion comes first, since the frames below are its backtrace when it has one.
-    if (__atomic_load_n(&s_assertion_state, __ATOMIC_ACQUIRE) == 2)
-        header.assertion = s_assertion;
-    else if (sandbox_violation)
-        header.assertion = sanitize_sandbox_violation(sandbox_violation);
-    else if (auto const* message = AK::current_rust_panic_message())
-        header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
-    // Persist the reason first, even if unwinding is impossible or interrupted.
-    write_record(&header, sizeof(header), 0);
-
-    // Claim the backtrace, so that no capture on another thread replaces its frames while this handler reads them or
-    // writes its own. A provisional backtrace only describes this crash if this thread captured it and is still
-    // panicking. While another thread writes a backtrace, leave the frames out instead of writing over them; if this
-    // thread crashed while writing one, nothing else writes, so capture the native stack.
-    auto backtrace_state = __atomic_load_n(&s_backtrace_state, __ATOMIC_ACQUIRE);
-    while (backtrace_state == 0 || backtrace_state == 3) {
-        if (__atomic_compare_exchange_n(&s_backtrace_state, &backtrace_state, 2, false, __ATOMIC_ACQ_REL,
-                __ATOMIC_ACQUIRE))
-            break;
-    }
-    auto owns_provisional_backtrace = backtrace_state == 3 && AK::current_rust_panic_message()
-        && s_captured_backtrace_generation == __atomic_load_n(&s_backtrace_generation, __ATOMIC_RELAXED);
-    u32 frame_count = 0;
-    if (backtrace_state == 2 || owns_provisional_backtrace)
-        frame_count = s_backtrace_frame_count;
-    else if (backtrace_state != 1 || s_writing_backtrace)
-        frame_count = capture_native_stack(context);
-    write_record(&frame_count, sizeof(frame_count), offsetof(ReportHeader, frame_count));
+    CrashHandler::record_crash(signal, info ? info->si_code : 0, context, sandbox_violation);
 
     // Preserve signal termination and the operating system's crash handling.
     struct sigaction action {};
@@ -389,8 +293,7 @@ ErrorOr<void> CrashHandler::initialize(int fd)
         if (sigaction(signal, &action, nullptr) < 0)
             return Error::from_errno(errno);
     }
-    AK::set_assertion_failure_callback(capture_assertion);
-    AK::set_assertion_backtrace_callback(capture_assertion_backtrace);
+    CrashHandler::install_assertion_callbacks();
     return {};
 }
 
@@ -401,7 +304,7 @@ void CrashHandler::refresh_loaded_images()
         return;
     VERIFY(!__atomic_exchange_n(&s_refreshing_images, true, __ATOMIC_ACQUIRE));
     // A crash in progress may still be reading the unpublished list, if it loaded that before the last refresh.
-    if (!__atomic_load_n(&s_crashing, __ATOMIC_ACQUIRE)) {
+    if (!CrashHandler::crash_has_begun()) {
         auto& list = published == &s_image_lists[0] ? s_image_lists[1] : s_image_lists[0];
         collect_images(list);
         __atomic_store_n(&s_published_image_list, &list, __ATOMIC_RELEASE);
