@@ -164,6 +164,7 @@ public:
 
     static void rust_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
     static u8 rust_aria_step(DOM::Node*, DOM::RustFFI::AriaStep);
+    static bool rust_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
 
 protected:
     explicit HTMLElement(DOM::VtableProbe);

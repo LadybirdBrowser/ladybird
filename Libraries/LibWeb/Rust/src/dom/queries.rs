@@ -353,7 +353,7 @@ pub unsafe extern "C" fn rust_dom_is_shadow_including_descendant_of(
 }
 
 /// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
-fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
+pub(crate) fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
     // A node A is closed-shadow-hidden from a node B if all of the following conditions are true:
     let mut a = a;
     loop {

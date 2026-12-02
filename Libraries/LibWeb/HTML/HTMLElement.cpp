@@ -348,92 +348,43 @@ GC::Ptr<DOM::Element> HTMLElement::scroll_parent() const
 }
 
 // https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
+// NB: libweb_rust runs the steps, see Rust/src/html/offset_parent.rs.
 GC::Ptr<DOM::Element> HTMLElement::offset_parent() const
 {
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
     Layout::ForcedReadScope read { document() };
     const_cast<DOM::Document&>(document()).update_layout_if_needed_for_node(*this, DOM::UpdateLayoutReason::HTMLElementOffsetParent);
+    Layout::BegunRead const* begun_read = read;
+    return static_cast<DOM::Element*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_offset_parent(this, begun_read)));
+}
 
-    // 1. If any of the following holds true return null and terminate this algorithm:
-    //    - The element does not have an associated box.
-    //    - The element is the root element.
-    //    - The element is the HTML body element.
-    //    - The element’s computed value of the position property is fixed and no ancestor establishes a fixed position containing block.
-    if (!layout_node(read))
-        return nullptr;
-    if (is_document_element())
-        return nullptr;
-    if (is_html_body_element())
-        return nullptr;
-    bool const no_ancestor_establishes_a_fixed_position_containing_block = !any_ancestor_establishes_a_fixed_position_containing_block(*layout_node(read));
-    if (layout_node(read)->is_fixed_position() && no_ancestor_establishes_a_fixed_position_containing_block)
-        return nullptr;
-
-    // NB: The spec does not define "the element is in a fixed position containing block".  Other engines treat it as
-    //     holding only when the element itself is fixed-positioned. We also set it to true for the remainder of the
-    //     walk once a fixed-positioned ancestor is crossed.
-    auto element_is_in_a_fixed_position_containing_block = layout_node(read)->is_fixed_position();
-
-    // 2. Let ancestor be the parent of the element in the flat tree and repeat these substeps:
-    auto ancestor = first_flat_tree_ancestor_of_type<DOM::Element>();
-    while (true) {
-        // 1. If ancestor is closed-shadow-hidden from the element, its computed value of the position property is
-        //    fixed, and no ancestor establishes a fixed position containing block, terminate this algorithm and return
-        //    null.
-        bool ancestor_is_closed_shadow_hidden = ancestor->is_closed_shadow_hidden_from(*this);
-        auto ancestor_reset_bits = ancestor->style_reset_bits();
-        VERIFY(ancestor_reset_bits.has_value());
-        bool ancestor_is_fixed_position = CSS::position_from_reset_bits(*ancestor_reset_bits) == CSS::Positioning::Fixed;
-        auto const* ancestor_layout_node = ancestor->layout_node(read);
-        if (ancestor_is_closed_shadow_hidden
-            && ancestor_is_fixed_position
-            && no_ancestor_establishes_a_fixed_position_containing_block)
-            return nullptr;
-
-        // 2. If ancestor is not closed-shadow-hidden from the element and satisfies at least one of the following,
-        //    terminate this algorithm and return ancestor.
-        if (!ancestor_is_closed_shadow_hidden) {
-            // NB: An ancestor in the flat tree may not have a layout node (e.g., it has display: none).
-            //     Such ancestors can't be positioned or establish containing blocks, so we skip those checks.
-            // - The element is in a fixed position containing block, and ancestor is a containing block for
-            //   fixed-positioned descendants.
-            if (element_is_in_a_fixed_position_containing_block) {
-                if (ancestor_layout_node && ancestor_layout_node->establishes_a_fixed_positioning_containing_block())
-                    return const_cast<Element*>(ancestor);
-            }
-            // - The element is not in a fixed position containing block, and:
-            else {
-                // - ancestor is a containing block of absolutely-positioned descendants (regardless of whether there
-                //   are any absolutely-positioned descendants).
-                // NB: is_positioned() covers positioned inline ancestors, which
-                //     establishes_an_absolute_positioning_containing_block() excludes because they do not generate a
-                //     box.
-                if (ancestor_layout_node && (ancestor_layout_node->is_positioned() || ancestor_layout_node->establishes_an_absolute_positioning_containing_block()))
-                    return const_cast<Element*>(ancestor);
-                // - It is the body element.
-                if (ancestor->is_html_body_element())
-                    return const_cast<Element*>(ancestor);
-                // - The computed value of the position property of the element is static and the ancestor is one of
-                //   the following HTML elements: td, th, or table.
-                auto style = computed_style();
-                VERIFY(style);
-                if (style->position() == CSS::Positioning::Static && ancestor->local_name().is_one_of(HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::table))
-                    return const_cast<Element*>(ancestor);
-            }
-            // - FIXME: The element has a different effective zoom than ancestor.
-        }
-
-        if (ancestor_layout_node && ancestor_layout_node->is_fixed_position())
-            element_is_in_a_fixed_position_containing_block = true;
-
-        // 3. If there is no more parent of ancestor in the flat tree, terminate this algorithm and return null.
-        auto parent_of_ancestor = ancestor->first_flat_tree_ancestor_of_type<DOM::Element>();
-        if (!parent_of_ancestor)
-            return nullptr;
-
-        // 4. Let ancestor be the parent of ancestor in the flat tree.
-        ancestor = parent_of_ancestor;
+bool HTMLElement::rust_offset_parent_step(void const* read, DOM::Node* node, DOM::RustFFI::OffsetParentStep step)
+{
+    auto const& element = as<DOM::Element>(*node);
+    auto const* layout_node = element.layout_node(*static_cast<Layout::BegunRead const*>(read));
+    switch (step) {
+    case DOM::RustFFI::OffsetParentStep::HasLayoutNode:
+        return layout_node;
+    case DOM::RustFFI::OffsetParentStep::LayoutNodeIsFixedPosition:
+        return layout_node && layout_node->is_fixed_position();
+    case DOM::RustFFI::OffsetParentStep::NoAncestorEstablishesAFixedPositionContainingBlock:
+        return !any_ancestor_establishes_a_fixed_position_containing_block(*layout_node);
+    case DOM::RustFFI::OffsetParentStep::StylePositionIsFixed: {
+        auto reset_bits = element.style_reset_bits();
+        VERIFY(reset_bits.has_value());
+        return CSS::position_from_reset_bits(*reset_bits) == CSS::Positioning::Fixed;
     }
+    case DOM::RustFFI::OffsetParentStep::StylePositionIsStatic: {
+        auto style = element.computed_style();
+        VERIFY(style);
+        return style->position() == CSS::Positioning::Static;
+    }
+    case DOM::RustFFI::OffsetParentStep::EstablishesAFixedPositioningContainingBlock:
+        return layout_node && layout_node->establishes_a_fixed_positioning_containing_block();
+    case DOM::RustFFI::OffsetParentStep::IsPositionedOrEstablishesAnAbsolutePositioningContainingBlock:
+        return layout_node && (layout_node->is_positioned() || layout_node->establishes_an_absolute_positioning_containing_block());
+    }
+    VERIFY_NOT_REACHED();
 }
 
 // NB: Sticky positioning moves a box by an offset that depends on the scroll position and is resolved after layout, so
@@ -598,22 +549,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     HTMLOrSVGOrMathMLElement::attribute_changed(name, old_value, value, namespace_);
 
     if (name == HTML::AttributeNames::contenteditable) {
-        if (!value.has_value()) {
-            // No value maps to the "inherit" state.
-            m_content_editable_state = ContentEditableState::Inherit;
-        } else if (value->is_empty() || value->equals_ignoring_ascii_case(u"true"sv)) {
-            // "true", an empty string or a missing value map to the "true" state.
-            m_content_editable_state = ContentEditableState::True;
-        } else if (value->equals_ignoring_ascii_case(u"false"sv)) {
-            // "false" maps to the "false" state.
-            m_content_editable_state = ContentEditableState::False;
-        } else if (value->equals_ignoring_ascii_case(u"plaintext-only"sv)) {
-            // "plaintext-only" maps to the "plaintext-only" state.
-            m_content_editable_state = ContentEditableState::PlaintextOnly;
-        } else {
-            // Having an invalid value maps to the "inherit" state.
-            m_content_editable_state = ContentEditableState::Inherit;
-        }
+        m_content_editable_state = static_cast<ContentEditableState>(DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0));
         set_element_core_flag(DOM::RustFFI::ELEMENT_HAS_CONTENT_EDITABLE_STATE, m_content_editable_state != ContentEditableState::Inherit);
         recompute_editable_subtree_flags_and_repaint();
         for (auto const& state : previous_read_write_states)
