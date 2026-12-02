@@ -189,14 +189,14 @@ fn checked_double(graph: &Graph, value: NodeId) -> Option<NodeId> {
     (boxed.op == Op::BoxFloat64).then(|| boxed.inputs[0])
 }
 
-/// Whether a fold may replace an operation with `value`, which leaves
-/// `value` standing for the operation's result. An int32 check of a boxed
+/// Whether a fold (or the graph builder) may replace an operation with
+/// `value`, which leaves `value` standing for the operation's result. An int32 check of a boxed
 /// double may not, nor one of what may become a boxed double (a phi that
 /// representation selection unboxes, or a boxing of a check that goes): only
 /// the check's exit makes the double the result (like ToInt32 of a double
 /// for `x | 0`, and +0 for `-0 + 0`), while the check goes where its users
 /// all take the double (see `dissolvable_checks()`).
-fn may_stand_for_result(graph: &Graph, value: NodeId) -> bool {
+pub(crate) fn may_stand_for_result(graph: &Graph, value: NodeId) -> bool {
     let check = graph.node(graph.unrefined(value));
     if check.op != Op::CheckInt32 {
         return true;

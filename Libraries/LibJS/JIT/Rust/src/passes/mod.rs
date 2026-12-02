@@ -32,6 +32,7 @@ mod licm;
 mod loop_rotation;
 mod representation;
 mod simplify;
+pub(crate) use simplify::may_stand_for_result;
 mod truncation;
 pub mod verify;
 
