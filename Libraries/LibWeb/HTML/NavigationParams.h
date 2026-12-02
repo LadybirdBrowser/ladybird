@@ -152,8 +152,6 @@ protected:
     }
 };
 
-using NavigationParamsVariant = Variant<NavigationParamsNullOrError, GC::Ref<NavigationParams>>;
-
 // Returns whether a network transport was stopped.
 WEB_API bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const&);
 

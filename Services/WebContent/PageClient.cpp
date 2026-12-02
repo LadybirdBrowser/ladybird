@@ -418,14 +418,14 @@ void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigabl
     client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id);
 }
 
-void PageClient::populate_navigation(Web::HTML::NavigationPopulationRequest request, Web::HTML::NavigationPopulationResult result)
+void PageClient::populate_navigation(Web::HTML::NavigationPopulation population)
 {
-    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(request.navigable_id).ptr());
+    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(population.navigable_id).ptr());
     if (!navigable) {
-        navigation_population_failed(request.navigable_id, request.navigation_id);
+        navigation_population_failed(population.navigable_id, population.navigation_id);
         return;
     }
-    navigable->continue_navigation_at_population(move(request), move(result));
+    navigable->continue_navigation_at_population(move(population));
 }
 
 void PageClient::cancel_navigation_params_creation(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)

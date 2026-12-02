@@ -121,12 +121,16 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
     return Fetch::Infrastructure::ResponseView::create(realm, response);
 }
 
-ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationParamsVariantDescriptor descriptor)
+ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_pdf_navigation_response_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationResponseDescriptor response, Optional<NavigationFetchTimingInfoDescriptor> fetch_timing)
 {
-    if (descriptor.has<NavigationParamsNullOrError>())
-        return descriptor.get<NavigationParamsNullOrError>();
+    RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info;
+    if (fetch_timing.has_value())
+        timing_info = create_navigation_fetch_timing_info_from_descriptor(*fetch_timing);
+    return create_navigation_response_from_descriptor(realm, navigable, move(response), move(timing_info));
+}
 
-    auto params = descriptor.get<NavigationParamsDescriptor>();
+ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationParamsDescriptor params)
+{
     VERIFY(params.navigable_id == navigable.id());
     auto request = create_navigation_request_from_descriptor(navigable, params.request);
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;

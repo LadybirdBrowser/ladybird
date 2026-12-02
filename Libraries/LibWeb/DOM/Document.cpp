@@ -477,7 +477,7 @@ static CSS::ComputedValuesFFI::FfiUtf16View ffi_utf16_view(Utf16View view)
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type, Utf16FlyString content_type, HTML::NavigationParams const& navigation_params)
+WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type, Utf16FlyString content_type, HTML::NavigationParams const& navigation_params, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery)
 {
     // 1. Let unsafeNavigationStartTime be the unsafe shared current time.
     // AD-HOC: Taken before navigable's active document unloads, as the document is created after that.
@@ -763,7 +763,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // AD-HOC: Retain the transport of the adopted response body, so aborting the document cancels its main resource,
     //         which is not in its fetch group.
-    document->m_ongoing_navigation_fetch = navigation_params.body_delivery();
+    document->m_ongoing_navigation_fetch = inline_content_body_delivery ? move(inline_content_body_delivery) : navigation_params.body_delivery();
 
     // 23. If navigationParams's response has a `Refresh` header, then:
     if (auto maybe_refresh = navigation_params.response->header_list()->get("Refresh"sv); maybe_refresh.has_value()) {

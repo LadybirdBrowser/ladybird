@@ -534,6 +534,8 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     auto reserved_environment_id = fetched.reserved_environment->id;
     VERIFY(!fetched.policy_container.csp_list.is_empty());
     VERIFY(fetched.opener_policy.value == Web::HTML::OpenerPolicyValue::SameOrigin);
+    VERIFY(fetched.request.has_value());
+    auto fetched_request_referrer = fetched.request->referrer;
 
     auto loader = WebView::NavigationLoader::create(request);
     results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string };
@@ -554,8 +556,18 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     EXPECT(!handed_over.reserved_environment.has_value());
     EXPECT(handed_over.environment_id == document->relevant_global_object().relevant_settings_object().id());
     EXPECT(handed_over.environment_id != reserved_environment_id);
-    EXPECT(handed_over.response.body.has<Web::HTML::NavigationResponseBodyHandle>());
+    EXPECT(!handed_over.request.has_value());
+    EXPECT(handed_over.fetch_timing_info.has_value());
+    EXPECT(handed_over.response.headers.is_empty());
+    EXPECT(handed_over.response.body.has<Empty>());
     EXPECT_EQ(handed_over.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
+
+    auto population = loader->take_population();
+    VERIFY(population.document.has_value());
+    auto const& pdf = population.document->content.get<Web::HTML::NavigationPDFViewer>();
+    EXPECT(pdf.response.body.has<Web::HTML::NavigationResponseBodyHandle>());
+    EXPECT_EQ(pdf.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
+    EXPECT_EQ(population.history_entry.document_state.request_referrer, fetched_request_referrer);
 }
 
 TEST_CASE(a_blocked_request_gets_no_client)

@@ -51,7 +51,7 @@ public:
 
         struct ChangingNavigableJob {
             GC::Ptr<ChangingNavigableContinuationState> continuation;
-            GC::Ptr<GC::Function<void(HistoryNavigationPopulation)>> continue_population;
+            GC::Ptr<GC::Function<void(NavigationPopulation)>> continue_population;
         };
         HashMap<CrossProcessId, ChangingNavigableJob> changing_navigable_jobs {};
     };
@@ -69,8 +69,8 @@ public:
 
     void run_ui_beforeunload_check(Vector<CrossProcessId> navigable_ids, Optional<SessionHistoryEntryDescriptor> target_entry, Optional<UserNavigationInvolvement> user_involvement_for_navigate_event, UnloadPromptShown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>>);
     void run_ui_changing_navigable_history_job(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryDescriptor target_entry_descriptor, UserNavigationInvolvement, Optional<Bindings::NavigationType>, Optional<Utf16String> finalized_navigation_id, bool ongoing_navigation_is_traversal, bool needs_population, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
-    void populate_ui_history_entry_document(CrossProcessId operation_id, SessionHistoryEntryDescriptor target_entry_descriptor, Optional<Bindings::NavigationType>, bool ongoing_navigation_is_traversal, HistoryNavigationPopulation, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
-    bool resume_history_navigation_population(CrossProcessId operation_id, HistoryNavigationPopulation&&);
+    void populate_ui_history_entry_document(CrossProcessId operation_id, SessionHistoryEntryDescriptor target_entry_descriptor, Optional<Bindings::NavigationType>, bool ongoing_navigation_is_traversal, NavigationPopulation, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
+    bool resume_history_navigation_population(CrossProcessId operation_id, NavigationPopulation&&);
     void apply_ui_changing_navigable_continuation(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryIdentity target_entry_identity, HistoryObjectLengthAndIndex, Vector<SessionHistoryEntryDescriptor> entries_for_navigation_api, bool clear_classic_history_api_state, bool clear_navigable_target_name, GC::Ref<OnChangingNavigableContinuationApplied>);
     void unload_displayed_document_and_apply_ui_changing_navigable_continuation(CrossProcessId operation_id, CrossProcessId navigable_id, SessionHistoryEntryIdentity target_entry_identity, HistoryObjectLengthAndIndex, Vector<SessionHistoryEntryDescriptor> entries_for_navigation_api, bool clear_classic_history_api_state, bool clear_navigable_target_name, GC::Ref<OnChangingNavigableContinuationApplied>);
     void clear_ui_changing_navigable_ongoing_traversal(CrossProcessId operation_id, CrossProcessId navigable_id);
@@ -91,7 +91,7 @@ private:
 
     using AfterDocumentPopulated = GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>;
     GC::Ref<AfterDocumentPopulated> after_document_populated_steps(CrossProcessId operation_id, GC::Ref<ChangingNavigableContinuationState>, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
-    GC::Ref<GC::Function<void(HistoryNavigationPopulation)>> population_steps(GC::Ref<LocalNavigable>, GC::Ref<AfterDocumentPopulated>);
+    GC::Ref<GC::Function<void(NavigationPopulation)>> population_steps(GC::Ref<LocalNavigable>, GC::Ref<AfterDocumentPopulated>);
     NonnullRefPtr<SessionHistoryEntry> claim_ui_target_entry(LocalNavigable&, RefPtr<SessionHistoryEntry> local_target_entry, SessionHistoryEntryDescriptor, Optional<Bindings::NavigationType>, Optional<Utf16String> const& finalized_navigation_id, bool ongoing_navigation_is_traversal);
 
     void enqueue_changing_navigable_continuation(CrossProcessId operation_id, GC::Ref<ChangingNavigableContinuationState>, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);

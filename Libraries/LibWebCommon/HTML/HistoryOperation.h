@@ -26,7 +26,8 @@ namespace Web {
 
 struct FinalizeCrossDocumentNavigationHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
-    HTML::PendingSessionHistoryEntryDescriptor history_entry;
+    // A javascript: URL prepares its history entry in the active document's agent.
+    Optional<HTML::PendingSessionHistoryEntryDescriptor> history_entry;
     Utf16String navigation_id;
     HTML::HistoryHandlingBehavior history_handling;
     HTML::UserNavigationInvolvement user_involvement;

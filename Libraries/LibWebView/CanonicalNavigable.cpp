@@ -1558,7 +1558,13 @@ void CanonicalNavigable::apply_populated_history_entry(CanonicalSessionHistoryEn
     entry.directive_state_value = populated_entry.directive_state_value;
     entry.classic_history_api_state = populated_entry.classic_history_api_state;
     if (populated_entry.document_state.id == entry.document_state->id) {
-        entry.document_state->resource = populated_entry.document_state.resource;
+        auto& state = *entry.document_state;
+        state.resource = populated_entry.document_state.resource;
+        state.navigation_same_site_status = populated_entry.document_state.navigation_same_site_status;
+        state.ever_populated = populated_entry.document_state.ever_populated;
+        state.origin = populated_entry.document_state.origin;
+        state.history_policy_container = populated_entry.document_state.history_policy_container;
+        state.request_referrer = populated_entry.document_state.request_referrer;
         return;
     }
 

@@ -278,12 +278,12 @@ static void queue_apply_history_step_task(GC::Ref<LocalNavigable> navigable, GC:
     queue_a_task(Task::Source::NavigationAndTraversal, nullptr, navigable->active_document(), steps, Task::Priority::Normal, discard_steps);
 }
 
-bool HistoryExecutor::resume_history_navigation_population(CrossProcessId operation_id, HistoryNavigationPopulation&& population)
+bool HistoryExecutor::resume_history_navigation_population(CrossProcessId operation_id, NavigationPopulation&& population)
 {
     auto* operation = find_history_operation(operation_id);
     if (!operation)
         return false;
-    auto job = operation->changing_navigable_jobs.get(population.request.navigable_id);
+    auto job = operation->changing_navigable_jobs.get(population.navigable_id);
     if (!job.has_value() || !job->continue_population)
         return false;
     GC::Ref continue_population = *exchange(job->continue_population, nullptr);
@@ -325,16 +325,15 @@ GC::Ref<HistoryExecutor::AfterDocumentPopulated> HistoryExecutor::after_document
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // NB: The steps from step 5 on, for the navigation params the UI process obtained, with completionSteps queuing
 //     afterDocumentPopulated.
-GC::Ref<GC::Function<void(HistoryNavigationPopulation)>> HistoryExecutor::population_steps(GC::Ref<LocalNavigable> navigable, GC::Ref<AfterDocumentPopulated> after_document_populated)
+GC::Ref<GC::Function<void(NavigationPopulation)>> HistoryExecutor::population_steps(GC::Ref<LocalNavigable> navigable, GC::Ref<AfterDocumentPopulated> after_document_populated)
 {
-    return GC::create_function(heap(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, HistoryNavigationPopulation population) {
+    return GC::create_function(heap(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, NavigationPopulation population) {
         if (navigable->has_been_destroyed() || !navigable->active_window()) {
             after_document_populated->function()(nullptr);
             return;
         }
-        auto& request = population.request;
         auto queued = navigable->queue_navigation_and_traversal_task_for_session_history_entry_population(
-            request.history_entry.url, request, move(population.result),
+            move(population),
             GC::create_function(GC::Heap::the(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
                 // NB: Nothing else holds the populated document if this task is dropped.
                 auto discard_populated_document = GC::create_function(navigable->heap(), GC::captures(output), [](auto& output) {
@@ -544,10 +543,10 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // NB: The UI process chose this process to host the document it populated for a changing navigable's job, which another
 //     process ran. This process creates the document, and holds the continuation that activates it.
-void HistoryExecutor::populate_ui_history_entry_document(CrossProcessId operation_id, SessionHistoryEntryDescriptor target_entry_descriptor, Optional<Bindings::NavigationType> navigation_type, bool ongoing_navigation_is_traversal, HistoryNavigationPopulation population, GC::Ref<OnChangingNavigableHistoryStepJobComplete> on_complete)
+void HistoryExecutor::populate_ui_history_entry_document(CrossProcessId operation_id, SessionHistoryEntryDescriptor target_entry_descriptor, Optional<Bindings::NavigationType> navigation_type, bool ongoing_navigation_is_traversal, NavigationPopulation population, GC::Ref<OnChangingNavigableHistoryStepJobComplete> on_complete)
 {
     auto& operation = ensure_history_operation(operation_id);
-    auto navigable_id = population.request.navigable_id;
+    auto navigable_id = population.navigable_id;
     auto navigable = local_navigable_with_id(navigable_id);
     if (!navigable || navigable->has_been_destroyed() || !navigable->active_window()) {
         on_complete->function()(ChangingNavigableHistoryStepJobDisposition::Skipped, false);
@@ -560,7 +559,7 @@ void HistoryExecutor::populate_ui_history_entry_document(CrossProcessId operatio
     changing_navigable_continuation->target_entry = claim_ui_target_entry(*navigable, {}, move(target_entry_descriptor), navigation_type, {}, ongoing_navigation_is_traversal);
     changing_navigable_continuation->navigable = navigable;
     changing_navigable_continuation->navigation_type = navigation_type;
-    changing_navigable_continuation->user_involvement = population.request.user_involvement;
+    changing_navigable_continuation->user_involvement = population.user_involvement;
 
     population_steps(*navigable, after_document_populated_steps(operation_id, *changing_navigable_continuation, on_complete))->function()(move(population));
 }
@@ -657,7 +656,7 @@ Optional<HistoryExecutor::DequeuedChangingNavigableContinuation> HistoryExecutor
         // AD-HOC: What populating targetEntry's document changed in it, and steps 2 and 3 of afterDocumentPopulated, which
         //         the UI process ran, are applied after potential unloads: For a reload, targetEntry is displayedDocument's
         //         entry. See https://github.com/whatwg/html/issues/9869.
-        if (population_output)
+        if (population_output && !update_only)
             population_output->apply_to(*target_entry);
         if (clear_classic_history_api_state)
             target_entry->set_classic_history_api_state(MUST(structured_serialize_for_storage(navigable->vm(), JS::js_null())));
