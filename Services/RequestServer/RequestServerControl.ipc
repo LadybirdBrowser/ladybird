@@ -24,6 +24,8 @@ endpoint RequestServerControl
 
     // A bound client may adopt a leased request once per designation.
     designate_request_adopter(u64 designation_id, int source_client_id, u64 source_request_id, int adopter_client_id) =|
+    // Reads the start of a leased request's response body without taking it from the process that adopts the body.
+    read_response_body_prefix(u64 read_id, int source_client_id, u64 source_request_id, u32 byte_count) =|
 
     set_disk_cache_settings(HTTP::DiskCacheSettings disk_cache_settings) =|
 

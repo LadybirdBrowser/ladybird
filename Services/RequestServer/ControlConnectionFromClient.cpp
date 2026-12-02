@@ -132,6 +132,30 @@ void ControlConnectionFromClient::designate_request_adopter(u64 designation_id, 
     async_request_adopter_designated(designation_id);
 }
 
+void ControlConnectionFromClient::read_response_body_prefix(u64 read_id, int source_client_id, u64 source_request_id, u32 byte_count)
+{
+    auto lease = m_request_transfer_leases.get({ source_client_id, source_request_id });
+    if (!lease.has_value()) {
+        async_response_body_prefix_read(read_id, {});
+        return;
+    }
+    auto& requests = lease->owner->m_active_requests;
+    auto request = requests.find(lease->request_id);
+    if (request == requests.end()) {
+        async_response_body_prefix_read(read_id, {});
+        return;
+    }
+    request->value->read_response_body_prefix(byte_count, [weak_this = make_weak_ptr<ControlConnectionFromClient>(), read_id](Optional<ReadonlyBytes> prefix) {
+        auto self = weak_this.strong_ref();
+        if (!self)
+            return;
+        Optional<ByteBuffer> bytes;
+        if (prefix.has_value())
+            bytes = MUST(ByteBuffer::copy(*prefix));
+        self->async_response_body_prefix_read(read_id, move(bytes));
+    });
+}
+
 void ControlConnectionFromClient::set_top_level_site(Utf16String top_level_site)
 {
     // The site decides which requests and cache entries the process's clients may use, so it can't change once set,
