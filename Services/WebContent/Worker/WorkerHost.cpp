@@ -313,7 +313,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
         }
 
         // 6. Create a new WorkerLocation object and associate it with worker global scope.
-        worker_global_scope->set_location(GC::Heap::the().allocate<Web::HTML::WorkerLocation>(*worker_global_scope));
+        worker_global_scope->set_location(Web::HTML::WorkerLocation::create(*worker_global_scope));
 
         // FIXME: 7. Closing orphan workers: Start monitoring the worker such that no sooner than it
         //     stops being a protected worker, and no later than it stops being a permissible worker,
