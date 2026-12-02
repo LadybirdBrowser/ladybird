@@ -3545,22 +3545,13 @@ Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentPag
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-// NB: The UI process handles a response that RequestServer holds the body of, whose headers say it is an attachment,
-//     and the document it would create is never created.
 bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& loader)
 {
-    auto const* navigation_params = loader.result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params || !navigation_params->response.body.has<Web::HTML::NavigationResponseBodyHandle>())
+    if (!loader.response_is_handled_as_a_download())
         return false;
-    auto const& response = navigation_params->response;
+    auto const& navigation_params = loader.result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    auto const& response = navigation_params.response;
     auto header_list = HTTP::HeaderList::create(response.headers);
-
-    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these
-    //    steps:
-    //    5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
-    //       disposition type, then:
-    if (!HTTP::parse_content_disposition(*header_list).is_attachment)
-        return false;
 
     auto response_url = response.url_list.is_empty() ? loader.request().history_entry.url : response.url_list.last();
     auto* bidi = WebDriverBiDi::the();
@@ -3569,12 +3560,17 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
             weak_bidi->navigation_response_finished(response_end->context, response_end->network_response, decoded_size, timing, error);
     };
 
+    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these
+    //    steps:
+    //    5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
+    //       disposition type, then:
+    // AD-HOC: A response of a type that loading a document hands off to external software is handled the same way.
     //       1. Let sourceAllowsDownloading be sourceSnapshotParams's allows downloading.
     auto source_allows_downloading = loader.request().source_snapshot_params.allows_downloading;
 
     //       2. Let targetAllowsDownloading be false if navigationParams's final sandboxing flag set has the sandboxed
     //          downloads browsing context flag set; otherwise true.
-    auto target_allows_downloading = !has_flag(navigation_params->final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads);
+    auto target_allows_downloading = !has_flag(navigation_params.final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads);
 
     //       3. Let uaAllowsDownloading be true.
     //       4. Optionally, the user agent may set uaAllowsDownloading to false, if it believes doing so would safeguard
@@ -3586,11 +3582,27 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     }
 
     //          1. Handle as a download navigationParams's response with navigable and navigationId.
-    auto const& interface_origin = loader.request().history_entry.document_state.initiator_origin;
-    auto suggested_filename = Web::suggested_download_filename(response_url, *header_list, {}, interface_origin);
+    auto suggested_filename = Web::suggested_download_filename(response_url, *header_list, {}, loader.source_origin());
     auto destination = choose_download_destination_or_report_error(response_url, suggested_filename);
     if (!destination.has_value()) {
         report_download_finished(0, nullptr, "Download destination was not selected"sv);
+        return true;
+    }
+    auto& file_downloader = Application::the().file_downloader();
+    if (auto const* body = response.body.get_pointer<ByteBuffer>()) {
+        auto download_id = file_downloader.start_download(client().is_private(), response_url, destination.release_value(), body->size());
+        if (!is_download_in_progress(file_downloader, download_id)) {
+            report_download_finished(0, nullptr, "Navigation download failed"sv);
+            return true;
+        }
+        file_downloader.append_download_data(download_id, body->bytes());
+        file_downloader.finish_download(download_id);
+        auto download = file_downloader.download(download_id);
+        if (!download.has_value() || download->status != FileDownloader::DownloadStatus::Completed) {
+            report_download_finished(0, nullptr, "Navigation download failed"sv);
+            return;
+        }
+        report_download_finished(body->size(), nullptr, {});
         return true;
     }
     auto body = loader.response_body_for_a_download();
@@ -3598,7 +3610,6 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
         return true;
     }
-    auto& file_downloader = Application::the().file_downloader();
     auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, {}, move(report_download_finished));
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
     if (is_download_in_progress(file_downloader, download_id))

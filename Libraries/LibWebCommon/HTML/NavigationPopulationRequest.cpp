@@ -249,6 +249,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationPopulationResult con
     TRY(encoder.encode(result.inline_content_origin));
     TRY(encoder.encode(result.pdf_viewer_origin));
     TRY(encoder.encode(result.document_id));
+    TRY(encoder.encode(result.response_handled_as_a_download));
     return {};
 }
 
@@ -266,6 +267,7 @@ ErrorOr<Web::HTML::NavigationPopulationResult> decode(Decoder& decoder)
         .inline_content_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
         .pdf_viewer_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
         .document_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
+        .response_handled_as_a_download = TRY(decoder.decode<bool>()),
     };
 }
 
