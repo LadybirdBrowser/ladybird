@@ -2070,9 +2070,6 @@ pub enum ImageStep {
     MediaMatchesTheEnvironment,
     /// Whether the string is a supported image MIME type, or the empty string, as 1 or 0.
     IsSupportedImageType,
-    /// Whether the node, an img element, allows auto-sizes, as 1 or 0.
-    /// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
-    AllowsAutoSizes,
     /// Sets the dimension attribute source of the node, an img element, to `other`, a source element, or to the node
     /// itself where `other` is null.
     /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
