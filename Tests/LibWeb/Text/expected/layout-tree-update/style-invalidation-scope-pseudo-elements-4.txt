@@ -140,7 +140,7 @@ PRESERVED: ::after change display table-row on -webkit-box in block | target
 PRESERVED: ::after change display table-row on -webkit-box in block | target descendant
 PRESERVED: ::after change display table-row on -webkit-box in block | following sibling
 PRESERVED: ::after change display table-row on -webkit-box in block | following sibling descendant
-STATS: ::after change display table-row on -webkit-box in block | no layout tree build
+STATS: ::after change display table-row on -webkit-box in block | rebuilt [Box<DIV>#scope-pseudo-target]
 PASS: ::after change display table-row on -webkit-box in block | incremental tree matches full rebuild
 PRESERVED: ::before change float inline grid on table-row-group in math | fixture ancestor
 PRESERVED: ::before change float inline grid on table-row-group in math | distant sibling

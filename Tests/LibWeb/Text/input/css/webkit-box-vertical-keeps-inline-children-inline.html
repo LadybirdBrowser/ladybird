@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta charset="utf-8">
+<style>
+body { font: 16px/24px sans-serif; }
+.box { display: -webkit-box; -webkit-box-orient: vertical; width: 300px; outline: 1px solid red; margin-bottom: 10px; }
+#b { -webkit-line-clamp: 2; overflow: hidden; }
+#c { -webkit-box-orient: horizontal; }
+</style>
+<div class="box" id="a"><span>Hello</span> <span>world</span> and some text</div>
+<div class="box" id="b"><span>Hello</span> <span>world</span> and some text</div>
+<div class="box" id="c"><span>Hello</span> <span>world</span> and some text</div>
+<pre id="out"></pre>
+<script>
+out.textContent = [..."abc"].map(id => { const b = document.getElementById(id), s = b.querySelectorAll("span"); return id + ": box height " + Math.round(b.getBoundingClientRect().height) + ", spans " + [...s].map(x => getComputedStyle(x).display + " " + Math.round(x.getBoundingClientRect().width) + "x" + Math.round(x.getBoundingClientRect().height) + "@" + Math.round(x.getBoundingClientRect().top - b.getBoundingClientRect().top)).join(", "); }).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>

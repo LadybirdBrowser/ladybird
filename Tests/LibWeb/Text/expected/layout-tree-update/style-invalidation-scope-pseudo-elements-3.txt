@@ -140,7 +140,7 @@ PRESERVED: ::after remove table-footer-group on -webkit-box in contents | target
 PRESERVED: ::after remove table-footer-group on -webkit-box in contents | target descendant
 PRESERVED: ::after remove table-footer-group on -webkit-box in contents | following sibling
 PRESERVED: ::after remove table-footer-group on -webkit-box in contents | following sibling descendant
-STATS: ::after remove table-footer-group on -webkit-box in contents | rebuilt []
+STATS: ::after remove table-footer-group on -webkit-box in contents | rebuilt [Box<DIV>#scope-pseudo-target]
 PASS: ::after remove table-footer-group on -webkit-box in contents | incremental tree matches full rebuild
 PRESERVED: ::before change display block grid on table-row-group in inline-table | fixture ancestor
 PRESERVED: ::before change display block grid on table-row-group in inline-table | distant sibling
@@ -188,7 +188,7 @@ PRESERVED: ::after change position block flex on table-cell in -webkit-inline-bo
 PRESERVED: ::after change position block flex on table-cell in -webkit-inline-box | target descendant
 PRESERVED: ::after change position block flex on table-cell in -webkit-inline-box | following sibling
 PRESERVED: ::after change position block flex on table-cell in -webkit-inline-box | following sibling descendant
-STATS: ::after change position block flex on table-cell in -webkit-inline-box | rebuilt [BlockContainer<DIV>#scope-pseudo-target]
+STATS: ::after change position block flex on table-cell in -webkit-inline-box | rebuilt [Box<SECTION>#DOM-parent, BlockContainer<DIV>#scope-pseudo-target]
 PASS: ::after change position block flex on table-cell in -webkit-inline-box | incremental tree matches full rebuild
 PRESERVED: ::before change clear flow-root on table-column in inline flow-root | fixture ancestor
 PRESERVED: ::before change clear flow-root on table-column in inline flow-root | distant sibling
