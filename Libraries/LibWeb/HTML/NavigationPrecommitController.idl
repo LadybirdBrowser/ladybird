@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationprecommitcontroller
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface NavigationPrecommitController {
     undefined redirect(USVString url, optional NavigationNavigateOptions options = {});
     undefined addHandler(NavigationInterceptHandler handler);

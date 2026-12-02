@@ -19,11 +19,12 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
+use crate::html::navigation_activation::NavigationActivation;
 
 /// The dictionary PageSwapEventInit of HTML/PageSwapEvent.idl.
 pub(crate) struct PageSwapEventInit {
     pub(crate) parent: EventInit,
-    pub(crate) activation: Option<CppInterface>,
+    pub(crate) activation: Option<Ref<NavigationActivation>>,
     pub(crate) view_transition: Option<CppInterface>,
 }
 
@@ -31,7 +32,7 @@ pub(crate) struct PageSwapEventInit {
 #[derive(Trace)]
 pub(crate) struct PageSwapEvent {
     event: CppEvent,
-    activation: Option<CppCell>,
+    activation: Option<Ref<NavigationActivation>>,
     view_transition: Option<CppCell>,
 }
 
@@ -57,7 +58,7 @@ impl PageSwapEvent {
         );
         let object = allocate(cx.vm(), |_| PageSwapEvent {
             event,
-            activation: event_init_dict.activation.map(CppInterface::cell),
+            activation: event_init_dict.activation,
             view_transition: event_init_dict.view_transition.map(CppInterface::cell),
         });
         object.event.set_owner(object);
@@ -69,8 +70,8 @@ impl PageSwapEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#dom-pageswapevent-activation
-    pub(crate) fn activation(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
-        Ok(self.activation.as_ref().map(|activation| wrap_cpp_cell(cx, activation)))
+    pub(crate) fn activation(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationActivation>>> {
+        Ok(self.activation)
     }
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#dom-pageswapevent-viewtransition

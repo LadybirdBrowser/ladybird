@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationtype
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface NavigationHistoryEntry : EventTarget {
     readonly attribute USVString? url;
     readonly attribute DOMString key;

@@ -1,10 +1,10 @@
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-navigateevent-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface NavigateEvent : Event {
     constructor(DOMString type, NavigateEventInit eventInitDict);
 
     readonly attribute NavigationType navigationType;
-    [DirectGetter] readonly attribute NavigationDestination destination;
+    readonly attribute NavigationDestination destination;
     readonly attribute boolean canIntercept;
     readonly attribute boolean userInitiated;
     readonly attribute boolean hashChange;
@@ -13,7 +13,7 @@ interface NavigateEvent : Event {
     readonly attribute DOMString? downloadRequest;
     readonly attribute any info;
     readonly attribute boolean hasUAVisualTransition;
-    [DirectGetter] readonly attribute Element? sourceElement;
+    readonly attribute Element? sourceElement;
 
     undefined intercept(optional NavigationInterceptOptions options = {});
     undefined scroll();

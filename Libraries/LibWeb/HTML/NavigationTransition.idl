@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationtransition
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface NavigationTransition {
     readonly attribute NavigationType navigationType;
     readonly attribute NavigationHistoryEntry from;

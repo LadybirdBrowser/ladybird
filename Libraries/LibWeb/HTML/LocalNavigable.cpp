@@ -68,7 +68,6 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/NavigationHistoryEntry.h>
 #include <LibWeb/HTML/NavigationObserver.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/NavigationParamsDescriptor.h>
@@ -692,8 +691,9 @@ static Vector<NonnullRefPtr<SessionHistoryEntry>> retained_session_history_entri
     append(navigable.active_session_history_entry());
 
     if (auto window = navigable.active_window()) {
-        for (auto const& navigation_entry : window->navigation()->entries())
-            append(navigation_entry->session_history_entry());
+        window->navigation()->for_each_entry([&](auto& entry) {
+            append(entry);
+        });
     }
 
     return entries;
@@ -912,10 +912,8 @@ void LocalNavigable::queue_navigation_api_state_clear_task()
         auto navigation = navigable->active_window()->navigation();
 
         // 2. Set navigation's ongoing navigate event to null.
-        navigation->set_ongoing_navigate_event(nullptr);
-
         // 3. Set navigation's ongoing API method tracker to null.
-        navigation->set_ongoing_api_method_tracker(nullptr);
+        navigation->clear_ongoing_navigate_event_and_api_method_tracker();
     }));
 }
 
@@ -4839,7 +4837,7 @@ void LocalNavigable::inform_the_navigation_api_about_aborting_navigation()
     // NOTE: This is a loop, since abort the ongoing navigation can run JavaScript (e.g., via the navigateerror event),
     //       which might start a new navigation. Since such a newly-started navigation will be superseded by the
     //       completion of this navigation, it gets signaled to the navigation API as aborted.
-    while (navigation->ongoing_navigate_event()) {
+    while (navigation->has_ongoing_navigate_event()) {
         // 1. Abort the ongoing navigation given navigation.
         navigation->abort_the_ongoing_navigation();
     }
