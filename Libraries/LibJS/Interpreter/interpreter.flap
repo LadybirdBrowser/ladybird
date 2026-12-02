@@ -3034,7 +3034,9 @@ handler UnaryMinus(
         Value<f64> => @cold {
             record_arith_feedback(arith_feedback, ARITH_FEEDBACK_DOUBLE);
             toggle_bit(value, 63);
-            store(dst, value);
+            # The negation of -0 or of 2^31 is stored as an Int32, so it's boxed like any other result.
+            let negated = unbox_f64(value);
+            store(dst, box_number(negated));
             dispatch_next;
         },
 

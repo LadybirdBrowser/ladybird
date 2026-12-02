@@ -14145,6 +14145,29 @@ asm_handler_UnaryMinus_cold:
     br x10
 .Lasm_UnaryMinus.ssa_block_4:
     eor x0, x0, #0x8000000000000000
+    fmov d0, x0
+    fcvtzs w1, d0
+    scvtf d16, w1
+    fcmp d0, d16
+    b.ne .Lasm_UnaryMinus.ssa_box_number_15_not_integer
+    cbz x1, .Lasm_UnaryMinus.ssa_box_number_15_check_negative_zero
+    mov w0, w1
+    movk x0, #0x7ffa, lsl #48
+    b .Lasm_UnaryMinus.ssa_box_number_15_done
+.Lasm_UnaryMinus.ssa_box_number_15_check_negative_zero:
+    fmov x0, d0
+    tbz x0, #63, 1f
+    b .Lasm_UnaryMinus.ssa_box_number_15_not_integer
+1:
+    mov w0, w1
+    movk x0, #0x7ffa, lsl #48
+    b .Lasm_UnaryMinus.ssa_box_number_15_done
+.Lasm_UnaryMinus.ssa_box_number_15_not_integer:
+    fmov x0, d0
+    fcmp d0, d0
+    b.vs .Lasm_UnaryMinus.canon_nan_3
+.Lasm_UnaryMinus.canon_nan_3_ret:
+.Lasm_UnaryMinus.ssa_box_number_15_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #5]
@@ -14170,6 +14193,9 @@ asm_handler_UnaryMinus_cold:
     add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
+.Lasm_UnaryMinus.canon_nan_3:
+    fmov x0, d8
+    b .Lasm_UnaryMinus.canon_nan_3_ret
 asm_handler_UnaryMinus_cold_end:
 asm_handler_PostfixDecrement_cold:
 // Cold paths for PostfixDecrement
