@@ -44,11 +44,8 @@ class WEBVIEW_API BiDiObservedFetch final
     , public Weakable<BiDiObservedFetch> {
 public:
     struct Owner {
-        // Answers the interception, once.
-        Function<void(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision)> resolve_network_interception;
-        // The time the fetch ended, or 0 while it has not.
-        Function<double()> end_time;
-        Function<void(double)> set_end_time;
+        // Answers the interception, once, and calls on_answered, if given, with whether the fetch took the answer.
+        Function<void(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision, Function<void(bool was_taken)> on_answered)> resolve_network_interception;
     };
 
     static NonnullRefPtr<BiDiObservedFetch> create(Owner owner) { return adopt_ref(*new BiDiObservedFetch(move(owner))); }

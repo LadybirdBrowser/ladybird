@@ -23,24 +23,11 @@ Web::WebDriver::BiDiSessionState session_state_for_hosted_traversables(Web::WebD
     return filtered_state;
 }
 
-Optional<u64> take_network_interception(JsonObject& parameters)
-{
-    auto interception = parameters.get_u64(Web::WebDriver::Network::network_interception_parameter);
-    parameters.remove(Web::WebDriver::Network::network_interception_parameter);
-    return interception;
-}
-
-bool network_event_ends_routed_block(StringView event_name, Optional<u64> interception, Optional<u64> routed_interception)
-{
-    return event_name == Web::WebDriver::Network::network_interception_ended_event && interception.has_value() && interception == routed_interception;
-}
-
 using Web::WebDriver::as_js_uint;
 using Web::WebDriver::Error;
 using Web::WebDriver::ErrorCode;
 using Web::WebDriver::Network::create_a_headers_list;
 using Web::WebDriver::Network::UrlPattern;
-using Web::WebDriver::Network::validate_interception_parameters;
 
 static Error invalid_argument(StringView message)
 {
@@ -377,19 +364,6 @@ ErrorOr<JsonValue, Error> WebDriverBiDiNetwork::run_command(StringView method, J
         }
         // 6. Return success with data null.
         return JsonValue {};
-    }
-    if (method.is_one_of("network.continueRequest"sv, "network.continueResponse"sv, "network.provideResponse"sv, "network.continueWithAuth"sv, "network.failRequest"sv)) {
-        // https://w3c.github.io/webdriver-bidi/#command-network-continueRequest
-        // https://w3c.github.io/webdriver-bidi/#command-network-continueResponse
-        // https://w3c.github.io/webdriver-bidi/#command-network-provideResponse
-        // https://w3c.github.io/webdriver-bidi/#command-network-continueWithAuth
-        // https://w3c.github.io/webdriver-bidi/#command-network-failRequest
-        TRY(validate_interception_parameters(method, params));
-        // 1. Let blocked requests be session's blocked request map.
-        // 2. Let request id be command parameters["request"].
-        // 3. If blocked requests does not contain request id then return error with error code no such request.
-        // NB: The browser routes known blocked requests to the process that paused them before reaching this lookup.
-        return Error::from_code(ErrorCode::NoSuchRequest, "Blocked request not found"sv);
     }
     return Error::from_code(ErrorCode::UnknownCommand, "Command is not supported"sv);
 }

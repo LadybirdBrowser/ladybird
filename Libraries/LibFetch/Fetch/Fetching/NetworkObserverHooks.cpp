@@ -9,6 +9,7 @@
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -67,6 +68,8 @@ Engine::Event::ObservedRequest observed_request(Infrastructure::Request const& r
         .navigable_id = navigable_id,
         .navigation_id = request.observed_navigation().has_value() ? request.observed_navigation()->navigation_id : Optional<String> {},
         .time_origin = client ? Optional<double> { client->time_origin } : Optional<double> {},
+        // https://w3c.github.io/hr-time/#dfn-get-time-origin-timestamp
+        .time_origin_timestamp = client ? Optional<double> { client->time_origin - HighResolutionTime::estimated_monotonic_time_of_the_unix_epoch() } : Optional<double> {},
         .timing_seed = timing_info.seed(),
         .network_phases = timing_info.network_phases(),
     };

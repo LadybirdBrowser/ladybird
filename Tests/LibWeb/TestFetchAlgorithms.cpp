@@ -28,6 +28,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/Loader/LoaderConfig.h>
+#include <LibFetch/WebDriver/BiDiNetwork.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGC/Function.h>
 #include <LibGC/HeapAccess.h>
@@ -62,7 +63,6 @@
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWebCommon/WebDriver/Network.h>
 
 using Web::Fetch::Engine::FetchBodyDeliveryGate;
 using Web::Fetch::Engine::FetchByteChannel;
@@ -1906,51 +1906,167 @@ private:
     NonnullRefPtr<OfferedInterceptions> m_offered;
 };
 
-// The WebDriver BiDi network events that reached the event sink, by name and request id.
-struct ReportedNetworkEvents : RefCounted<ReportedNetworkEvents> {
-    GC_HOLDS_NO_CELL_EDGES;
+// A fetch's network activity as it reached the Hub.
+struct ReportedActivity {
+    Web::Fetch::Infrastructure::FetchControllerToken controller;
+    Optional<u64> request;
+    Web::Fetch::Engine::Event::FetchNetworkActivity activity;
+    double end_time { 0 };
 
-    Vector<String> names;
-    Vector<String> request_ids;
+    Optional<Web::Fetch::Engine::ContinuationId> interception() const
+    {
+        using Web::Fetch::Engine::Event::FetchNetworkActivity;
+        return activity.activity.visit(
+            [](OneOf<FetchNetworkActivity::BeforeRequestSent, FetchNetworkActivity::ResponseStarted, FetchNetworkActivity::AuthRequired> auto const& phase) { return phase.interception; },
+            [](auto const&) -> Optional<Web::Fetch::Engine::ContinuationId> { return {}; });
+    }
+
+    // The activity as "<kind> <method> <redirect count>", marked if a CORS preflight's or if it offers an interception.
+    ByteString description() const
+    {
+        using Web::Fetch::Engine::Event::FetchNetworkActivity;
+        StringBuilder builder;
+        activity.activity.visit(
+            [&](FetchNetworkActivity::BeforeRequestSent const&) { builder.append("beforeRequestSent"sv); },
+            [&](FetchNetworkActivity::ResponseStarted const&) { builder.append("responseStarted"sv); },
+            [&](FetchNetworkActivity::AuthRequired const&) { builder.append("authRequired"sv); },
+            [&](FetchNetworkActivity::RequestUpdated const&) { builder.append("requestUpdated"sv); },
+            [&](FetchNetworkActivity::ResponseCompleted const&) { builder.append("responseCompleted"sv); },
+            [&](FetchNetworkActivity::Failed const&) { builder.append("failed"sv); });
+        builder.appendff(" {} {}", activity.request.method, activity.request.redirect_count);
+        if (activity.cors_preflight_id.has_value())
+            builder.append(" preflight"sv);
+        if (interception().has_value())
+            builder.append(" intercepted"sv);
+        if (auto const* failed = activity.activity.get_pointer<FetchNetworkActivity::Failed>())
+            builder.appendff(": {}", failed->reason);
+        return builder.to_byte_string();
+    }
 };
 
-// A WebDriver BiDi session with the given events enabled, whose events reach the callback, until it goes.
+// What the fetches reported to the Hub of their network activity.
+struct ReportedNetworkActivity : RefCounted<ReportedNetworkActivity> {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    struct Report {
+        Web::Fetch::Infrastructure::FetchControllerToken controller;
+        ByteString description;
+    };
+
+    Vector<ReportedActivity> activities;
+    // The activities and stops, in the order they were reported.
+    Vector<Report> reports;
+    Vector<Web::Fetch::Infrastructure::FetchControllerToken> forgotten_controllers;
+    Vector<u64> forgotten_requests;
+
+    // The activity and stops of one fetch, which leaves out what fetches of earlier tests report.
+    Vector<ByteString> descriptions_of(Web::Fetch::Infrastructure::FetchControllerToken controller) const
+    {
+        Vector<ByteString> descriptions;
+        for (auto const& report : reports) {
+            if (report.controller == controller)
+                descriptions.append(report.description);
+        }
+        return descriptions;
+    }
+
+    // The request ids under which one fetch reported its activity.
+    Vector<Optional<u64>> request_ids_of(Web::Fetch::Infrastructure::FetchControllerToken controller) const
+    {
+        Vector<Optional<u64>> ids;
+        for (auto const& reported : activities) {
+            if (reported.controller == controller)
+                ids.append(reported.request);
+        }
+        return ids;
+    }
+
+    // The activities of one fetch that offer an interception, in the order they were reported.
+    Vector<ReportedActivity> intercepted_of(Web::Fetch::Infrastructure::FetchControllerToken controller) const
+    {
+        Vector<ReportedActivity> intercepted;
+        for (auto const& reported : activities) {
+            if (reported.controller == controller && reported.interception().has_value())
+                intercepted.append(reported);
+        }
+        return intercepted;
+    }
+};
+
+// A WebDriver BiDi session with the given events enabled, that intercepts requests at the given phases and, if any are
+// given, URL patterns, and, while it lasts, every fetch of the agent reports its network activity to the record.
 class WebDriverBiDiSession {
 public:
-    using OnEvent = Function<void(Web::HTML::Navigable const&, String const&, JsonValue)>;
-
-    WebDriverBiDiSession(Vector<String> enabled_events, OnEvent on_event)
+    WebDriverBiDiSession(NonnullRefPtr<ReportedNetworkActivity> const& reported, Vector<String> enabled_events, Vector<StringView> intercepted_phases = {}, Vector<Web::WebDriver::Network::UrlPattern> url_patterns = {})
     {
-        Web::WebDriver::BiDi::set_event_sink({ .on_event = move(on_event), .on_navigation_event = {} });
+        Web::WebDriver::BiDi::set_network_activity_sink({
+            .on_activity = [reported](auto controller, auto request, auto activity, auto end_time) {
+                ReportedActivity reported_activity { controller, request, move(activity), end_time };
+                reported->reports.append({ controller, reported_activity.description() });
+                reported->activities.append(move(reported_activity)); },
+            .on_stop = [reported](auto controller, auto, auto const& request, auto request_is_done, auto const& error_text, auto) {
+                auto redirect_count = request.has_value() ? ByteString::number(request->redirect_count) : ByteString { "none"sv };
+                reported->reports.append({ controller, ByteString::formatted("stop {}{}: {}", redirect_count, request_is_done ? " done"sv : ""sv, error_text) }); },
+            .on_forget = [reported](auto controller) { reported->forgotten_controllers.append(controller); },
+            .on_forget_request = [reported](auto request) { reported->forgotten_requests.append(request); },
+        });
+
         Web::WebDriver::BiDiSessionState session_state;
         session_state.is_active = true;
         session_state.enabled_events = move(enabled_events);
+        if (!intercepted_phases.is_empty()) {
+            Vector<String> phases;
+            for (auto phase : intercepted_phases) {
+                session_state.enabled_event_contexts.set(MUST(String::formatted("network.{}", phase)), {});
+                phases.append(MUST(String::from_utf8(phase)));
+            }
+            session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = move(url_patterns), .phases = move(phases), .browsing_contexts = {} });
+        }
         Web::WebDriver::BiDi::set_session_state(move(session_state));
     }
 
     ~WebDriverBiDiSession()
     {
         Web::WebDriver::BiDi::set_session_state({});
-        Web::WebDriver::BiDi::set_event_sink({});
+        Web::WebDriver::BiDi::set_network_activity_sink({});
     }
 };
 
+// Answers the interception the activity offers as the Hub answers the WebDriver BiDi command. Returns whether the fetch
+// took the answer.
+static ErrorOr<bool, Web::WebDriver::Error> answer_interception(FetchHarness const& harness, ReportedActivity const& intercepted, StringView method, JsonObject const& params = {})
+{
+    auto decision = TRY(Web::WebDriver::BiDi::network_decision_for_command(method, params, intercepted.activity.phase().value()));
+    bool was_taken = false;
+    harness.with_execution_context([&] {
+        was_taken = Web::WebDriver::BiDi::resolve_network_interception(intercepted.controller, intercepted.interception().value(), move(decision));
+    });
+    return was_taken;
 }
 
-TEST_CASE(a_request_fetched_again_keeps_its_webdriver_bidi_request_id)
+// The interceptions the fetch offered, once it offered the given number.
+static Vector<ReportedActivity> run_until_intercepted(FetchHarness const& harness, NonnullRefPtr<ReportedNetworkActivity> const& reported, Web::Fetch::Infrastructure::FetchControllerToken controller, size_t count = 1)
+{
+    auto registry_id = controller.registry_id();
+    auto serial = controller.serial();
+    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(reported, registry_id, serial, count), [](auto& reported, auto& registry_id, auto& serial, auto& count) {
+        return reported->intercepted_of({ registry_id, serial }).size() >= count;
+    }));
+    auto intercepted = reported->intercepted_of(controller);
+    VERIFY(intercepted.size() == count);
+    return intercepted;
+}
+
+}
+
+TEST_CASE(the_fetches_of_a_request_report_its_activity_under_one_id)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
 
-    auto events = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session {
-        { "network.beforeRequestSent"_string, "network.fetchError"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue params) {
-            events->names.append(name);
-            events->request_ids.append(*params.as_object().get_object("request"sv)->get_string("request"sv));
-        },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
 
     auto& heap = harness.realm->heap();
     auto record = make_ref_counted<AlgorithmCalls>();
@@ -1959,29 +2075,43 @@ TEST_CASE(a_request_fetched_again_keeps_its_webdriver_bidi_request_id)
     auto algorithms = FetchAlgorithms::create(move(input));
     auto run_fetch = [&](Request& request) {
         auto expected_call_count = record->call_count + 1;
-        (void)harness.fetch_with(request, algorithms);
+        auto controller = harness.fetch_with(request, algorithms)->token();
         harness.run_tasks_until(GC::create_function(heap, GC::captures(record, expected_call_count), [](auto& record, auto& expected_call_count) { return record->call_count == expected_call_count; }));
         VERIFY(record->call_count == expected_call_count);
+        auto ids = reported->request_ids_of(controller);
+        VERIFY(!ids.is_empty() && ids[0].has_value());
+        EXPECT(all_of(ids, [&](auto const& id) { return id == ids[0]; }));
+        return controller;
     };
-
+    auto request_id_of = [&](auto controller) { return reported->request_ids_of(controller)[0].value(); };
     // With no RequestServer, an http: fetch reports its request, then a network error.
-    auto request = harness.create_request_for("http://localhost/"sv);
-    run_fetch(request);
-    EXPECT_EQ(events->names, (Vector<String> { "network.beforeRequestSent"_string, "network.fetchError"_string }));
-    VERIFY(events->request_ids.size() == 2);
-    EXPECT_EQ(events->request_ids[1], events->request_ids[0]);
+    RefPtr<Request> request = harness.create_request_for("http://localhost/"sv);
+    auto first = run_fetch(*request);
+    auto id = request_id_of(first);
+    EXPECT_EQ(reported->descriptions_of(first), (Vector<ByteString> { "beforeRequestSent GET 0", "failed GET 0: ResourceLoader is not initialized" }));
 
-    // Fetched again, the request keeps its id, so it reports nothing new for the same redirect count.
-    run_fetch(request);
-    EXPECT_EQ(events->names.size(), 2u);
-
-    // Another request gets an id of its own.
+    // Fetched again after its first fetch is gone, the request keeps its id, and another request gets one of its own.
+    GC::scrub_stack_for_testing();
+    auto registry_id = first.registry_id();
+    auto serial = first.serial();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, reported, registry_id, serial), [](auto& realm, auto& reported, auto& registry_id, auto& serial) {
+        realm->heap().collect_garbage();
+        return reported->forgotten_controllers.contains_slow(Web::Fetch::Infrastructure::FetchControllerToken { registry_id, serial });
+    }));
+    EXPECT(reported->forgotten_controllers.contains_slow(first));
+    EXPECT(!reported->forgotten_requests.contains_slow(id));
+    EXPECT_EQ(request_id_of(run_fetch(*request)), id);
     auto other_request = harness.create_request_for("http://localhost/"sv);
-    run_fetch(other_request);
-    EXPECT_EQ(events->names, (Vector<String> { "network.beforeRequestSent"_string, "network.fetchError"_string, "network.beforeRequestSent"_string, "network.fetchError"_string }));
-    VERIFY(events->request_ids.size() == 4);
-    EXPECT_EQ(events->request_ids[3], events->request_ids[2]);
-    EXPECT_NE(events->request_ids[2], events->request_ids[0]);
+    EXPECT_NE(request_id_of(run_fetch(other_request)), id);
+
+    // A request that is gone reports so.
+    request = nullptr;
+    GC::scrub_stack_for_testing();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, reported, id), [](auto& realm, auto& reported, auto& id) {
+        realm->heap().collect_garbage();
+        return reported->forgotten_requests.contains_slow(id);
+    }));
+    EXPECT(reported->forgotten_requests.contains_slow(id));
 }
 
 TEST_CASE(a_request_that_starts_after_its_fetch_was_stopped_reports_the_stop)
@@ -1990,17 +2120,8 @@ TEST_CASE(a_request_that_starts_after_its_fetch_was_stopped_reports_the_stop)
     install_font_plugin();
     FetchHarness harness;
 
-    auto events = make_ref_counted<ReachedSteps>();
-    WebDriverBiDiSession session {
-        { "network.beforeRequestSent"_string, "network.fetchError"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue params) {
-            auto const& object = params.as_object();
-            auto event = ByteString::formatted("{} {}", name, object.get_u32("redirectCount"sv).value());
-            if (auto error_text = object.get_string("errorText"sv); error_text.has_value())
-                event = ByteString::formatted("{}: {}", event, *error_text);
-            events->steps.append(move(event));
-        },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
 
     auto request = harness.create_request_for("http://localhost/"sv);
     auto controller = harness.fetch(request, FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard });
@@ -2009,39 +2130,10 @@ TEST_CASE(a_request_that_starts_after_its_fetch_was_stopped_reports_the_stop)
     request->set_redirect_count(1);
     harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
 
-    EXPECT_EQ(events->steps, (Vector<ByteString> {
-                                 "network.beforeRequestSent 0",
-                                 "network.fetchError 0: Fetch was stopped",
-                                 "network.beforeRequestSent 1",
-                                 "network.fetchError 1: Fetch was stopped",
-                             }));
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "stop 0: Fetch was stopped", "beforeRequestSent GET 1", "failed GET 1: Fetch was stopped", "failed GET 1: ResourceLoader is not initialized" }));
 }
 
-// Has the WebDriver BiDi session block each request before it is sent, as an intercept for that phase does.
-static void block_each_request_before_it_is_sent()
-{
-    auto session_state = Web::WebDriver::BiDi::session_state();
-    session_state.enabled_event_contexts.set("network.beforeRequestSent"_string, {});
-    session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = {}, .phases = { "beforeRequestSent"_string }, .browsing_contexts = {} });
-    Web::WebDriver::BiDi::set_session_state(move(session_state));
-}
-
-// Records the id of each request the session blocks.
-static WebDriverBiDiSession::OnEvent recording_blocked_requests(NonnullRefPtr<ReportedNetworkEvents> const& events)
-{
-    return [events](Web::HTML::Navigable const&, String const&, JsonValue params) {
-        if (params.as_object().get_bool("isBlocked"sv).value_or(false))
-            events->request_ids.append(*params.as_object().get_object("request"sv)->get_string("request"sv));
-    };
-}
-
-static void run_until_blocked(FetchHarness const& harness, NonnullRefPtr<ReportedNetworkEvents> const& blocked)
-{
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(blocked), [](auto& blocked) { return !blocked->request_ids.is_empty(); }));
-    VERIFY(blocked->request_ids.size() == 1);
-}
-
-TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_a_command_resumes_it)
+TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_its_interception_is_answered)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2049,26 +2141,22 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_a_command_resume
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/blocked"sv);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    run_until_blocked(harness, blocked);
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
     harness.settle();
 
     // The blocked fetch has started no request, and is rooted while it waits.
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0 intercepted" }));
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1" }));
     EXPECT(request_server.messages().is_empty());
     EXPECT(is_rooted(controller->token()));
 
-    JsonObject params;
-    params.set("request"sv, blocked->request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
-    });
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueRequest"sv).is_error());
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200);
     harness.run_until_responses(record, 1);
@@ -2088,14 +2176,13 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_aborted)
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/blocked"sv);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    run_until_blocked(harness, blocked);
+    (void)run_until_intercepted(harness, reported, controller->token());
     EXPECT(is_rooted(controller->token()));
 
     // The fetch hands its network error over without sending its request.
@@ -2110,7 +2197,7 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_aborted)
     EXPECT(!is_rooted(controller->token()));
 }
 
-TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_method)
+TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_method_or_a_url_that_is_not_http)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2118,57 +2205,25 @@ TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_met
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/forbidden-method"sv);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    run_until_blocked(harness, blocked);
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
-    JsonObject params;
-    params.set("request"sv, blocked->request_ids[0]);
-    params.set("method"sv, "CONNECT"sv);
-    harness.with_execution_context([&] {
-        auto result = Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params);
-        VERIFY(result.is_error());
-        EXPECT_EQ(result.error().error, "invalid argument"sv);
-    });
+    JsonObject forbidden_method;
+    forbidden_method.set("method"sv, "CONNECT"sv);
+    auto result = answer_interception(harness, intercepted[0], "network.continueRequest"sv, forbidden_method);
+    VERIFY(result.is_error());
+    EXPECT_EQ(result.error().error, "invalid argument"sv);
 
-    // The request stays blocked, unsent, until the fetch is aborted.
-    harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
-    harness.run_until_step(commands, "end of fetch 1"sv);
-    harness.settle();
-    EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "abort 1", "end of fetch 1" }));
-    EXPECT(request_server.messages().is_empty());
-}
-
-TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_url_that_is_not_http)
-{
-    Core::EventLoop event_loop;
-    install_font_plugin();
-    FetchHarness harness;
-    auto commands = harness.record_commands();
-    StandInRequestServer request_server { harness };
-
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-    block_each_request_before_it_is_sent();
-
-    auto record = make_ref_counted<AlgorithmCalls>();
-    auto request = harness.create_request_for("http://127.0.0.1:8000/not-http-url"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    run_until_blocked(harness, blocked);
-
-    JsonObject params;
-    params.set("request"sv, blocked->request_ids[0]);
-    params.set("url"sv, "file:///"sv);
-    harness.with_execution_context([&] {
-        auto result = Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params);
-        VERIFY(result.is_error());
-        EXPECT_EQ(result.error().error, "invalid argument"sv);
-    });
+    JsonObject not_http_url;
+    not_http_url.set("url"sv, "file:///"sv);
+    result = answer_interception(harness, intercepted[0], "network.continueRequest"sv, not_http_url);
+    VERIFY(result.is_error());
+    EXPECT_EQ(result.error().error, "invalid argument"sv);
 
     // The request stays blocked, unsent, until the fetch is aborted.
     harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
@@ -2178,7 +2233,7 @@ TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_url_that_is_n
     EXPECT(request_server.messages().is_empty());
 }
 
-TEST_CASE(the_end_of_a_webdriver_bidi_session_settles_a_blocked_request_once)
+TEST_CASE(a_request_no_intercept_matches_goes_on_without_an_answer)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2186,58 +2241,58 @@ TEST_CASE(the_end_of_a_webdriver_bidi_session_settles_a_blocked_request_once)
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    Optional<WebDriverBiDiSession> session;
-    session.emplace(Vector<String> { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked));
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    Web::WebDriver::Network::UrlPattern pattern;
+    pattern.pathname = "/matched"_string;
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv }, { move(pattern) } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
-    auto request = harness.create_request_for("http://127.0.0.1:8000/blocked-until-the-session-ends"sv);
+    auto request = harness.create_request_for("http://127.0.0.1:8000/unmatched"sv);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    run_until_blocked(harness, blocked);
-
-    // The session's end continues the request, which is then sent.
-    session.clear();
     (void)request_server.wait_for_request("GET"sv);
-    JsonObject params;
-    params.set("request"sv, blocked->request_ids[0]);
-    harness.with_execution_context([&] {
-        auto result = Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params);
-        EXPECT(result.is_error());
-    });
-
-    // A stop after the request was continued settles nothing more.
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0" }));
     harness.with_execution_context([&] { controller->stop_fetch(); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
-    EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "resolve network interception 1", "stop 1", "end of fetch 1" }));
-    EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /blocked-until-the-session-ends", "stop 0" }));
+
+    auto matched_request = harness.create_request_for("http://127.0.0.1:8000/matched"sv);
+    auto matched_controller = GC::make_root(harness.fetch(matched_request, recording_responses(harness.realm->heap(), record)));
+    auto intercepted = run_until_intercepted(harness, reported, matched_controller->token());
+    EXPECT_EQ(intercepted[0].activity.request.url, matched_request->url());
+    harness.with_execution_context([&] { matched_controller->stop_fetch(); });
+    harness.run_until_step(commands, "end of fetch 2"sv);
+    harness.settle();
 }
 
-// The network interceptions that WebDriver BiDi's network events name, as blocking their request or as ended.
-struct NamedInterceptions : RefCounted<NamedInterceptions> {
-    GC_HOLDS_NO_CELL_EDGES;
-
-    Vector<u64> blocking;
-    Vector<u64> ended;
-    Vector<String> blocked_request_ids;
-};
-
-static WebDriverBiDiSession::OnEvent recording_named_interceptions(NonnullRefPtr<NamedInterceptions> const& interceptions)
+TEST_CASE(a_second_answer_to_a_network_interception_changes_nothing)
 {
-    return [interceptions](Web::HTML::Navigable const&, String const&, JsonValue params) {
-        auto const& object = params.as_object();
-        auto interception = object.get_u64(Web::WebDriver::Network::network_interception_parameter);
-        if (object.get_bool("isBlocked"sv).value_or(false)) {
-            interceptions->blocking.append(interception.value());
-            interceptions->blocked_request_ids.append(*object.get_object("request"sv)->get_string("request"sv));
-        } else if (interception.has_value()) {
-            interceptions->ended.append(*interception);
-        }
-    };
+    Core::EventLoop event_loop;
+    install_font_plugin();
+    FetchHarness harness;
+    auto commands = harness.record_commands();
+    StandInRequestServer request_server { harness };
+
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
+
+    auto record = make_ref_counted<AlgorithmCalls>();
+    auto request = harness.create_request_for("http://127.0.0.1:8000/answered-twice"sv);
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
+
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueRequest"sv).is_error());
+    (void)request_server.wait_for_request("GET"sv);
+    EXPECT(!answer_interception(harness, intercepted[0], "network.failRequest"sv).is_error());
+
+    // The request goes on as the first answer said, until the stop.
+    harness.with_execution_context([&] { controller->stop_fetch(); });
+    harness.run_until_step(commands, "end of fetch 1"sv);
+    harness.settle();
+    EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "resolve network interception 1", "resolve network interception 1", "stop 1", "end of fetch 1" }));
+    EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /answered-twice", "stop 0" }));
 }
 
-TEST_CASE(a_stop_of_one_fetch_of_a_request_leaves_another_of_its_fetches_blocked)
+TEST_CASE(the_fetches_of_a_request_are_intercepted_and_stopped_apart)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2246,115 +2301,34 @@ TEST_CASE(a_stop_of_one_fetch_of_a_request_leaves_another_of_its_fetches_blocked
     StandInRequestServer request_server { harness };
     auto& heap = harness.realm->heap();
 
-    auto interceptions = make_ref_counted<NamedInterceptions>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string, "network.fetchError"_string }, recording_named_interceptions(interceptions) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string }, { "beforeRequestSent"sv } };
 
     auto request = harness.create_request_for("http://127.0.0.1:8000/fetched-twice-at-once"sv);
     auto blocked_record = make_ref_counted<AlgorithmCalls>();
     auto blocked_controller = GC::make_root(harness.fetch(request, recording_responses(heap, blocked_record)));
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(interceptions), [](auto& interceptions) { return !interceptions->blocking.is_empty(); }));
-    VERIFY(interceptions->blocking.size() == 1);
+    auto blocked = run_until_intercepted(harness, reported, blocked_controller->token());
 
-    // The request's second fetch shares its WebDriver BiDi id, so it is not blocked again, and is sent.
+    // The request's second fetch reports under the request's id, with an interception of its own.
     auto stopped_record = make_ref_counted<AlgorithmCalls>();
     auto stopped_controller = GC::make_root(harness.fetch(request, recording_responses(heap, stopped_record)));
+    auto stopped = run_until_intercepted(harness, reported, stopped_controller->token());
+    EXPECT(blocked[0].request.has_value());
+    EXPECT_EQ(stopped[0].request, blocked[0].request);
+
+    // The second fetch goes on, and its stop names only that fetch.
+    EXPECT(answer_interception(harness, stopped[0], "network.continueRequest"sv).value());
     (void)request_server.wait_for_request("GET"sv);
     harness.with_execution_context([&] { stopped_controller->stop_fetch(); });
     harness.run_until_step(commands, "end of fetch 2"sv);
     harness.settle();
-
-    // The second fetch's error ends no interception, so the browser keeps routing the first fetch's block.
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "start fetch 2", "resolve network interception 2", "stop 2", "end of fetch 2" }));
-    EXPECT(interceptions->ended.is_empty());
+    EXPECT_EQ(reported->descriptions_of(stopped_controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0 intercepted", "stop 0: Fetch was stopped" }));
+    EXPECT_EQ(reported->descriptions_of(blocked_controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0 intercepted" }));
     EXPECT(blocked_record->responses.is_empty());
 
-    JsonObject params;
-    params.set("request"sv, interceptions->blocked_request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
-    });
-    auto request_id = request_server.wait_for_request("GET"sv);
-    request_server.send_headers(request_id, 200);
-    request_server.send_finished(request_id);
-    harness.run_until_responses(blocked_record, 1);
-    harness.run_until_step(commands, "end of fetch 1"sv);
-    harness.settle();
-}
-
-TEST_CASE(a_stop_of_a_blocked_fetch_ends_its_interception_after_another_fetch_of_its_request_reported_an_error)
-{
-    Core::EventLoop event_loop;
-    install_font_plugin();
-    FetchHarness harness;
-    auto commands = harness.record_commands();
-    StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
-
-    auto interceptions = make_ref_counted<NamedInterceptions>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string, "network.fetchError"_string }, recording_named_interceptions(interceptions) };
-    block_each_request_before_it_is_sent();
-
-    auto request = harness.create_request_for("http://127.0.0.1:8000/fetched-twice-and-stopped"sv);
-    auto blocked_record = make_ref_counted<AlgorithmCalls>();
-    auto blocked_controller = GC::make_root(harness.fetch(request, recording_responses(heap, blocked_record)));
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(interceptions), [](auto& interceptions) { return !interceptions->blocking.is_empty(); }));
-    VERIFY(interceptions->blocking.size() == 1);
-
-    // The request's second fetch reports the request's error first.
-    auto stopped_record = make_ref_counted<AlgorithmCalls>();
-    auto stopped_controller = GC::make_root(harness.fetch(request, recording_responses(heap, stopped_record)));
-    (void)request_server.wait_for_request("GET"sv);
-    harness.with_execution_context([&] { stopped_controller->stop_fetch(); });
-    harness.run_until_step(commands, "end of fetch 2"sv);
-    EXPECT(interceptions->ended.is_empty());
-
-    // The stop of the fetch that holds the block still ends its interception, so the browser stops routing it.
-    harness.with_execution_context([&] { blocked_controller->stop_fetch(); });
-    harness.run_until_step(commands, "end of fetch 1"sv);
-    harness.settle();
-    EXPECT_EQ(interceptions->ended, interceptions->blocking);
-    EXPECT(blocked_record->responses.is_empty());
-}
-
-TEST_CASE(a_fetch_of_a_request_that_another_fetch_holds_blocked_goes_on_at_a_later_phase)
-{
-    Core::EventLoop event_loop;
-    install_font_plugin();
-    FetchHarness harness;
-    auto commands = harness.record_commands();
-    StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
-
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string, "network.responseStarted"_string }, recording_blocked_requests(blocked) };
-    auto session_state = Web::WebDriver::BiDi::session_state();
-    session_state.enabled_event_contexts.set("network.beforeRequestSent"_string, {});
-    session_state.enabled_event_contexts.set("network.responseStarted"_string, {});
-    session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = {}, .phases = { "beforeRequestSent"_string, "responseStarted"_string }, .browsing_contexts = {} });
-    Web::WebDriver::BiDi::set_session_state(move(session_state));
-
-    auto request = harness.create_request_for("http://127.0.0.1:8000/fetched-twice-at-two-phases"sv);
-    auto blocked_record = make_ref_counted<AlgorithmCalls>();
-    auto blocked_controller = GC::make_root(harness.fetch(request, recording_responses(heap, blocked_record)));
-    run_until_blocked(harness, blocked);
-    auto blocked_request_id = blocked->request_ids[0];
-
-    // The second fetch reaches a phase the session intercepts while the first holds the request blocked.
-    auto other_record = make_ref_counted<AlgorithmCalls>();
-    auto other_controller = GC::make_root(harness.fetch(request, recording_responses(heap, other_record)));
-    auto other_request_id = request_server.wait_for_request("GET"sv);
-    request_server.send_headers(other_request_id, 200);
-    request_server.send_finished(other_request_id);
-    harness.run_until_responses(other_record, 1);
-    harness.run_until_step(commands, "end of fetch 2"sv);
-
-    // The first fetch is still blocked, and goes on once it is continued.
-    JsonObject params;
-    params.set("request"sv, blocked_request_id);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
-    });
+    // The first fetch is still blocked, and goes on once its interception is answered.
+    EXPECT(!answer_interception(harness, blocked[0], "network.continueRequest"sv).is_error());
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200);
     request_server.send_finished(request_id);
@@ -2371,12 +2345,8 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_also_overrides_the_response)
     auto started = harness.record_started_fetches();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.authRequired"_string }, recording_blocked_requests(blocked) };
-    auto session_state = Web::WebDriver::BiDi::session_state();
-    session_state.enabled_event_contexts.set("network.authRequired"_string, {});
-    session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = {}, .phases = { "authRequired"_string }, .browsing_contexts = {} });
-    Web::WebDriver::BiDi::set_session_state(move(session_state));
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.authRequired"_string }, { "authRequired"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/asks-for-credentials"sv);
@@ -2393,14 +2363,11 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_also_overrides_the_response)
     Web::Fetch::Fetching::wait_at_network_phase(started->fetch_params[0], Web::Fetch::Engine::NetworkPhase::AuthRequired, response, nullptr, [continued](auto const&, RefPtr<Response> continued_response) {
         continued->responses.append(continued_response.release_nonnull());
     });
-    run_until_blocked(harness, blocked);
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
     // One command gives the credentials and replaces the response's headers.
     auto params = MUST(JsonValue::from_string(R"({"credentials":{"type":"password","username":"user","password":"pass"},"headers":[{"name":"X-Overridden","value":{"type":"string","value":"1"}}]})"sv)).as_object();
-    params.set("request"sv, blocked->request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueResponse"sv, params).is_error());
-    });
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueResponse"sv, params).is_error());
     harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(continued), [](auto& continued) { return !continued->responses.is_empty(); }));
     VERIFY(continued->responses.size() == 1);
 
@@ -2420,12 +2387,8 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_fetches_the_request_again_wit
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.authRequired"_string }, recording_blocked_requests(blocked) };
-    auto session_state = Web::WebDriver::BiDi::session_state();
-    session_state.enabled_event_contexts.set("network.authRequired"_string, {});
-    session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = {}, .phases = { "authRequired"_string }, .browsing_contexts = {} });
-    Web::WebDriver::BiDi::set_session_state(move(session_state));
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.authRequired"_string }, { "authRequired"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/needs-credentials"sv);
@@ -2433,13 +2396,10 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_fetches_the_request_again_wit
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
     auto first_request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(first_request_id, 401, { { "WWW-Authenticate"sv, "Basic realm=\"test\""sv } });
-    run_until_blocked(harness, blocked);
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
     auto params = MUST(JsonValue::from_string(R"({"credentials":{"type":"password","username":"user","password":"pass"},"headers":[{"name":"X-Overridden","value":{"type":"string","value":"1"}}]})"sv)).as_object();
-    params.set("request"sv, blocked->request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueResponse"sv, params).is_error());
-    });
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueResponse"sv, params).is_error());
 
     // The request goes again with the credentials, and the fetch's response answers that, so the headers that replaced
     // those of the 401 go with the 401.
@@ -2613,20 +2573,18 @@ TEST_CASE(a_header_webdriver_bidi_changes_before_a_request_is_sent_selects_the_s
         harness.run_tasks_until(GC::create_function(heap, GC::captures(request), [](auto& request) { return request->done(); }));
     }
 
-    auto blocked = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
-    (void)fetch_in("en"sv, record);
-    run_until_blocked(harness, blocked);
+    auto request = harness.create_request_for(url);
+    request->header_list()->set({ "Accept-Language"sv, "en"sv });
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(heap, record)));
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
     // The command changes the request's language before the cache is consulted.
     auto params = MUST(JsonValue::from_string(R"({"headers":[{"name":"Accept-Language","value":{"type":"string","value":"fr"}}]})"sv)).as_object();
-    params.set("request"sv, blocked->request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
-    });
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueRequest"sv, params).is_error());
     harness.run_until_responses(record, 1);
     harness.settle();
 
@@ -2671,18 +2629,14 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
 
     // The blocked request is continued, then aborted, before its fetch goes on.
     {
-        auto blocked = make_ref_counted<ReportedNetworkEvents>();
-        WebDriverBiDiSession session { { "network.beforeRequestSent"_string }, recording_blocked_requests(blocked) };
-        block_each_request_before_it_is_sent();
+        auto reported = make_ref_counted<ReportedNetworkActivity>();
+        WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string }, { "beforeRequestSent"sv } };
 
         auto record = make_ref_counted<AlgorithmCalls>();
         auto controller = GC::make_root(harness.fetch(harness.create_request_for(url), recording_responses(heap, record)));
-        run_until_blocked(harness, blocked);
-
-        JsonObject params;
-        params.set("request"sv, blocked->request_ids[0]);
+        auto intercepted = run_until_intercepted(harness, reported, controller->token())[0];
         harness.with_execution_context([&] {
-            EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
+            Web::WebDriver::BiDi::resolve_network_interception(intercepted.controller, intercepted.interception().value(), Web::Fetch::Engine::ContinueFetch {});
             controller->abort(*harness.realm, {});
         });
         harness.run_until_responses(record, 1);
@@ -2706,7 +2660,7 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
     EXPECT_EQ(started_requests, 1u);
 }
 
-TEST_CASE(only_the_event_of_the_phase_a_late_session_blocks_at_reports_the_block)
+TEST_CASE(a_session_that_starts_while_a_request_is_in_flight_intercepts_only_its_later_phases)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2720,37 +2674,21 @@ TEST_CASE(only_the_event_of_the_phase_a_late_session_blocks_at_reports_the_block
     auto request_id = request_server.wait_for_request("GET"sv);
 
     // A session that starts while the request is in flight intercepts its response only.
-    auto events = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session {
-        { "network.beforeRequestSent"_string, "network.responseStarted"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue params) {
-            auto const& object = params.as_object();
-            auto is_blocked = object.get_bool("isBlocked"sv).value();
-            events->names.append(MUST(String::formatted("{} {}", name, is_blocked ? "blocked"sv : "not blocked"sv)));
-            events->request_ids.append(*object.get_object("request"sv)->get_string("request"sv));
-        },
-    };
-    auto session_state = Web::WebDriver::BiDi::session_state();
-    session_state.enabled_event_contexts.set("network.responseStarted"_string, {});
-    session_state.network_intercepts.append({ .id = "intercept"_string, .url_patterns = {}, .phases = { "responseStarted"_string }, .browsing_contexts = {} });
-    Web::WebDriver::BiDi::set_session_state(move(session_state));
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.responseStarted"_string }, { "responseStarted"sv } };
 
     request_server.send_headers(request_id, 200);
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(events), [](auto& events) { return events->names.size() == 2; }));
-    EXPECT_EQ(events->names, (Vector<String> { "network.beforeRequestSent not blocked"_string, "network.responseStarted blocked"_string }));
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "responseStarted GET 0 intercepted" }));
 
-    JsonObject params;
-    params.set("request"sv, events->request_ids[1]);
-    harness.with_execution_context([&] {
-        EXPECT(!Web::WebDriver::BiDi::continue_network_request("network.continueResponse"sv, params).is_error());
-    });
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueResponse"sv).is_error());
     harness.run_until_responses(record, 1);
     request_server.send_finished(request_id);
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
 }
 
-TEST_CASE(a_cors_preflight_reports_its_network_events_under_the_request_id_of_its_fetch)
+TEST_CASE(a_cors_preflight_reports_its_network_activity_under_the_request_id_of_its_fetch)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2758,15 +2696,8 @@ TEST_CASE(a_cors_preflight_reports_its_network_events_under_the_request_id_of_it
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto events = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session {
-        { "network.beforeRequestSent"_string, "network.responseCompleted"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue params) {
-            auto const& request = *params.as_object().get_object("request"sv);
-            events->names.append(MUST(String::formatted("{} {}", name, *request.get_string("method"sv))));
-            events->request_ids.append(*request.get_string("request"sv));
-        },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.responseCompleted"_string } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/preflighted-with-events"sv);
@@ -2774,6 +2705,7 @@ TEST_CASE(a_cors_preflight_reports_its_network_events_under_the_request_id_of_it
     request->set_use_cors_preflight(true);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
     auto preflight_id = request_server.wait_for_request("OPTIONS"sv);
+    auto time_before_preflight_response = Web::HighResolutionTime::unsafe_shared_current_time();
     request_server.send_headers(preflight_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
@@ -2781,14 +2713,27 @@ TEST_CASE(a_cors_preflight_reports_its_network_events_under_the_request_id_of_it
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
 
-    EXPECT_EQ(events->names, (Vector<String> { "network.beforeRequestSent OPTIONS"_string, "network.responseCompleted OPTIONS"_string, "network.beforeRequestSent GET"_string, "network.responseCompleted GET"_string }));
-    VERIFY(events->request_ids.size() == 4);
-    EXPECT_EQ(events->request_ids[1], events->request_ids[0]);
-    EXPECT_EQ(events->request_ids[3], events->request_ids[2]);
-    EXPECT_EQ(events->request_ids[2], events->request_ids[0]);
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent OPTIONS 0 preflight", "responseStarted OPTIONS 0 preflight", "responseCompleted OPTIONS 0 preflight", "beforeRequestSent GET 0", "responseStarted GET 0", "responseStarted GET 0", "responseCompleted GET 0", "responseCompleted GET 0" }));
+    auto ids = reported->request_ids_of(controller->token());
+    VERIFY(!ids.is_empty() && ids[0].has_value());
+    EXPECT(all_of(ids, [&](auto const& id) { return id == ids[0]; }));
+
+    // The preflight has an end time of its own, from its completion on.
+    for (auto const& activity : reported->activities) {
+        if (activity.controller != controller->token())
+            continue;
+        auto is_completion = activity.activity.activity.has<Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted>();
+        auto is_preflight = activity.activity.cors_preflight_id.has_value();
+        if (is_preflight && is_completion) {
+            EXPECT(activity.end_time >= time_before_preflight_response);
+            EXPECT(activity.end_time <= Web::HighResolutionTime::unsafe_shared_current_time());
+        } else if (!is_completion) {
+            EXPECT_EQ(activity.end_time, 0);
+        }
+    }
 }
 
-TEST_CASE(a_stop_of_a_fetch_whose_cors_preflight_is_blocked_ends_the_preflight_s_interception)
+TEST_CASE(a_stopped_fetch_whose_cors_preflight_was_blocked_takes_no_late_answer)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
@@ -2797,30 +2742,25 @@ TEST_CASE(a_stop_of_a_fetch_whose_cors_preflight_is_blocked_ends_the_preflight_s
     StandInRequestServer request_server { harness };
     auto& heap = harness.realm->heap();
 
-    auto interceptions = make_ref_counted<NamedInterceptions>();
-    WebDriverBiDiSession session { { "network.beforeRequestSent"_string, "network.fetchError"_string }, recording_named_interceptions(interceptions) };
-    block_each_request_before_it_is_sent();
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string }, { "beforeRequestSent"sv } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/preflight-blocked"sv);
     request->set_mode(Request::Mode::CORS);
     request->set_use_cors_preflight(true);
     auto controller = GC::make_root(harness.fetch(request, recording_responses(heap, record)));
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(interceptions), [](auto& interceptions) { return !interceptions->blocking.is_empty(); }));
-    VERIFY(interceptions->blocking.size() == 1);
+    auto intercepted = run_until_intercepted(harness, reported, controller->token());
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent OPTIONS 0 preflight intercepted" }));
 
-    // The stop names the interception that blocks the preflight, so the browser stops routing the request to it.
+    // The stop names the fetch, whose interceptions the Hub then releases.
     harness.with_execution_context([&] { controller->stop_fetch(); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
-    EXPECT_EQ(interceptions->ended, interceptions->blocking);
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent OPTIONS 0 preflight intercepted", "stop 0: Fetch was stopped", "failed OPTIONS 0 preflight: Intercepted fetch was stopped", "failed GET 0: CORS-preflight check failed" }));
 
-    // A late answer for the request finds no block, so no fetch gets it.
-    JsonObject params;
-    params.set("request"sv, interceptions->blocked_request_ids[0]);
-    harness.with_execution_context([&] {
-        EXPECT(Web::WebDriver::BiDi::continue_network_request("network.continueRequest"sv, params).is_error());
-    });
+    // The stopped fetch does not take a late answer for the preflight's interception, and sends no request.
+    EXPECT(!answer_interception(harness, intercepted[0], "network.continueRequest"sv).value());
     harness.settle();
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "stop 1", "end of fetch 1" }));
     EXPECT(request_server.messages().is_empty());
@@ -2838,17 +2778,14 @@ TEST_CASE(a_stop_of_a_fetch_whose_request_is_done_reports_nothing_to_webdriver_b
     harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
 
     // A session that starts after the fetch hears nothing of the fetch's stop.
-    auto events = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session {
-        { "network.beforeRequestSent"_string, "network.fetchError"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue) { events->names.append(name); },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
     harness.with_execution_context([&] {
         controller->abort(*harness.realm, {});
         controller->stop_fetch();
     });
     harness.settle();
-    EXPECT(events->names.is_empty());
+    EXPECT(reported->descriptions_of(controller->token()).is_empty());
 }
 
 TEST_CASE(a_network_interception_is_offered_and_answered_on_a_thread_that_forbids_heap_access)
@@ -3444,35 +3381,45 @@ TEST_CASE(the_network_phases_of_a_load_reach_the_agent_before_the_end_of_its_bod
 
 namespace {
 
-// The WebDriver BiDi responseCompleted events that reached the event sink, by redirect count.
-struct CompletedResponses : RefCounted<CompletedResponses> {
-    GC_HOLDS_NO_CELL_EDGES;
-
+// The completed responses a fetch reported, with the timings computed from each report.
+struct CompletedResponses {
     Vector<u32> redirect_counts;
     Vector<double> request_starts;
     Vector<double> response_ends;
 };
 
+CompletedResponses completed_responses(ReportedNetworkActivity const& reported, Web::Fetch::Infrastructure::FetchControllerToken controller)
+{
+    CompletedResponses completed;
+    for (auto const& activity : reported.activities) {
+        if (activity.controller != controller || !activity.activity.activity.has<Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted>() || activity.activity.cors_preflight_id.has_value())
+            continue;
+        auto const& request = activity.activity.request;
+        auto timings = Web::WebDriver::BiDi::get_the_fetch_timings(request, Web::WebDriver::BiDi::timing_info_of(request), activity.end_time);
+        completed.redirect_counts.append(request.redirect_count);
+        completed.request_starts.append(timings.get_double_with_precision_loss("requestStart"sv).value());
+        completed.response_ends.append(timings.get_double_with_precision_loss("responseEnd"sv).value());
+    }
+    return completed;
 }
 
-TEST_CASE(a_redirect_of_a_request_whose_redirect_mode_is_error_reports_a_fetch_error_to_webdriver_bidi)
+}
+
+TEST_CASE(a_redirect_of_a_request_whose_redirect_mode_is_error_reports_a_failure_to_webdriver_bidi)
 {
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
 
-    auto events = make_ref_counted<ReportedNetworkEvents>();
-    WebDriverBiDiSession session {
-        { "network.fetchError"_string },
-        [events](Web::HTML::Navigable const&, String const& name, JsonValue) { events->names.append(name); },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.fetchError"_string } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/redirects"sv);
     request->set_mode(Request::Mode::CORS);
     request->set_redirect_mode(Request::RedirectMode::Error);
-    (void)harness.fetch(request, recording_responses(harness.realm->heap(), record));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 302, { { "Location"sv, "/final"sv }, { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_finished(request_id);
@@ -3480,7 +3427,7 @@ TEST_CASE(a_redirect_of_a_request_whose_redirect_mode_is_error_reports_a_fetch_e
     harness.settle();
 
     EXPECT(record->responses[0]->is_network_error());
-    EXPECT_EQ(events->names, (Vector<String> { "network.fetchError"_string }));
+    EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0", "responseStarted GET 0", "failed GET 0: Request with 'error' redirect mode received redirect response" }));
 }
 
 TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver_bidi_and_resource_timing)
@@ -3490,17 +3437,8 @@ TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver
     FetchHarness harness;
     StandInRequestServer request_server { harness };
 
-    auto completed = make_ref_counted<CompletedResponses>();
-    WebDriverBiDiSession session {
-        { "network.responseCompleted"_string },
-        [completed](Web::HTML::Navigable const&, String const&, JsonValue params) {
-            auto const& object = params.as_object();
-            completed->redirect_counts.append(object.get_u32("redirectCount"sv).value());
-            auto timings = object.get_object("request"sv)->get_object("timings"sv);
-            completed->request_starts.append(timings->get_double_with_precision_loss("requestStart"sv).value());
-            completed->response_ends.append(timings->get_double_with_precision_loss("responseEnd"sv).value());
-        },
-    };
+    auto reported = make_ref_counted<ReportedNetworkActivity>();
+    WebDriverBiDiSession session { reported, { "network.responseCompleted"_string } };
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/redirect"sv);
@@ -3534,15 +3472,20 @@ TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver
     VERIFY(agent_timing_info);
     EXPECT(agent_timing_info->end_time() > redirect_end_time + 1);
     EXPECT_EQ(control_block.end_time(), agent_timing_info->end_time());
-    EXPECT_EQ(completed->redirect_counts, (Vector<u32> { 0, 1 }));
-    VERIFY(completed->response_ends.size() == 2);
+    auto completed = completed_responses(*reported, controller->token());
+    EXPECT_EQ(completed.redirect_counts, (Vector<u32> { 0, 1 }));
+    VERIFY(completed.response_ends.size() == 2);
     auto time_origin = request->client_snapshot()->time_origin;
-    EXPECT_EQ(completed->response_ends[0], Web::HighResolutionTime::coarsen_time(redirect_end_time) - time_origin);
-    EXPECT_EQ(completed->response_ends[1], Web::HighResolutionTime::coarsen_time(agent_timing_info->end_time()) - time_origin);
-    EXPECT_NE(completed->response_ends[1], completed->response_ends[0]);
+    for (auto const& reported_activity : reported->activities) {
+        if (reported_activity.controller == controller->token())
+            EXPECT_EQ(reported_activity.activity.request.time_origin_timestamp, time_origin - Web::HighResolutionTime::estimated_monotonic_time_of_the_unix_epoch());
+    }
+    EXPECT_EQ(completed.response_ends[0], Web::HighResolutionTime::coarsen_time(redirect_end_time) - time_origin);
+    EXPECT_EQ(completed.response_ends[1], Web::HighResolutionTime::coarsen_time(agent_timing_info->end_time()) - time_origin);
+    EXPECT_NE(completed.response_ends[1], completed.response_ends[0]);
 
     // The final body's completion reports the network phases of the final load.
-    EXPECT_EQ(completed->request_starts[1], Web::HighResolutionTime::coarsen_time(agent_timing_info->final_network_request_start_time()) - time_origin);
+    EXPECT_EQ(completed.request_starts[1], Web::HighResolutionTime::coarsen_time(agent_timing_info->final_network_request_start_time()) - time_origin);
 }
 
 TEST_CASE(a_cors_preflight_reports_none_of_its_network_phases_to_its_fetch)

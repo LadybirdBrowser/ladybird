@@ -71,6 +71,7 @@ struct ObservedRequest {
     Optional<HTML::CrossProcessId> navigable_id;
     Optional<String> navigation_id;
     Optional<double> time_origin;
+    Optional<double> time_origin_timestamp;
     FetchTimingSeed timing_seed;
     Optional<FetchNetworkPhases> network_phases;
 };

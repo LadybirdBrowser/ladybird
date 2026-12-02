@@ -34,7 +34,7 @@ static PageClient* page_client_of(Web::HTML::Navigable const& navigable)
     return as_if<PageClient>(const_cast<Web::HTML::Navigable&>(navigable).page().client());
 }
 
-void set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state)
+void set_webdriver_bidi_session_state(ConnectionFromClient& connection, Web::WebDriver::BiDiSessionState state)
 {
     // NB: Events of the navigables this process hosts go to the page hosting them, which reports them to the browser
     //     process.
@@ -46,6 +46,22 @@ void set_webdriver_bidi_session_state(Web::WebDriver::BiDiSessionState state)
             .on_navigation_event = [](Web::HTML::Navigable const& navigable, StringView name, Optional<Utf16String> const& navigation_id, URL::URL const& url) {
                 if (auto* page_client = page_client_of(navigable))
                     page_client->webdriver_bidi_navigation_event(navigable.id(), name, navigation_id, url); },
+        });
+
+        auto weak_connection = connection.make_weak_ptr<ConnectionFromClient>();
+        Web::WebDriver::BiDi::set_network_activity_sink({
+            .on_activity = [weak_connection](auto controller, auto request, auto activity, auto end_time) {
+                if (weak_connection)
+                    weak_connection->async_did_observe_webdriver_bidi_network_activity(controller, request, move(activity), end_time); },
+            .on_stop = [weak_connection](auto controller, auto request_id, auto request, auto request_is_done, auto error_text, auto end_time) {
+                if (weak_connection)
+                    weak_connection->async_did_stop_webdriver_bidi_observed_fetch(controller, request_id, move(request), request_is_done, move(error_text), end_time); },
+            .on_forget = [weak_connection](auto controller) {
+                if (weak_connection)
+                    weak_connection->async_did_forget_webdriver_bidi_observed_fetch(controller); },
+            .on_forget_request = [weak_connection](auto request) {
+                if (weak_connection)
+                    weak_connection->async_did_forget_webdriver_bidi_network_request(request); },
         });
     }
 
@@ -94,9 +110,6 @@ void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HT
         return;
     }
     auto const& params = params_value.as_object();
-
-    if (method.starts_with_bytes("network."sv))
-        return on_complete->function()(Web::WebDriver::BiDi::continue_network_request(method, params));
 
     auto navigable = page_client.page().navigable_with_id(navigable_id);
     if (!navigable) {

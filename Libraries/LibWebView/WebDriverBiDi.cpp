@@ -124,12 +124,9 @@ WebDriverBiDi::~WebDriverBiDi()
     // https://w3c.github.io/webdriver-bidi/#cleanup-the-session
     // 3. For each request id → (request, phase, response) in session's blocked request map:
     //    1. Resume with "continue request", request id and (response, "incomplete").
-    // NB: The processes hosting web content resume the requests they hold once their session state is cleared.
     for (auto& [id, blocked] : m_blocked_network_requests) {
-        if (!blocked.held_fetch.has_value())
-            continue;
-        if (auto fetch = blocked.held_fetch->fetch.strong_ref())
-            fetch->owner().resolve_network_interception(blocked.held_fetch->interception, Web::Fetch::Engine::ContinueFetch {});
+        if (auto fetch = blocked.fetch.strong_ref())
+            fetch->owner().resolve_network_interception(blocked.interception, Web::Fetch::Engine::ContinueFetch {}, {});
     }
     update_ui_process_network_activity_observers({});
 
@@ -480,14 +477,30 @@ void WebDriverBiDi::remove_state_of_removed_navigables()
 {
     fail_navigations_of([](auto navigable_id) { return !navigable_exists(navigable_id); });
 
-    m_blocked_network_requests.remove_all_matching([](auto const&, auto const& request) { return (request.page && !request.page->is_open()) || !navigable_exists(request.navigable_id); });
+    continue_blocked_network_requests_matching([](auto const& request) { return !navigable_exists(request.navigable_id); });
     m_destroyed_navigables.remove_all_matching([](auto navigable_id) { return !navigable_exists(navigable_id); });
     m_closing_traversable_infos.remove_all_matching([](auto navigable_id, auto const&) { return !navigable_exists(navigable_id); });
 }
 
+// NB: A blocked request that leaves the map without a command goes on.
+void WebDriverBiDi::continue_blocked_network_requests_matching(Function<bool(BlockedNetworkRequest const&)> const& matches)
+{
+    Vector<BlockedNetworkRequest> continued;
+    m_blocked_network_requests.remove_all_matching([&](auto const&, auto const& blocked) {
+        if (!matches(blocked))
+            return false;
+        continued.append(blocked);
+        return true;
+    });
+    for (auto const& blocked : continued) {
+        if (auto fetch = blocked.fetch.strong_ref())
+            fetch->owner().resolve_network_interception(blocked.interception, Web::Fetch::Engine::ContinueFetch {}, {});
+    }
+}
+
 void WebDriverBiDi::top_level_traversable_did_crash(CanonicalTraversable const& traversable)
 {
-    m_blocked_network_requests.remove_all_matching([&](auto const&, auto const& request) { return CanonicalTraversable::traversable_containing(request.navigable_id) == &traversable; });
+    continue_blocked_network_requests_matching([&](auto const& request) { return CanonicalTraversable::traversable_containing(request.navigable_id) == &traversable; });
     fail_navigations_of([&](auto navigable_id) { return CanonicalTraversable::traversable_containing(navigable_id) == &traversable; });
 }
 
@@ -892,12 +905,8 @@ void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProc
         "script.message"sv,
         "script.realmCreated"sv,
         "script.realmDestroyed"sv,
-        "network.beforeRequestSent"sv,
-        "network.responseStarted"sv,
         "network.responseCompleted"sv,
         "network.fetchError"sv,
-        "network.authRequired"sv,
-        Web::WebDriver::Network::network_interception_ended_event,
     });
     if (!any_of(content_events, [&](auto event_name) { return event_name == name; }))
         return;
@@ -917,26 +926,7 @@ void WebDriverBiDi::did_receive_event(WebContentPage& page, Web::HTML::CrossProc
         set_context(params.as_object());
     }
 
-    if (name.starts_with_bytes("network."sv)) {
-        // NB: Several fetches of a request share its id, so a route ends only with the interception that holds it.
-        auto interception = take_network_interception(params.as_object());
-        if (auto request = params.as_object().get_object("request"sv); request.has_value()) {
-            if (auto id = request->get_string("request"sv); id.has_value()) {
-                auto existing = m_blocked_network_requests.find(*id);
-                if (existing != m_blocked_network_requests.end() && existing->value.page != &page)
-                    return;
-                if (params.as_object().get_bool("isBlocked"sv).value_or(false)) {
-                    m_blocked_network_requests.set(*id, { page, navigable_id, m_next_network_interception_generation++, interception });
-                } else if (existing != m_blocked_network_requests.end() && network_event_ends_routed_block(name, interception, existing->value.interception)) {
-                    m_blocked_network_requests.remove(*id);
-                }
-            }
-        }
-    }
-    if (name == Web::WebDriver::Network::network_interception_ended_event)
-        return;
-    // NB: Route bookkeeping also runs for events whose subscription changed while they were in flight.
-    //     WebDriver buffers the log events that no subscription enables.
+    // NB: WebDriver buffers the log events that no subscription enables.
     if (!is_event_enabled(name) && name != "log.entryAdded"sv)
         return;
     emit_event_for_navigable(name, move(params), *navigable);
@@ -1096,42 +1086,50 @@ void WebDriverBiDi::run_command(u64 command_id, String const& method, JsonValue 
         if (!m_network)
             m_network = make<WebDriverBiDiNetwork>();
         if (method.is_one_of("network.continueRequest"sv, "network.continueResponse"sv, "network.provideResponse"sv, "network.continueWithAuth"sv, "network.failRequest"sv)) {
+            // https://w3c.github.io/webdriver-bidi/#command-network-continueRequest
+            // https://w3c.github.io/webdriver-bidi/#command-network-continueResponse
+            // https://w3c.github.io/webdriver-bidi/#command-network-provideResponse
+            // https://w3c.github.io/webdriver-bidi/#command-network-continueWithAuth
+            // https://w3c.github.io/webdriver-bidi/#command-network-failRequest
             auto validation = Web::WebDriver::Network::validate_interception_parameters(method, params);
             if (validation.is_error()) {
                 on_complete(validation.release_error());
                 return;
             }
+
+            // 1. Let blocked requests be session's blocked request map.
+            // 2. Let request id be command parameters["request"].
             auto id = params.get_string("request"sv).release_value();
 
-            // NB: A fetch of the UI process that holds the request answers at once.
-            if (auto blocked = m_blocked_network_requests.get(id); blocked.has_value() && blocked->held_fetch.has_value()) {
-                auto decision = Web::WebDriver::BiDi::network_decision_for_command(method, params, blocked->held_fetch->phase);
-                if (decision.is_error()) {
-                    on_complete(decision.release_error());
-                    return;
-                }
-                auto held_fetch = blocked->held_fetch.release_value();
-                m_blocked_network_requests.remove(id);
-                if (auto fetch = held_fetch.fetch.strong_ref())
-                    fetch->owner().resolve_network_interception(held_fetch.interception, decision.release_value());
-                on_complete(JsonValue {});
+            // 3. If blocked requests does not contain request id then return error with error code no such request.
+            auto no_such_request = [] { return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchRequest, "Blocked request not found"sv); };
+            auto blocked = m_blocked_network_requests.get(id);
+            if (!blocked.has_value()) {
+                on_complete(no_such_request());
                 return;
             }
 
-            if (auto blocked = m_blocked_network_requests.get(id); blocked.has_value() && blocked->page && blocked->page->routed_connection()) {
-                auto content_command_id = m_next_content_command_id++;
-                m_pending_content_commands.set(content_command_id, [id, generation = blocked->generation, on_complete = move(on_complete)](Web::WebDriver::Response response) mutable {
-                    if (!response.is_error()) {
-                        if (auto* bidi = WebDriverBiDi::the()) {
-                            if (auto current = bidi->m_blocked_network_requests.get(id); current.has_value() && current->generation == generation)
-                                bidi->m_blocked_network_requests.remove(id);
-                        }
-                    }
-                    on_complete(move(response));
-                });
-                blocked->page->view().run_webdriver_bidi_content_command(*blocked->page, content_command_id, blocked->navigable_id, method, params);
+            // 4. Let (request, phase, response) be blocked requests[request id].
+            auto decision = Web::WebDriver::BiDi::network_decision_for_command(method, params, blocked->phase);
+            if (decision.is_error()) {
+                on_complete(decision.release_error());
                 return;
             }
+            auto fetch = blocked->fetch.strong_ref();
+            auto interception = blocked->interception;
+            m_blocked_network_requests.remove(id);
+            if (!fetch) {
+                on_complete(no_such_request());
+                return;
+            }
+            // NB: A fetch may have stopped before the answer reaches it, which its process has yet to report.
+            fetch->owner().resolve_network_interception(interception, decision.release_value(), [on_complete, no_such_request](bool was_taken) {
+                if (was_taken)
+                    on_complete(JsonValue {});
+                else
+                    on_complete(no_such_request());
+            });
+            return;
         }
         auto result = m_network->run_command(method, params, [](String const& id) -> ErrorOr<void, Web::WebDriver::Error> {
             TRY(get_a_top_level_traversable(id));

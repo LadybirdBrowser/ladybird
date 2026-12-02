@@ -1,0 +1,138 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
+#include <LibWebCommon/Fetch/Infrastructure/FetchControllerToken.h>
+#include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
+
+[ExistingCpp, Accessors]
+struct Web::Fetch::Infrastructure::FetchControllerToken {
+    u64 registry_id;
+    u64 serial;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::FetchTimingSeed {
+    double start_time;
+    double redirect_start_time;
+    double redirect_end_time;
+    double post_redirect_start_time;
+    double final_service_worker_start_time;
+    Vector<String> server_timing_headers;
+    bool render_blocking;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::FetchNetworkPhases {
+    Web::Fetch::Infrastructure::ConnectionTimingInfo final_connection_timing_info;
+    double final_network_request_start_time;
+    double final_network_response_start_time;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::ObservedRequest {
+    URL::URL url;
+    ByteString method;
+    Vector<HTTP::Header> headers;
+    Optional<u64> body_size;
+    String destination;
+    Optional<String> initiator_type;
+    u8 redirect_count;
+    Optional<Web::HTML::CrossProcessId> navigable_id;
+    Optional<String> navigation_id;
+    Optional<double> time_origin;
+    Optional<double> time_origin_timestamp;
+    Web::Fetch::Engine::FetchTimingSeed timing_seed;
+    Optional<Web::Fetch::Engine::FetchNetworkPhases> network_phases;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::ObservedResponse {
+    Optional<URL::URL> url;
+    u16 status;
+    ByteString status_message;
+    Vector<HTTP::Header> headers;
+    ByteString protocol;
+    bool from_cache;
+    u64 encoded_body_size;
+    u64 decoded_body_size;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::BeforeRequestSent {
+    Optional<Web::Fetch::Engine::ContinuationId> interception;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseStarted {
+    Web::Fetch::Engine::Event::ObservedResponse response;
+    Optional<Web::Fetch::Engine::ContinuationId> interception;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::AuthRequired {
+    Web::Fetch::Engine::Event::ObservedResponse response;
+    Optional<Web::Fetch::Engine::ContinuationId> interception;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::RequestUpdated {
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted {
+    Web::Fetch::Engine::Event::ObservedResponse response;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity::Failed {
+    String reason;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Event::FetchNetworkActivity {
+    Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id;
+    Web::Fetch::Engine::Event::ObservedRequest request;
+    Web::Fetch::Engine::Event::FetchNetworkActivity::Activity activity;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::ContinueFetch {
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::FailFetch {
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::ModifyRequest {
+    Optional<URL::URL> url;
+    Optional<ByteString> method;
+    Optional<Vector<HTTP::Header>> headers;
+    Optional<ByteString> cookie;
+    Optional<ByteBuffer> body;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::ModifyResponse {
+    Optional<u16> status;
+    Optional<ByteString> reason;
+    Optional<Vector<HTTP::Header>> headers;
+    Optional<Vector<ByteString>> set_cookie_values;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::ProvideResponse {
+    Web::Fetch::Engine::ModifyResponse response;
+    Optional<ByteBuffer> body;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::Authenticate {
+    ByteString authorization;
+    Web::Fetch::Engine::ModifyResponse response;
+}
+
+[ExistingCpp]
+struct Web::Fetch::Engine::CancelAuthentication {
+}
