@@ -2785,12 +2785,36 @@
         "category": "sync"
     },
     {
+        "name": "glIsQuery",
+        "return": "GLboolean",
+        "args": [
+            {
+                "type": "GLuint",
+                "name": "id",
+                "object": true
+            }
+        ],
+        "category": "sync"
+    },
+    {
         "name": "glIsRenderbuffer",
         "return": "GLboolean",
         "args": [
             {
                 "type": "GLuint",
                 "name": "renderbuffer",
+                "object": true
+            }
+        ],
+        "category": "sync"
+    },
+    {
+        "name": "glIsSampler",
+        "return": "GLboolean",
+        "args": [
+            {
+                "type": "GLuint",
+                "name": "sampler",
                 "object": true
             }
         ],
@@ -2815,6 +2839,18 @@
             {
                 "type": "GLuint",
                 "name": "texture",
+                "object": true
+            }
+        ],
+        "category": "sync"
+    },
+    {
+        "name": "glIsTransformFeedback",
+        "return": "GLboolean",
+        "args": [
+            {
+                "type": "GLuint",
+                "name": "id",
                 "object": true
             }
         ],
