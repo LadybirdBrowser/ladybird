@@ -28,7 +28,7 @@ GC::Ref<T> allocate_element(Document& document, QualifiedName const& qualified_n
         return static_cast<T&>(element);
 }
 
-WEB_API ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(Utf16View html_element_interface_name);
+WEB_API ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(StringView html_element_interface_name);
 bool is_unknown_html_element(Utf16FlyString const& tag_name);
 
 struct Default { };
