@@ -17,9 +17,11 @@ use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Vis
 
 use super::canvas::{Canvas, TexImageSourceKind, texture_image_frame};
 use super::constants::{
-    GL_BROWSER_DEFAULT_WEBGL, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
-    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS,
-    GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR,
+    GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_INT, GL_INT_2_10_10_10_REV,
+    GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
+    GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR,
+    GL_SHORT, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT, GL_UNSIGNED_INT_2_10_10_10_REV,
+    GL_UNSIGNED_SHORT,
 };
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
@@ -37,7 +39,7 @@ use super::web_gl_rendering_context_base::WebGLContextAttributes;
 use super::web_gl_rendering_context_overloads::TexImageSource;
 use super::web_gl_sampler::WebGLSampler;
 use super::web_gl_texture::WebGLTexture;
-use super::web_gl_transform_feedback::WebGLTransformFeedback;
+use super::web_gl_transform_feedback::{TransformFeedbackActivity, WebGLTransformFeedback};
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use super::web_gl_vertex_array_object::WebGLVertexArrayObject;
 use super::web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES;
@@ -136,6 +138,13 @@ pub(crate) enum VertexAttribValueType {
     UnsignedInt,
 }
 
+/// vertexAttribPointer() gives an attribute values that the shader reads as floats, vertexAttribIPointer() integers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VertexAttribPointerKind {
+    Float,
+    Integer,
+}
+
 #[derive(Trace)]
 pub(crate) struct ContextState {
     #[gc(untraced)]
@@ -208,6 +217,8 @@ pub(crate) struct ContextState {
     /// NB: The indexed TRANSFORM_FEEDBACK_BUFFER bindings are state of the bound transform feedback object, so these
     ///     are those of the default one.
     default_transform_feedback_buffer_bindings: IndexedBindings<WebGLBuffer>,
+    #[gc(untraced)]
+    default_transform_feedback_activity: TransformFeedbackActivity,
     pub(crate) uniform_buffer_bindings: IndexedBindings<WebGLBuffer>,
     pub(crate) sampler_units: IndexedBindings<WebGLSampler>,
     /// The index of the active texture unit: ACTIVE_TEXTURE minus TEXTURE0.
@@ -230,6 +241,8 @@ pub(crate) struct ContextState {
     max_uniform_buffer_bindings: Cell<Option<u32>>,
     #[gc(untraced)]
     max_transform_feedback_separate_attribs: Cell<Option<u32>>,
+    #[gc(untraced)]
+    uniform_buffer_offset_alignment: Cell<Option<u32>>,
 }
 
 pub(crate) struct ContextParameters {
@@ -294,7 +307,9 @@ impl ContextState {
             max_combined_texture_image_units: Cell::new(None),
             max_uniform_buffer_bindings: Cell::new(None),
             max_transform_feedback_separate_attribs: Cell::new(None),
+            uniform_buffer_offset_alignment: Cell::new(None),
             default_transform_feedback_buffer_bindings: IndexedBindings::new(defer_gc),
+            default_transform_feedback_activity: TransformFeedbackActivity::default(),
             uniform_buffer_bindings: IndexedBindings::new(defer_gc),
             sampler_units: IndexedBindings::new(defer_gc),
             active_texture_unit: Cell::new(0),
@@ -442,11 +457,51 @@ impl ContextState {
         self.limit(&self.max_uniform_buffer_bindings, GL_MAX_UNIFORM_BUFFER_BINDINGS)
     }
 
+    pub(crate) fn uniform_buffer_offset_alignment(&self) -> u32 {
+        self.limit(
+            &self.uniform_buffer_offset_alignment,
+            GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,
+        )
+    }
+
     pub(crate) fn max_transform_feedback_separate_attribs(&self) -> u32 {
         self.limit(
             &self.max_transform_feedback_separate_attribs,
             GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
         )
+    }
+
+    /// NB: GL refuses a vertexAttribPointer() or vertexAttribIPointer() call with a size, type or stride that the
+    ///     attribute can't have, and keeps the buffer that the attribute had.
+    pub(crate) fn gl_accepts_vertex_attrib_pointer(
+        &self,
+        size: i32,
+        r#type: u32,
+        stride: i32,
+        offset: i64,
+        pointer_kind: VertexAttribPointerKind,
+    ) -> bool {
+        let size_of_type: i64 = match (r#type, pointer_kind) {
+            (GL_BYTE | GL_UNSIGNED_BYTE, _) => 1,
+            (GL_SHORT | GL_UNSIGNED_SHORT, _) => 2,
+            (GL_FLOAT, VertexAttribPointerKind::Float) => 4,
+            (GL_INT | GL_UNSIGNED_INT, _) if self.is_webgl2() => 4,
+            (GL_HALF_FLOAT, VertexAttribPointerKind::Float) if self.is_webgl2() => 2,
+            (GL_INT_2_10_10_10_REV | GL_UNSIGNED_INT_2_10_10_10_REV, VertexAttribPointerKind::Float)
+                if self.is_webgl2() =>
+            {
+                if size != 4 {
+                    return false;
+                }
+                4
+            }
+            _ => return false,
+        };
+        // NB: WebGL allows strides of at most 255, and an offset and stride must be multiples of the size of the type.
+        (1..=4).contains(&size)
+            && (0..=255).contains(&stride)
+            && i64::from(stride) % size_of_type == 0
+            && offset % size_of_type == 0
     }
 
     /// vertexAttribPointer() and vertexAttribIPointer() use the buffer bound to ARRAY_BUFFER for the attribute.
@@ -642,6 +697,14 @@ impl ContextState {
         }
     }
 
+    /// NB: Whether transform feedback is active is state of the bound transform feedback object.
+    pub(crate) fn transform_feedback_activity<R>(&self, f: impl FnOnce(&TransformFeedbackActivity) -> R) -> R {
+        match self.transform_feedback_binding.get() {
+            Some(transform_feedback) => f(&transform_feedback.activity),
+            None => f(&self.default_transform_feedback_activity),
+        }
+    }
+
     pub(crate) fn did_update_canvas_content(&self) {
         self.canvas.did_change_content();
     }
@@ -706,8 +769,10 @@ impl ContextState {
         self.max_combined_texture_image_units.set(None);
         self.max_uniform_buffer_bindings.set(None);
         self.max_transform_feedback_separate_attribs.set(None);
+        self.uniform_buffer_offset_alignment.set(None);
         self.default_vertex_array_attribute_buffer_bindings.clear();
         self.default_transform_feedback_buffer_bindings.clear();
+        self.default_transform_feedback_activity.reset();
         self.uniform_buffer_bindings.clear();
         self.sampler_units.clear();
         self.active_texture_unit.set(0);

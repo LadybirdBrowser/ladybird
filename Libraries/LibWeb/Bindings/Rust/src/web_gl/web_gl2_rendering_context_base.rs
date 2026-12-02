@@ -21,16 +21,19 @@ use super::constants::{
     GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_COMPARE_FUNC,
     GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT, GL_TEXTURE_MAX_LOD,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
-    GL_TRANSFORM_FEEDBACK, GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE,
-    GL_UNIFORM_ARRAY_STRIDE, GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS,
-    GL_UNIFORM_BLOCK_BINDING, GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
+    GL_TRANSFORM_FEEDBACK, GL_TRANSFORM_FEEDBACK_ACTIVE, GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PAUSED,
+    GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
+    GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, GL_UNIFORM_BLOCK_BINDING,
+    GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
     GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER, GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER, GL_UNIFORM_BUFFER,
     GL_UNIFORM_IS_ROW_MAJOR, GL_UNIFORM_MATRIX_STRIDE, GL_UNIFORM_OFFSET, GL_UNIFORM_SIZE, GL_UNIFORM_TYPE,
     GL_WAIT_FAILED,
 };
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
 use super::proxy::recorder::bytes_of;
-use super::state::{Binding, RenderingContext, VertexArrayBinding, VertexAttribValueType, WebGL2};
+use super::state::{
+    Binding, RenderingContext, VertexArrayBinding, VertexAttribPointerKind, VertexAttribValueType, WebGL2,
+};
 use super::types::Float32List;
 use super::web_gl_buffer::WebGLBuffer;
 use super::web_gl_program::WebGLProgram;
@@ -43,7 +46,7 @@ use super::web_gl_transform_feedback::WebGLTransformFeedback;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use super::web_gl_vertex_array_object::WebGLVertexArrayObject;
 use crate::bindings::conversions::ArrayBufferView;
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Inherits, Ref};
 use crate::bindings::{CallContext, WebIdlResult};
 
 pub(crate) enum Uint32List {
@@ -976,7 +979,9 @@ impl RenderingContext<WebGL2> {
         if !self.validate_vertex_attrib_offset(offset) {
             return Ok(());
         }
-        self.note_attribute_buffer_binding(cx.vm(), index);
+        if self.gl_accepts_vertex_attrib_pointer(size, r#type, stride, offset, VertexAttribPointerKind::Integer) {
+            self.note_attribute_buffer_binding(cx.vm(), index);
+        }
         self.proxy.vertex_attrib_i_pointer(index, size, r#type, stride, offset);
         Ok(())
     }
@@ -1387,6 +1392,13 @@ impl RenderingContext<WebGL2> {
         let Some(transform_feedback) = tf else {
             return Ok(());
         };
+        // NB: GL refuses to delete an active transform feedback object.
+        if transform_feedback.activity.active.get()
+            && matches!(transform_feedback.parent().handle_for_query(self), Ok(Some(_)))
+        {
+            self.set_error(GL_INVALID_OPERATION);
+            return Ok(());
+        }
         let Some(handle) = self.handle_for_deletion_of(transform_feedback) else {
             return Ok(());
         };
@@ -1415,8 +1427,11 @@ impl RenderingContext<WebGL2> {
             };
             transform_feedback_handle = handle;
         }
-        // NB: GL rejects any other target.
-        if target == GL_TRANSFORM_FEEDBACK {
+        // NB: GL rejects any other target, and refuses to replace a transform feedback object that is active and not
+        //     paused.
+        if target == GL_TRANSFORM_FEEDBACK
+            && !self.transform_feedback_activity(|activity| activity.is_active_and_unpaused())
+        {
             self.transform_feedback_binding.set(tf);
         }
         self.proxy.bind_transform_feedback(target, transform_feedback_handle);
@@ -1424,13 +1439,26 @@ impl RenderingContext<WebGL2> {
     }
 
     pub(crate) fn begin_transform_feedback(&self, _: &mut CallContext, primitive_mode: u32) -> WebIdlResult<()> {
+        let was_active = self.transform_feedback_activity(|activity| activity.active.get());
         self.proxy.begin_transform_feedback(primitive_mode);
+        // NB: Whether GL begins depends on the current program and the bound buffers, so we ask GL.
+        if !was_active && self.transform_feedback_state_in_gl(GL_TRANSFORM_FEEDBACK_ACTIVE) {
+            self.transform_feedback_activity(|activity| activity.active.set(true));
+        }
         Ok(())
     }
 
     pub(crate) fn end_transform_feedback(&self, _: &mut CallContext) -> WebIdlResult<()> {
+        // NB: GL ends transform feedback that is active, paused or not, and refuses otherwise.
+        self.transform_feedback_activity(|activity| activity.reset());
         self.proxy.end_transform_feedback();
         Ok(())
+    }
+
+    fn transform_feedback_state_in_gl(&self, pname: u32) -> bool {
+        let mut result = [0];
+        self.proxy.get_booleanv_robust_angle(pname, 1, &mut result);
+        u32::from(result[0]) == GL_TRUE
     }
 
     pub(crate) fn transform_feedback_varyings(
@@ -1451,12 +1479,23 @@ impl RenderingContext<WebGL2> {
     }
 
     pub(crate) fn pause_transform_feedback(&self, _: &mut CallContext) -> WebIdlResult<()> {
+        // NB: GL pauses transform feedback that is active and not paused, and refuses otherwise.
+        self.transform_feedback_activity(|activity| {
+            if activity.active.get() {
+                activity.paused.set(true);
+            }
+        });
         self.proxy.pause_transform_feedback();
         Ok(())
     }
 
     pub(crate) fn resume_transform_feedback(&self, _: &mut CallContext) -> WebIdlResult<()> {
+        let was_paused = self.transform_feedback_activity(|activity| activity.paused.get());
         self.proxy.resume_transform_feedback();
+        // NB: Whether GL resumes depends on the current program and the bound buffers, so we ask GL.
+        if was_paused && !self.transform_feedback_state_in_gl(GL_TRANSFORM_FEEDBACK_PAUSED) {
+            self.transform_feedback_activity(|activity| activity.paused.set(false));
+        }
         Ok(())
     }
 
@@ -1485,12 +1524,32 @@ impl RenderingContext<WebGL2> {
             self.set_error(GL_INVALID_OPERATION);
             return None;
         }
-
-        // NB: GL reports a target that these do not bind buffers to, and binds nothing to it.
-        if let Some(kind_of_buffers_at_target) = BufferKind::of_buffers_at_indexed_target(target) {
-            buffer.was_bound_as(kind_of_buffers_at_target);
-        }
         Some(buffer_handle)
+    }
+
+    /// NB: GL refuses to bind to TRANSFORM_FEEDBACK_BUFFER while transform feedback is active, and a range of a buffer
+    ///     that is empty, starts before the buffer, or that is not aligned as the target needs.
+    fn gl_accepts_indexed_buffer_binding(
+        &self,
+        target: u32,
+        buffer: Option<Ref<WebGLBuffer>>,
+        range: Option<(i64, i64)>,
+    ) -> bool {
+        if target == GL_TRANSFORM_FEEDBACK_BUFFER && self.transform_feedback_activity(|activity| activity.active.get())
+        {
+            return false;
+        }
+        let (Some(_), Some((offset, size))) = (buffer, range) else {
+            return true;
+        };
+        if offset < 0 || size <= 0 {
+            return false;
+        }
+        match target {
+            GL_TRANSFORM_FEEDBACK_BUFFER => offset % 4 == 0 && size % 4 == 0,
+            GL_UNIFORM_BUFFER => offset % i64::from(self.uniform_buffer_offset_alignment().max(1)) == 0,
+            _ => true,
+        }
     }
 
     /// NB: GL binds the buffer to the generic binding point of the target as well, and rejects an index that the
@@ -1505,7 +1564,12 @@ impl RenderingContext<WebGL2> {
                 self.transform_feedback_buffer_bindings(|bindings| bindings.set(vm, index, buffer));
                 self.transform_feedback_buffer_binding.set(buffer);
             }
-            _ => {}
+            _ => return,
+        }
+        if let (Some(buffer), Some(kind_of_buffers_at_target)) =
+            (buffer, BufferKind::of_buffers_at_indexed_target(target))
+        {
+            buffer.was_bound_as(kind_of_buffers_at_target);
         }
     }
 
@@ -1519,7 +1583,9 @@ impl RenderingContext<WebGL2> {
         let Some(buffer_handle) = self.buffer_handle_for_indexed_binding(target, buffer) else {
             return Ok(());
         };
-        self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
+        if self.gl_accepts_indexed_buffer_binding(target, buffer, None) {
+            self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
+        }
         self.proxy.bind_buffer_base(target, index, buffer_handle);
         Ok(())
     }
@@ -1536,7 +1602,9 @@ impl RenderingContext<WebGL2> {
         let Some(buffer_handle) = self.buffer_handle_for_indexed_binding(target, buffer) else {
             return Ok(());
         };
-        self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
+        if self.gl_accepts_indexed_buffer_binding(target, buffer, Some((offset, size))) {
+            self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
+        }
         self.proxy.bind_buffer_range(target, index, buffer_handle, offset, size);
         Ok(())
     }

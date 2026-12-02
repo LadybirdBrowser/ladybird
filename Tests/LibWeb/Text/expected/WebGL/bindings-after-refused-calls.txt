@@ -2,29 +2,29 @@ vertexAttribPointer() with size 5: INVALID_VALUE
 vertexAttribPointer() with a stride of 256: INVALID_VALUE
 vertexAttribPointer() with a misaligned offset: INVALID_OPERATION
 vertexAttribIPointer() with type FLOAT: INVALID_ENUM
-VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is still the first buffer: false
+VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is still the first buffer: true
 VERTEX_ATTRIB_ARRAY_BUFFER_BINDING after vertexAttribIPointer() is the second buffer: true
 bindBufferRange() with size 0: INVALID_VALUE
 bindBufferRange() with a misaligned offset: INVALID_VALUE
-UNIFORM_BUFFER_BINDING 0 is still the first buffer: false
-UNIFORM_BUFFER_BINDING is still the first buffer: false
+UNIFORM_BUFFER_BINDING 0 is still the first buffer: true
+UNIFORM_BUFFER_BINDING is still the first buffer: true
 beginTransformFeedback() without varyings: INVALID_OPERATION
 TRANSFORM_FEEDBACK_BINDING after a refused begin is the other object: true
 beginTransformFeedback(): NO_ERROR
 bindTransformFeedback() while active: INVALID_OPERATION
-TRANSFORM_FEEDBACK_BINDING is still the object: false
+TRANSFORM_FEEDBACK_BINDING is still the object: true
 useProgram() while active: INVALID_OPERATION
-CURRENT_PROGRAM is still the recording program: false
+CURRENT_PROGRAM is still the recording program: true
 bindBufferBase() while active: INVALID_OPERATION
-TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer: false
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer: true
 deleteTransformFeedback() while active: INVALID_OPERATION
-TRANSFORM_FEEDBACK_BINDING is still the object after the delete: false
+TRANSFORM_FEEDBACK_BINDING is still the object after the delete: true
 pauseTransformFeedback(): NO_ERROR
 bindBufferBase() while paused: INVALID_OPERATION
-TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer while paused: false
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer while paused: true
 bindTransformFeedback() while paused: NO_ERROR
 TRANSFORM_FEEDBACK_BINDING while paused is the other object: true
-bindTransformFeedback() back to the object that a delete was refused for: INVALID_OPERATION
-resumeTransformFeedback(): INVALID_OPERATION
-endTransformFeedback(): INVALID_OPERATION
-TRANSFORM_FEEDBACK_BINDING after the delete: [object WebGLTransformFeedback]
+bindTransformFeedback() back to the object that a delete was refused for: NO_ERROR
+resumeTransformFeedback(): NO_ERROR
+endTransformFeedback(): NO_ERROR
+TRANSFORM_FEEDBACK_BINDING after the delete: null
