@@ -369,7 +369,10 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
         return;
     }
 
-    // NB: A MediaStream holds nothing ahead of what it is playing, and is as ready as it will get from the start.
+    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    // The User Agent MUST always play the current data from the MediaStream and MUST NOT buffer.
+    // NB: The current data is there for any position, as silence or black where the tracks have none, so a stream has
+    //     enough data once it has its metadata. Its buffered ranges are empty, and say nothing of that.
     if media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
         return;
     }
