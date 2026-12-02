@@ -39,11 +39,11 @@ use super::constants::{
     GL_MAX_VERTEX_UNIFORM_VECTORS, GL_MAX_VIEWPORT_DIMS, GL_MIN_PROGRAM_TEXEL_OFFSET, GL_NONE, GL_PACK_ALIGNMENT,
     GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS, GL_PIXEL_PACK_BUFFER_BINDING,
     GL_PIXEL_UNPACK_BUFFER_BINDING, GL_POLYGON_OFFSET_FACTOR, GL_POLYGON_OFFSET_FILL, GL_POLYGON_OFFSET_UNITS,
-    GL_RASTERIZER_DISCARD, GL_RED_BITS, GL_RENDERBUFFER, GL_RENDERBUFFER_ALPHA_SIZE, GL_RENDERBUFFER_BINDING,
-    GL_RENDERBUFFER_BLUE_SIZE, GL_RENDERBUFFER_DEPTH_SIZE, GL_RENDERBUFFER_GREEN_SIZE, GL_RENDERBUFFER_HEIGHT,
-    GL_RENDERBUFFER_INTERNAL_FORMAT, GL_RENDERBUFFER_RED_SIZE, GL_RENDERBUFFER_SAMPLES, GL_RENDERBUFFER_STENCIL_SIZE,
-    GL_RENDERBUFFER_WIDTH, GL_RENDERER, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_BUFFERS, GL_SAMPLE_COVERAGE,
-    GL_SAMPLE_COVERAGE_INVERT, GL_SAMPLE_COVERAGE_VALUE, GL_SAMPLER_2D, GL_SAMPLER_2D_ARRAY,
+    GL_RASTERIZER_DISCARD, GL_READ_FRAMEBUFFER_BINDING, GL_RED_BITS, GL_RENDERBUFFER, GL_RENDERBUFFER_ALPHA_SIZE,
+    GL_RENDERBUFFER_BINDING, GL_RENDERBUFFER_BLUE_SIZE, GL_RENDERBUFFER_DEPTH_SIZE, GL_RENDERBUFFER_GREEN_SIZE,
+    GL_RENDERBUFFER_HEIGHT, GL_RENDERBUFFER_INTERNAL_FORMAT, GL_RENDERBUFFER_RED_SIZE, GL_RENDERBUFFER_SAMPLES,
+    GL_RENDERBUFFER_STENCIL_SIZE, GL_RENDERBUFFER_WIDTH, GL_RENDERER, GL_SAMPLE_ALPHA_TO_COVERAGE, GL_SAMPLE_BUFFERS,
+    GL_SAMPLE_COVERAGE, GL_SAMPLE_COVERAGE_INVERT, GL_SAMPLE_COVERAGE_VALUE, GL_SAMPLER_2D, GL_SAMPLER_2D_ARRAY,
     GL_SAMPLER_2D_ARRAY_SHADOW, GL_SAMPLER_2D_SHADOW, GL_SAMPLER_3D, GL_SAMPLER_BINDING, GL_SAMPLER_CUBE,
     GL_SAMPLER_CUBE_SHADOW, GL_SAMPLES, GL_SCISSOR_BOX, GL_SCISSOR_TEST, GL_SHADER_TYPE, GL_SHADING_LANGUAGE_VERSION,
     GL_STENCIL_BACK_FAIL, GL_STENCIL_BACK_FUNC, GL_STENCIL_BACK_PASS_DEPTH_FAIL, GL_STENCIL_BACK_PASS_DEPTH_PASS,
@@ -351,7 +351,7 @@ fn parameter_of_either_version(context: &ContextState, cx: &CallContext, pname: 
         GL_ARRAY_BUFFER_BINDING => object_or_null(cx, context.array_buffer_binding.get()),
         GL_CURRENT_PROGRAM => object_or_null(cx, context.current_program.get()),
         GL_ELEMENT_ARRAY_BUFFER_BINDING => object_or_null(cx, context.element_array_buffer_binding.get()),
-        GL_FRAMEBUFFER_BINDING => object_or_null(cx, context.framebuffer_binding.get()),
+        GL_FRAMEBUFFER_BINDING => object_or_null(cx, context.draw_framebuffer_binding.get()),
         GL_RENDERBUFFER_BINDING => object_or_null(cx, context.renderbuffer_binding.get()),
         GL_TEXTURE_BINDING_2D => object_or_null(cx, context.texture_binding_2d.get()),
         GL_TEXTURE_BINDING_CUBE_MAP => object_or_null(cx, context.texture_binding_cube_map.get()),
@@ -470,6 +470,7 @@ fn parameter_of_webgl2(context: &ContextState, cx: &CallContext, pname: u32) -> 
             Value::from_bool(boolean_parameter(context, pname))
         }
 
+        GL_READ_FRAMEBUFFER_BINDING => object_or_null(cx, context.read_framebuffer_binding.get()),
         GL_COPY_READ_BUFFER_BINDING => object_or_null(cx, context.copy_read_buffer_binding.get()),
         GL_COPY_WRITE_BUFFER_BINDING => object_or_null(cx, context.copy_write_buffer_binding.get()),
         GL_PIXEL_PACK_BUFFER_BINDING => object_or_null(cx, context.pixel_pack_buffer_binding.get()),
@@ -529,7 +530,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(null_with_invalid_enum_error(self));
         }
 
-        let Some(framebuffer) = self.framebuffer_binding.get() else {
+        let Some(framebuffer) = self.framebuffer_binding_at(target) else {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(Value::NULL);
         };

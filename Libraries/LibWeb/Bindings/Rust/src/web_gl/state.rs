@@ -182,12 +182,14 @@ pub(crate) struct ContextState {
     pub(crate) array_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) element_array_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) current_program: Binding<WebGLProgram>,
-    pub(crate) framebuffer_binding: Binding<WebGLFramebuffer>,
+    // NB: FRAMEBUFFER_BINDING and DRAW_FRAMEBUFFER_BINDING are the same enum, and WebGL 1 has only that binding.
+    pub(crate) draw_framebuffer_binding: Binding<WebGLFramebuffer>,
     pub(crate) renderbuffer_binding: Binding<WebGLRenderbuffer>,
     pub(crate) texture_binding_2d: Binding<WebGLTexture>,
     pub(crate) texture_binding_cube_map: Binding<WebGLTexture>,
     // FIXME: The bindings from here on are of WebGL 2 only, but operations that the two kinds share use them.
     pub(crate) uniform_buffer_binding: Binding<WebGLBuffer>,
+    pub(crate) read_framebuffer_binding: Binding<WebGLFramebuffer>,
     pub(crate) copy_read_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) copy_write_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) transform_feedback_buffer_binding: Binding<WebGLBuffer>,
@@ -247,11 +249,12 @@ impl ContextState {
             array_buffer_binding: Cell::new(None),
             element_array_buffer_binding: Cell::new(None),
             current_program: Cell::new(None),
-            framebuffer_binding: Cell::new(None),
+            draw_framebuffer_binding: Cell::new(None),
             renderbuffer_binding: Cell::new(None),
             texture_binding_2d: Cell::new(None),
             texture_binding_cube_map: Cell::new(None),
             uniform_buffer_binding: Cell::new(None),
+            read_framebuffer_binding: Cell::new(None),
             copy_read_buffer_binding: Cell::new(None),
             copy_write_buffer_binding: Cell::new(None),
             transform_feedback_buffer_binding: Cell::new(None),
@@ -581,11 +584,12 @@ impl ContextState {
         self.array_buffer_binding.set(None);
         self.element_array_buffer_binding.set(None);
         self.current_program.set(None);
-        self.framebuffer_binding.set(None);
+        self.draw_framebuffer_binding.set(None);
         self.renderbuffer_binding.set(None);
         self.texture_binding_2d.set(None);
         self.texture_binding_cube_map.set(None);
         self.uniform_buffer_binding.set(None);
+        self.read_framebuffer_binding.set(None);
         self.copy_read_buffer_binding.set(None);
         self.copy_write_buffer_binding.set(None);
         self.transform_feedback_buffer_binding.set(None);
