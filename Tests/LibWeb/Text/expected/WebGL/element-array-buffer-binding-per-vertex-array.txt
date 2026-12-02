@@ -1,13 +1,13 @@
 webgl with the array bound: inArray
-webgl with the default array bound: inArray
-webgl with the array bound again: inDefault
+webgl with the default array bound: null
+webgl with the array bound again: inArray
 webgl after deleting the bound array: inDefault
-webgl after deleting the bound buffer of indices: inDefault
-webgl ARRAY_BUFFER_BINDING after deleting it: [object WebGLBuffer]
+webgl after deleting the bound buffer of indices: null
+webgl ARRAY_BUFFER_BINDING after deleting it: null
 webgl2 with the array bound: inArray
-webgl2 with the default array bound: inArray
-webgl2 with the array bound again: inDefault
+webgl2 with the default array bound: null
+webgl2 with the array bound again: inArray
 webgl2 after deleting the bound array: inDefault
-webgl2 after deleting the bound buffer of indices: inDefault
-webgl2 ARRAY_BUFFER_BINDING after deleting it: [object WebGLBuffer]
-webgl2 COPY_READ_BUFFER_BINDING and UNIFORM_BUFFER_BINDING after deleting it: [object WebGLBuffer] [object WebGLBuffer]
+webgl2 after deleting the bound buffer of indices: null
+webgl2 ARRAY_BUFFER_BINDING after deleting it: null
+webgl2 COPY_READ_BUFFER_BINDING and UNIFORM_BUFFER_BINDING after deleting it: null null

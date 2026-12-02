@@ -241,18 +241,20 @@ impl<V: Version> RenderingContext<V> {
         }
 
         let (binding, kind_of_buffers_at_target) = match target {
-            GL_ARRAY_BUFFER => (&self.array_buffer_binding, BufferKind::OtherData),
-            GL_ELEMENT_ARRAY_BUFFER => (&self.element_array_buffer_binding, BufferKind::ElementArray),
+            GL_ARRAY_BUFFER => (Some(&self.array_buffer_binding), BufferKind::OtherData),
+            GL_ELEMENT_ARRAY_BUFFER => (None, BufferKind::ElementArray),
             // NB: "Binding a buffer with type undefined to the COPY_READ_BUFFER or COPY_WRITE_BUFFER binding points
             //     will set its type to other data." A buffer that has a type keeps it.
-            GL_COPY_READ_BUFFER if self.is_webgl2() => (&self.copy_read_buffer_binding, BufferKind::OtherData),
-            GL_COPY_WRITE_BUFFER if self.is_webgl2() => (&self.copy_write_buffer_binding, BufferKind::OtherData),
-            GL_PIXEL_PACK_BUFFER if self.is_webgl2() => (&self.pixel_pack_buffer_binding, BufferKind::OtherData),
-            GL_PIXEL_UNPACK_BUFFER if self.is_webgl2() => (&self.pixel_unpack_buffer_binding, BufferKind::OtherData),
-            GL_TRANSFORM_FEEDBACK_BUFFER if self.is_webgl2() => {
-                (&self.transform_feedback_buffer_binding, BufferKind::OtherData)
+            GL_COPY_READ_BUFFER if self.is_webgl2() => (Some(&self.copy_read_buffer_binding), BufferKind::OtherData),
+            GL_COPY_WRITE_BUFFER if self.is_webgl2() => (Some(&self.copy_write_buffer_binding), BufferKind::OtherData),
+            GL_PIXEL_PACK_BUFFER if self.is_webgl2() => (Some(&self.pixel_pack_buffer_binding), BufferKind::OtherData),
+            GL_PIXEL_UNPACK_BUFFER if self.is_webgl2() => {
+                (Some(&self.pixel_unpack_buffer_binding), BufferKind::OtherData)
             }
-            GL_UNIFORM_BUFFER if self.is_webgl2() => (&self.uniform_buffer_binding, BufferKind::OtherData),
+            GL_TRANSFORM_FEEDBACK_BUFFER if self.is_webgl2() => {
+                (Some(&self.transform_feedback_buffer_binding), BufferKind::OtherData)
+            }
+            GL_UNIFORM_BUFFER if self.is_webgl2() => (Some(&self.uniform_buffer_binding), BufferKind::OtherData),
             _ => {
                 self.set_error(GL_INVALID_ENUM);
                 return Ok(());
@@ -261,7 +263,10 @@ impl<V: Version> RenderingContext<V> {
         if let Some(buffer) = buffer {
             buffer.was_bound_as(kind_of_buffers_at_target);
         }
-        binding.set(buffer);
+        match binding {
+            Some(binding) => binding.set(buffer),
+            None => self.set_element_array_buffer_binding(buffer),
+        }
 
         self.proxy.bind_buffer(target, buffer_handle);
         Ok(())
@@ -535,6 +540,27 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
         self.proxy.delete_buffers(1, &[handle]);
+
+        // NB: GL unbinds a deleted buffer from the bindings of the context and of the bound vertex array object.
+        for binding in [
+            &self.array_buffer_binding,
+            &self.uniform_buffer_binding,
+            &self.copy_read_buffer_binding,
+            &self.copy_write_buffer_binding,
+            &self.transform_feedback_buffer_binding,
+            &self.pixel_pack_buffer_binding,
+            &self.pixel_unpack_buffer_binding,
+        ] {
+            if holds_object(binding, buffer) {
+                binding.set(None);
+            }
+        }
+        if self
+            .element_array_buffer_binding()
+            .is_some_and(|bound| bound.as_ptr() == buffer.as_ptr())
+        {
+            self.set_element_array_buffer_binding(None);
+        }
         Ok(())
     }
 

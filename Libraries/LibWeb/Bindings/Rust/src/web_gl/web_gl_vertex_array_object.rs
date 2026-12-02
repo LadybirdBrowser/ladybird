@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! https://registry.khronos.org/webgl/specs/latest/2.0/#3.6
+
+use core::cell::Cell;
+
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
+
+use super::state::{Binding, ContextState};
+use super::web_gl_buffer::WebGLBuffer;
+use super::web_gl_object::WebGLObject;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+
+#[derive(Trace)]
+pub(crate) struct WebGLVertexArrayObject {
+    object: WebGLObject,
+    /// NB: ELEMENT_ARRAY_BUFFER_BINDING is state of the vertex array object.
+    pub(crate) element_array_buffer_binding: Binding<WebGLBuffer>,
+}
+
+impl Wrappable for WebGLVertexArrayObject {
+    fn relevant_realm(&self) -> Option<Gc<Realm>> {
+        self.object.relevant_realm()
+    }
+}
+
+impl Inherits<WebGLObject> for WebGLVertexArrayObject {
+    fn parent(&self) -> &WebGLObject {
+        &self.object
+    }
+}
+
+impl WebGLVertexArrayObject {
+    pub(crate) fn create(vm: &Vm, context: &ContextState, handle: u32) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            object: WebGLObject::new(context, handle),
+            element_array_buffer_binding: Cell::new(None),
+        })
+    }
+}

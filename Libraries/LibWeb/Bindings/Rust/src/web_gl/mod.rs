@@ -74,6 +74,10 @@ pub(crate) mod web_gl_shader_precision_format;
 pub(crate) mod web_gl_sync;
 #[cfg(not(test))]
 pub(crate) mod web_gl_uniform_location;
+#[cfg(not(test))]
+pub(crate) mod web_gl_vertex_array_object;
+#[cfg(not(test))]
+pub(crate) mod web_gl_vertex_array_object_oes;
 
 // The interfaces of the two lists below differ only in their entries, so they have no file: an entry expands to the
 // module that the generated bindings look up for its interface.
@@ -144,8 +148,4 @@ web_gl_object::modules_of_interfaces_that_only_inherit_from_web_gl_object! {
     web_gl_texture::WebGLTexture,
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.5
     web_gl_transform_feedback::WebGLTransformFeedback,
-    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.6
-    web_gl_vertex_array_object::WebGLVertexArrayObject,
-    /// https://registry.khronos.org/webgl/extensions/OES_vertex_array_object/
-    web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES,
 }
