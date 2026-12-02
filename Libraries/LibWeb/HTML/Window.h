@@ -152,7 +152,7 @@ public:
     DOM::Event const* current_event() const { return m_current_event.ptr(); }
     void set_current_event(DOM::Event* event);
 
-    CSS::Parser::ValueParserFFI::FfiMediaFeatureValue query_media_feature(CSS::MediaFeatureID) const;
+    void query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeatureValue>) const;
 
     void fire_a_page_transition_event(Utf16FlyString const& event_name, bool persisted);
 

@@ -43,6 +43,7 @@ pub mod inline_style_blocks;
 pub(crate) mod keyframes;
 pub(crate) mod layer_names;
 pub(crate) mod math_functions;
+pub(crate) mod media_features;
 pub(crate) mod media_list;
 pub(crate) mod named_colors;
 pub(crate) mod namespace_rule;

@@ -35,11 +35,6 @@
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Screen.h>
-#include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ResolutionStyleValue.h>
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -584,171 +579,43 @@ Page const& Window::page() const
     return associated_document().page();
 }
 
-static CSS::Parser::ValueParserFFI::FfiMediaFeatureValue ident_media_feature_value(CSS::Keyword keyword)
+// https://www.w3.org/TR/mediaqueries-5/#media-descriptor-table
+// NB: libweb_rust answers each media feature, see Rust/src/css/media_features.rs.
+void Window::query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeatureValue> values) const
 {
-    return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Ident, .keyword = to_underlying(keyword), .value = 0, .second_value = 0 };
-}
+    auto screen_area = page().client().screen_rect();
+    auto web_exposed_screen_area = page().web_exposed_screen_area();
 
-static CSS::Parser::ValueParserFFI::FfiMediaFeatureValue integer_media_feature_value(double value)
-{
-    return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Integer, .keyword = 0, .value = value, .second_value = 0 };
-}
+    // https://github.com/w3c/csswg-drafts/issues/7213
+    // An SVG used as an image answers with the used `color-scheme` of the element referencing
+    // it rather than with the page's preference, and the same image can be referenced twice on
+    // one page with different answers.
+    auto color_scheme = associated_document().svg_image_color_scheme().value_or(page().preferred_color_scheme());
+    VERIFY(color_scheme == CSS::PreferredColorScheme::Light || color_scheme == CSS::PreferredColorScheme::Dark);
 
-static CSS::Parser::ValueParserFFI::FfiMediaFeatureValue length_media_feature_value(CSSPixels px)
-{
-    return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Length, .keyword = 0, .value = px.to_double(), .second_value = 0 };
-}
+    // NB: The browser resolves Auto from the platform's settings before a page sees it, so Auto only remains where
+    //     nothing reads them, and answers as no preference.
+    u8 preferred_contrast = CSS::Parser::ValueParserFFI::PREFERRED_CONTRAST_NO_PREFERENCE;
+    if (page().preferred_contrast() == CSS::PreferredContrast::Less)
+        preferred_contrast = CSS::Parser::ValueParserFFI::PREFERRED_CONTRAST_LESS;
+    else if (page().preferred_contrast() == CSS::PreferredContrast::More)
+        preferred_contrast = CSS::Parser::ValueParserFFI::PREFERRED_CONTRAST_MORE;
 
-static CSS::Parser::ValueParserFFI::FfiMediaFeatureValue ratio_media_feature_value(double numerator, double denominator)
-{
-    return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Ratio, .keyword = 0, .value = numerator, .second_value = denominator };
-}
-
-static CSS::Parser::ValueParserFFI::FfiMediaFeatureValue resolution_media_feature_value(double dots_per_pixel)
-{
-    return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Resolution, .keyword = 0, .value = dots_per_pixel, .second_value = 0 };
-}
-
-CSS::Parser::ValueParserFFI::FfiMediaFeatureValue Window::query_media_feature(CSS::MediaFeatureID media_feature) const
-{
-    // FIXME: Many of these should be dependent on the hardware
-
-    // https://www.w3.org/TR/mediaqueries-5/#media-descriptor-table
-    switch (media_feature) {
-    case CSS::MediaFeatureID::AnyHover:
-        return ident_media_feature_value(CSS::Keyword::Hover);
-    case CSS::MediaFeatureID::AnyPointer:
-        return ident_media_feature_value(CSS::Keyword::Fine);
-    case CSS::MediaFeatureID::AspectRatio:
-        return ratio_media_feature_value(inner_width(), inner_height());
-    case CSS::MediaFeatureID::Color:
-        return integer_media_feature_value(8);
-    case CSS::MediaFeatureID::ColorGamut:
-        return ident_media_feature_value(CSS::Keyword::Srgb);
-    case CSS::MediaFeatureID::ColorIndex:
-        return integer_media_feature_value(0);
-    case CSS::MediaFeatureID::DeviceAspectRatio: {
-        auto screen_area = page().client().screen_rect();
-        return ratio_media_feature_value(screen_area.width().value(), screen_area.height().value());
-    }
-    case CSS::MediaFeatureID::DeviceHeight:
-        return length_media_feature_value(page().web_exposed_screen_area().height());
-    case CSS::MediaFeatureID::DeviceWidth:
-        return length_media_feature_value(page().web_exposed_screen_area().width());
-    case CSS::MediaFeatureID::DisplayMode:
-        // FIXME: Detect if window is fullscreen
-        return ident_media_feature_value(CSS::Keyword::Browser);
-    case CSS::MediaFeatureID::DynamicRange:
-        return ident_media_feature_value(page().client().screen_shows_high_dynamic_range() ? CSS::Keyword::High : CSS::Keyword::Standard);
-    case CSS::MediaFeatureID::EnvironmentBlending:
-        return ident_media_feature_value(CSS::Keyword::Opaque);
-    case CSS::MediaFeatureID::ForcedColors:
-        return ident_media_feature_value(CSS::Keyword::None);
-    case CSS::MediaFeatureID::Grid:
-        return integer_media_feature_value(0);
-    case CSS::MediaFeatureID::Height:
-        return length_media_feature_value(inner_height());
-    case CSS::MediaFeatureID::HorizontalViewportSegments:
-        return integer_media_feature_value(1);
-    case CSS::MediaFeatureID::Hover:
-        return ident_media_feature_value(CSS::Keyword::Hover);
-    case CSS::MediaFeatureID::InvertedColors:
-        return ident_media_feature_value(CSS::Keyword::None);
-    case CSS::MediaFeatureID::Monochrome:
-        return integer_media_feature_value(0);
-    case CSS::MediaFeatureID::NavControls:
-        return ident_media_feature_value(CSS::Keyword::Back);
-    case CSS::MediaFeatureID::Orientation:
-        return ident_media_feature_value(inner_height() >= inner_width() ? CSS::Keyword::Portrait : CSS::Keyword::Landscape);
-    case CSS::MediaFeatureID::OverflowBlock:
-        return ident_media_feature_value(CSS::Keyword::Scroll);
-    case CSS::MediaFeatureID::OverflowInline:
-        return ident_media_feature_value(CSS::Keyword::Scroll);
-    case CSS::MediaFeatureID::Pointer:
-        return ident_media_feature_value(CSS::Keyword::Fine);
-    case CSS::MediaFeatureID::PrefersColorScheme: {
-        // https://github.com/w3c/csswg-drafts/issues/7213
-        // An SVG used as an image answers with the used `color-scheme` of the element referencing
-        // it rather than with the page's preference, and the same image can be referenced twice on
-        // one page with different answers.
-        auto preference = associated_document().svg_image_color_scheme().value_or(page().preferred_color_scheme());
-        switch (preference) {
-        case CSS::PreferredColorScheme::Light:
-            return ident_media_feature_value(CSS::Keyword::Light);
-        case CSS::PreferredColorScheme::Dark:
-            return ident_media_feature_value(CSS::Keyword::Dark);
-        default:
-            VERIFY_NOT_REACHED();
-        }
-    }
-    case CSS::MediaFeatureID::PrefersContrast:
-        switch (page().preferred_contrast()) {
-        case CSS::PreferredContrast::Less:
-            return ident_media_feature_value(CSS::Keyword::Less);
-        case CSS::PreferredContrast::More:
-            return ident_media_feature_value(CSS::Keyword::More);
-        case CSS::PreferredContrast::NoPreference:
-            return ident_media_feature_value(CSS::Keyword::NoPreference);
-        case CSS::PreferredContrast::Auto:
-        default:
-            // The browser resolves Auto from the platform's settings before a page sees it, so Auto only remains where
-            // nothing reads them.
-            return ident_media_feature_value(CSS::Keyword::NoPreference);
-        }
-    case CSS::MediaFeatureID::PrefersReducedData:
-        // FIXME: Make this a preference
-        return ident_media_feature_value(CSS::Keyword::NoPreference);
-    case CSS::MediaFeatureID::PrefersReducedMotion:
-        switch (page().preferred_motion()) {
-        case CSS::PreferredMotion::NoPreference:
-            return ident_media_feature_value(CSS::Keyword::NoPreference);
-        case CSS::PreferredMotion::Reduce:
-            return ident_media_feature_value(CSS::Keyword::Reduce);
-        case CSS::PreferredMotion::Auto:
-        default:
-            // The browser resolves Auto from the platform's settings before a page sees it, so Auto only remains where
-            // nothing reads them.
-            return ident_media_feature_value(CSS::Keyword::NoPreference);
-        }
-    case CSS::MediaFeatureID::PrefersReducedTransparency:
-        // FIXME: Make this a preference
-        return ident_media_feature_value(CSS::Keyword::NoPreference);
-    case CSS::MediaFeatureID::Resolution:
-        return resolution_media_feature_value(device_pixel_ratio());
-    case CSS::MediaFeatureID::Scan:
-        // FIXME: Detect this from the display, if we can. Most displays aren't scanning and should return None.
-        return ident_media_feature_value(CSS::Keyword::None);
-    case CSS::MediaFeatureID::Scripting:
-        if (associated_document().is_scripting_enabled())
-            return ident_media_feature_value(CSS::Keyword::Enabled);
-        return ident_media_feature_value(CSS::Keyword::None);
-    case CSS::MediaFeatureID::Update:
-        return ident_media_feature_value(CSS::Keyword::Fast);
-    case CSS::MediaFeatureID::VerticalViewportSegments:
-        return integer_media_feature_value(1);
-    case CSS::MediaFeatureID::VideoColorGamut:
-        return ident_media_feature_value(CSS::Keyword::Srgb);
-    case CSS::MediaFeatureID::VideoDynamicRange:
-        return ident_media_feature_value(page().client().screen_shows_high_dynamic_range() ? CSS::Keyword::High : CSS::Keyword::Standard);
-    case CSS::MediaFeatureID::WebkitDevicePixelRatio:
-        return { .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Number, .keyword = 0, .value = device_pixel_ratio(), .second_value = 0 };
-    case CSS::MediaFeatureID::WebkitTransform3d:
-        // https://compat.spec.whatwg.org/#css-media-queries-webkit-transform-3d
-        // If the user agent supports 3D transforms, the value will be 1. Otherwise the value is 0.
-        return integer_media_feature_value(1);
-    case CSS::MediaFeatureID::Width:
-        return length_media_feature_value(inner_width());
-
-    default:
-        break;
-    }
-
-    return {
-        .kind = CSS::Parser::ValueParserFFI::FfiMediaFeatureValueKind::Absent,
-        .keyword = 0,
-        .value = 0,
-        .second_value = 0,
+    CSS::Parser::ValueParserFFI::MediaFeatureEnvironment environment {
+        .inner_width = inner_width(),
+        .inner_height = inner_height(),
+        .screen_width = screen_area.width().value(),
+        .screen_height = screen_area.height().value(),
+        .web_exposed_screen_width = web_exposed_screen_area.width().to_double(),
+        .web_exposed_screen_height = web_exposed_screen_area.height().to_double(),
+        .screen_shows_high_dynamic_range = page().client().screen_shows_high_dynamic_range(),
+        .prefers_dark_color_scheme = color_scheme == CSS::PreferredColorScheme::Dark,
+        .preferred_contrast = preferred_contrast,
+        .prefers_reduced_motion = page().preferred_motion() == CSS::PreferredMotion::Reduce,
+        .device_pixel_ratio = device_pixel_ratio(),
+        .scripting_is_enabled = associated_document().is_scripting_enabled(),
     };
+    CSS::Parser::ValueParserFFI::rust_css_query_media_features(&environment, values.data(), values.size());
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-page-transition-event

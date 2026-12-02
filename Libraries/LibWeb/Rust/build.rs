@@ -83,7 +83,17 @@ fn generate_media_features(manifest_dir: &Path, out_dir: &Path) -> Result<(), Bo
          }\n\n\
          pub(crate) const MEDIA_FEATURES: &[MediaFeatureMetadata] = &[\n",
     );
-    for (name, feature) in features {
+    let mut ids = String::from(
+        "\n/// The ID of each media feature, the index of its metadata in MEDIA_FEATURES.\n\
+         #[allow(dead_code, reason = \"a media feature may have no value in Rust yet\")]\n\
+         pub(crate) mod media_feature_id {\n",
+    );
+    for (id, (name, feature)) in features.iter().enumerate() {
+        writeln!(
+            ids,
+            "    pub(crate) const {}: usize = {id};",
+            name.trim_start_matches('-').replace('-', "_").to_ascii_uppercase()
+        )?;
         let allows_range = match feature["type"].as_str() {
             Some("discrete") => false,
             Some("range") => true,
@@ -158,6 +168,8 @@ fn generate_media_features(manifest_dir: &Path, out_dir: &Path) -> Result<(), Bo
         )?;
     }
     output.push_str("];\n");
+    output.push_str(&ids);
+    output.push_str("}\n");
     std::fs::write(out_dir.join("media_features_generated.rs"), output)?;
     Ok(())
 }
@@ -3567,6 +3579,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style_rule.rs"),
             manifest_dir.join("src/css/scope_selectors.rs"),
             manifest_dir.join("src/css/media_list.rs"),
+            manifest_dir.join("src/css/media_features.rs"),
             manifest_dir.join("src/css/inline_style_blocks.rs"),
             manifest_dir.join("src/css/counter_representation.rs"),
             manifest_dir.join("src/css/counter_style.rs"),
