@@ -142,13 +142,13 @@ private:
     void decide_response_handling();
     bool is_no_longer_the_ongoing_navigation() const;
     void end_population_before_deciding_response_handling();
-    void did_decide_response_handling(Web::HTML::NavigationResponseHandling);
+    void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
     bool response_may_be_shown_in_the_pdf_viewer() const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter(bool designated);
     void release_response_body();
-    void report_webdriver_bidi_response_end(StringView error);
+    void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
     void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
     void queue_population_task();

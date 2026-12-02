@@ -225,11 +225,11 @@ Optional<NavigationLoader::WebDriverBiDiResponseEnd> NavigationLoader::take_webd
     return end;
 }
 
-void NavigationLoader::report_webdriver_bidi_response_end(StringView error)
+void NavigationLoader::report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* timing_info)
 {
     auto end = take_webdriver_bidi_response_end();
     if (auto* bidi = WebDriverBiDi::the(); bidi && end.has_value())
-        bidi->navigation_response_finished(end->context, end->network_response, 0, nullptr, error);
+        bidi->navigation_response_finished(end->context, end->network_response, 0, timing_info, error);
 }
 
 bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, RedirectsUpdateEntry redirects_update_entry, PopulationCompletionSteps completion_steps)
@@ -335,15 +335,16 @@ void NavigationLoader::decide_response_handling()
         return;
     }
     auto prefix = m_response_body_request_server->control_client().read_response_body_prefix(*m_response_body_transfer_lease, bytes_to_read->byte_count);
-    prefix->when_resolved([weak_this = make_weak_ptr()](Optional<ByteBuffer>& prefix) {
+    prefix->when_resolved([weak_this = make_weak_ptr()](Requests::RequestControlClient::ResponseBodyPrefix const& prefix) {
         auto self = weak_this.strong_ref();
         if (!self || !self->m_population_completion_steps)
             return;
-        if (!prefix.has_value() || self->is_no_longer_the_ongoing_navigation()) {
+        if (!prefix.bytes.has_value() || self->is_no_longer_the_ongoing_navigation()) {
             self->end_population_before_deciding_response_handling();
             return;
         }
-        self->did_decide_response_handling(self->determine_response_handling(prefix->bytes()).get<Web::HTML::NavigationResponseHandling>());
+        auto handling = self->determine_response_handling(prefix.bytes->bytes()).get<Web::HTML::NavigationResponseHandling>();
+        self->did_decide_response_handling(move(handling), prefix.timing_info.has_value() ? &*prefix.timing_info : nullptr);
     });
     prefix->when_rejected([weak_this = make_weak_ptr()](Error&) {
         if (auto self = weak_this.strong_ref(); self && self->m_population_completion_steps)
@@ -375,7 +376,7 @@ void NavigationLoader::end_population_before_deciding_response_handling()
     complete_population(nullptr);
 }
 
-void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationResponseHandling handling)
+void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationResponseHandling handling, Requests::RequestTimingInfo const* empty_body_timing)
 {
     if (!m_navigable)
         return;
@@ -390,6 +391,28 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
         m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response.body = Empty {};
         complete_population(population_page);
         return;
+    }
+
+    if (m_result->response_handling.has<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage>()) {
+        auto const& response = m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
+        auto message = Utf16String::formatted("HTTP error: {} {}", response.status, response.status_message);
+        auto const* body_handle = response.body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
+        auto devtools_request_id = body_handle ? body_handle->devtools_request_id : Optional<u64> {};
+        release_response_body();
+        m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { move(message) };
+
+        // The network response completed successfully. The new document uses only its status message.
+        report_webdriver_bidi_response_end({}, empty_body_timing);
+        if (auto* view = population_page.view_if_exists(); view && devtools_request_id.has_value()) {
+            Web::Fetch::Engine::Event::TransportActivity::RequestFinished finished {
+                .total_size = 0,
+                .timing_info = empty_body_timing ? *empty_body_timing : Requests::RequestTimingInfo {},
+                .network_error = {},
+            };
+            view->did_receive_network_activity(*devtools_request_id, { .request_id = {}, .activity = move(finished) });
+        }
+        if (!m_population_completion_steps || !m_navigable)
+            return;
     }
 
     m_document_state = m_entry->document_state;
@@ -767,10 +790,12 @@ void NavigationLoader::set_document(CanonicalDocument const& document, Canonical
     if (auto top_level_origin = document.top_level_origin(); top_level_origin.has_value())
         m_top_level_site = URL::Site::serialize_for_partitioning(*top_level_origin);
 
-    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params)
-        return;
     auto const& window = document.relevant_global_object();
+    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    if (!navigation_params) {
+        m_result->inline_content_environment_id = window.relevant_settings_object().id();
+        return;
+    }
     if (navigation_params->reserved_environment.has_value())
         navigation_params->reserved_environment->id = window.relevant_settings_object().id();
     else

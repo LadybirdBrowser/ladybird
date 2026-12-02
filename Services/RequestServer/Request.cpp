@@ -1725,6 +1725,8 @@ void Request::handle_complete_state()
         transfer_headers_to_client_if_needed();
 
         m_response_body_state = ResponseBodyState::Ended;
+        if (m_transfer_lease.has_value() && m_response_body_prefix.is_empty())
+            m_empty_response_body_timing = timing_info;
         finish_response_body_prefix_reads();
 
         // Finalize the disk cache entry before notifying WebContent that the request is complete, so that a large body
@@ -1765,15 +1767,16 @@ void Request::release_transfer_lease()
 {
     m_transfer_lease.clear();
     m_response_body_prefix.clear();
+    m_empty_response_body_timing.clear();
     auto reads = move(m_response_body_prefix_reads);
     for (auto& read : reads)
-        read.on_read({});
+        read.on_read({}, {});
 }
 
-void Request::read_response_body_prefix(size_t byte_count, Function<void(Optional<ReadonlyBytes>)> on_read)
+void Request::read_response_body_prefix(size_t byte_count, Function<void(Optional<ReadonlyBytes>, Optional<Requests::RequestTimingInfo>)> on_read)
 {
     if (!m_transfer_lease.has_value()) {
-        on_read({});
+        on_read({}, {});
         return;
     }
     m_response_body_prefix_reads.append({ min(byte_count, maximum_response_body_prefix_size), move(on_read) });
@@ -1796,10 +1799,10 @@ void Request::finish_response_body_prefix_reads()
         if (!has_bytes_to_read && m_response_body_state == ResponseBodyState::Arriving)
             return false;
         if (!has_bytes_to_read && m_response_body_state == ResponseBodyState::Failed) {
-            read.on_read({});
+            read.on_read({}, {});
             return true;
         }
-        read.on_read(m_response_body_prefix.bytes().trim(read.byte_count));
+        read.on_read(m_response_body_prefix.bytes().trim(read.byte_count), m_empty_response_body_timing);
         return true;
     });
 }

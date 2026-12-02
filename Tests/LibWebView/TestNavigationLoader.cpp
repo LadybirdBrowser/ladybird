@@ -97,3 +97,28 @@ TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_c
     if (document.has_value())
         EXPECT(document->origin.is_same_origin(origin));
 }
+
+TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
+{
+    using namespace Web::HTML;
+    auto url = URL::Parser::basic_parse("https://example.com/missing"sv).release_value();
+    NavigationPopulationRequest request {};
+    request.history_entry.url = url;
+    auto loader = WebView::NavigationLoader::create(move(request));
+    loader->did_finish_navigation_params_creation({
+                                                      .navigation_params = NavigationParamsNullOrError { "HTTP error: 404 Not Found"_utf16 },
+                                                      .redirected_url = {},
+                                                      .classic_history_api_state = {},
+                                                      .replacement_document_state = {},
+                                                      .response_handling = NavigationResponseCreatesAnHTTPErrorPage {},
+                                                  },
+        {});
+
+    auto document = loader->response_document();
+    VERIFY(document.has_value());
+    EXPECT(document->is_inline_content);
+    EXPECT_EQ(document->response_url, URL::about_error());
+    EXPECT(document->origin.is_opaque());
+    EXPECT(!document->environment_id.has_value());
+    EXPECT_EQ(loader->request().history_entry.url, url);
+}
