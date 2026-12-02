@@ -1,0 +1,6 @@
+none-overlay-after-text: "alpha beta gamma\n\ndel"
+none-overlay-with-text: "alpha beta gamma\n\ndel"
+none-overlay-before-text: "alpha beta gamma\n\ndel"
+selectable-overlay: "alpha beta gamma\n\ndelta epsilon\n\nzeta eta theta"
+none-block-in-flow: "alpha beta gamma"
+textarea-beside-none-overlay: "alpha beta gamma"

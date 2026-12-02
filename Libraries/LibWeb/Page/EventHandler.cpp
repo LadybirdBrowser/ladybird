@@ -5057,6 +5057,19 @@ void EventHandler::apply_mouse_selection(Layout::BegunRead const& read, CSSPixel
     if (m_mouse_selection_target)
         constraint_scope = m_mouse_selection_target->mouse_selection_scope();
 
+    // AD-HOC: The spec ends a selection that a user drags into a user-select: none element at that element's boundary.
+    //         But over the empty part of an absolutely positioned user-select: none box, the selection stays as it is:
+    //         Such a box can cover text that it comes after in the tree, as an overlay, and its boundary would then
+    //         take the selection over all of that text.
+    //         A selection scoped to a text control or editing host keeps tracking the mouse over such a box.
+    //         https://drafts.csswg.org/css-ui/#valdef-user-select-none
+    if (!constraint_scope) {
+        if (auto hit = document.hit_test(read, visual_viewport_position); hit.has_value() && !hit->is_text_fragment) {
+            if (auto const* hit_box = as_if<Layout::NodeWithStyle>(hit->layout_node(read)); hit_box && (hit_box->is_absolutely_positioned() || hit_box->is_fixed_position()) && hit_box->user_select_used_value() == CSS::UserSelect::None)
+                return;
+        }
+    }
+
     auto caret_position = document.caret_position_from_point(read, visual_viewport_position, constraint_scope);
     if (!caret_position.has_value())
         return;
