@@ -1,12 +1,13 @@
 /*
  * Copyright (c) 2021-2022, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibUnicode/Segmenter.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
@@ -15,6 +16,7 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
 #include <LibWeb/Editing/EditingHistory.h>
+#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/Layout/Box.h>
 #include <LibWeb/Page/Page.h>
@@ -23,413 +25,169 @@
 
 namespace Web::Selection {
 
-GC_DEFINE_ALLOCATOR(Selection);
+// The exception that a method of a selection throws, see SelectionException in Bindings/Rust/src/selection/selection.rs.
+enum class SelectionException : u8 {
+    None,
+    CollapseDocumentType,
+    CollapseOffsetOutOfRange,
+    CollapseToStartOfEmpty,
+    CollapseToEndOfEmpty,
+    ExtendEmpty,
+    AnchorOffsetOutOfRange,
+    FocusOffsetOutOfRange,
+    SelectAllChildrenDocumentType,
+    Range,
+};
 
-GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
-{
-    return GC::Heap::the().allocate<Selection>(document);
+struct SelectionOutcome {
+    SelectionException exception;
+    DOM::RustFFI::RangeException range_exception;
+    u32 argument;
+};
+
+extern "C" {
+
+// Defined in Bindings/Rust/src/selection/selection.rs.
+void* web_selection_create(JSVM*, void* document);
+void* web_selection_range(Selection const*);
+void* web_selection_document(Selection const*);
+void* web_selection_anchor_node(Selection const*);
+u32 web_selection_anchor_offset(Selection const*);
+void* web_selection_focus_node(Selection const*);
+u32 web_selection_focus_offset(Selection const*);
+bool web_selection_is_collapsed(Selection const*);
+void web_selection_add_range(Selection*, void* range);
+void web_selection_remove_all_ranges(Selection*);
+SelectionOutcome web_selection_collapse(Selection*, void* node, u32 offset);
+SelectionOutcome web_selection_collapse_to(Selection*, bool to_start);
+SelectionOutcome web_selection_extend(Selection*, void* node, u32 offset);
+SelectionOutcome web_selection_set_base_and_extent(Selection*, void* anchor_node, u32 anchor_offset, void* focus_node, u32 focus_offset);
+SelectionOutcome web_selection_select_all_children(Selection*, void* node);
+bool web_selection_contains_node(Selection const*, void* node, bool allow_partial_containment);
+size_t web_selection_to_string(Selection const*);
+u8 web_selection_focus_affinity(Selection const*);
+void web_selection_set_focus_affinity(Selection*, u8 affinity);
+bool web_selection_preferred_inline_coordinate(Selection const*, i32* coordinate);
+void web_selection_set_preferred_inline_coordinate(Selection*, bool has_coordinate, i32 coordinate);
+
+// Called by Bindings/Rust/src/selection/selection.rs.
+void* web_selection_create_range(void* document);
+void web_selection_range_will_change(void* old_range);
+void web_selection_range_did_change(Selection* selection, void* document, void* old_range, void* new_range);
+size_t web_selection_stringify(void* document, void* range);
+void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity);
 }
 
-Selection::Selection(GC::Ref<DOM::Document> document)
-    : m_document(document)
+static DOM::Document& document_from_abi(void* document)
 {
+    return *static_cast<DOM::Document*>(static_cast<GC::Cell*>(document));
 }
 
-Selection::~Selection() = default;
-
-// https://w3c.github.io/selection-api/#dfn-empty
-bool Selection::is_empty() const
+static GC::Ptr<DOM::Range> range_from_abi(void* range)
 {
-    // Each selection can be associated with a single range.
-    // When there is no range associated with the selection, the selection is empty.
-    // The selection must be initially empty.
-
-    // NOTE: This function should not be confused with Selection.empty() which empties the selection.
-    return !m_range;
+    return static_cast<DOM::Range*>(static_cast<GC::Cell*>(range));
 }
 
-void Selection::visit_edges(GC::Cell::Visitor& visitor)
+static GC::Ptr<DOM::Node> node_from_abi(void* node)
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_range);
-    visitor.visit(m_document);
+    return static_cast<DOM::Node*>(static_cast<GC::Cell*>(node));
 }
 
-// https://w3c.github.io/selection-api/#dfn-anchor
-GC::Ptr<DOM::Node> Selection::anchor_node()
+static void* to_abi(DOM::Node& node)
 {
-    if (!m_range)
-        return nullptr;
-    if (m_direction == Direction::Forwards)
-        return m_range->start_container();
-    return m_range->end_container();
+    return static_cast<GC::Cell*>(&node);
 }
 
-// https://w3c.github.io/selection-api/#dfn-anchor
-unsigned Selection::anchor_offset()
+void* web_selection_create_range(void* document)
 {
-    if (!m_range)
-        return 0;
-    if (m_direction == Direction::Forwards)
-        return m_range->start_offset();
-    return m_range->end_offset();
+    return static_cast<GC::Cell*>(DOM::Range::create(document_from_abi(document)).ptr());
 }
 
-// https://w3c.github.io/selection-api/#dfn-focus
-GC::Ptr<DOM::Node> Selection::focus_node()
+void web_selection_range_will_change(void* old_range)
 {
-    if (!m_range)
-        return nullptr;
-    if (m_direction == Direction::Forwards)
-        return m_range->end_container();
-    return m_range->start_container();
+    range_from_abi(old_range)->set_associated_selection(nullptr);
 }
 
-// https://w3c.github.io/selection-api/#dfn-focus
-unsigned Selection::focus_offset() const
+void web_selection_range_did_change(Selection* selection, void* document_pointer, void* old_range_pointer, void* new_range_pointer)
 {
-    if (!m_range)
-        return 0;
-    if (m_direction == Direction::Forwards)
-        return m_range->end_offset();
-    return m_range->start_offset();
+    auto& document = document_from_abi(document_pointer);
+    auto old_range = range_from_abi(old_range_pointer);
+    auto range = range_from_abi(new_range_pointer);
+
+    document.page().clear_find_in_page_active_match();
+
+    if (range)
+        range->set_associated_selection(selection);
+
+    // https://w3c.github.io/editing/docs/execCommand/#state-override
+    // Whenever the number of ranges in the selection changes to something different, and whenever a boundary point of
+    // the range at a given index in the selection changes to something different, the state override and value override
+    // must be unset for every command.
+    if (((old_range == nullptr) != (range == nullptr)) || (old_range && *old_range != *range)) {
+        document.reset_command_state_overrides();
+        document.reset_command_value_overrides();
+    }
+
+    // NB: Removing the selection ends typing coalescence in the editing history; changes to an associated range are
+    //     handled in Range::update_associated_selection().
+    if (!range) {
+        if (auto history = document.editing_history_if_exists())
+            history->selection_changed();
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Web/API/Selection#behavior_of_selection_api_in_terms_of_editing_host_focus_changes
+    // AD-HOC: Focus editing host if the previous selection was outside of it. There seems to be no spec for this.
+    if (range && range->start_container()->is_editable_or_editing_host()) {
+        GC::Ref new_editing_host = *range->start_container()->editing_host();
+        if (document.focused_area() != new_editing_host) {
+            // FIXME: Determine and propagate the right focus trigger.
+            HTML::run_focusing_steps(new_editing_host, nullptr, HTML::FocusTrigger::Other);
+        }
+    }
 }
 
-// https://w3c.github.io/selection-api/#dom-selection-iscollapsed
-bool Selection::is_collapsed() const
+static Optional<Utf16String> form_control_selected_text_for_stringifier(DOM::Document const& document)
 {
-    // The attribute must return true if and only if the anchor and focus are the same
-    // (including if both are null). Otherwise it must return false.
-    if (!m_range)
-        return true;
-    return const_cast<Selection*>(this)->anchor_node() == const_cast<Selection*>(this)->focus_node()
-        && m_range->start_offset() == m_range->end_offset();
-}
+    // FIXME: According to https://bugzilla.mozilla.org/show_bug.cgi?id=85686#c69,
+    // sometimes you want the selection from a previously focused form text, probably
+    // when a button or context menu has temporarily stolen focus but page scripts
+    // still expect window.getSelection() to have the goodies.
 
-// https://w3c.github.io/selection-api/#dom-selection-rangecount
-unsigned Selection::range_count() const
-{
-    if (m_range)
-        return 1;
-    return 0;
-}
-
-Utf16String Selection::type() const
-{
-    if (!m_range)
-        return "None"_utf16;
-    if (m_range->collapsed())
-        return "Caret"_utf16;
-    return "Range"_utf16;
-}
-
-Utf16String Selection::direction() const
-{
-    if (!m_range || m_direction == Direction::Directionless)
-        return "none"_utf16;
-    if (m_direction == Direction::Forwards)
-        return "forward"_utf16;
-    return "backward"_utf16;
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-getrangeat
-WebIDL::ExceptionOr<GC::Ptr<DOM::Range>> Selection::get_range_at(unsigned index)
-{
-    GC::Ptr<DOM::Node> focus = focus_node();
-    GC::Ptr<DOM::Node> anchor = anchor_node();
-
-    // The method must throw an IndexSizeError exception if index is not 0, or if this is empty or either focus or anchor is not in the document tree.
-    auto is_focus_in_document_tree = focus && GC::Ref { focus->document() } == document();
-    auto is_anchor_in_document_tree = anchor && GC::Ref { anchor->document() } == document();
-
-    if (index != 0 || is_empty() || !is_focus_in_document_tree || !is_anchor_in_document_tree)
-        return WebIDL::IndexSizeError::create("Selection.getRangeAt() on empty Selection or with invalid argument"_utf16);
-
-    // Otherwise, it must return a reference to (not a copy of) this's range.
-    return m_range;
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-addrange
-void Selection::add_range(GC::Ref<DOM::Range> range)
-{
-    // 1. If the root of the range's boundary points are not the document associated with this, abort these steps.
-    if (&range->start_container()->root() != m_document.ptr())
-        return;
-
-    // 2. If rangeCount is not 0, abort these steps.
-    if (range_count() != 0)
-        return;
-
-    // 3. Set this's range to range by a strong reference (not by making a copy).
-    set_range(range);
-
-    // AD-HOC: WPT selection/removeAllRanges.html and selection/addRange.htm expect this
-    m_direction = Direction::Forwards;
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-removerange
-WebIDL::ExceptionOr<void> Selection::remove_range(GC::Ref<DOM::Range> range)
-{
-    // The method must make this empty by disassociating its range if this's range is range.
-    if (m_range == range) {
-        set_range(nullptr);
+    auto const* form_element = as_if<HTML::FormAssociatedTextControlElement>(document.active_element());
+    if (!form_element)
         return {};
-    }
-
-    // Otherwise, it must throw a NotFoundError.
-    return WebIDL::NotFoundError::create("Selection.removeRange() with invalid argument"_utf16);
+    return form_element->selected_text_for_stringifier();
 }
 
-// https://w3c.github.io/selection-api/#dom-selection-removeallranges
-void Selection::remove_all_ranges()
+size_t web_selection_stringify(void* document, void* range_pointer)
 {
-    // The method must make this empty by disassociating its range if this has an associated range.
-    set_range(nullptr);
-}
+    auto range = range_from_abi(range_pointer);
 
-// https://w3c.github.io/selection-api/#dom-selection-empty
-void Selection::empty()
-{
-    // The method must be an alias, and behave identically, to removeAllRanges().
-    remove_all_ranges();
-}
+    // https://w3c.github.io/selection-api/#dom-selection-stringifier
+    // If the selection is within a textarea or input element, it must return the
+    // selected substring in its value.
+    if (auto form_text = form_control_selected_text_for_stringifier(document_from_abi(document)); form_text.has_value())
+        return form_text.release_value().into_raw();
 
-// https://w3c.github.io/selection-api/#dom-selection-collapse
-WebIDL::ExceptionOr<void> Selection::collapse(GC::Ptr<DOM::Node> node, unsigned offset)
-{
-    // 1. If node is null, this method must behave identically as removeAllRanges() and abort these steps.
-    if (!node) {
-        remove_all_ranges();
-        return {};
-    }
-
-    // 2. If node is a DocumentType, throw an InvalidNodeTypeError exception and abort these steps.
-    if (node->is_document_type())
-        return WebIDL::InvalidNodeTypeError::create("Selection.collapse() with DocumentType node"_utf16);
-
-    // 3. The method must throw an IndexSizeError exception if offset is longer than node's length and abort these steps.
-    if (offset > node->length())
-        return WebIDL::IndexSizeError::create("Selection.collapse() with offset longer than node's length"_utf16);
-
-    // 4. If document associated with this is not a shadow-including inclusive ancestor of node, abort these steps.
-    if (!m_document->is_shadow_including_inclusive_ancestor_of(*node))
-        return {};
-
-    // 5. Otherwise, let newRange be a new range.
-    auto new_range = DOM::Range::create(*m_document);
-
-    // 6. Set the start the start and the end of newRange to (node, offset).
-    TRY(new_range->set_start(*node, offset));
-
-    // 7. Set this's range to newRange.
-    set_range(new_range);
-
-    return {};
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-setposition
-WebIDL::ExceptionOr<void> Selection::set_position(GC::Ptr<DOM::Node> node, unsigned offset)
-{
-    // The method must be an alias, and behave identically, to collapse().
-    return collapse(node, offset);
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-collapsetostart
-WebIDL::ExceptionOr<void> Selection::collapse_to_start()
-{
-    // 1. The method must throw InvalidStateError exception if the this is empty.
-    if (!m_range) {
-        return WebIDL::InvalidStateError::create("Selection.collapse_to_start() on empty range"_utf16);
-    }
-
-    // 2. Otherwise, it must create a new range
-    auto new_range = DOM::Range::create(*m_document);
-
-    // 3. Set the start both its start and end to the start of this's range
-    TRY(new_range->set_start(*m_range->start_container(), m_range->start_offset()));
-    TRY(new_range->set_end(*m_range->start_container(), m_range->start_offset()));
-
-    // 4. Then set this's range to the newly-created range.
-    set_range(new_range);
-    return {};
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-collapsetoend
-WebIDL::ExceptionOr<void> Selection::collapse_to_end()
-{
-    // 1. The method must throw InvalidStateError exception if the this is empty.
-    if (!m_range) {
-        return WebIDL::InvalidStateError::create("Selection.collapse_to_end() on empty range"_utf16);
-    }
-
-    // 2. Otherwise, it must create a new range
-    auto new_range = DOM::Range::create(*m_document);
-
-    // 3. Set the start both its start and end to the start of this's range
-    TRY(new_range->set_start(*m_range->end_container(), m_range->end_offset()));
-    TRY(new_range->set_end(*m_range->end_container(), m_range->end_offset()));
-
-    // 4. Then set this's range to the newly-created range.
-    set_range(new_range);
-
-    return {};
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-extend
-WebIDL::ExceptionOr<void> Selection::extend(GC::Ref<DOM::Node> node, unsigned offset)
-{
-    // 1. If the document associated with this is not a shadow-including inclusive ancestor of node, abort these steps.
-    if (!m_document->is_shadow_including_inclusive_ancestor_of(node))
-        return {};
-
-    // 2. If this is empty, throw an InvalidStateError exception and abort these steps.
-    if (!m_range) {
-        return WebIDL::InvalidStateError::create("Selection.extend() on empty range"_utf16);
-    }
-
-    // 3. Let oldAnchor and oldFocus be the this's anchor and focus, and let newFocus be the boundary point (node, offset).
-    auto& old_anchor_node = *anchor_node();
-    auto old_anchor_offset = anchor_offset();
-
-    auto& new_focus_node = node;
-    auto new_focus_offset = offset;
-
-    // 4. Let newRange be a new range.
-    auto new_range = DOM::Range::create(*m_document);
-
-    auto old_anchor_and_new_focus_have_the_same_shadow_including_root = &old_anchor_node.shadow_including_root() == &new_focus_node->shadow_including_root();
-
-    // 5. If node's root is not the same as the this's range's root, set the start newRange's start and end to newFocus.
-    if (&node->root() != &m_range->start_container()->root() || !old_anchor_and_new_focus_have_the_same_shadow_including_root) {
-        TRY(new_range->set_start(new_focus_node, new_focus_offset));
-        TRY(new_range->set_end(new_focus_node, new_focus_offset));
-    }
-    // 6. Otherwise, if oldAnchor is before or equal to newFocus, set the start newRange's start to oldAnchor, then set its end to newFocus.
-    else if (DOM::position_of_boundary_point_relative_to_other_boundary_point({ old_anchor_node, old_anchor_offset }, { new_focus_node, new_focus_offset }) != DOM::RelativeBoundaryPointPosition::After) {
-        TRY(new_range->set_start(old_anchor_node, old_anchor_offset));
-        TRY(new_range->set_end(new_focus_node, new_focus_offset));
-    }
-    // 7. Otherwise, set the start newRange's start to newFocus, then set its end to oldAnchor.
-    else {
-        TRY(new_range->set_start(new_focus_node, new_focus_offset));
-        TRY(new_range->set_end(old_anchor_node, old_anchor_offset));
-    }
-
-    // 8. Set this's range to newRange.
-    set_range(new_range);
-
-    // 9. If newFocus is before oldAnchor, set this's direction to backwards. Otherwise, set it to forwards.
-    if (old_anchor_and_new_focus_have_the_same_shadow_including_root && DOM::position_of_boundary_point_relative_to_other_boundary_point({ new_focus_node, new_focus_offset }, { old_anchor_node, old_anchor_offset }) == DOM::RelativeBoundaryPointPosition::Before) {
-        m_direction = Direction::Backwards;
-    } else {
-        m_direction = Direction::Forwards;
-    }
-
-    return {};
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-setbaseandextent
-WebIDL::ExceptionOr<void> Selection::set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset)
-{
-    // 1. If anchorOffset is longer than anchorNode's length or if focusOffset is longer than focusNode's length, throw an IndexSizeError exception and abort these steps.
-    if (anchor_offset > anchor_node->length())
-        return WebIDL::IndexSizeError::create("Anchor offset points outside of the anchor node"_utf16);
-
-    if (focus_offset > focus_node->length())
-        return WebIDL::IndexSizeError::create("Focus offset points outside of the focus node"_utf16);
-
-    // 2. If document associated with this is not a shadow-including inclusive ancestor of anchorNode or focusNode, abort these steps.
-    if (!m_document->is_shadow_including_inclusive_ancestor_of(anchor_node) || !m_document->is_shadow_including_inclusive_ancestor_of(focus_node))
-        return {};
-
-    // 3. Let anchor be the boundary point (anchorNode, anchorOffset) and let focus be the boundary point (focusNode, focusOffset).
-
-    // 4. Let newRange be a new range.
-    auto new_range = DOM::Range::create(*m_document);
-
-    // 5. If anchor is before focus, set the start the newRange's start to anchor and its end to focus. Otherwise, set the start them to focus and anchor respectively.
-    auto position_of_anchor_relative_to_focus = DOM::position_of_boundary_point_relative_to_other_boundary_point({ anchor_node, anchor_offset }, { focus_node, focus_offset });
-    if (position_of_anchor_relative_to_focus == DOM::RelativeBoundaryPointPosition::Before) {
-        TRY(new_range->set_start(anchor_node, anchor_offset));
-        TRY(new_range->set_end(focus_node, focus_offset));
-    } else {
-        TRY(new_range->set_start(focus_node, focus_offset));
-        TRY(new_range->set_end(anchor_node, anchor_offset));
-    }
-
-    // 6. Set this's range to newRange.
-    set_range(new_range);
-
-    // 7. If focus is before anchor, set this's direction to backwards. Otherwise, set it to forwards
-    // NOTE: "Otherwise" can be seen as "focus is equal to or after anchor".
-    if (position_of_anchor_relative_to_focus == DOM::RelativeBoundaryPointPosition::After)
-        m_direction = Direction::Backwards;
-    else
-        m_direction = Direction::Forwards;
-
-    return {};
-}
-
-// https://w3c.github.io/selection-api/#dom-selection-selectallchildren
-WebIDL::ExceptionOr<void> Selection::select_all_children(GC::Ref<DOM::Node> node)
-{
-    // 1. If node is a DocumentType, throw an InvalidNodeTypeError exception and abort these steps.
-    if (node->is_document_type())
-        return WebIDL::InvalidNodeTypeError::create("Selection.selectAllChildren() with DocumentType node"_utf16);
-
-    // 2. If node's root is not the document associated with this, abort these steps.
-    if (&node->root() != m_document.ptr())
-        return {};
-
-    // 3. Let newRange be a new range and childCount be the number of children of node.
-    auto new_range = DOM::Range::create(*m_document);
-    auto child_count = node->child_count();
-
-    // 4. Set newRange's start to (node, 0).
-    TRY(new_range->set_start(node, 0));
-
-    // 5. Set newRange's end to (node, childCount).
-    TRY(new_range->set_end(node, child_count));
-
-    // 6. Set this's range to newRange.
-    set_range(new_range);
-
-    // 7. Set this's direction to forwards.
-    m_direction = Direction::Forwards;
-
-    return {};
+    if (!range || range->collapsed())
+        return Utf16String {}.into_raw();
+    return Editing::serialize_selection_as_plain_text(*range).into_raw();
 }
 
 // https://w3c.github.io/selection-api/#dom-selection-modify
-WebIDL::ExceptionOr<void> Selection::modify(Optional<Utf16String> alter, Optional<Utf16String> direction, Optional<Utf16String> granularity)
+void web_selection_modify(Selection* selection, bool move_selection, u8 direction, u8 granularity)
 {
-    // 1. If alter is not ASCII case-insensitive match with "extend" or "move", abort these steps.
-    if (!alter.has_value() || !alter->utf16_view().is_one_of_ignoring_ascii_case(u"extend"sv, u"move"sv))
-        return {};
-
-    // 2. If direction is not ASCII case-insensitive match with "forward", "backward", "left", or "right", abort these steps.
-    if (!direction.has_value() || !direction->utf16_view().is_one_of_ignoring_ascii_case(u"forward"sv, u"backward"sv, u"left"sv, u"right"sv))
-        return {};
-
-    // 3. If granularity is not ASCII case-insensitive match with "character", "word", "sentence", "line", "paragraph",
-    //    "lineboundary", "sentenceboundary", "paragraphboundary", "documentboundary", abort these steps.
-    if (!granularity.has_value() || !granularity->utf16_view().is_one_of_ignoring_ascii_case(u"character"sv, u"word"sv, u"sentence"sv, u"line"sv, u"paragraph"sv, u"lineboundary"sv, u"sentenceboundary"sv, u"paragraphboundary"sv, u"documentboundary"sv))
-        return {};
-
-    // 4. If this selection is empty, abort these steps.
-    if (is_empty())
-        return {};
-
-    auto focus = focus_node();
-    if (!focus)
-        return {};
+    // NB: Steps 1 to 4 ran in Rust, which passes the index of the direction among "forward", "backward", "left" and
+    //     "right", and that of the granularity among "character", "word", "line" and "lineboundary".
+    auto focus = selection->focus_node();
+    VERIFY(focus);
 
     // 5. Let effectiveDirection be backwards.
-    auto effective_direction = Direction::Backwards;
+    auto effective_direction = SelectionDirection::Backward;
 
     // 6. If direction is ASCII case-insensitive match with "forward", set effectiveDirection to forwards.
-    if (direction->equals_ignoring_ascii_case(u"forward"sv))
-        effective_direction = Direction::Forwards;
+    if (direction == 0)
+        effective_direction = SelectionDirection::Forward;
 
     // Inline base direction of this selection's focus.
     auto focus_directionality = DOM::Element::Directionality::Ltr;
@@ -441,170 +199,105 @@ WebIDL::ExceptionOr<void> Selection::modify(Optional<Utf16String> alter, Optiona
     }
 
     // 7. If direction is ASCII case-insensitive match with "right" and inline base direction of this selection's focus is ltr, set effectiveDirection to forwards.
-    if (direction->equals_ignoring_ascii_case(u"right"sv) && focus_directionality == DOM::Element::Directionality::Ltr)
-        effective_direction = Direction::Forwards;
+    if (direction == 3 && focus_directionality == DOM::Element::Directionality::Ltr)
+        effective_direction = SelectionDirection::Forward;
 
     // 8. If direction is ASCII case-insensitive match with "left" and inline base direction of this selection's focus is rtl, set effectiveDirection to forwards.
-    if (direction->equals_ignoring_ascii_case(u"left"sv) && focus_directionality == DOM::Element::Directionality::Rtl)
-        effective_direction = Direction::Forwards;
+    if (direction == 2 && focus_directionality == DOM::Element::Directionality::Rtl)
+        effective_direction = SelectionDirection::Forward;
 
     // 9. Set this selection's direction to effectiveDirection.
     // NOTE: This is handled by calls to move_offset_to_* later on
 
     // 10. If alter is ASCII case-insensitive match with "extend", set this selection's focus to the location as if the user had requested to extend selection by granularity.
     // 11. Otherwise, set this selection's focus and anchor to the location as if the user had requested to move selection by granularity.
-    auto collapse_selection = alter->equals_ignoring_ascii_case(u"move"sv);
-
-    // TODO: Implement the sentence, paragraph, and document granularity options.
-    auto alteration = collapse_selection ? SelectionAlteration::Move : SelectionAlteration::Extend;
-    auto selection_direction = effective_direction == Direction::Forwards ? SelectionDirection::Forward : SelectionDirection::Backward;
-    Optional<SelectionGranularity> selection_granularity;
-    if (granularity->equals_ignoring_ascii_case(u"character"sv))
-        selection_granularity = SelectionGranularity::Character;
-    else if (granularity->equals_ignoring_ascii_case(u"word"sv))
-        selection_granularity = SelectionGranularity::Word;
-    else if (granularity->equals_ignoring_ascii_case(u"line"sv))
-        selection_granularity = SelectionGranularity::Line;
-    else if (granularity->equals_ignoring_ascii_case(u"lineboundary"sv))
-        selection_granularity = SelectionGranularity::LineBoundary;
-
-    if (selection_granularity.has_value())
-        SelectionModifier(*this).modify(alteration, selection_direction, *selection_granularity);
-
-    return {};
+    auto alteration = move_selection ? SelectionAlteration::Move : SelectionAlteration::Extend;
+    static constexpr Array granularities { SelectionGranularity::Character, SelectionGranularity::Word, SelectionGranularity::Line, SelectionGranularity::LineBoundary };
+    SelectionModifier(*selection).modify(alteration, effective_direction, granularities[granularity]);
 }
 
-// https://w3c.github.io/selection-api/#dom-selection-deletefromdocument
-WebIDL::ExceptionOr<void> Selection::delete_from_document()
+GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
 {
-    // The method must invoke deleteContents() on this's range if this is not empty.
-    // Otherwise the method must do nothing.
-    if (!is_empty())
-        return m_range->delete_contents();
-    return {};
+    auto* selection = web_selection_create(JS::HostABI::vm_to_abi(JS::VM::the()), to_abi(*document));
+    return GC::Ref { *static_cast<Selection*>(selection) };
 }
 
-// https://w3c.github.io/selection-api/#dom-selection-containsnode
-bool Selection::contains_node(GC::Ref<DOM::Node> node, bool allow_partial_containment) const
+static WebIDL::ExceptionOr<void> throw_selection_exception(SelectionOutcome outcome)
 {
-    // The method must return false if this is empty or if node's root is not the document associated with this.
-    if (!m_range)
-        return false;
-    // The range's boundary points can be in a tree that's not connected to the document (for example, inside the shadow
-    // tree of a removed host). Such a range isn't comparable with a node in the document.
-    if (&m_range->start().node->shadow_including_root() != m_document.ptr())
-        return false;
-    if (&node->root() != m_document.ptr())
-        return false;
-
-    // Otherwise, if allowPartialContainment is false, the method must return true if and only if
-    // start of its range is before or visually equivalent to the first boundary point in the node
-    // and end of its range is after or visually equivalent to the last boundary point in the node.
-    if (!allow_partial_containment) {
-        auto start_relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(m_range->start(), { node, 0 });
-        auto end_relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(m_range->end(), { node, static_cast<WebIDL::UnsignedLong>(node->length()) });
-
-        return (start_relative_position == DOM::RelativeBoundaryPointPosition::Before || start_relative_position == DOM::RelativeBoundaryPointPosition::Equal)
-            && (end_relative_position == DOM::RelativeBoundaryPointPosition::Equal || end_relative_position == DOM::RelativeBoundaryPointPosition::After);
+    switch (outcome.exception) {
+    case SelectionException::None:
+        return {};
+    case SelectionException::CollapseDocumentType:
+        return WebIDL::InvalidNodeTypeError::create("Selection.collapse() with DocumentType node"_utf16);
+    case SelectionException::CollapseOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Selection.collapse() with offset longer than node's length"_utf16);
+    case SelectionException::CollapseToStartOfEmpty:
+        return WebIDL::InvalidStateError::create("Selection.collapse_to_start() on empty range"_utf16);
+    case SelectionException::CollapseToEndOfEmpty:
+        return WebIDL::InvalidStateError::create("Selection.collapse_to_end() on empty range"_utf16);
+    case SelectionException::ExtendEmpty:
+        return WebIDL::InvalidStateError::create("Selection.extend() on empty range"_utf16);
+    case SelectionException::AnchorOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Anchor offset points outside of the anchor node"_utf16);
+    case SelectionException::FocusOffsetOutOfRange:
+        return WebIDL::IndexSizeError::create("Focus offset points outside of the focus node"_utf16);
+    case SelectionException::SelectAllChildrenDocumentType:
+        return WebIDL::InvalidNodeTypeError::create("Selection.selectAllChildren() with DocumentType node"_utf16);
+    case SelectionException::Range:
+        return DOM::throw_range_exception(outcome.range_exception, outcome.argument);
     }
+    VERIFY_NOT_REACHED();
+}
 
-    // If allowPartialContainment is true, the method must return true if and only if
-    // start of its range is before or visually equivalent to the last boundary point in the node
-    // and end of its range is after or visually equivalent to the first boundary point in the node.
+GC::Ptr<DOM::Node> Selection::anchor_node() const { return node_from_abi(web_selection_anchor_node(this)); }
+unsigned Selection::anchor_offset() const { return web_selection_anchor_offset(this); }
+GC::Ptr<DOM::Node> Selection::focus_node() const { return node_from_abi(web_selection_focus_node(this)); }
+unsigned Selection::focus_offset() const { return web_selection_focus_offset(this); }
+bool Selection::is_collapsed() const { return web_selection_is_collapsed(this); }
+void Selection::add_range(GC::Ref<DOM::Range> range) { web_selection_add_range(this, static_cast<GC::Cell*>(range.ptr())); }
+void Selection::remove_all_ranges() { web_selection_remove_all_ranges(this); }
+WebIDL::ExceptionOr<void> Selection::collapse(GC::Ptr<DOM::Node> node, unsigned offset) { return throw_selection_exception(web_selection_collapse(this, node ? to_abi(*node) : nullptr, offset)); }
+WebIDL::ExceptionOr<void> Selection::collapse_to_start() { return throw_selection_exception(web_selection_collapse_to(this, true)); }
+WebIDL::ExceptionOr<void> Selection::collapse_to_end() { return throw_selection_exception(web_selection_collapse_to(this, false)); }
+WebIDL::ExceptionOr<void> Selection::extend(GC::Ref<DOM::Node> node, unsigned offset) { return throw_selection_exception(web_selection_extend(this, to_abi(*node), offset)); }
+WebIDL::ExceptionOr<void> Selection::select_all_children(GC::Ref<DOM::Node> node) { return throw_selection_exception(web_selection_select_all_children(this, to_abi(*node))); }
+bool Selection::contains_node(GC::Ref<DOM::Node> node, bool allow_partial_containment) const { return web_selection_contains_node(this, to_abi(*node), allow_partial_containment); }
+Utf16String Selection::to_string() const { return Utf16String::adopt_raw(web_selection_to_string(this)); }
+GC::Ptr<DOM::Range> Selection::range() const { return range_from_abi(web_selection_range(this)); }
+GC::Ref<DOM::Document> Selection::document() const { return document_from_abi(web_selection_document(this)); }
+TextAffinity Selection::focus_affinity() const { return static_cast<TextAffinity>(web_selection_focus_affinity(this)); }
+void Selection::set_focus_affinity(TextAffinity affinity) { web_selection_set_focus_affinity(this, to_underlying(affinity)); }
 
-    auto start_relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(m_range->start(), { node, static_cast<WebIDL::UnsignedLong>(node->length()) });
-    auto end_relative_position = DOM::position_of_boundary_point_relative_to_other_boundary_point(m_range->end(), { node, 0 });
+WebIDL::ExceptionOr<void> Selection::set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset)
+{
+    return throw_selection_exception(web_selection_set_base_and_extent(this, to_abi(*anchor_node), anchor_offset, to_abi(*focus_node), focus_offset));
+}
 
-    return (start_relative_position == DOM::RelativeBoundaryPointPosition::Before || start_relative_position == DOM::RelativeBoundaryPointPosition::Equal)
-        && (end_relative_position == DOM::RelativeBoundaryPointPosition::Equal || end_relative_position == DOM::RelativeBoundaryPointPosition::After);
+Optional<CSSPixels> Selection::preferred_inline_coordinate() const
+{
+    i32 coordinate = 0;
+    if (!web_selection_preferred_inline_coordinate(this, &coordinate))
+        return {};
+    return CSSPixels::from_raw(coordinate);
+}
+
+void Selection::set_preferred_inline_coordinate(Optional<CSSPixels> coordinate)
+{
+    web_selection_set_preferred_inline_coordinate(this, coordinate.has_value(), coordinate.has_value() ? coordinate->raw_value() : 0);
 }
 
 Optional<Utf16String> Selection::try_form_control_selected_text_for_stringifier() const
 {
-    // FIXME: According to https://bugzilla.mozilla.org/show_bug.cgi?id=85686#c69,
-    // sometimes you want the selection from a previously focused form text, probably
-    // when a button or context menu has temporarily stolen focus but page scripts
-    // still expect window.getSelection() to have the goodies.
-
-    auto const* form_element = as_if<HTML::FormAssociatedTextControlElement>(m_document->active_element());
-    if (!form_element)
-        return {};
-    return form_element->selected_text_for_stringifier();
-}
-
-Utf16String Selection::to_string() const
-{
-    // https://w3c.github.io/selection-api/#dom-selection-stringifier
-    // If the selection is within a textarea or input element, it must return the
-    // selected substring in its value.
-    if (auto form_text = try_form_control_selected_text_for_stringifier(); form_text.has_value())
-        return form_text.release_value();
-
-    if (!m_range || m_range->collapsed())
-        return {};
-    return Editing::serialize_selection_as_plain_text(*m_range);
-}
-
-GC::Ref<DOM::Document> Selection::document() const
-{
-    return m_document;
-}
-
-GC::Ptr<DOM::Range> Selection::range() const
-{
-    return m_range;
-}
-
-void Selection::set_range(GC::Ptr<DOM::Range> range)
-{
-    auto old_range = m_range;
-    if (old_range == range)
-        return;
-
-    if (old_range)
-        old_range->set_associated_selection({}, nullptr);
-
-    m_range = range;
-    m_focus_affinity = TextAffinity::Downstream;
-    m_preferred_inline_coordinate.clear();
-    m_document->page().clear_find_in_page_active_match();
-
-    if (range)
-        range->set_associated_selection({}, this);
-
-    // https://w3c.github.io/editing/docs/execCommand/#state-override
-    // Whenever the number of ranges in the selection changes to something different, and whenever a boundary point of
-    // the range at a given index in the selection changes to something different, the state override and value override
-    // must be unset for every command.
-    if (((old_range == nullptr) != (range == nullptr)) || (old_range && *old_range != *range)) {
-        m_document->reset_command_state_overrides();
-        m_document->reset_command_value_overrides();
-    }
-
-    // NB: Removing the selection ends typing coalescence in the editing history; changes to an associated range are
-    //     handled in Range::update_associated_selection().
-    if (!range) {
-        if (auto history = m_document->editing_history_if_exists())
-            history->selection_changed();
-    }
-
-    // https://developer.mozilla.org/en-US/docs/Web/API/Selection#behavior_of_selection_api_in_terms_of_editing_host_focus_changes
-    // AD-HOC: Focus editing host if the previous selection was outside of it. There seems to be no spec for this.
-    if (range && range->start_container()->is_editable_or_editing_host()) {
-        GC::Ref new_editing_host = *range->start_container()->editing_host();
-        if (document()->focused_area() != new_editing_host) {
-            // FIXME: Determine and propagate the right focus trigger.
-            HTML::run_focusing_steps(new_editing_host, nullptr, HTML::FocusTrigger::Other);
-        }
-    }
+    return form_control_selected_text_for_stringifier(document());
 }
 
 GC::Ptr<DOM::Position> Selection::cursor_position() const
 {
-    if (!m_range || !is_collapsed())
+    auto range = this->range();
+    if (!range || !is_collapsed())
         return nullptr;
 
-    return DOM::Position::create(*m_range->start_container(), m_range->start_offset(), m_focus_affinity);
+    return DOM::Position::create(*range->start_container(), range->start_offset(), focus_affinity());
 }
 
 void Selection::move_offset_to_next_character(bool collapse_selection)
@@ -643,11 +336,12 @@ void Selection::scroll_focus_into_view()
     if (!focus)
         return;
 
-    Layout::ForcedReadScope read { *m_document };
-    m_document->update_layout(DOM::UpdateLayoutReason::ScrollCursorIntoView);
+    auto document = this->document();
+    Layout::ForcedReadScope read { *document };
+    document->update_layout(DOM::UpdateLayoutReason::ScrollCursorIntoView);
 
     if (auto* text = as_if<DOM::Text>(*focus))
-        Painting::scroll_text_offset_into_view(read, *text, focus_offset(), m_focus_affinity);
+        Painting::scroll_text_offset_into_view(read, *text, focus_offset(), focus_affinity());
 }
 
 }

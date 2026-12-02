@@ -26,7 +26,7 @@ void SelectionModifier::modify(SelectionAlteration alteration, SelectionDirectio
     // INTEROP: Major engines remember a preferred inline-axis position across consecutive Up/Down operations. Without
     // this state, traversing a short line permanently shifts the caret column for every subsequent line. Any other
     // change of the selection forgets it, but a move that leaves the caret where it was keeps it.
-    auto preferred_inline_coordinate = m_selection->m_preferred_inline_coordinate;
+    auto preferred_inline_coordinate = m_selection->preferred_inline_coordinate();
     auto is_vertical_movement = granularity == SelectionGranularity::Line || granularity == SelectionGranularity::Page;
     if (is_vertical_movement && !preferred_inline_coordinate.has_value())
         preferred_inline_coordinate = origin.inline_coordinate();
@@ -63,7 +63,7 @@ void SelectionModifier::modify(SelectionAlteration alteration, SelectionDirectio
     }
     m_selection->set_focus_affinity(destination->affinity());
     if (is_vertical_movement)
-        m_selection->m_preferred_inline_coordinate = preferred_inline_coordinate;
+        m_selection->set_preferred_inline_coordinate(preferred_inline_coordinate);
     m_selection->document()->set_cursor_position_needs_repaint();
     m_selection->scroll_focus_into_view();
 }
@@ -86,7 +86,7 @@ void SelectionModifier::select_all()
     auto start_boundary = start->boundary();
     auto end_boundary = end->boundary();
     MUST(m_selection->set_base_and_extent(start_boundary.node, start_boundary.offset, end_boundary.node, end_boundary.offset));
-    m_selection->m_preferred_inline_coordinate.clear();
+    m_selection->set_preferred_inline_coordinate({});
     m_selection->document()->reset_cursor_blink_cycle();
     m_selection->document()->set_cursor_position_needs_repaint();
     m_selection->scroll_focus_into_view();

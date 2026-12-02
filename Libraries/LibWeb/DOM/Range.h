@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -38,6 +37,9 @@ inline RelativeBoundaryPointPosition position_of_boundary_point_relative_to_othe
 }
 
 Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b);
+
+// The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.
+WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException, u32 argument);
 
 // The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
 struct RustRangeHooks {
@@ -83,7 +85,8 @@ public:
 
     bool contains_node(GC::Ref<Node>) const;
 
-    void set_associated_selection(Badge<Selection::Selection>, GC::Ptr<Selection::Selection>);
+    // NB: Only the hooks of Selection/Selection.cpp call this.
+    void set_associated_selection(GC::Ptr<Selection::Selection>);
 
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(TrustedTypes::TrustedHTMLOrString const&);
     WebIDL::ExceptionOr<GC::Ref<DocumentFragment>> create_contextual_fragment(StringView fragment, HTML::ParserScriptingMode = HTML::ParserScriptingMode::Fragment);
