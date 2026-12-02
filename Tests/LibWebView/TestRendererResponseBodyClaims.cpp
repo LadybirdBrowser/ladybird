@@ -162,6 +162,7 @@ Web::HTML::NavigationPopulationResult result_with_response_body_of(int request_s
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
+        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
 }
 
@@ -293,7 +294,8 @@ public:
         m_loader->let_host_adopt_response_body(host_view.page(), [&](bool designated) { may_adopt = designated; });
         Core::EventLoop::current().spin_until([&] { return may_adopt.has_value(); });
         VERIFY(*may_adopt);
-        (void)m_loader->take_result();
+        m_loader->set_document(host_view.traversable().active_document(), host_view.traversable());
+        (void)m_loader->take_population();
     }
 
 private:

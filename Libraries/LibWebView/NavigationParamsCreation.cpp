@@ -156,8 +156,6 @@ static Web::HTML::NavigationPopulationResult null_navigation_population_result()
         .replacement_document_state = {},
         .resource_cleared = false,
         .navigation_same_site_status = {},
-        .inline_content_origin = {},
-        .document_id = {},
     };
 }
 

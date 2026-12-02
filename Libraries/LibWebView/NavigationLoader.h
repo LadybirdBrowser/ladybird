@@ -94,8 +94,6 @@ public:
     RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
-    bool handled_response_as_a_download() const { return m_handled_response_as_a_download; }
-    bool handled_non_fetch_scheme() const { return m_result->response_handling.has<Web::HTML::NavigationHandedOffToExternalSoftware>(); }
     void cancel();
     // The origin of the document that started the navigation, if any.
     Optional<URL::Origin> const& source_origin() const { return m_source_origin; }
@@ -133,7 +131,7 @@ public:
     void let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps);
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
     Web::HTML::NavigationPopulationResult const& result() const;
-    Web::HTML::NavigationPopulationResult take_result();
+    Web::HTML::NavigationPopulation take_population();
     void reclaim_response_body_after_failed_handoff();
 
 private:
@@ -151,7 +149,10 @@ private:
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter(bool designated);
+    Web::HTML::NavigationResponseBodyHandle* response_body_handle();
     void release_response_body();
+    void finish_response_without_body(Requests::RequestTimingInfo const*);
+    void save_request_referrer(Web::HTML::NavigationParamsDescriptor const&);
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
     void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
@@ -161,6 +162,9 @@ private:
 
     Web::HTML::NavigationPopulationRequest m_request;
     Optional<Web::HTML::NavigationPopulationResult> m_result;
+    Optional<Web::HTML::NavigationDocumentContent> m_document_content;
+    Web::HTML::CrossProcessId m_document_id;
+    bool m_replace_fragment_directive { false };
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;
     RefPtr<NavigationRequestServerClient> m_response_body_client;
@@ -183,7 +187,6 @@ private:
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
     RefPtr<WebContentPage> m_page_to_populate;
-    bool m_handled_response_as_a_download { false };
 };
 
 // Reports a violation of a navigation response's policy in the process hosting the navigable's active document.

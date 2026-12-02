@@ -1479,15 +1479,11 @@ void CanonicalTraversable::continue_history_navigation_population(Web::HTML::Cro
     }
     NonnullRefPtr loader = populating->loader;
 
-    // NB: A download took the response's body, which the job no longer reclaims.
-    if (loader->handled_response_as_a_download())
-        changing_navigable->population = Empty {};
-    else
-        add_history_operation_completion_endpoint(*operation, *host);
+    add_history_operation_completion_endpoint(*operation, *host);
     if (auto document = loader->take_populated_document())
         changing_navigable->populated_document = move(document);
 
-    Web::HTML::HistoryNavigationPopulation population { loader->request(), loader->take_result() };
+    auto population = loader->take_population();
     host->owe_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id });
     if (host == &job_page) {
         host->async_continue_history_navigation_population(operation_id, move(population));
@@ -2045,8 +2041,8 @@ NonnullRefPtr<CanonicalSessionHistoryEntry> CanonicalTraversable::session_histor
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-// NB: The page conducting a navigation reports historyEntry once attempting to populate its document is over. The
-//     completion steps, which append the steps finalizing the navigation, run here.
+// NB: The page conducting a navigation asks to finalize it after the navigation and traversal task runs.
+//     The UI process already has the history entry for navigations it prepared.
 void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(WebContentPage& source_page, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
 {
     auto navigable = find(parameters.navigable_id);
@@ -2063,19 +2059,16 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     navigation->page = source_page;
     navigation->state = CanonicalNavigation::Finalizing { move(loader) };
 
-    // NB: Populating historyEntry's document saves state in the entry, which the page that populated it reports.
-    auto history_entry_descriptor = Web::HTML::create_session_history_entry_descriptor(parameters.history_entry, 0);
     if (!is_javascript_url_navigation) {
-        if (!navigation->history_entry)
-            return;
-        if (history_entry_descriptor.document_state.id == navigation->history_entry->document_state->id
-            && navigation->history_entry->update_from_descriptor(history_entry_descriptor).is_error()) {
-            return;
-        }
-        navigation->history_entry->document_state->save_the_state_of_the_populated_document();
+        if (auto finalizing_loader = navigation->loader(); finalizing_loader && navigation->history_entry)
+            navigable->apply_populated_history_entry(*navigation->history_entry, finalizing_loader->request().history_entry);
         return;
     }
 
+    // A javascript: navigation prepares its entry in the document's agent.
+    if (!parameters.history_entry.has_value())
+        return;
+    auto history_entry_descriptor = Web::HTML::create_session_history_entry_descriptor(*parameters.history_entry, 0);
     auto history_entry_or_error = CanonicalSessionHistoryEntry::create_from_descriptor(history_entry_descriptor);
     if (history_entry_or_error.is_error())
         return;

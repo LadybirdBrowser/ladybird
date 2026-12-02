@@ -14,6 +14,7 @@
 
 namespace Web::HTML {
 
-WEB_API ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Realm&, LocalNavigable&, NavigationParamsVariantDescriptor);
+WEB_API ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_descriptor(JS::Realm&, LocalNavigable&, NavigationParamsDescriptor);
+WEB_API ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_pdf_navigation_response_from_descriptor(JS::Realm&, LocalNavigable&, NavigationResponseDescriptor, Optional<NavigationFetchTimingInfoDescriptor>);
 
 }

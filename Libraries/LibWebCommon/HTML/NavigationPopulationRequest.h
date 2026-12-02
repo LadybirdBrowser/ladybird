@@ -49,8 +49,7 @@ struct NavigationStartRequest {
     Optional<String> directive_state_value;
 };
 
-// The serializable inputs needed to continue the navigate algorithm in the process selected to
-// populate the pending session history entry's document.
+// The inputs to attempting to populate the history entry's document in the UI process.
 struct NavigationPopulationRequest {
     CrossProcessId navigable_id;
     PendingSessionHistoryEntryDescriptor history_entry;
@@ -71,14 +70,11 @@ struct NavigationResponseLoadsADocument {
 
 struct NavigationResponseHandledAsADownload { };
 
-struct NavigationHandedOffToExternalSoftware { };
-
 struct NavigationResponseCreatesAnHTTPErrorPage { };
 
-using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationHandedOffToExternalSoftware, NavigationResponseCreatesAnHTTPErrorPage>;
+using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationResponseCreatesAnHTTPErrorPage>;
 
-// The result of running population through step 4. The UI process applies the redirect
-// mutations to its pending entry before selecting the process that will run step 5.
+// The navigation params and changes to the pending entry, before selecting what the response creates.
 struct NavigationPopulationResult {
     NavigationParamsVariantDescriptor navigation_params;
     Optional<URL::URL> redirected_url;
@@ -87,20 +83,47 @@ struct NavigationPopulationResult {
     Optional<SessionHistoryDocumentStateDescriptor> replacement_document_state;
     bool resource_cleared { false };
     Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status {};
-    // The origin the UI process gives a document created for inline content in place of the response.
-    Optional<URL::Origin> inline_content_origin {};
-    Optional<EnvironmentId> inline_content_environment_id {};
-    Optional<CrossProcessId> document_id {};
     NavigationResponseHandling response_handling {};
 };
 
-struct HistoryNavigationPopulation {
-    NavigationPopulationRequest request;
-    NavigationPopulationResult result;
+struct NavigationErrorPage {
+    URL::URL failed_url;
+    Utf16String message;
+    bool report_navigation_failed { false };
+};
+
+struct NavigationPDFViewer {
+    NavigationResponseDescriptor response;
+    Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
+};
+
+using NavigationDocumentContent = Variant<NavigationResponseLoadsADocument, NavigationErrorPage, NavigationPDFViewer>;
+
+struct NavigationDocument {
+    NavigationParamsDescriptor params;
+    CrossProcessId document_id;
+    NavigationDocumentContent content;
+};
+
+// The document and entry prepared by the UI process for the navigation and traversal task.
+// A history job may have an entry to update even if the response created no document.
+struct NavigationPopulation {
+    CrossProcessId navigable_id;
+    Utf16String navigation_id;
+    Bindings::NavigationTimingType navigation_timing_type;
+    Bindings::NavigationHistoryBehavior history_handling;
+    UserNavigationInvolvement user_involvement;
+    PendingSessionHistoryEntryDescriptor history_entry;
+    bool was_redirected { false };
+    bool replace_fragment_directive { false };
+    bool update_classic_history_api_state { false };
+    bool resource_cleared { false };
+    Optional<NavigationDocument> document;
 };
 
 WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest, CrossProcessId document_state_id);
-WEBCOMMON_API void apply_navigation_population_result(NavigationPopulationRequest&, NavigationPopulationResult const&);
+// Returns whether a redirect replaced the entry's fragment directive.
+WEBCOMMON_API bool apply_navigation_population_result(NavigationPopulationRequest&, NavigationPopulationResult const&);
 
 }
 
@@ -113,48 +136,36 @@ template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPopulationRequest const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationPopulationRequest> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseLoadsADocument const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseLoadsADocument> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseHandledAsADownload const&);
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationErrorPage const&);
 
 template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseHandledAsADownload> decode(Decoder&);
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationErrorPage> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationHandedOffToExternalSoftware const&);
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPDFViewer const&);
 
 template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationHandedOffToExternalSoftware> decode(Decoder&);
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationPDFViewer> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseCreatesAnHTTPErrorPage const&);
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationDocument const&);
 
 template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage> decode(Decoder&);
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationDocument> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPopulationResult const&);
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPopulation const&);
 
 template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationPopulationResult> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HistoryNavigationPopulation const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::HistoryNavigationPopulation> decode(Decoder&);
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationPopulation> decode(Decoder&);
 
 }
 
-GC_UNTRACED_CAPTURE(Web::HTML::NavigationPopulationRequest);
-GC_UNTRACED_CAPTURE(Web::HTML::NavigationResponseHandling);
+GC_UNTRACED_CAPTURE(Web::HTML::NavigationErrorPage);
+GC_UNTRACED_CAPTURE(Web::HTML::NavigationResponseLoadsADocument);

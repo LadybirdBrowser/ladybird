@@ -3355,7 +3355,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
             if (!weak_navigable)
                 return;
-            if (!host || weak_loader->handled_response_as_a_download() || weak_loader->handled_non_fetch_scheme()) {
+            if (!host) {
                 weak_navigable->did_cancel_navigation(navigation_id);
                 return;
             }
@@ -3364,7 +3364,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
             // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to
             //    run these steps:
             // NB: The page to host the document runs the task.
-            host->async_populate_navigation(weak_loader->request(), weak_loader->take_result());
+            host->async_populate_navigation(weak_loader->take_population());
         });
 
     // A navigation that fetches with a source document the UI process found no record of ends without its navigation

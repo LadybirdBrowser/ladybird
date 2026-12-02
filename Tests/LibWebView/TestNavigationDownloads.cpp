@@ -336,7 +336,15 @@ void expect_cross_site_navigation_downloads_body(Core::AnonymousBuffer const& th
     auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
     load_page(*view, server.page_url());
     expect_download_holds_body(what, download_navigation_response(*view, redirect ? server.redirect_url() : server.url(true)), body);
-    EXPECT(!view->is_loading());
+
+    // The process that would have hosted the document ends the navigation.
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return !view->is_loading() || !deadline->is_active(); });
+    if (view->is_loading()) {
+        warnln("FAIL: {}: the navigation did not end", what);
+        VERIFY_NOT_REACHED();
+    }
     EXPECT_EQ(view->url(), server.page_url());
 }
 

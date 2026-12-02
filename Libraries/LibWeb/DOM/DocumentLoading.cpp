@@ -476,16 +476,17 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_media_document(HTML::Nav
 }
 
 // Renders the PDF using the bundled pdf.js viewer at an internal resource:// URL.
-static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& navigation_params)
+static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
-    VERIFY(navigation_params.response->url().has_value());
     auto pdf_url = navigation_params.response->url().value();
 
     static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
 
-    auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params));
+    auto const& transport = pdf_response->network_transport();
+    auto body_delivery = transport.has_value() ? transport->handle : RefPtr<Fetch::Engine::NetworkTransportHandle> {};
+    auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params, move(body_delivery)));
     document->set_is_pdf_viewer();
-    add_pdf_viewer_ready_listener(document, GC::Ref(*navigation_params.response));
+    add_pdf_viewer_ready_listener(document, pdf_response);
 
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document, pdf_url), [](auto& document, auto& pdf_url) {
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *viewer_bytes);
@@ -499,6 +500,14 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
     }));
 
     return document;
+}
+
+GC::Ref<HTML::DocumentToCreate> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
+{
+    return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+        return load_pdf_document(navigation_params, pdf_response);
+    }),
+        pdf_response);
 }
 
 bool can_load_document_with_type(MimeSniff::MimeType const& type)
@@ -575,14 +584,8 @@ GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> na
             return load_media_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
         }));
 
-    // -> "application/pdf"
-    // -> "text/pdf"
-    // AD-HOC: The PDF viewer runs with an opaque origin of its own, which the UI process gives it. That keeps the
-    //         viewers of different PDFs apart, and gives them no storage.
     case HTML::DocumentLoadingAlgorithm::PDF:
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_pdf_document(navigation_params);
-        }));
+        VERIFY_NOT_REACHED();
     }
     VERIFY_NOT_REACHED();
 }
