@@ -33,6 +33,10 @@ impl DataSpan {
     pub const EMPTY: Self = Self { offset: 0, size: 0 };
 
     pub fn following<S: WireStruct>(data: InlineData<'_>) -> Self {
+        // NB: A record pads no data that it doesn't have, so where data would start can lie past its end.
+        if data.is_empty() {
+            return Self::EMPTY;
+        }
         Self {
             offset: const { offset_of_data_following_struct(size_of::<S>()) },
             // NB: Data of 4 GiB or more has no span. It has no `FramedSize` either, so the recorder refuses what it

@@ -991,7 +991,7 @@ fn data_without_bytes_takes_no_room() {
     let without_data = commands::BufferData {
         target: GL_ARRAY_BUFFER,
         size: 16,
-        data: DataSpan { offset: 32, size: 0 },
+        data: DataSpan::EMPTY,
         usage: 9,
         ..commands::BufferData::ZEROED
     };
