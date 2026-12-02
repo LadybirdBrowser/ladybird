@@ -2120,9 +2120,27 @@ pub enum ScriptStep {
     ResultIsUninitialized,
     /// Whether the parser document of the element has a style sheet that is blocking scripts.
     ParserDocumentHasAStyleSheetThatIsBlockingScripts,
-    /// Executes the script element. Runs script.
-    /// https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-element
-    ExecuteScript,
+    /// Whether the preparation-time document of the element is the node.
+    PreparationTimeDocumentIs,
+    /// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
+    UnblockRendering,
+    /// Whether the result of the element is null.
+    ResultIsNull,
+    /// Fires an event named error at the element. Runs script.
+    FireErrorEvent,
+    /// Fires an event named load at the element. Runs script.
+    FireLoadEvent,
+    /// Increments the ignore-destructive-writes counter of the node, a document.
+    IncrementIgnoreDestructiveWritesCounter,
+    /// Decrements the ignore-destructive-writes counter of the node, a document.
+    DecrementIgnoreDestructiveWritesCounter,
+    /// Runs the classic script that is the result of the element, with the currentScript attribute of the node, its
+    /// document, set as the "classic" case of executing the element says. Runs script.
+    RunClassicScript,
+    /// Runs the module script that is the result of the element. Runs script.
+    RunModuleScript,
+    /// Registers an import map given the relevant global object of the element and its result.
+    RegisterImportMap,
 }
 
 /// Runs `step` for `element`, a script element, with `node` and `string`, a borrowed string, as `step` says, and

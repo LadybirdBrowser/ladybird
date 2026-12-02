@@ -548,8 +548,77 @@ fn prepare_script(
     // 3. Otherwise,
     else {
         // immediately execute the script element el, even if other scripts are already executing.
-        step(main_thread, element, ScriptStep::ExecuteScript);
+        execute_script(main_thread, element, core);
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-element
+fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &ScriptCore) {
+    // 1. Let document be el's node document.
+    let document = element.document();
+    let document_step = |main_thread: &mut MainThread<'_>, step: ScriptStep| {
+        hooks::script_step(main_thread, element, step, Some(document), 0)
+    };
+
+    // 2. If el's preparation-time document is not equal to document, then return.
+    if !document_step(main_thread, ScriptStep::PreparationTimeDocumentIs) {
+        return;
+    }
+
+    // 3. Unblock rendering on el.
+    step(main_thread, element, ScriptStep::UnblockRendering);
+
+    // 3. If el's result is null, then fire an event named error at el, and return.
+    if step(main_thread, element, ScriptStep::ResultIsNull) {
+        step(main_thread, element, ScriptStep::FireErrorEvent);
+        return;
+    }
+
+    // 5. If el's from an external file is true, or el's type is "module", then increment document's
+    //    ignore-destructive-writes counter.
+    let script_type = core.script_type.get();
+    let incremented_destructive_writes_counter =
+        core.has(SCRIPT_FROM_AN_EXTERNAL_FILE) || script_type == SCRIPT_TYPE_MODULE;
+    if incremented_destructive_writes_counter {
+        document_step(main_thread, ScriptStep::IncrementIgnoreDestructiveWritesCounter);
+    }
+
+    // 5. Switch on el's type:
+    match script_type {
+        // -> "classic"
+        SCRIPT_TYPE_CLASSIC => document_step(main_thread, ScriptStep::RunClassicScript),
+        // -> "module"
+        SCRIPT_TYPE_MODULE => document_step(main_thread, ScriptStep::RunModuleScript),
+        // -> "importmap"
+        SCRIPT_TYPE_IMPORT_MAP => document_step(main_thread, ScriptStep::RegisterImportMap),
+        _ => false,
+    };
+
+    // 7. Decrement the ignore-destructive-writes counter of document, if it was incremented in the earlier step.
+    if incremented_destructive_writes_counter {
+        document_step(main_thread, ScriptStep::DecrementIgnoreDestructiveWritesCounter);
+    }
+
+    // 8. If el's from an external file is true, then fire an event named load at el.
+    if core.has(SCRIPT_FROM_AN_EXTERNAL_FILE) {
+        step(main_thread, element, ScriptStep::FireLoadEvent);
+    }
+}
+
+/// Executes the script element `element`, whose core is `core`.
+/// https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-element
+///
+/// # Safety
+///
+/// The node must be live, an HTML or SVG script element whose core is `core`, and the call must be made on the main
+/// thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_execute_script(element: &NodeCell, core: &ScriptCore) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    execute_script(&mut main_thread, element, core);
 }
 
 /// Prepares the script element `element`, whose core is `core` and whose parser document is `parser_document`.
