@@ -31,6 +31,8 @@ pub(crate) mod gl_string;
 #[cfg(not(test))]
 pub(crate) mod host;
 #[cfg(not(test))]
+pub(crate) mod indexed_bindings;
+#[cfg(not(test))]
 pub(crate) mod oes_vertex_array_object;
 #[cfg(not(test))]
 pub(crate) mod parameters;
@@ -72,6 +74,8 @@ pub(crate) mod web_gl_shader;
 pub(crate) mod web_gl_shader_precision_format;
 #[cfg(not(test))]
 pub(crate) mod web_gl_sync;
+#[cfg(not(test))]
+pub(crate) mod web_gl_transform_feedback;
 #[cfg(not(test))]
 pub(crate) mod web_gl_uniform_location;
 #[cfg(not(test))]
@@ -146,6 +150,4 @@ web_gl_object::modules_of_interfaces_that_only_inherit_from_web_gl_object! {
     web_gl_sampler::WebGLSampler,
     /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.9
     web_gl_texture::WebGLTexture,
-    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.5
-    web_gl_transform_feedback::WebGLTransformFeedback,
 }

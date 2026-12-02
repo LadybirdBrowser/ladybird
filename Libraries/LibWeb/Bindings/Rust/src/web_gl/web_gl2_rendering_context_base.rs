@@ -7,7 +7,7 @@
 //! https://registry.khronos.org/webgl/specs/latest/2.0/#3.7
 
 use ak::Utf16String;
-use libjs_rust::api::{Array, Gc, MarkedVec, TypedArrayBase, Value};
+use libjs_rust::api::{Array, Gc, MarkedVec, TypedArrayBase, Value, Vm};
 
 use super::buffer_kind::BufferKind;
 use super::buffer_source::{
@@ -21,9 +21,9 @@ use super::constants::{
     GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_COMPARE_FUNC,
     GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT, GL_TEXTURE_MAX_LOD,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
-    GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
-    GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, GL_UNIFORM_BLOCK_BINDING,
-    GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
+    GL_TRANSFORM_FEEDBACK, GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE,
+    GL_UNIFORM_ARRAY_STRIDE, GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS,
+    GL_UNIFORM_BLOCK_BINDING, GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
     GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER, GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER, GL_UNIFORM_BUFFER,
     GL_UNIFORM_IS_ROW_MAJOR, GL_UNIFORM_MATRIX_STRIDE, GL_UNIFORM_OFFSET, GL_UNIFORM_SIZE, GL_UNIFORM_TYPE,
     GL_WAIT_FAILED,
@@ -966,7 +966,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn vertex_attrib_i_pointer(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         index: u32,
         size: i32,
         r#type: u32,
@@ -976,6 +976,7 @@ impl RenderingContext<WebGL2> {
         if !self.validate_vertex_attrib_offset(offset) {
             return Ok(());
         }
+        self.note_attribute_buffer_binding(cx.vm(), index);
         self.proxy.vertex_attrib_i_pointer(index, size, r#type, stride, offset);
         Ok(())
     }
@@ -1213,7 +1214,7 @@ impl RenderingContext<WebGL2> {
         Ok(WebGLSampler::create(cx.vm(), self, handle[0]))
     }
 
-    pub(crate) fn delete_sampler(&self, _: &mut CallContext, sampler: Option<Ref<WebGLSampler>>) -> WebIdlResult<()> {
+    pub(crate) fn delete_sampler(&self, cx: &mut CallContext, sampler: Option<Ref<WebGLSampler>>) -> WebIdlResult<()> {
         let Some(sampler) = sampler else {
             return Ok(());
         };
@@ -1221,12 +1222,14 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         self.proxy.delete_samplers(1, &[handle]);
+        // NB: GL unbinds a deleted sampler from every texture unit.
+        self.sampler_units.unbind(cx.vm(), sampler);
         Ok(())
     }
 
     pub(crate) fn bind_sampler(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         unit: u32,
         sampler: Option<Ref<WebGLSampler>>,
     ) -> WebIdlResult<()> {
@@ -1236,6 +1239,12 @@ impl RenderingContext<WebGL2> {
                 return Ok(());
             };
             sampler_handle = handle;
+        }
+        // "If unit is greater than or equal to the value of MAX_COMBINED_TEXTURE_IMAGE_UNITS, generates an INVALID_VALUE
+        //  error."
+        // NB: GL generates the error.
+        if unit < self.max_combined_texture_image_units() {
+            self.sampler_units.set(cx.vm(), unit, sampler);
         }
         self.proxy.bind_sampler(unit, sampler_handle);
         Ok(())
@@ -1382,6 +1391,14 @@ impl RenderingContext<WebGL2> {
             return Ok(());
         };
         self.proxy.delete_transform_feedbacks(1, &[handle]);
+        // NB: GL binds the default transform feedback object in place of a deleted one that is bound.
+        if self
+            .transform_feedback_binding
+            .get()
+            .is_some_and(|bound| bound.as_ptr() == transform_feedback.as_ptr())
+        {
+            self.transform_feedback_binding.set(None);
+        }
         Ok(())
     }
 
@@ -1397,6 +1414,10 @@ impl RenderingContext<WebGL2> {
                 return Ok(());
             };
             transform_feedback_handle = handle;
+        }
+        // NB: GL rejects any other target.
+        if target == GL_TRANSFORM_FEEDBACK {
+            self.transform_feedback_binding.set(tf);
         }
         self.proxy.bind_transform_feedback(target, transform_feedback_handle);
         Ok(())
@@ -1472,9 +1493,25 @@ impl RenderingContext<WebGL2> {
         Some(buffer_handle)
     }
 
+    /// NB: GL binds the buffer to the generic binding point of the target as well, and rejects an index that the
+    ///     target doesn't have.
+    fn note_indexed_buffer_binding(&self, vm: &Vm, target: u32, index: u32, buffer: Option<Ref<WebGLBuffer>>) {
+        match target {
+            GL_UNIFORM_BUFFER if index < self.max_uniform_buffer_bindings() => {
+                self.uniform_buffer_bindings.set(vm, index, buffer);
+                self.uniform_buffer_binding.set(buffer);
+            }
+            GL_TRANSFORM_FEEDBACK_BUFFER if index < self.max_transform_feedback_separate_attribs() => {
+                self.transform_feedback_buffer_bindings(|bindings| bindings.set(vm, index, buffer));
+                self.transform_feedback_buffer_binding.set(buffer);
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn bind_buffer_base(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         index: u32,
         buffer: Option<Ref<WebGLBuffer>>,
@@ -1482,13 +1519,14 @@ impl RenderingContext<WebGL2> {
         let Some(buffer_handle) = self.buffer_handle_for_indexed_binding(target, buffer) else {
             return Ok(());
         };
+        self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
         self.proxy.bind_buffer_base(target, index, buffer_handle);
         Ok(())
     }
 
     pub(crate) fn bind_buffer_range(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         index: u32,
         buffer: Option<Ref<WebGLBuffer>>,
@@ -1498,6 +1536,7 @@ impl RenderingContext<WebGL2> {
         let Some(buffer_handle) = self.buffer_handle_for_indexed_binding(target, buffer) else {
             return Ok(());
         };
+        self.note_indexed_buffer_binding(cx.vm(), target, index, buffer);
         self.proxy.bind_buffer_range(target, index, buffer_handle, offset, size);
         Ok(())
     }

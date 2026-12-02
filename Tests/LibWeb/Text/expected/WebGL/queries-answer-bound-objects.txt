@@ -1,12 +1,12 @@
-VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is the buffer: false
-VERTEX_ATTRIB_ARRAY_BUFFER_BINDING of an unused attribute: [object WebGLBuffer]
-SAMPLER_BINDING is the sampler: false
-the buffer is deleted: false
-the texture is not: false
-VERTEX_ATTRIB_ARRAY_BUFFER_BINDING after deleting the buffer: [object WebGLBuffer]
-SAMPLER_BINDING after unbinding: [object WebGLSampler]
-SAMPLER_BINDING after deleting the sampler: [object WebGLSampler]
-TRANSFORM_FEEDBACK_BINDING is the transform feedback object: false
+VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is the buffer: true
+VERTEX_ATTRIB_ARRAY_BUFFER_BINDING of an unused attribute: null
+SAMPLER_BINDING is the sampler: true
+the buffer is deleted: true
+the texture is not: true
+VERTEX_ATTRIB_ARRAY_BUFFER_BINDING after deleting the buffer: null
+SAMPLER_BINDING after unbinding: null
+SAMPLER_BINDING after deleting the sampler: null
+TRANSFORM_FEEDBACK_BINDING is the transform feedback object: true
 TRANSFORM_FEEDBACK_BINDING after deleting it: null
-the vertex array object uses the deleted buffer: false
+the vertex array object uses the deleted buffer: true
 the vertex array object does not use the new buffer: true
