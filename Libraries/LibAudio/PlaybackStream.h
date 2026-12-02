@@ -39,6 +39,8 @@ public:
     static NonnullRefPtr<CreatePromise> create(OutputState, u32 target_latency_ms, NonnullRefPtr<OutputSession>, AudioDataRequestCallback);
 
     virtual SampleSpecification sample_specification() const = 0;
+    // Describes where the stream plays, for people diagnosing playback.
+    virtual StringView name() const = 0;
 
     virtual ~PlaybackStream() = default;
 
