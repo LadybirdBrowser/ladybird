@@ -32,6 +32,8 @@ unsafe extern "sysv64" {
 #[cfg(wasm_interpreter)]
 unsafe extern "C" {
     static wasm_interpreter_end: u8;
+    /// Where the interpreter's code between its entry point and its exit starts and ends.
+    static wasm_interpreter_body: [usize; 2];
     static wasm_interpreter_dispatch_table: [usize; 256];
 }
 
@@ -53,11 +55,20 @@ pub unsafe fn enter(record: &mut EntryRecord) {
 }
 
 #[cfg(wasm_interpreter)]
-fn interpreter_code_range() -> (usize, usize) {
+pub(super) fn interpreter_code_range() -> (usize, usize) {
     (
         wasm_interpreter as *const () as usize,
         &raw const wasm_interpreter_end as usize,
     )
+}
+
+/// Whether the code at `address` runs in a frame with an interpreted function's header, as the interpreter's code
+/// between its entry point and its exit does. The entry point and the exit run in a native frame: the header is not
+/// there yet in the one, and may be overwritten in the other. Async-signal-safe.
+#[cfg(wasm_interpreter)]
+pub fn runs_in_interpreted_frame(address: usize) -> bool {
+    let [start, end] = unsafe { wasm_interpreter_body };
+    (start..end).contains(&address)
 }
 
 /// The handler of a primary opcode.

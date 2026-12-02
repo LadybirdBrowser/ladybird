@@ -19,6 +19,7 @@ set(SOURCES
     OptionParser.cpp
     Random.cpp
     StackInfo.cpp
+    StackUnwinder.cpp
     Stream.cpp
     String.cpp
     StringBase.cpp

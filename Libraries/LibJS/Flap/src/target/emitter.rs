@@ -456,6 +456,17 @@ pub(crate) fn emit_program(
         let end = program.interpreter_symbol("end");
         w!(out, ".globl CSYM({end})");
         w!(out, "CSYM({end}):");
+        // The interpreter's body is its code between its entry point and its exit, which runs with the entry frame
+        // set up. Runtimes get the addresses that it starts and ends at from a table, which leaves the code without
+        // symbols that a backtrace would name the handlers by.
+        emit_read_only_data_section(&mut out, program);
+        w!(out, ".p2align 3");
+        let body = program.interpreter_symbol("body");
+        w!(out, ".globl CSYM({body})");
+        w!(out, "CSYM({body}):");
+        w!(out, "    .quad .Lbody");
+        w!(out, "    .quad .Lexit");
+        w!(out);
     }
     emit_file_trailer(&mut out, program.target.object_format);
     if program.has_alternate_entries() {

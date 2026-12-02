@@ -6,6 +6,16 @@ if (BUILD_BROWSER_TESTS_ONLY)
     return()
 endif()
 
+# WebAssembly code that calls back into tests from below its frames, which tests of more than one library link. Their
+# cases of compiled code only pass where the JITs generate code.
+if ((APPLE OR LINUX) AND ENABLE_JS_JIT)
+    import_rust_crate(MANIFEST_PATH LibWasm/Callback/Cargo.toml CRATE_NAME wasm_callback_test FEATURES allocator)
+    if (LINUX)
+        # Keep the code's Rust standard library private to each test executable.
+        target_link_options(wasm_callback_test INTERFACE "LINKER:--exclude-libs,$<TARGET_FILE_NAME:wasm_callback_test>")
+    endif()
+endif()
+
 add_subdirectory(AK)
 add_subdirectory(LibCore)
 add_subdirectory(LibCrypto)

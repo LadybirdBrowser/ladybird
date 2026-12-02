@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/StackUnwinder.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/CrashHandlerPlatform.h>
 #include <LibCore/System.h>
@@ -90,24 +91,16 @@ bool CrashHandler::write_record(void const* data, size_t size, u64 offset)
     return true;
 }
 
-static bool read_stack_frame(FlatPtr address, FlatPtr (&frame)[2])
+static bool read_stack_frame(void*, FlatPtr address, FlatPtr* frame)
 {
+    constexpr size_t frame_size = 2 * sizeof(FlatPtr);
 #if defined(AK_OS_MACOS)
     mach_vm_size_t size = 0;
-    return mach_vm_read_overwrite(mach_task_self(), address, sizeof(frame), reinterpret_cast<mach_vm_address_t>(frame), &size) == KERN_SUCCESS && size == sizeof(frame);
+    return mach_vm_read_overwrite(mach_task_self(), address, frame_size, reinterpret_cast<mach_vm_address_t>(frame), &size) == KERN_SUCCESS && size == frame_size;
 #else
-    return pread(s_memory_fd, frame, sizeof(frame), address) == sizeof(frame);
+    return pread(s_memory_fd, frame, frame_size, address) == static_cast<ssize_t>(frame_size);
 #endif
 }
-
-#if defined(AK_OS_MACOS) && ARCH(AARCH64)
-static FlatPtr strip_return_address(FlatPtr address)
-{
-    register FlatPtr link_register asm("x30") = address;
-    asm("xpaclri" : "+r"(link_register));
-    return link_register;
-}
-#endif
 
 ReportFrame CrashHandler::frame_for_address(FlatPtr address)
 {
@@ -160,32 +153,19 @@ u32 CrashHandler::capture_native_stack(void* context)
     (void)context;
 #endif
 
-    // On RISC-V, the frame pointer points just past the saved frame pointer and return address.
-    constexpr FlatPtr saved_frame_offset = ARCH(RISCV64) ? 2 * sizeof(FlatPtr) : 0;
-
     u32 frame_count = 0;
     [[maybe_unused]] bool has_binary_identity = false;
-    for (; frame_count < maximum_frames && program_counter;) {
-        auto frame = frame_for_address(program_counter);
+    AK::StackFrameWalk walk { program_counter, frame_pointer, read_stack_frame, nullptr };
+    for (; frame_count < maximum_frames && walk.program_counter();) {
+        auto frame = frame_for_address(walk.program_counter());
         if (!write_record(&frame, sizeof(frame), sizeof(ReportHeader) + frame_count * sizeof(frame)))
             break;
         has_binary_identity |= frame.binary.size != 0;
         ++frame_count;
-        FlatPtr saved_frame[2];
-        if (!frame_pointer || frame_pointer % alignof(FlatPtr) || !read_stack_frame(frame_pointer - saved_frame_offset, saved_frame))
+        // The walk bounds each step, so that a corrupt frame chain ends it, but not the step to the outermost caller,
+        // which has no frame pointer. That caller is left out.
+        if (!walk.move_to_caller() || !walk.frame_pointer())
             break;
-        // Stacks grow downwards on the supported architectures. Bound both the
-        // depth and each step, and stop at corrupt/cyclic frame chains.
-        if (saved_frame[0] <= frame_pointer || saved_frame[0] - frame_pointer > 8 * 1024 * 1024)
-            break;
-        frame_pointer = saved_frame[0];
-        program_counter = saved_frame[1];
-#if defined(AK_OS_MACOS) && ARCH(AARCH64)
-        // Return addresses in system libraries may be pointer-authenticated.
-        program_counter = strip_return_address(program_counter);
-#endif
-        if (program_counter)
-            --program_counter; // Attribute return addresses to their call sites.
     }
 
 #if defined(AK_OS_LINUX)
@@ -271,11 +251,13 @@ ErrorOr<void> CrashHandler::initialize(int fd)
 #endif
     collect_images(s_image_lists[0]);
     __atomic_store_n(&s_published_image_list, &s_image_lists[0], __ATOMIC_RELEASE);
-    // Resolve the memory-read and file-write entry points before a crash can
+    // Resolve the memory-read, frame-walk and file-write entry points before a crash can
     // encounter lazy binding while the dynamic loader's locks are held.
     FlatPtr frame[2] {};
-    if (!read_stack_frame(reinterpret_cast<FlatPtr>(&frame), frame))
+    if (!read_stack_frame(nullptr, reinterpret_cast<FlatPtr>(&frame), frame))
         return Error::from_string_literal("Could not prepare crash stack capture");
+    AK::StackFrameWalk walk { 0, reinterpret_cast<FlatPtr>(__builtin_frame_address(0)), read_stack_frame, nullptr };
+    (void)walk.move_to_caller();
     if (pwrite(fd, frame, 0, 0) < 0)
         return Error::from_errno(errno);
     // Alternate stacks are per-thread. This protects main-thread stack overflow;

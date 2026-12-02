@@ -4,9 +4,59 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The bounds of the native stack of the calling thread.
+//! The native stack: the bounds of the calling thread's, and the walkers of frames that keep their frame record
+//! somewhere else than the platform's code does.
 
 use std::cell::Cell;
+use std::ffi::c_void;
+
+/// Mirrors `AK::StackFrame`.
+#[repr(C)]
+pub struct StackFrame {
+    pub previous_frame_pointer: usize,
+    pub return_address: usize,
+}
+
+const _: () = assert!(size_of::<StackFrame>() == 2 * size_of::<usize>());
+const _: () = assert!(align_of::<StackFrame>() == align_of::<usize>());
+const _: () = assert!(std::mem::offset_of!(StackFrame, previous_frame_pointer) == 0);
+const _: () = assert!(std::mem::offset_of!(StackFrame, return_address) == size_of::<usize>());
+
+/// Mirrors `AK::StackWordsReader`: reads the two words at `address` into `words`, or returns false where it cannot.
+/// `context` is the reader's own.
+pub type ReadWords = unsafe extern "C" fn(context: *mut c_void, address: usize, words: *mut usize) -> bool;
+
+/// Mirrors `AK::StackFrameWalker`.
+pub type StackFrameWalker = unsafe extern "C" fn(
+    program_counter: usize,
+    frame_pointer: usize,
+    read_words: ReadWords,
+    reader_context: *mut c_void,
+    caller: *mut StackFrame,
+) -> bool;
+
+#[cfg(ladybird_links_ak)]
+unsafe extern "C" {
+    fn ladybird_add_stack_frame_walker(walker: StackFrameWalker);
+}
+
+/// Adds a walker, which a walk of the native stack asks for the caller of a frame. Adding a walker a second time does
+/// nothing, as does adding one in a build that does not link AK, which has no walk.
+///
+/// # Safety
+///
+/// A walk may run in the signal handler of a crashed process, so `walker` must read memory only with the reader it is
+/// given, must neither allocate nor take a lock, and must cope with any program counter and frame pointer, zeros
+/// included.
+pub unsafe fn add_stack_frame_walker(walker: StackFrameWalker) {
+    // SAFETY: Any thread may add a walker, which stays valid for as long as the process runs.
+    #[cfg(ladybird_links_ak)]
+    unsafe {
+        ladybird_add_stack_frame_walker(walker);
+    }
+    #[cfg(not(ladybird_links_ak))]
+    let _ = walker;
+}
 
 /// The lowest address of the stack of this thread, or `None` if that cannot be told.
 pub fn lowest_address_of_this_thread() -> Option<usize> {

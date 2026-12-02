@@ -925,6 +925,8 @@ fn generate_exit_point(out: &mut String, fmt: ObjectFormat) {
 /// area, the frame keeps it free above the stack pointer, for the first handler to spill to before it moves the
 /// stack pointer. If the runtime's frames have links, this frame has them below its frame record, and the unwind
 /// information follows them from `fp` (see frame_links.rs).
+///
+/// The interpreter's body, which runs with this frame set up, links included, starts where the entry point ends.
 fn generate_wasm_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) {
     let frame_size = frame_size_for_format(fmt);
     w!(out, "    stp x29, x30, [sp, #-{frame_size}]!");
@@ -964,6 +966,7 @@ fn generate_wasm_entry_point(out: &mut String, program: &Program, fmt: ObjectFor
         emit_str64(out, "xzr", "x29", links.return_address);
         w!(out, "{}", links.canonical_frame_address(DWARF_X29, frame_size));
     }
+    w!(out, ".Lbody:");
     w!(out, "    mov x21, x0              // ip");
     w!(out, "    mov x27, x1              // vsp = argument");
     emit_symbol_addr(out, "x19", "asm_dispatch_table", fmt);

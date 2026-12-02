@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Compiles AK/MathFunctions.cpp so that unit tests link without AK. A CMake build links AK and skips this, as does a
-//! build without the LLVM libc headers, which only cargo check and clippy can use.
+//! Tells the crate whether what it is built into links AK, as a CMake build does, and otherwise compiles
+//! AK/MathFunctions.cpp so that unit tests link without AK. A build without the LLVM libc headers skips that, which
+//! only cargo check and clippy can use.
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=LADYBIRD_LINKS_AK");
     println!("cargo:rerun-if-env-changed=LLVM_LIBC_INCLUDE_DIR");
+    println!("cargo::rustc-check-cfg=cfg(ladybird_links_ak)");
     if env::var_os("LADYBIRD_LINKS_AK").is_some() {
+        println!("cargo::rustc-cfg=ladybird_links_ak");
         return;
     }
 

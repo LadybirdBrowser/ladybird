@@ -43,6 +43,8 @@ pub mod jit;
 pub mod marked_values;
 pub mod memory;
 pub mod ranges;
+#[cfg(wasm_interpreter)]
+mod stack_walk;
 #[cfg(wasm_suspendable_calls)]
 pub mod suspension;
 #[cfg(not(wasm_suspendable_calls))]
@@ -459,6 +461,8 @@ impl Store {
     fn create(heap: heap::Heap) -> Self {
         interpreter::check_cpu_features();
         interpreter::install_fault_handler();
+        #[cfg(wasm_interpreter)]
+        stack_walk::install();
         Self {
             context: Box::new(ExecutionContext {
                 stack_limit: AtomicU64::new(0),

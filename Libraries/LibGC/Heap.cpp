@@ -1975,24 +1975,31 @@ NO_SANITIZE_ADDRESS void Heap::gather_conservative_roots(ConservativeScanOrigin 
         Vector<FlatPtr> frame_starts;
         std::vector<cpptrace::frame_ptr> return_addresses;
 
-        // The walk starts at the entry point's frame, which is the lowest one that the scan below covers.
-        FlatPtr current_fp = stack_reference;
-        AK::unwind_stack_from_frame_pointer(
-            current_fp,
-            [&](FlatPtr address) -> Optional<FlatPtr> {
-                if (address < stack_reference || address >= stack_top)
-                    return {};
-                return *reinterpret_cast<FlatPtr*>(address);
-            },
-            [&](AK::StackFrame frame) -> IterationDecision {
-                // Ensure the previous FP is above the current one (stack grows downward).
-                if (frame.previous_frame_pointer != 0 && frame.previous_frame_pointer <= current_fp)
-                    return IterationDecision::Break;
-                frame_starts.append(current_fp);
-                return_addresses.push_back(static_cast<cpptrace::frame_ptr>(frame.return_address) - 1);
-                current_fp = frame.previous_frame_pointer;
-                return IterationDecision::Continue;
-            });
+        struct ScannedStack {
+            FlatPtr start;
+            FlatPtr end;
+        };
+        ScannedStack scanned_stack { stack_reference, stack_top };
+        auto read_words = [](void* context, FlatPtr address, FlatPtr* words) {
+            auto const& stack = *static_cast<ScannedStack const*>(context);
+            if (address < stack.start || address > stack.end || stack.end - address < 2 * sizeof(FlatPtr))
+                return false;
+            auto const* words_on_stack = reinterpret_cast<FlatPtr const*>(address);
+            words[0] = words_on_stack[0];
+            words[1] = words_on_stack[1];
+            return true;
+        };
+
+        // The walk starts at the entry point's frame, which is the lowest one that the scan below covers. Its code is
+        // the collector's, which needs no program counter to find its caller.
+        AK::StackFrameWalk walk { 0, stack_reference, read_words, &scanned_stack };
+        for (;;) {
+            auto frame_start = walk.frame_pointer();
+            if (!walk.move_to_caller())
+                break;
+            frame_starts.append(frame_start);
+            return_addresses.push_back(static_cast<cpptrace::frame_ptr>(walk.program_counter()));
+        }
 
         if (!frame_starts.is_empty()) {
             auto resolved = cpptrace::raw_trace { move(return_addresses) }.resolve();

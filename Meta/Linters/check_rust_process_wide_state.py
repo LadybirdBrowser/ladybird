@@ -80,10 +80,11 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
     "libwasm_engine": (
-        {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_utility"},
+        {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_callback_test", "wasm_utility"},
         "a dev-dependency of libwasm_jit, whose tests run compiled code against it, a dependency of "
-        "libweb_bindings_rust, whose archive LibWeb's library links, and of the crates of standalone programs, each of "
-        "which links one of its own; no process uses two",
+        "libweb_bindings_rust, whose archive LibWeb's library links, and of the crates of standalone programs and of "
+        "tests, each of which links one of its own; no process uses two (a test of crash reports loads LibWeb too, but "
+        "runs no WebAssembly code through it)",
     ),
 }
 
