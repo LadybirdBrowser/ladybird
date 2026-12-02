@@ -20,7 +20,6 @@
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Geometry/DOMRect.h>
@@ -28,7 +27,6 @@
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLInsertion.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
-#include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/TextNode.h>
@@ -182,85 +180,14 @@ GC::Ref<Node> Range::root() const
     return start_container()->root();
 }
 
-static bool children_are_outside_flat_tree(Node const& node)
-{
-    if (auto const* element = as_if<Element>(node); element && element->is_shadow_host())
-        return true;
-    auto const* slot = as_if<HTML::HTMLSlotElement>(node);
-    return slot && !HTML::assigned_nodes_internal(*slot).is_empty();
-}
-
-static size_t flat_tree_child_count_of_host_or_slot(Node const& node)
-{
-    if (auto const* slot = as_if<HTML::HTMLSlotElement>(node))
-        return HTML::assigned_nodes_internal(*slot).size();
-    return as<Element>(node).shadow_root()->child_count();
-}
-
-static Optional<size_t> index_in_flat_tree(Node& node)
-{
-    if (auto slot = assigned_slot_for_node(node)) {
-        auto assigned_nodes = HTML::assigned_nodes_internal(*slot);
-        for (size_t index = 0; index < assigned_nodes.size(); ++index) {
-            if (assigned_nodes[index] == &node)
-                return index;
-        }
-        return {};
-    }
-    if (auto const* parent = node.parent(); parent && children_are_outside_flat_tree(*parent))
-        return {};
-    return node.index();
-}
-
-struct FlatTreePosition {
-    GC::Ref<Node> root;
-    Vector<size_t, 32> indices;
-};
-
-static Optional<FlatTreePosition> flat_tree_position(BoundaryPoint point)
-{
-    Vector<size_t, 32> indices;
-    auto node = point.node;
-    if (!children_are_outside_flat_tree(*node)) {
-        indices.append(point.offset);
-    } else if (point.offset == 0) {
-        indices.append(0);
-    } else if (auto* child = node->child_at_index(point.offset); child && index_in_flat_tree(*child).has_value()) {
-        node = *child;
-    } else {
-        indices.append(flat_tree_child_count_of_host_or_slot(*node));
-    }
-
-    while (auto* parent = node->flat_tree_parent()) {
-        if (!is<ShadowRoot>(*node)) {
-            auto index = index_in_flat_tree(*node);
-            if (!index.has_value())
-                return {};
-            indices.append(*index);
-        }
-        node = *parent;
-    }
-    indices.reverse();
-    return FlatTreePosition { node, move(indices) };
-}
-
+// NB: libweb_rust compares the boundary points, see Rust/src/dom/range.rs.
 Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_other_boundary_point_in_flat_tree(BoundaryPoint a, BoundaryPoint b)
 {
     a.node->document().assign_slottables_if_needed();
-    auto a_position = flat_tree_position(a);
-    auto b_position = flat_tree_position(b);
-    if (!a_position.has_value() || !b_position.has_value() || a_position->root != b_position->root)
+    RelativeBoundaryPointPosition position {};
+    if (!RustFFI::rust_dom_position_of_boundary_point_in_flat_tree(a.node.ptr(), a.offset, b.node.ptr(), b.offset, &position))
         return {};
-
-    auto const& a_indices = a_position->indices;
-    auto const& b_indices = b_position->indices;
-    for (size_t i = 0; i < min(a_indices.size(), b_indices.size()); ++i) {
-        if (a_indices[i] != b_indices[i])
-            return a_indices[i] < b_indices[i] ? RelativeBoundaryPointPosition::Before : RelativeBoundaryPointPosition::After;
-    }
-    if (a_indices.size() == b_indices.size())
-        return RelativeBoundaryPointPosition::Equal;
-    return a_indices.size() < b_indices.size() ? RelativeBoundaryPointPosition::Before : RelativeBoundaryPointPosition::After;
+    return position;
 }
 
 // The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.

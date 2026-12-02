@@ -16,6 +16,7 @@ use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use smallvec::SmallVec;
 
 use super::character_data::substring_of_data;
 use super::hooks;
@@ -26,6 +27,10 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::queries::ConcatenatedUnits;
+use super::queries::flat_tree_parent;
+use super::slots::assigned_node;
+use super::slots::assigned_node_count;
+use super::slots::is_slot;
 use super::strings::units_slice;
 use super::weak_cells::WeakCellRegistryField;
 use crate::stage::MainThread;
@@ -910,6 +915,107 @@ pub unsafe extern "C" fn rust_dom_position_of_boundary_point(
         )
     };
     position_of_boundary_point((node_a, offset_a), (node_b, offset_b))
+}
+
+/// Whether the children of `node` are not where the flat tree has them: those of a shadow host, and those of a slot that
+/// has assigned nodes.
+fn children_are_outside_flat_tree(node: NodeRef) -> bool {
+    node.shadow_root().is_some() || (is_slot(node) && assigned_node_count(node) != 0)
+}
+
+/// The number of children that `node`, a shadow host or a slot with assigned nodes, has in the flat tree.
+fn flat_tree_child_count_of_host_or_slot(node: NodeRef) -> usize {
+    if is_slot(node) {
+        return assigned_node_count(node);
+    }
+    let shadow_root = node.shadow_root().expect("the node is a shadow host");
+    core::iter::successors(shadow_root.first_child(), |child| child.next_sibling()).count()
+}
+
+/// The index of `node` among the children of its parent in the flat tree, or none where it is not in the flat tree.
+fn index_in_flat_tree(node: NodeRef) -> Option<usize> {
+    if let Some(slot) = node.assigned_slot() {
+        return (0..assigned_node_count(slot)).position(|index| assigned_node(slot, index) == node);
+    }
+    if node.parent().is_some_and(children_are_outside_flat_tree) {
+        return None;
+    }
+    Some(core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling()).count())
+}
+
+/// The root of the flat tree that the boundary point (`node`, `offset`) is in, and the indices that lead to it from
+/// there, or none where it is not in the flat tree.
+fn flat_tree_position(mut node: NodeRef, offset: u32) -> Option<(NodeRef, SmallVec<[usize; 32]>)> {
+    let mut indices = SmallVec::<[usize; 32]>::new();
+    if !children_are_outside_flat_tree(node) {
+        indices.push(offset as usize);
+    } else if offset == 0 {
+        indices.push(0);
+    } else if let Some(child) = core::iter::successors(node.first_child(), |child| child.next_sibling())
+        .nth(offset as usize)
+        .filter(|&child| index_in_flat_tree(child).is_some())
+    {
+        node = child;
+    } else {
+        indices.push(flat_tree_child_count_of_host_or_slot(node));
+    }
+
+    while let Some(parent) = flat_tree_parent(node) {
+        if !node.is_shadow_root() {
+            indices.push(index_in_flat_tree(node)?);
+        }
+        node = parent;
+    }
+    indices.reverse();
+    Some((node, indices))
+}
+
+/// The position of the boundary point (`node_a`, `offset_a`) relative to (`node_b`, `offset_b`) in the flat tree, for
+/// C++, which has brought the assigned nodes of every slot of the document up to date. Answers false where the boundary
+/// points are not in the same flat tree.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_position_of_boundary_point_in_flat_tree(
+    node_a: &NodeCell,
+    offset_a: u32,
+    node_b: &NodeCell,
+    offset_b: u32,
+    position: &mut RelativeBoundaryPointPosition,
+) -> bool {
+    use RelativeBoundaryPointPosition::*;
+
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let (node_a, node_b) = unsafe {
+        (
+            NodeRef::from_cell(node_a, &main_thread),
+            NodeRef::from_cell(node_b, &main_thread),
+        )
+    };
+    let (Some((root_a, a_indices)), Some((root_b, b_indices))) = (
+        flat_tree_position(node_a, offset_a),
+        flat_tree_position(node_b, offset_b),
+    ) else {
+        return false;
+    };
+    if root_a != root_b {
+        return false;
+    }
+
+    *position = match a_indices.iter().zip(&b_indices).find(|(a, b)| a != b) {
+        Some((a, b)) if a < b => Before,
+        Some(_) => After,
+        None => match a_indices.len().cmp(&b_indices.len()) {
+            core::cmp::Ordering::Equal => Equal,
+            core::cmp::Ordering::Less => Before,
+            core::cmp::Ordering::Greater => After,
+        },
+    };
+    true
 }
 
 /// Sets the start or end of `range` to (`node`, `offset`), for DOM::Range, and answers which DOMException to throw, if
