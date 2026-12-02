@@ -70,8 +70,10 @@ jit.compile(characters);
 // CHECK-NEXT: BranchResolvedString ([[ADDRESS]])
 // CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString ([[ADDRESS]])
 // CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = StringLength ([[ADDRESS]])
-// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], [[LENGTH]])
-// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], [[LENGTH]])
+// CHECK-NEXT: BranchInt32GreaterThanEquals ([[LENGTH]], #i32:0)
+// CHECK: [[BOUND:v[0-9]+]]:int32 = RefineInt32GreaterThanEquals ([[LENGTH]], #i32:0)
+// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], [[BOUND]])
+// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], [[BOUND]])
 // CHECK-NEXT: [[UNIT:v[0-9]+]]:int32 = LoadStringCodeUnit ([[READABLE]], [[IN_BOUNDS]])
 // CHECK-NEXT: BoxInt32 ([[UNIT]])
 // CHECK: [[CHARACTER:v[0-9]+]]:int32 = LoadStringCodeUnit
