@@ -162,6 +162,8 @@ public:
     // NB: libweb_rust works this out, see Rust/src/html/html_element.rs.
     WebIDL::UnsignedLong computed_heading_level() const;
 
+    static void rust_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
+
 protected:
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
