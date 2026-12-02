@@ -20,6 +20,7 @@
 #include <LibMedia/Containers/Matroska/Utilities.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
+#include <LibMedia/MediaTime.h>
 #include <LibMedia/PipelineStatus.h>
 #include <LibMedia/Producers/DecodedAudioProducer.h>
 #include <LibMedia/Producers/VideoProducer.h>
@@ -27,6 +28,25 @@
 #include <LibMediaCodecs/VideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibTest/TestCase.h>
+
+static inline AK::Duration milliseconds(i64 count)
+{
+    return AK::Duration::from_milliseconds(count);
+}
+
+// A clock that is at the given time at its anchor, and is either stopped there or advancing from there.
+struct AnchoredClock {
+    AnchoredClock(AK::Duration time, Media::MediaTimeProgression progression)
+        : writer(MUST(Media::MediaTimeWriter::create()))
+    {
+        writer.publish_monotonic_anchor(anchor, time, 1.0f, progression);
+    }
+
+    Media::MediaTimeReader reader() const { return MUST(Media::MediaTimeReader::create(writer.buffer())); }
+
+    MonotonicTime anchor { MonotonicTime::now() };
+    Media::MediaTimeWriter writer;
+};
 
 static inline Core::EventLoop& never_destroyed_event_loop()
 {

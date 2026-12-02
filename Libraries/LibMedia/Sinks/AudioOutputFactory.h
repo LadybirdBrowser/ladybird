@@ -19,6 +19,14 @@ namespace Media {
 // sink opens another output with it after losing one.
 class AudioOutputFactory final : public AtomicRefCounted<AudioOutputFactory> {
 public:
+    using OpenOutput = Function<NonnullRefPtr<Audio::PlaybackStream::CreatePromise>(Audio::OutputState, u32 target_latency_ms, Audio::PlaybackStream::AudioDataRequestCallback)>;
+
+    // The outputs are whatever the function opens, such as streams that a test drives itself.
+    static NonnullRefPtr<AudioOutputFactory> create(OpenOutput open_output)
+    {
+        return adopt_ref(*new AudioOutputFactory(move(open_output)));
+    }
+
     // The outputs play as part of the session.
     static NonnullRefPtr<AudioOutputFactory> create(NonnullRefPtr<Audio::OutputSession> session)
     {
@@ -43,8 +51,6 @@ public:
     }
 
 private:
-    using OpenOutput = Function<NonnullRefPtr<Audio::PlaybackStream::CreatePromise>(Audio::OutputState, u32 target_latency_ms, Audio::PlaybackStream::AudioDataRequestCallback)>;
-
     explicit AudioOutputFactory(OpenOutput open_output)
         : m_open_output(move(open_output))
     {

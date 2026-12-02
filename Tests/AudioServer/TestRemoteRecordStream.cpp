@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "FakeDeviceStream.h"
 #include "FakeRecordStream.h"
 #include <AK/Atomic.h>
 #include <AK/Time.h>
@@ -17,6 +16,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibAudio/FakeDeviceStream.h>
 
 // Where a stream's frames land. Written on the pump thread, read from the test. Declared before the fixture in every
 // test, since the pump may still be delivering when a test drops its stream.

@@ -18,48 +18,31 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 
+#include "TestMediaCommon.h"
+
 namespace {
 
 constexpr u32 SAMPLE_RATE = 48'000;
 constexpr auto DELAY = Media::LiveDemuxer::PLAYBACK_DELAY;
 
-AK::Duration milliseconds(i64 count)
+AnchoredClock advancing_clock_at(AK::Duration time)
 {
-    return AK::Duration::from_milliseconds(count);
+    return AnchoredClock { time, Media::MediaTimeProgression::Advancing };
 }
 
-// A clock that is at the given time at the given monotonic time, and is either stopped there or advancing from there.
-struct Clock {
-    Clock(AK::Duration time, Media::MediaTimeProgression progression)
-        : writer(MUST(Media::MediaTimeWriter::create()))
-    {
-        writer.publish_monotonic_anchor(anchor, time, 1.0f, progression);
-    }
-
-    Media::MediaTimeReader reader() const { return MUST(Media::MediaTimeReader::create(writer.buffer())); }
-
-    MonotonicTime anchor { MonotonicTime::now() };
-    Media::MediaTimeWriter writer;
-};
-
-Clock advancing_clock_at(AK::Duration time)
+AnchoredClock stopped_clock_at(AK::Duration time)
 {
-    return Clock { time, Media::MediaTimeProgression::Advancing };
+    return AnchoredClock { time, Media::MediaTimeProgression::Stopped };
 }
 
-Clock stopped_clock_at(AK::Duration time)
-{
-    return Clock { time, Media::MediaTimeProgression::Stopped };
-}
-
-NonnullRefPtr<Media::LiveDemuxer> create_audio_demuxer(Clock const& clock)
+NonnullRefPtr<Media::LiveDemuxer> create_audio_demuxer(AnchoredClock const& clock)
 {
     auto demuxer = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification(SAMPLE_RATE, Audio::ChannelMap::stereo()));
     demuxer->set_time_reader(clock.reader());
     return demuxer;
 }
 
-NonnullRefPtr<Media::LiveDemuxer> create_video_demuxer(Clock const& clock)
+NonnullRefPtr<Media::LiveDemuxer> create_video_demuxer(AnchoredClock const& clock)
 {
     auto demuxer = Media::LiveDemuxer::create_for_video(1);
     demuxer->set_time_reader(clock.reader());

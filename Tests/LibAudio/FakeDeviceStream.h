@@ -52,6 +52,7 @@ public:
     NonnullRefPtr<Core::ThreadedPromise<void>> discard_buffer_and_suspend() override
     {
         m_playing = false;
+        discard_count++;
         auto promise = Core::ThreadedPromise<void>::create();
         promise->resolve();
         return promise;
@@ -95,9 +96,21 @@ public:
         return m_callback(buffer, MonotonicTime::now() + latency).size() / CHANNEL_COUNT;
     }
 
+    // One device callback worth of output that is heard from the given time, of which only what the callback wrote is
+    // kept.
+    Vector<float> render_heard_at(size_t frame_count, MonotonicTime buffer_starts_playing_at)
+    {
+        Vector<float> buffer;
+        buffer.resize(frame_count * CHANNEL_COUNT);
+        auto written = m_callback(buffer, buffer_starts_playing_at);
+        buffer.resize(written.size());
+        return buffer;
+    }
+
     bool fails_to_resume { false };
     size_t resume_count { 0 };
     size_t drain_count { 0 };
+    size_t discard_count { 0 };
     // What the device claims to hold ahead of the next render.
     AK::Duration latency;
 
