@@ -1028,7 +1028,6 @@ class WritableStream;
 
 namespace Web::StorageAPI {
 
-class NavigatorStorage;
 class StorageManager;
 
 }
@@ -1194,7 +1193,6 @@ namespace Web::WebLocks {
 
 class Lock;
 class LockManager;
-class NavigatorLocks;
 
 }
 

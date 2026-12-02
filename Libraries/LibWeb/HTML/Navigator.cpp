@@ -7,12 +7,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/System.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/CredentialManagement/CredentialsContainer.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Geolocation/Geolocation.h>
 #include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -26,6 +29,7 @@
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/Loader/UserAgent.h>
 
 namespace Web::HTML {
 
@@ -33,6 +37,16 @@ extern "C" {
 
 // Called by Bindings/Rust/src/html/navigator.rs.
 Window* web_html_navigator_window(JSObject* navigator_wrapper);
+
+// Called by Bindings/Rust/src/html/navigator_mixins.rs.
+void web_html_environment_default_user_agent_value(EnvironmentSettingsObject*, void* context, void (*on_value)(void*, ReadonlyBytes));
+void web_html_default_platform(void* context, void (*on_value)(void*, ReadonlyBytes));
+void web_html_preferred_languages(void* context, void (*on_language)(void*, ReadonlyBytes));
+bool web_html_global_privacy_control_enabled();
+u32 web_html_hardware_concurrency();
+u64 web_html_physical_memory_bytes();
+StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject*);
+WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject*);
 }
 
 GC_DEFINE_ALLOCATOR(Navigator);
@@ -49,11 +63,6 @@ Navigator::Navigator(Window& window)
 }
 
 Navigator::~Navigator() = default;
-
-EnvironmentSettingsObject& Navigator::navigator_storage_settings_object() const
-{
-    return relevant_settings_object(*m_window);
-}
 
 // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-pdfviewerenabled
 bool Navigator::pdf_viewer_enabled() const
@@ -236,6 +245,49 @@ GC::Ref<PermissionsAPI::Permissions> Navigator::permissions()
 Window* web_html_navigator_window(JSObject* navigator_wrapper)
 {
     return &Bindings::impl_from<Navigator>(JS::HostABI::object_from_abi(navigator_wrapper))->window();
+}
+
+void web_html_environment_default_user_agent_value(EnvironmentSettingsObject* settings, void* context, void (*on_value)(void*, ReadonlyBytes))
+{
+    auto user_agent = Fetch::Fetching::environment_default_user_agent_value(current_loader_config()->config, *settings);
+    on_value(context, user_agent.bytes());
+}
+
+void web_html_default_platform(void* context, void (*on_value)(void*, ReadonlyBytes))
+{
+    on_value(context, default_platform.bytes());
+}
+
+void web_html_preferred_languages(void* context, void (*on_language)(void*, ReadonlyBytes))
+{
+    auto loader_config = current_loader_config();
+    for (auto const& preferred_language : loader_config->config.preferred_languages)
+        on_language(context, preferred_language.bytes());
+}
+
+bool web_html_global_privacy_control_enabled()
+{
+    return current_loader_config()->config.enable_global_privacy_control;
+}
+
+u32 web_html_hardware_concurrency()
+{
+    return Core::System::hardware_concurrency();
+}
+
+u64 web_html_physical_memory_bytes()
+{
+    return Core::System::physical_memory_bytes();
+}
+
+StorageAPI::StorageManager* web_html_environment_settings_object_storage_manager(EnvironmentSettingsObject* settings)
+{
+    return settings->storage_manager().ptr();
+}
+
+WebLocks::LockManager* web_html_environment_settings_object_lock_manager(EnvironmentSettingsObject* settings)
+{
+    return settings->lock_manager().ptr();
 }
 
 }

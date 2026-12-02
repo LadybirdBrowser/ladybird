@@ -35,6 +35,7 @@
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -111,6 +112,7 @@ void* web_bindings_invoke_promise_callback_function(void* callback, bool has_thi
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 bool web_bindings_realm_is_window(void* realm);
+u8 web_navigator_compatibility_mode();
 bool web_bindings_realm_is_secure_context(void* realm);
 bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name);
 void web_bindings_report_an_exception(void* realm, JSValue exception);
@@ -308,6 +310,12 @@ void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReac
     }
     auto queue = element_queue_stack.take_last();
     HTML::invoke_custom_element_reactions(queue);
+}
+
+// The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is: Chrome, Gecko, WebKit.
+u8 web_navigator_compatibility_mode()
+{
+    return to_underlying(ResourceLoader::navigator_compatibility_mode());
 }
 
 bool web_bindings_realm_is_window(void* realm)

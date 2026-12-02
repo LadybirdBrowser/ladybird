@@ -9,6 +9,9 @@
  */
 
 //! The members of Navigator that are implemented in Rust, https://html.spec.whatwg.org/multipage/system-state.html#navigator
+//!
+//! The members of the mixins that Navigator includes run the steps of crate::html::navigator_mixins, which
+//! WorkerNavigator shares.
 
 use core::ffi::c_void;
 
@@ -17,8 +20,9 @@ use libjs_rust::api::{Gc, Realm, Trace, Value};
 use liburl_rust::origin::Origin;
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     WebIdlPromise, deferred_invoke, promise_realm, reject_promise_with_exception, resolve_promise,
 };
@@ -27,7 +31,10 @@ use crate::encrypted_media_extensions::algorithms::{
     get_supported_configuration, is_supported_key_system, key_system_from_string,
 };
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeySystemConfiguration};
+use crate::html::navigator_mixins;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
+use crate::storage_api::storage_manager::StorageManager;
+use crate::web_locks::lock_manager::LockManager;
 
 unsafe extern "C" {
     fn web_html_navigator_window(navigator_wrapper: *mut c_void) -> *mut c_void;
@@ -175,4 +182,89 @@ pub(crate) fn request_media_key_system_access(
     });
 
     Ok(())
+}
+
+/// The relevant settings object of the Navigator, which the steps of its mixins run on.
+fn settings_of(navigator: &CppInterface) -> CppEnvironmentSettingsObject {
+    relevant_settings_object(window_of(navigator).realm().global_object())
+}
+
+pub(crate) fn app_code_name(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::app_code_name())
+}
+
+pub(crate) fn app_name(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::app_name())
+}
+
+pub(crate) fn app_version(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::app_version(&settings_of(this)))
+}
+
+pub(crate) fn platform(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::platform())
+}
+
+pub(crate) fn product(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::product())
+}
+
+pub(crate) fn product_sub(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::product_sub())
+}
+
+pub(crate) fn user_agent(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::user_agent(&settings_of(this)))
+}
+
+pub(crate) fn vendor(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::vendor())
+}
+
+pub(crate) fn vendor_sub(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::vendor_sub())
+}
+
+pub(crate) fn taint_enabled(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(navigator_mixins::taint_enabled())
+}
+
+pub(crate) fn oscpu(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::oscpu(&settings_of(this)))
+}
+
+pub(crate) fn build_id(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::build_id())
+}
+
+pub(crate) fn language(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(navigator_mixins::language())
+}
+
+pub(crate) fn languages(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<Vec<Utf16String>> {
+    Ok(navigator_mixins::languages())
+}
+
+pub(crate) fn on_line(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(navigator_mixins::on_line())
+}
+
+pub(crate) fn hardware_concurrency(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<u64> {
+    Ok(navigator_mixins::hardware_concurrency())
+}
+
+pub(crate) fn device_memory(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<f64> {
+    Ok(navigator_mixins::device_memory())
+}
+
+pub(crate) fn storage(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<StorageManager>> {
+    Ok(navigator_mixins::storage(&settings_of(this)))
+}
+
+pub(crate) fn locks(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<LockManager>> {
+    Ok(navigator_mixins::locks(&settings_of(this)))
+}
+
+pub(crate) fn global_privacy_control(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(navigator_mixins::global_privacy_control())
 }

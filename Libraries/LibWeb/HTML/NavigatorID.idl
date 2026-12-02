@@ -1,19 +1,19 @@
 // https://html.spec.whatwg.org/multipage/system-state.html#navigatorid
 interface mixin NavigatorID {
-    readonly attribute DOMString appCodeName; // constant "Mozilla"
-    readonly attribute DOMString appName; // constant "Netscape"
-    readonly attribute DOMString appVersion;
-    readonly attribute DOMString platform;
-    readonly attribute DOMString product; // constant "Gecko"
-    [Exposed=Window] readonly attribute DOMString productSub;
-    readonly attribute DOMString userAgent;
-    [Exposed=Window] readonly attribute DOMString vendor;
-    [Exposed=Window] readonly attribute DOMString vendorSub; // constant ""
+    [ImplementedIn=Rust] readonly attribute DOMString appCodeName; // constant "Mozilla"
+    [ImplementedIn=Rust] readonly attribute DOMString appName; // constant "Netscape"
+    [ImplementedIn=Rust] readonly attribute DOMString appVersion;
+    [ImplementedIn=Rust] readonly attribute DOMString platform;
+    [ImplementedIn=Rust] readonly attribute DOMString product; // constant "Gecko"
+    [Exposed=Window, ImplementedIn=Rust] readonly attribute DOMString productSub;
+    [ImplementedIn=Rust] readonly attribute DOMString userAgent;
+    [Exposed=Window, ImplementedIn=Rust] readonly attribute DOMString vendor;
+    [Exposed=Window, ImplementedIn=Rust] readonly attribute DOMString vendorSub; // constant ""
 
     // If the navigator compatibility mode is Gecko, then the user agent must also support the following partial interface:
-    [Exposed=Window, NavigatorCompatibilityMode=Gecko] boolean taintEnabled(); // constant false
-    [Exposed=Window, NavigatorCompatibilityMode=Gecko] readonly attribute DOMString oscpu;
+    [Exposed=Window, NavigatorCompatibilityMode=Gecko, ImplementedIn=Rust] boolean taintEnabled(); // constant false
+    [Exposed=Window, NavigatorCompatibilityMode=Gecko, ImplementedIn=Rust] readonly attribute DOMString oscpu;
 
     // AD-HOC: No standard defines buildID; a navigator that reports Gecko's product has it, and nothing else does.
-    [Exposed=Window, NavigatorCompatibilityMode=Gecko, ImplementedAs=build_id] readonly attribute DOMString buildID;
+    [Exposed=Window, NavigatorCompatibilityMode=Gecko, ImplementedAs=build_id, ImplementedIn=Rust] readonly attribute DOMString buildID;
 };

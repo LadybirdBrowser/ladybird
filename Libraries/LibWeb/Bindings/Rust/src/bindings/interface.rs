@@ -542,6 +542,30 @@ pub(crate) fn realm_is_window(realm: Gc<Realm>) -> bool {
     unsafe { web_bindings_realm_is_window(realm.as_ptr().cast()) }
 }
 
+/// The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NavigatorCompatibilityMode {
+    Chrome = 0,
+    Gecko = 1,
+    WebKit = 2,
+}
+
+unsafe extern "C" {
+    safe fn web_navigator_compatibility_mode() -> NavigatorCompatibilityMode;
+}
+
+/// The navigator compatibility mode of the user agent.
+pub(crate) fn navigator_compatibility_mode() -> NavigatorCompatibilityMode {
+    web_navigator_compatibility_mode()
+}
+
+/// Whether the user agent is in the navigator compatibility mode, which the [NavigatorCompatibilityMode] members are
+/// defined in.
+pub(crate) fn navigator_compatibility_mode_is(mode: NavigatorCompatibilityMode) -> bool {
+    navigator_compatibility_mode() == mode
+}
+
 /// Whether the realm is a secure context, which the [SecureContext] members are defined for.
 pub(crate) fn realm_is_secure_context(realm: Gc<Realm>) -> bool {
     // SAFETY: The realm is live.

@@ -1252,7 +1252,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         define_indexed_properties_iterator,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
-        SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
+        navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
         realm_is_window, set_dictionary_member, set_interface_prototype_object_prototype, this_cpp_object, this_object,
         to_interface,
     };
@@ -3136,6 +3136,11 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
         if "ImplementedIn" in member.extended_attributes:
             fail(member.name, "the Rust bindings implement no static member of an interface implemented in C++ yet")
     has_default_to_json = any(operation_is_default_to_json(operation) for operation in interface.regular_operations)
+    mixin_member_names = {
+        member.name
+        for mixin in context.mixins.values()
+        for member in mixin.regular_attributes + mixin.regular_operations
+    }
     rust_operation_names = set()
     for member in interface.regular_attributes + interface.regular_operations:
         implemented_in = member.extended_attributes.get("ImplementedIn")
@@ -3147,6 +3152,9 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
         if implemented_in != "Rust":
             fail(member.name, "the only value is Rust")
         if is_implemented_in_rust(interface):
+            # NB: A member of a mixin is [ImplementedIn=Rust] for the C++ interfaces that include the mixin.
+            if member.name in mixin_member_names:
+                continue
             fail(member.name, "the interface is implemented in Rust as a whole")
         if interface.is_namespace or "Global" in interface.extended_attributes:
             fail(member.name, "the interface is a namespace or a global interface")
