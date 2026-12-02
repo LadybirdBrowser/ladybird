@@ -1,0 +1,11 @@
+Ladybird captures the mouse while dragging a range input and routes its
+release to the document where the drag began. Blink sets mouse pointer
+capture in SliderThumbElement::StartDragging. WebKit sets the capturing
+element in SliderThumbElement::startDragging. Gecko calls
+PresShell::SetCapturingContent in HTMLInputElement::StartRangeThumbDrag.
+
+Chrome 158.0.8127.89, Firefox 151.0, and WebKit 26.5 keep updating
+outside the iframe and fire change on release. When a second mouse
+button is pressed and released during the drag, Chrome and Firefox
+commit the value at that release. WebKit continued dragging in that case
+and moved the thumb again after both buttons were released.
