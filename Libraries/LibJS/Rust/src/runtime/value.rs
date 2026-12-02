@@ -1697,6 +1697,18 @@ pub fn r#mod(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletionOr<Value> {
         // implemented by fmod.
         let n = lhs_numeric.as_f64();
         let d = rhs_numeric.as_f64();
+        // OPTIMIZATION: Positive safe-integer operands are common (e.g. PRNGs, index wrapping) and
+        //               integer remainder is much faster than calling fmod().
+        const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+        if n > 0.0
+            && d > 0.0
+            && n <= MAX_SAFE_INTEGER
+            && d <= MAX_SAFE_INTEGER
+            && (n as i64) as f64 == n
+            && (d as i64) as f64 == d
+        {
+            return Ok(Value::from_f64(((n as i64) % (d as i64)) as f64));
+        }
         return Ok(Value::from_f64(n % d));
     }
     if both_bigint(lhs_numeric, rhs_numeric) {
