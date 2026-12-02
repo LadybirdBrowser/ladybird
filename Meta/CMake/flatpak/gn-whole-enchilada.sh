@@ -19,4 +19,4 @@ EOF
 
 ninja -j"$(nproc)" -C out
 
-cp -v out/gn "$FLATPAK_DEST"/bin/
+install -Dm755 out/gn -t "$FLATPAK_DEST/bin"
