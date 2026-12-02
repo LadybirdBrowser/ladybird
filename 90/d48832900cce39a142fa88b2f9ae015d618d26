@@ -1,0 +1,24 @@
+A keyboard step that changes a Ladybird slider dispatches input and
+change during keydown. Setting the same value through AT-SPI dispatches
+neither event. A later blur doesn’t repeat the change event.
+
+Chromium 149.0.7827.0, Firefox 151.0 and WebKitGTK 2.53.3 all dispatched
+input and change for a right-arrow step from 25 to 30 before keyup.
+Chromium dispatched neither event when an AT-SPI client then set 30
+again. Firefox dispatched another input, but no additional change.
+
+Blink passes kDispatchInputAndChangeEvent in
+RangeInputType::HandleKeydownEvent(). WebKit’s
+RangeInputType::handleKeydownEvent() requests both events. Gecko calls
+FireChangeEventIfNeeded() after applying a keyboard step in
+HTMLInputElement::PostHandleEvent().
+
+Ladybird fires change before blur when WebDriver clears a range input.
+Chrome 158.0.8127.38, Firefox 161.0 and WebKitGTK 2.52.6 did the same
+when clearing 42 to the default of 50 and when clearing 50 itself.
+Ladybird also fires input, as it did before the range edit was lost.
+
+ChromeDriver calls the Selenium CLEAR atom in ExecuteClearElement().
+Gecko dispatches change in clearResettableElement(). WebKit does so in
+its FormElementClear automation atom. All three finish the command by
+moving focus away from the control.
