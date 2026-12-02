@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { font: 16px/20px sans-serif; }
+    table { border-collapse: collapse; }
+    td { border: 1px solid gray; padding: 0; }
+</style>
+<table id="a" style="width: 400px"><colgroup><col><col style="width: 732px"><col style="width: 732px"></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table>
+<table id="b" style="width: 400px"><tr><td>Registrering</td><td style="width: 732px">480 kr</td><td style="width: 732px"></td></tr></table>
+<table id="c" style="width: 400px"><colgroup><col><col width="732"><col width="732"></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table>
+<table id="d" style="width: 400px"><colgroup style="width: 732px" span="2"></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table>
+<table id="e" style="width: 400px"><colgroup><col><col style="width: 50px; min-width: 300px"><col></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table>
+<table id="f"><colgroup><col><col style="width: 200px"><col style="width: 100px"></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table>
+<div style="width: 300px"><table id="g"><colgroup><col><col style="width: 200px"><col style="width: 200px"></colgroup>
+<tr><td>Registrering</td><td>480 kr</td><td></td></tr></table></div>
+<table id="h" style="width: 100px; table-layout: fixed; border-spacing: 0"><colgroup><col style="width: 100px"><col style="width: 100px"></colgroup>
+<tr><td></td><td></td></tr></table>
+<table id="i" style="width: 100px; table-layout: fixed; border-spacing: 0"><colgroup style="width: 100px" span="2"></colgroup>
+<tr><td></td><td></td></tr></table>
+<table id="j" style="width: 100px; table-layout: fixed; border-spacing: 0"><colgroup><col style="width: 50px; min-width: 100px"><col style="width: 50px"></colgroup>
+<tr><td></td><td></td></tr></table>
+<script>
+    test(() => {
+        for (const table of document.querySelectorAll("table")) {
+            const cells = [...table.rows[0].cells].map(cell => Math.round(cell.getBoundingClientRect().width)).join(" ");
+            println(`${table.id}: table ${Math.round(table.getBoundingClientRect().width)}, cells ${cells}`);
+        }
+    });
+</script>

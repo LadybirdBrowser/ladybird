@@ -1,0 +1,10 @@
+a: table 400, cells 100 160 139
+b: table 400, cells 100 160 139
+c: table 400, cells 100 160 139
+d: table 400, cells 228 170 1
+e: table 402, cells 100 300 1
+f: table 401, cells 100 200 100
+g: table 300, cells 100 107 92
+h: table 201, cells 100 100
+i: table 201, cells 100 100
+j: table 151, cells 100 50
