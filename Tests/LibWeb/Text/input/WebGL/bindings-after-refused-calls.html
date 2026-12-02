@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        const names = {
+            [gl.NO_ERROR]: "NO_ERROR",
+            [gl.INVALID_ENUM]: "INVALID_ENUM",
+            [gl.INVALID_VALUE]: "INVALID_VALUE",
+            [gl.INVALID_OPERATION]: "INVALID_OPERATION",
+        };
+        function refused(label, call) {
+            gl.getError();
+            call();
+            println(`${label}: ${names[gl.getError()]}`);
+        }
+
+        const first = gl.createBuffer();
+        const second = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, first);
+        gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, second);
+        refused("vertexAttribPointer() with size 5", () => gl.vertexAttribPointer(0, 5, gl.FLOAT, false, 0, 0));
+        refused("vertexAttribPointer() with a stride of 256", () => gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 256, 0));
+        refused("vertexAttribPointer() with a misaligned offset", () => gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 2));
+        refused("vertexAttribIPointer() with type FLOAT", () => gl.vertexAttribIPointer(0, 4, gl.FLOAT, 0, 0));
+        println(
+            `VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is still the first buffer: ${gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) === first}`
+        );
+        gl.vertexAttribIPointer(0, 4, gl.INT, 16, 4);
+        println(
+            `VERTEX_ATTRIB_ARRAY_BUFFER_BINDING after vertexAttribIPointer() is the second buffer: ${gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) === second}`
+        );
+
+        const alignment = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+        for (const buffer of [first, second]) {
+            gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
+            gl.bufferData(gl.UNIFORM_BUFFER, alignment * 4, gl.DYNAMIC_DRAW);
+        }
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, first);
+        refused("bindBufferRange() with size 0", () => gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, second, 0, 0));
+        refused("bindBufferRange() with a misaligned offset", () => gl.bindBufferRange(gl.UNIFORM_BUFFER, 0, second, 1, 16));
+        println(
+            `UNIFORM_BUFFER_BINDING 0 is still the first buffer: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 0) === first}`
+        );
+        println(`UNIFORM_BUFFER_BINDING is still the first buffer: ${gl.getParameter(gl.UNIFORM_BUFFER_BINDING) === first}`);
+
+        function compile(type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            return shader;
+        }
+        function link(varyings) {
+            const program = gl.createProgram();
+            gl.attachShader(
+                program,
+                compile(gl.VERTEX_SHADER, "#version 300 es\nout float value;\nvoid main() { value = 1.0; gl_Position = vec4(0.0); }")
+            );
+            gl.attachShader(
+                program,
+                compile(
+                    gl.FRAGMENT_SHADER,
+                    "#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(1.0); }"
+                )
+            );
+            gl.transformFeedbackVaryings(program, varyings, gl.SEPARATE_ATTRIBS);
+            gl.linkProgram(program);
+            return program;
+        }
+        const recording = link(["value"]);
+        const other = link([]);
+
+        const transformFeedback = gl.createTransformFeedback();
+        const otherTransformFeedback = gl.createTransformFeedback();
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+        gl.useProgram(other);
+        refused("beginTransformFeedback() without varyings", () => gl.beginTransformFeedback(gl.POINTS));
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, otherTransformFeedback);
+        println(
+            `TRANSFORM_FEEDBACK_BINDING after a refused begin is the other object: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) === otherTransformFeedback}`
+        );
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+
+        const output = gl.createBuffer();
+        gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, output);
+        gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 64, gl.DYNAMIC_DRAW);
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, output);
+        gl.useProgram(recording);
+        refused("beginTransformFeedback()", () => gl.beginTransformFeedback(gl.POINTS));
+
+        refused("bindTransformFeedback() while active", () =>
+            gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, otherTransformFeedback)
+        );
+        println(
+            `TRANSFORM_FEEDBACK_BINDING is still the object: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) === transformFeedback}`
+        );
+        refused("useProgram() while active", () => gl.useProgram(other));
+        println(`CURRENT_PROGRAM is still the recording program: ${gl.getParameter(gl.CURRENT_PROGRAM) === recording}`);
+        refused("bindBufferBase() while active", () => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, first));
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === output}`
+        );
+        refused("deleteTransformFeedback() while active", () => gl.deleteTransformFeedback(transformFeedback));
+        println(
+            `TRANSFORM_FEEDBACK_BINDING is still the object after the delete: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) === transformFeedback}`
+        );
+
+        refused("pauseTransformFeedback()", () => gl.pauseTransformFeedback());
+        refused("bindBufferBase() while paused", () => gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, first));
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is still the output buffer while paused: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === output}`
+        );
+        refused("bindTransformFeedback() while paused", () =>
+            gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, otherTransformFeedback)
+        );
+        println(
+            `TRANSFORM_FEEDBACK_BINDING while paused is the other object: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) === otherTransformFeedback}`
+        );
+        refused("bindTransformFeedback() back to the object that a delete was refused for", () =>
+            gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback)
+        );
+        refused("resumeTransformFeedback()", () => gl.resumeTransformFeedback());
+        refused("endTransformFeedback()", () => gl.endTransformFeedback());
+        gl.deleteTransformFeedback(transformFeedback);
+        println(`TRANSFORM_FEEDBACK_BINDING after the delete: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING)}`);
+    });
+</script>
