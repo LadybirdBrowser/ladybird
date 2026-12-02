@@ -98,6 +98,8 @@ pub(crate) mod global_event_handlers;
 #[cfg(not(test))]
 pub(crate) mod hash_change_event;
 #[cfg(not(test))]
+pub(crate) mod history;
+#[cfg(not(test))]
 pub(crate) mod html_anchor_element;
 #[cfg(not(test))]
 pub(crate) mod html_area_element;

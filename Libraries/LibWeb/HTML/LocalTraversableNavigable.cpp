@@ -211,8 +211,8 @@ void LocalTraversableNavigable::reset_session_history_for_testing()
 
     auto document = active_document();
     VERIFY(document);
-    document->history()->m_index = 0;
-    document->history()->m_length = 1;
+    document->history()->set_index(0);
+    document->history()->set_length(1);
 
     Vector<NonnullRefPtr<SessionHistoryEntry>> entries_for_navigation_api { active_entry };
     active_window()->navigation()->initialize_the_navigation_api_entries_for_reconstructed_session_history(entries_for_navigation_api, active_entry);
