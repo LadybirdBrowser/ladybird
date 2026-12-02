@@ -1,3 +1,7 @@
 <!doctype html><meta charset="utf-8">
 <label>Depot tag <input id="tag" value="A&#x1f642;BCDE" onfocus="this.setSelectionRange(1, 1)"></label>
 <button onclick="tag.setSelectionRange(4, 6, 'backward')">Move caret</button>
+<label>Read-only tag <input id="locked" readonly value="AB&#x301;C" onfocus="this.setSelectionRange(1, 1)"></label>
+<button onclick="locked.setSelectionRange(2, 2)">Move read-only caret</button>
+<label>Email <input type="email" onfocus="document.execCommand('insertText', false, ' a@b.c ')"></label>
+<p style="font: 20px monospace; width: 5ch">A&#x1f642;B CDEF</p>

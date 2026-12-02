@@ -2356,7 +2356,7 @@ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vec
     }
 
     auto const* focused = m_accessibility_manager->focused_node_from_content();
-    auto node_id = focused && focused->is_editable && focused->caret_offset >= 0 ? focused->id : -1;
+    auto node_id = focused && focused->caret_offset >= 0 ? focused->id : -1;
     auto offset = node_id >= 0 ? focused->caret_offset : -1;
     bool caret_moved = node_id >= 0 && node_id == m_caret_node_id && offset != m_caret_offset;
     m_caret_node_id = node_id;

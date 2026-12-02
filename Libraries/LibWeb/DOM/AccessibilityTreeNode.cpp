@@ -854,11 +854,11 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                 auto type = input->type_state();
                 if (type == TAS::Text || type == TAS::Search || type == TAS::Email || type == TAS::Telephone
                     || type == TAS::URL) {
-                    if (auto value = input->value(); !value.is_empty())
+                    if (auto value = input->relevant_value(); !value.is_empty())
                         node_data.details.ensure().value = value.to_utf8();
                 } else if (type == TAS::Password) {
                     node_data.is_password = true;
-                    if (auto length = input->value().length_in_code_points(); length > 0)
+                    if (auto length = input->relevant_value().length_in_code_points(); length > 0)
                         node_data.details.ensure().value = MUST(String::repeated(0x25CF, length));
                 }
             } else if (auto const* text_area = as_if<HTML::HTMLTextAreaElement>(element)) {
