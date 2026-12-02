@@ -1485,6 +1485,7 @@ pub struct CompositorScrollbar {
     pub min_scroll_offset: f32,
     pub max_scroll_offset: f32,
     pub vertical: bool,
+    pub ignores_pointer_input: bool,
 }
 display_list_record_fields!(CompositorScrollbar {
     scroll_node_index,
@@ -1496,7 +1497,8 @@ display_list_record_fields!(CompositorScrollbar {
     expanded_scroll_size,
     min_scroll_offset,
     max_scroll_offset,
-    vertical
+    vertical,
+    ignores_pointer_input
 });
 display_list_command_drawing_no_known_rect!(CompositorScrollbar);
 

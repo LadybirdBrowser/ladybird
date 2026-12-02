@@ -124,6 +124,8 @@ pub struct AsyncScrollbar {
     pub vertical: bool,
     // The page takes no pointer input on a scrollbar of the viewport, which the compositor drags by itself.
     pub scrolls_viewport: bool,
+    // A scrollbar that the main thread wouldn't hit test (an inert scroller's, e.g.) still fades, but takes no input.
+    pub ignores_pointer_input: bool,
 }
 
 // A scroll node that is a snap container, with the geometry snap positions are selected from.
@@ -401,6 +403,7 @@ pub fn async_scrolling_state_from(
                     max_scroll_offset: command.max_scroll_offset,
                     vertical: command.vertical,
                     scrolls_viewport: false,
+                    ignores_pointer_input: command.ignores_pointer_input,
                 });
                 next_paint_order_index = next_paint_order_index.wrapping_add(1);
             }

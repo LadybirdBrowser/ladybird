@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    .scroller {
+        width: 100px;
+        height: 60px;
+        overflow: auto;
+    }
+    .content {
+        width: 200px;
+        height: 120px;
+    }
+</style>
+<div class="scroller" id="interactive"><div class="content"></div></div>
+<div class="scroller" id="inert" inert><div class="content"></div></div>
+<script>
+    test(() => {
+        for (const line of internals.dumpDisplayList().split("\n")) {
+            if (line.includes("CompositorScrollbar"))
+                println(line.trim());
+        }
+    });
+</script>

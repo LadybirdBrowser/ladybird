@@ -173,6 +173,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         &self,
         paintable: NodeSlotId,
         direction: ScrollDirection,
+        ignores_pointer_input: bool,
     ) -> Option<CompositorScrollbar> {
         let chrome_geometry = ChromeGeometry::for_recording(self.source, self.inputs);
         let scrollbar = chrome_geometry.compute_scrollbar_data(paintable, direction, false)?;
@@ -202,18 +203,18 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 max_scroll_offset.x
             },
             vertical,
+            ignores_pointer_input,
         })
     }
 
-    // The compositor may drag a scrollbar only where the main thread would hit test that scrollbar, so
-    // this mirrors the conditions its chrome widget hit test items are recorded under.
+    // The compositor fades every scrollbar it's given, but may drag one only where the main thread would hit test that
+    // scrollbar, so whether it ignores pointer input mirrors the conditions its chrome widget hit test items are recorded
+    // under.
     pub(crate) fn record_compositor_scrollbar(&mut self, paintable: NodeSlotId, direction: ScrollDirection) {
-        if !self.has_compositor_scroll_node(paintable)
-            || !self.visibility_is_visible(paintable)
-            || !self.visible_for_hit_testing(paintable)
-        {
+        if !self.has_compositor_scroll_node(paintable) || !self.visibility_is_visible(paintable) {
             return;
         }
+        let ignores_pointer_input = !self.visible_for_hit_testing(paintable);
         let facts = self.hit_test_facts(paintable);
         let could_be_scrolled_along_direction = match direction {
             ScrollDirection::Horizontal => facts.could_be_scrolled_horizontally,
@@ -222,7 +223,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         if !could_be_scrolled_along_direction {
             return;
         }
-        if let Some(scrollbar) = self.compositor_scrollbar_for(paintable, direction) {
+        if let Some(scrollbar) = self.compositor_scrollbar_for(paintable, direction, ignores_pointer_input) {
             self.recorder.compositor_scrollbar(scrollbar);
         }
     }

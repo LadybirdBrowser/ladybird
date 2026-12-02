@@ -507,7 +507,10 @@ fn validate_command_fields(
             nested.add(offset_of!(PaintVectorImage, records))?;
             p.bool_at(offset_of!(PaintVectorImage, requires_direct_replay))?;
         }
-        T::CompositorScrollbar => p.bool_at(offset_of!(CompositorScrollbar, vertical))?,
+        T::CompositorScrollbar => {
+            p.bool_at(offset_of!(CompositorScrollbar, vertical))?;
+            p.bool_at(offset_of!(CompositorScrollbar, ignores_pointer_input))?;
+        }
         T::PaintScrollBar => p.bool_at(offset_of!(PaintScrollBar, vertical))?,
         T::Canvas2DFillPath => {
             p.span_at(offset_of!(Canvas2DFillPath, path_data))?;
@@ -900,6 +903,42 @@ mod tests {
             validate(&blur[..blur.len() - 1]),
             Err("Display list command has a malformed filter")
         );
+    }
+
+    #[test]
+    fn each_bool_of_a_compositor_scrollbar_is_checked() {
+        let mut builder = DisplayListBuilder::new();
+        builder.append(
+            &CompositorScrollbar {
+                scroll_node_index: SpatialNodeIndex(1),
+                thumb_rect: IntRect::new(90, 0, 10, 25),
+                track_rect: IntRect::new(90, 0, 10, 100),
+                expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+                expanded_thumb_rect: IntRect::new(88, 0, 12, 25),
+                scroll_size: 0.25,
+                expanded_scroll_size: 0.25,
+                min_scroll_offset: 0.0,
+                max_scroll_offset: 300.0,
+                vertical: true,
+                ignores_pointer_input: false,
+            },
+            &[],
+            ContextRef::default(),
+        );
+        let recorded = builder.finish();
+        let run_bytes = run_table_bytes(&recorded.command_runs);
+        assert!(validate_tape(&recorded.bytes, &run_bytes).is_ok());
+        for offset in [
+            offset_of!(CompositorScrollbar, vertical),
+            offset_of!(CompositorScrollbar, ignores_pointer_input),
+        ] {
+            let mut tape = recorded.bytes.clone();
+            tape[HEADER_SIZE + offset] = 2;
+            assert_eq!(
+                validate_tape(&tape, &run_bytes),
+                Err("Display list command has an invalid bool")
+            );
+        }
     }
 
     #[test]
