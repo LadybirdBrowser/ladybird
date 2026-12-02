@@ -815,7 +815,7 @@ static Optional<double> collect_dimension_attribute(Vector<PresentationalHint>& 
     if (!attribute.has_value())
         return {};
 
-    double unclamped_value;
+    double unclamped_value = 0;
     auto parsed_value = HTML::parse_dimension_value(*attribute, unclamped_value);
     if (!parsed_value)
         return {};

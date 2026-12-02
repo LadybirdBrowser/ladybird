@@ -192,34 +192,42 @@ const MAX_DIMENSION_VALUE: f64 = 17895700.0;
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
 pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
+    parse_dimension_value_and_unclamped_value(input).map(|(dimension, _)| dimension)
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
+/// NB: As parse_dimension_value(), also returning the value before a length is clamped.
+pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(input: &[T]) -> Option<(Dimension, f64)> {
+    let unit_at = |position: usize| input.get(position).map(|&unit| Into::<u16>::into(unit));
     // 1. Let input be the string being parsed.
     // 2. Let position be a position variable for input, initially pointing at the start of input.
     let mut position = 0;
 
     // 3. Skip ASCII whitespace within input given position.
-    while input.get(position).is_some_and(|&unit| is_ascii_whitespace(unit)) {
+    while unit_at(position).is_some_and(is_ascii_whitespace) {
         position += 1;
     }
 
     // 4. If position is past the end of input or the code point at position within input is not an ASCII digit,
     //    then return failure.
-    if !input.get(position).is_some_and(|&unit| is_ascii_digit(unit)) {
+    if !unit_at(position).is_some_and(is_ascii_digit) {
         return None;
     }
 
     // 5. Collect a sequence of code points that are ASCII digits from input given position,
     //    and interpret the resulting sequence as a base-ten integer. Let value be that number.
     let mut integer_value = 0.0;
-    while let Some(&unit) = input.get(position).filter(|&&unit| is_ascii_digit(unit)) {
+    while let Some(unit) = unit_at(position).filter(|&unit| is_ascii_digit(unit)) {
         integer_value = integer_value * 10.0 + f64::from(unit - u16::from(b'0'));
         position += 1;
     }
-    // NB: A length is clamped to the largest one layout can hold, as in HTML/Parser/HTMLParser.cpp.
+    // NB: A length is clamped to the largest one layout can hold.
+    let mut unclamped_value = integer_value;
     let mut value = integer_value.min(MAX_DIMENSION_VALUE);
 
     // 6. If position is past the end of input, then return value as a length.
-    let Some(&unit) = input.get(position) else {
-        return Some(Dimension::Length(value));
+    let Some(unit) = unit_at(position) else {
+        return Some((Dimension::Length(value), unclamped_value));
     };
 
     // 7. If the code point at position within input is U+002E (.), then:
@@ -229,8 +237,8 @@ pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
 
         // 2. If position is past the end of input or the code point at position within input is not an ASCII digit,
         //    then return the current dimension value with value, input, and position.
-        if !input.get(position).is_some_and(|&unit| is_ascii_digit(unit)) {
-            return Some(current_dimension_value(value, input, position));
+        if !unit_at(position).is_some_and(is_ascii_digit) {
+            return Some((current_dimension_value(value, unit_at(position)), unclamped_value));
         }
 
         // 3. Let divisor have the value 1.
@@ -243,14 +251,17 @@ pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
 
             // 2. Add the value of the code point at position within input,
             //    interpreted as a base-ten digit (0..9) and divided by divisor, to value.
-            value += f64::from(input[position] - u16::from(b'0')) / divisor;
+            let fraction =
+                f64::from(unit_at(position).expect("the position holds a digit") - u16::from(b'0')) / divisor;
+            value += fraction;
+            unclamped_value += fraction;
 
             // 3. Advance position by 1.
             position += 1;
 
             // 4. If position is past the end of input, then return value as a length.
-            let Some(&unit) = input.get(position) else {
-                return Some(Dimension::Length(value));
+            let Some(unit) = unit_at(position) else {
+                return Some((Dimension::Length(value), unclamped_value));
             };
 
             // 5. If the code point at position within input is not an ASCII digit, then break.
@@ -261,15 +272,16 @@ pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
     }
 
     // 8. Return the current dimension value with value, input, and position.
-    Some(current_dimension_value(value, input, position))
+    Some((current_dimension_value(value, unit_at(position)), unclamped_value))
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#current-dimension-value
-fn current_dimension_value(value: f64, input: &[u16], position: usize) -> Dimension {
+/// NB: This takes the code unit at position, if position is not past the end of input.
+fn current_dimension_value(value: f64, unit_at_position: Option<u16>) -> Dimension {
     // 1. If position is past the end of input, then return value as a length.
     // 2. If the code point at position within input is U+0025 (%), then return value as a percentage.
     // 3. Return value as a length.
-    if input.get(position) == Some(&u16::from(b'%')) {
+    if unit_at_position == Some(u16::from(b'%')) {
         Dimension::Percentage(value)
     } else {
         Dimension::Length(value)
@@ -1328,5 +1340,65 @@ pub unsafe extern "C" fn rust_html_parse_declarative_refresh(
         *url_start = start;
         *url_length = length;
     }
+    true
+}
+
+/// # Safety
+/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_parse_dimension_value(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+    is_percentage: &mut bool,
+    value: &mut f64,
+    unclamped_value: &mut f64,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let result = unsafe {
+        with_view(
+            latin1,
+            utf16,
+            length,
+            parse_dimension_value_and_unclamped_value,
+            parse_dimension_value_and_unclamped_value,
+        )
+    };
+    let Some((dimension, unclamped)) = result else {
+        return false;
+    };
+    (*is_percentage, *value) = match dimension {
+        Dimension::Length(length) => (false, length),
+        Dimension::Percentage(percentage) => (true, percentage),
+    };
+    *unclamped_value = unclamped;
+    true
+}
+
+/// Writes the color as 0xAARRGGBB.
+///
+/// # Safety
+/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_parse_legacy_color_value(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+    argb: &mut u32,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let result = unsafe {
+        with_view(
+            latin1,
+            utf16,
+            length,
+            |units| parse_legacy_color_value(&units.iter().map(|&unit| u16::from(unit)).collect::<CodeUnits>()),
+            parse_legacy_color_value,
+        )
+    };
+    let Some([red, green, blue, alpha]) = result else {
+        return false;
+    };
+    *argb = u32::from_be_bytes([alpha, red, green, blue]);
     true
 }
