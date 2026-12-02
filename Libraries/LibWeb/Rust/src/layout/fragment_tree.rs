@@ -1544,54 +1544,6 @@ fn snapshot_fragment(
     std::sync::Arc::new(fragment)
 }
 
-/// Snapshots a fragment for an empty box (no children, no line data, no payload, no breaks), reusing the
-/// current committed fragment when its physical box sides match so neither `scrollable_overflow_of` nor a new
-/// allocation runs.
-pub(crate) fn snapshot_empty_box_fragment(
-    pass: &LayoutPass<'_>,
-    node: crate::layout::node_data::NodeSlotId,
-    cells: used_values::RootInputCells,
-) -> std::sync::Arc<Fragment> {
-    let sides = cells.box_sides().in_frame(pass.frame, geometry::Frame::PHYSICAL);
-    if pass.has_committed_fragment_link(node)
-        && let Some(committed) = pass.arena().with_current_committed_fragment(node, |committed| {
-            (committed.children.is_empty()
-                && committed.line_data.is_none()
-                && committed.payload.is_none()
-                && committed.sides == sides
-                && committed.breaks == BreakFacts::default()
-                && committed.line_clamp == LineClampFacts::default()
-                && committed.outer_links == OuterLinks::None)
-                .then(|| std::sync::Arc::clone(committed))
-        })
-        && let Some(committed) = committed
-    {
-        return committed;
-    }
-    let scrollable_overflow = fragment_overflow::FragmentScrollableOverflow {
-        rect_relative_to_padding_box: CssPixelRect::new(
-            CssPixels::default(),
-            CssPixels::default(),
-            sides.content_size.width + sides.padding.left + sides.padding.right,
-            sides.content_size.height + sides.padding.top + sides.padding.bottom,
-        ),
-        has_scrollable_overflow: false,
-    };
-    let fragment = Fragment {
-        identity: next_unique_identity(pass.worker_scratch()),
-        node,
-        sides,
-        line_data: None,
-        payload: None,
-        line_clamp: LineClampFacts::default(),
-        breaks: BreakFacts::default(),
-        scrollable_overflow,
-        outer_links: OuterLinks::None,
-        children: Vec::new(),
-    };
-    std::sync::Arc::new(fragment)
-}
-
 /// A fragment like `fragment` that holds `children` in place of its own: the committed fragment of the box where that
 /// holds them the same way, or else a new one. It never takes the identity of `fragment`, which caches may hold.
 pub(crate) fn fragment_with_children(
