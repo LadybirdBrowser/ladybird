@@ -485,20 +485,6 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
 
     auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params));
     document->set_is_pdf_viewer();
-    // The viewer is the user agent's own page, which brings its own CSP. The PDF response's policies are for the PDF,
-    // and would stop the viewer — a base-uri or script-src directive alone refuses its resources. So the viewer gets a
-    // new policy container, which keeps only the insecure requests policy inherited from the container document.
-    auto policy_container = HTML::PolicyContainer::create();
-    if (navigation_params.navigable->parent()) {
-        auto container_state = navigation_params.navigable->container_state();
-        policy_container->inherit_insecure_requests_policy(container_state.document_policy_container.insecure_requests_policy, container_state.document_policy_container.upgrade_insecure_navigations_set);
-    }
-    document->set_policy_container(policy_container);
-
-    // The sandboxing flags of the PDF response's CSP would stop the viewer's scripts too, so the viewer keeps only the
-    // sandboxing flags that don't come from the response.
-    document->set_active_sandboxing_flag_set(navigation_params.final_sandboxing_flag_set & HTML::determine_the_creation_sandboxing_flags(*document->browsing_context(), *navigation_params.navigable));
-
     add_pdf_viewer_ready_listener(document, GC::Ref(*navigation_params.response));
 
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document, pdf_url), [](auto& document, auto& pdf_url) {
@@ -542,7 +528,7 @@ bool can_load_document_with_type(MimeSniff::MimeType const& type)
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
 // AD-HOC: This returns the document to create in place of the Document, which is created once navigationParams's
 //         navigable's active document is unloaded.
-GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type, Optional<URL::Origin> pdf_viewer_origin)
+GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type)
 {
     // To load a document given navigation params navigationParams, source snapshot params sourceSnapshotParams,
     // and origin initiatorOrigin, perform the following steps. They return a Document or null.
@@ -594,11 +580,9 @@ GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> na
     // AD-HOC: The PDF viewer runs with an opaque origin of its own, which the UI process gives it. That keeps the
     //         viewers of different PDFs apart, and gives them no storage.
     case HTML::DocumentLoadingAlgorithm::PDF:
-        return HTML::DocumentToCreate::create(
-            navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-                return load_pdf_document(navigation_params);
-            }),
-            pdf_viewer_origin.release_value());
+        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+            return load_pdf_document(navigation_params);
+        }));
     }
     VERIFY_NOT_REACHED();
 }

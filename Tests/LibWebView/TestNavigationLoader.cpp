@@ -98,6 +98,42 @@ TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_c
         EXPECT(document->origin.is_same_origin(origin));
 }
 
+TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
+{
+    using namespace Web::HTML;
+    auto url = URL::Parser::basic_parse("https://example.com/file.pdf"sv).release_value();
+    NavigationPopulationRequest request {};
+    request.history_entry.url = url;
+    request.target_snapshot_params.sandboxing_flags = SandboxingFlagSet::SandboxedDownloads;
+    auto loader = WebView::NavigationLoader::create(move(request));
+
+    auto params = navigation_params_for(url);
+    params.response.url_list = { url };
+    params.response.headers.append({ "Origin-Agent-Cluster"sv, "?1"sv });
+    params.coop_enforcement_result.needs_a_browsing_context_group_switch = true;
+    params.opener_policy.value = OpenerPolicyValue::SameOrigin;
+    params.policy_container.embedder_policy.value = EmbedderPolicyValue::RequireCorp;
+    params.final_sandboxing_flag_set = SandboxingFlagSet::SandboxedOrigin | SandboxingFlagSet::SandboxedDownloads;
+    loader->did_finish_navigation_params_creation({
+                                                      .navigation_params = move(params),
+                                                      .redirected_url = {},
+                                                      .classic_history_api_state = {},
+                                                      .replacement_document_state = {},
+                                                      .response_handling = NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::PDF, "application/pdf"_string },
+                                                  },
+        {});
+
+    auto document = loader->response_document();
+    VERIFY(document.has_value());
+    EXPECT(document->origin.is_opaque());
+    EXPECT_EQ(document->response_url, url);
+    EXPECT_EQ(document->final_sandboxing_flag_set, SandboxingFlagSet::SandboxedDownloads);
+    EXPECT_EQ(document->opener_policy.value, OpenerPolicyValue::UnsafeNone);
+    EXPECT_EQ(document->embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
+    EXPECT(!document->coop_enforcement_result.needs_a_browsing_context_group_switch);
+    EXPECT(!document->requests_oac);
+}
+
 TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
 {
     using namespace Web::HTML;
@@ -116,7 +152,7 @@ TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
 
     auto document = loader->response_document();
     VERIFY(document.has_value());
-    EXPECT(document->is_inline_content);
+    EXPECT_EQ(document->kind, WebView::NavigationLoader::ResponseDocument::Kind::NavigationError);
     EXPECT_EQ(document->response_url, URL::about_error());
     EXPECT(document->origin.is_opaque());
     EXPECT(!document->environment_id.has_value());

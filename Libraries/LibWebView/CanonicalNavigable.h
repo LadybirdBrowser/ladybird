@@ -26,7 +26,6 @@
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcementResult.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
-#include <LibWebCommon/HTML/PopulatedDocumentOrigin.h>
 #include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
 #include <LibWebCommon/HTML/SameDocumentNavigationEntry.h>
@@ -95,10 +94,9 @@ public:
     Utf16String const& target_name() const;
 
     RefPtr<CanonicalDocument> document_with_id(Web::HTML::CrossProcessId) const;
-    void populate_document(NonnullRefPtr<CanonicalDocumentState>, NonnullRefPtr<CanonicalDocument>, Optional<URL::Origin> inline_content_origin = {}, Optional<URL::Origin> pdf_viewer_origin = {});
+    void populate_document(NonnullRefPtr<CanonicalDocumentState>, NonnullRefPtr<CanonicalDocument>, bool save_extra_document_state = true, Optional<URL::Origin const&> resource_origin = {});
     // Populates nothing for a document that would hold access the active document lacks.
     void populate_document_for_javascript_url(CanonicalNavigation&, NonnullRefPtr<CanonicalSessionHistoryEntry>, NonnullRefPtr<CanonicalDocument>);
-    void did_create_populated_document_with_an_origin_of_its_own(WebContentPage const& host, Web::HTML::CrossProcessId document_id, Web::HTML::PopulatedDocumentOrigin, Web::HTML::EnvironmentId const& environment_id);
     void abandon_populated_document(NonnullRefPtr<CanonicalDocumentState>, CanonicalDocument const&);
     void place_populated_document(CanonicalDocument&, WebContentPage&);
 

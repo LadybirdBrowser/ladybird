@@ -60,8 +60,12 @@ public:
     ~NavigationLoader();
 
     struct ResponseDocument {
-        // Created for inline content that doesn't have a DOM: the error page for a failed navigation.
-        bool is_inline_content { false };
+        enum class Kind {
+            Fetched,
+            NavigationError,
+            PDFViewer,
+        };
+        Kind kind { Kind::Fetched };
         Web::HTML::OpenerPolicyEnforcementResult coop_enforcement_result;
         URL::URL response_url;
         Optional<URL::URL> request_current_url;
@@ -143,7 +147,7 @@ private:
     bool is_no_longer_the_ongoing_navigation() const;
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
-    bool response_may_be_shown_in_the_pdf_viewer() const;
+    bool response_uses_the_pdf_viewer() const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter(bool designated);

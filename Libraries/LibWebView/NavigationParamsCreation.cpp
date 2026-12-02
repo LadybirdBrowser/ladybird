@@ -157,7 +157,6 @@ static Web::HTML::NavigationPopulationResult null_navigation_population_result()
         .resource_cleared = false,
         .navigation_same_site_status = {},
         .inline_content_origin = {},
-        .pdf_viewer_origin = {},
         .document_id = {},
     };
 }
@@ -572,7 +571,10 @@ void NavigationParamsCreation::report_transport_activity(Web::Fetch::Engine::Eve
         return;
     if (activity.activity.has<Web::Fetch::Engine::Event::TransportActivity::RequestStarted>() && view->has_devtools_client())
         m_devtools_request_ids.set(activity.transport_id, view->allocate_ui_process_network_request_id());
-    if (auto request_id = m_devtools_request_ids.get(activity.transport_id); request_id.has_value())
+    auto request_id = activity.activity.has<Web::Fetch::Engine::Event::TransportActivity::RequestFinished>()
+        ? m_devtools_request_ids.take(activity.transport_id)
+        : m_devtools_request_ids.get(activity.transport_id).copy();
+    if (request_id.has_value())
         view->did_receive_network_activity(*request_id, activity);
 }
 

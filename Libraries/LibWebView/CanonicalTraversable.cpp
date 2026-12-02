@@ -1912,14 +1912,6 @@ void CanonicalTraversable::did_receive_child_navigable_unload_request(WebContent
     });
 }
 
-void CanonicalTraversable::replace_populated_document_of_history_jobs(CanonicalNavigable const& navigable, CanonicalDocument const& populated_document, NonnullRefPtr<CanonicalDocument> replacement)
-{
-    for (auto& entry : m_history_operations) {
-        if (auto* changing_navigable = entry.value->pending_changing_job(navigable.id()); changing_navigable && changing_navigable->populated_document == &populated_document)
-            changing_navigable->populated_document = replacement;
-    }
-}
-
 void CanonicalTraversable::end_history_jobs(CanonicalNavigable const& navigable, CanonicalDocument const* populated_document)
 {
     // NB: A job ends now, but its run goes on later: It can go on to dispatch other jobs, which must not see the tree
@@ -2113,7 +2105,6 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     //     javascript: URL gives it: targetNavigable's active document's opener policy.
     auto const& coop = navigable->active_document().opener_policy();
     NavigationLoader::ResponseDocument response_document {
-        .is_inline_content = false,
         .coop_enforcement_result = { .url = history_entry->url, .origin = *initiator_origin, .opener_policy = coop },
         .response_url = history_entry->url,
         .request_current_url = {},

@@ -101,12 +101,12 @@ void CanonicalDocument::set_host(RefPtr<WebContentPage> host)
 }
 
 // NB: Only a navigation the UI process admitted to a file: URL creates a document from one.
-void CanonicalDocument::determine_whether_it_is_local_file_content(BlobURLStore const* blob_url_store)
+void CanonicalDocument::determine_whether_it_is_local_file_content(BlobURLStore const* blob_url_store, URL::Origin const& resource_origin)
 {
     m_is_local_file_content = m_creation_url.scheme() == "file"sv
         || (m_creation_url.scheme() == "blob"sv
             && blob_url_store
-            && blob_url_store->is_entry_of_local_file_content(Utf16String::from_utf8(m_creation_url.serialize(URL::ExcludeFragment::Yes)), m_origin));
+            && blob_url_store->is_entry_of_local_file_content(Utf16String::from_utf8(m_creation_url.serialize(URL::ExcludeFragment::Yes)), resource_origin));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active

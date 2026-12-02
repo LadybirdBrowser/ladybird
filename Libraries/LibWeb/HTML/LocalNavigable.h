@@ -795,10 +795,9 @@ class DocumentToCreate final : public GC::Cell {
 public:
     using LoadSteps = GC::Function<GC::Ref<DOM::Document>(NavigationParams const&)>;
 
-    static GC::Ref<DocumentToCreate> create(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>, Optional<URL::Origin> origin = {});
+    static GC::Ref<DocumentToCreate> create(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>);
 
     URL::Origin origin() const;
-    bool replaces_response_origin() const { return m_replaces_response_origin; }
     URL::URL url() const;
     CrossProcessId id() const;
     EnvironmentId const& environment_id() const;
@@ -810,14 +809,13 @@ public:
     void discard();
 
 private:
-    DocumentToCreate(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>, Optional<URL::Origin>);
+    DocumentToCreate(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
     // Null once the document is created or discarded, so that what it was created from is released.
     GC::Ptr<NavigationParams> m_navigation_params;
     GC::Ptr<LoadSteps> m_load_steps;
-    bool m_replaces_response_origin { false };
     // Creating the document moves the id out of the reserved environment.
     EnvironmentId m_environment_id;
 };
@@ -839,8 +837,6 @@ public:
     RefPtr<DocumentState> replacement_document_state;
     bool resource_cleared = false;
     Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status;
-    Optional<URL::Origin> inline_content_origin;
-    Optional<URL::Origin> pdf_viewer_origin;
     Optional<CrossProcessId> document_id;
 
     void apply_to(NonnullRefPtr<SessionHistoryEntry> entry);

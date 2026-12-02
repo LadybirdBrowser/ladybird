@@ -1678,14 +1678,11 @@ bool LocalNavigable::is_familiar_with(Navigable& other)
 
 GC_DEFINE_ALLOCATOR(DocumentToCreate);
 
-DocumentToCreate::DocumentToCreate(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps, Optional<URL::Origin> origin)
+DocumentToCreate::DocumentToCreate(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps)
     : m_navigation_params(navigation_params)
     , m_load_steps(load_steps)
-    , m_replaces_response_origin(origin.has_value())
     , m_environment_id(navigation_params->reserved_environment ? navigation_params->reserved_environment->id : *navigation_params->environment_id)
 {
-    if (origin.has_value())
-        m_navigation_params->origin = origin.release_value();
 }
 
 void DocumentToCreate::visit_edges(Cell::Visitor& visitor)
@@ -1758,22 +1755,6 @@ void DocumentToCreate::discard()
     m_load_steps = nullptr;
 }
 
-// NB: A document created in place of the response, or the PDF viewer, has an origin other than its response's. The
-//     process reports which of the two it created, and the UI process takes up that origin for the document it holds.
-static void report_a_document_with_an_origin_of_its_own(LocalNavigable& navigable, PopulateSessionHistoryEntryDocumentOutput const& output)
-{
-    if (!output.document_to_create)
-        return;
-    // NB: Null navigation params leave the UI process no environment to name the error document's window after.
-    auto const* navigation_params = output.navigation_params.get_pointer<GC::Ref<NavigationParams>>();
-    if (navigation_params && !output.document_to_create->replaces_response_origin() && output.document_to_create->origin().is_same_origin((*navigation_params)->origin))
-        return;
-    auto origin = output.inline_content_origin.has_value() && output.document_to_create->origin().is_same_origin(*output.inline_content_origin)
-        ? PopulatedDocumentOrigin::InlineContent
-        : PopulatedDocumentOrigin::PdfViewer;
-    navigable.page().client().page_did_create_populated_document_with_an_origin_of_its_own(navigable.id(), output.document_to_create->id(), origin, output.document_to_create->environment_id());
-}
-
 // https://html.spec.whatwg.org/multipage/browsers.html#obtain-browsing-context-navigation
 // NB: The UI process performed this algorithm and selected this process. It names the group of the new top-level
 //     browsing context when it switched browsing context groups.
@@ -1795,7 +1776,7 @@ static GC::Ref<HTML::BrowsingContext> obtain_a_browsing_context_to_use_for_a_nav
     return new_browsing_context;
 }
 
-GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps, Optional<URL::Origin> origin)
+GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps)
 {
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 1. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given
@@ -1809,7 +1790,7 @@ GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> nav
         navigation_params->environment_id = EnvironmentId::generate();
     if (!navigation_params->document_id.has_value())
         navigation_params->document_id = navigation_params->navigable->page().client().allocate_cross_process_id();
-    return GC::Heap::the().allocate<DocumentToCreate>(navigation_params, load_steps, move(origin));
+    return GC::Heap::the().allocate<DocumentToCreate>(navigation_params, load_steps);
 }
 
 enum class RejectedCertificateKind : u8 {
@@ -1942,8 +1923,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     output->classic_history_api_state = move(result.classic_history_api_state);
     output->resource_cleared = result.resource_cleared;
     output->navigation_same_site_status = result.navigation_same_site_status;
-    output->inline_content_origin = move(result.inline_content_origin);
-    output->pdf_viewer_origin = move(result.pdf_viewer_origin);
     output->document_id = result.document_id;
     if (result.replacement_document_state.has_value()) {
         output->replacement_document_state = DocumentState::create(result.replacement_document_state->id);
@@ -1956,10 +1935,11 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     auto navigation_id = request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id };
     auto navigation_timing_type = request.navigation_timing_type;
     auto response_handling = move(result.response_handling);
+    auto inline_content_origin = move(result.inline_content_origin);
     auto inline_content_environment_id = move(result.inline_content_environment_id);
 
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these steps:
-    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, user_involvement, navigation_id, navigation_params, navigation_timing_type, response_handling, inline_content_environment_id, output, completion_steps), [](LocalNavigable& self, auto& url, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& response_handling, auto& inline_content_environment_id, auto& output, auto& completion_steps) {
+    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, user_involvement, navigation_id, navigation_params, navigation_timing_type, response_handling, inline_content_origin, inline_content_environment_id, output, completion_steps), [](LocalNavigable& self, auto& url, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& response_handling, auto& inline_content_origin, auto& inline_content_environment_id, auto& output, auto& completion_steps) {
         // 1. If navigable's ongoing navigation no longer equals navigationId, then run completionSteps and abort these steps.
         // NB: A reload history job keeps the traversal marker while its document is populated.
         auto is_reload_traversal = navigation_timing_type == Bindings::NavigationTimingType::Reload && self.ongoing_navigation().has<Traversal>();
@@ -1991,7 +1971,7 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             // AD-HOC: Name the URL that actually failed to load: The last URL the navigation was redirected to, if
             //         any — rather than the URL it started at.
             auto error_url = output->redirected_url.value_or(url);
-            output->document_to_create = navigation_error_document(self, navigation_id, navigation_timing_type, user_involvement, output->inline_content_origin.value(), output->document_id, inline_content_environment_id, error_url, error_message);
+            output->document_to_create = navigation_error_document(self, navigation_id, navigation_timing_type, user_involvement, inline_content_origin.value(), output->document_id, inline_content_environment_id, error_url, error_message);
 
             // 2. Make document unsalvageable given entry's document state's document and "navigation-failure".
             // AD-HOC: That happens when the document is created.
@@ -2025,7 +2005,7 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
         else if (auto const* loads_a_document = response_handling.template get_pointer<NavigationResponseLoadsADocument>()) {
             auto nav_params = navigation_params.get<GC::Ref<NavigationParams>>();
             if (auto type = MimeSniff::MimeType::parse(loads_a_document->type); type.has_value()) {
-                output->document_to_create = load_document(nav_params, loads_a_document->algorithm, *type, output->pdf_viewer_origin);
+                output->document_to_create = load_document(nav_params, loads_a_document->algorithm, *type);
             } else {
                 stop_response_body_delivery(navigation_params);
                 output->save_extra_document_state = false;
@@ -2035,7 +2015,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
         }
 
         output->navigation_params = navigation_params;
-        report_a_document_with_an_origin_of_its_own(self, output);
         completion_steps->function()(output);
     }),
         Task::Priority::Normal,
