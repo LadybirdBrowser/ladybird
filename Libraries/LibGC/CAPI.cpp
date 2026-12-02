@@ -539,6 +539,11 @@ void gc_visitor_visit_ephemeron(GCVisitor* visitor, GCCell* key, uint64_t const*
     as_visitor(visitor).visit_ephemeron(*from_gc_cell(key), *reinterpret_cast<NanBoxedValue const*>(value));
 }
 
+void gc_visitor_visit_conservatively(GCVisitor* visitor, GCHeap const* heap, uintptr_t const* words, size_t count)
+{
+    as_visitor(visitor).visit_conservatively(as_heap(heap), ReadonlySpan<FlatPtr> { reinterpret_cast<FlatPtr const*>(words), count });
+}
+
 void gc_marker_visit_cell(GCMarker* marker, GCCell* cell)
 {
     FFI::rust_gc_marker_visit_cell(reinterpret_cast<FFI::Marker*>(marker), cell);

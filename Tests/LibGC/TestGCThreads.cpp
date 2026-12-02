@@ -189,4 +189,24 @@ TEST_CASE(a_heap_must_collect_on_its_own_thread)
         run_on_threads(1, [heap] { heap->collect_garbage(); });
     }));
 }
+
+namespace {
+
+class IdleVisitor final : public GC::Cell::Visitor {
+    virtual void visit_impl(GC::Cell&) override { }
+    virtual void visit_impl(ReadonlySpan<GC::NanBoxedValue>) override { }
+};
+
+}
+
+TEST_CASE(words_must_be_visited_conservatively_on_the_thread_of_their_heap)
+{
+    EXPECT(crashes([] {
+        auto* heap = new GC::Heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+        run_on_threads(1, [heap] {
+            IdleVisitor visitor;
+            visitor.visit_conservatively(*heap, {});
+        });
+    }));
+}
 #endif

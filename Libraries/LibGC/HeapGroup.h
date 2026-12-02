@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Badge.h>
 #include <AK/Platform.h>
 #include <AK/Span.h>
 #include <AK/Types.h>
@@ -25,6 +26,8 @@ public:
 
     void add(Heap&);
     void remove(Heap&);
+
+    ReadonlySpan<Heap*> heaps(Badge<Heap>) const { return m_heaps.span(); }
 
     NEVER_INLINE void collect_garbage(bool print_report = false);
 

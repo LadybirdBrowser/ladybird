@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Cells of a Rust type in a LibGC heap: allocated, traced through a member, held weakly and destroyed. TestGCRustAPI
-//! runs this from a C++ test, as Rust code that allocates from a heap has to run in a process that the C++ build links.
-//! The cargo test binary of the crate links no LibGC, so the crate is empty there.
+//! Cells of a Rust type in a LibGC heap: allocated, traced through a member or a word, held weakly and destroyed.
+//! TestGCRustAPI runs this from a C++ test, as Rust code that allocates from a heap has to run in a process that the
+//! C++ build links. The cargo test binary of the crate links no LibGC, so the crate is empty there.
 
 #![cfg(not(test))]
 
@@ -121,6 +121,38 @@ unsafe impl RustCell for TestCell {
 
 static TYPE_INFO: CellTypeInfo = cell::type_info_of::<TestCell>(None);
 
+/// A cell that refers to a test cell by a word, which it has the collector take the way it takes a word of the stack.
+#[repr(C)]
+struct WordCell {
+    header: CellHeader,
+    word: Cell<usize>,
+}
+
+// SAFETY: Visits the cell the word refers to. Only the thread that owns the heap may visit a word this way, which is
+//         where the allocator of these cells has them traced.
+unsafe impl Trace for WordCell {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        let Some(raw) = visitor.as_raw() else {
+            return;
+        };
+        // SAFETY: The cell is live, and the word is its own.
+        unsafe {
+            let heap = cell::heap_of(NonNull::from_ref(self));
+            capi::gc_visitor_visit_conservatively(raw.as_ptr(), &*heap, self.word.as_ptr(), 1);
+        }
+    }
+}
+
+// SAFETY: The type is #[repr(C)], starts with its header and is 24 bytes.
+unsafe impl RustCell for WordCell {
+    const NAME: &'static str = "WordCell";
+}
+
+static WORD_TYPE_INFO: CellTypeInfo = cell::type_info_of::<WordCell>(None);
+
+/// The type info of the test cells of an allocator whose cells may move, which has blocks of its own.
+static MOVABLE_TYPE_INFO: CellTypeInfo = cell::type_info_of::<TestCell>(None);
+
 unsafe extern "C" fn gather_no_roots(_context: *mut c_void, _visitor: *mut GCVisitor) {}
 
 #[unsafe(no_mangle)]
@@ -174,5 +206,65 @@ pub extern "C" fn libgc_api_test_cells_live_while_reachable_and_are_destroyed_on
         drop(weak_unreached);
         capi::gc_heap_destroy(heap);
         allocator.destroy();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn libgc_api_test_a_cell_that_a_visited_word_refers_to_lives_where_it_is() {
+    check_layout();
+    let destroyed = Box::new(Cell::new(0));
+    // SAFETY: The heap is used from this thread only, and destroyed before the allocators.
+    unsafe {
+        let heap = capi::gc_heap_create(gather_no_roots, core::ptr::null_mut(), false);
+        capi::gc_heap_set_incremental_sweep_enabled(&*heap, false);
+        capi::gc_heap_set_moves_everything_for_testing(&*heap, true);
+        let movable_type = core::ptr::from_ref(&MOVABLE_TYPE_INFO).cast();
+        let allocator = Allocator::new(&MOVABLE_TYPE_INFO, TestCell::NAME, movable_type);
+        capi::gc_allocator_set_movable(allocator.as_raw());
+        let word_allocator = Allocator::new(
+            &WORD_TYPE_INFO,
+            WordCell::NAME,
+            core::ptr::from_ref(&WORD_TYPE_INFO).cast(),
+        );
+        capi::gc_allocator_set_traced_on_owner_thread_only(word_allocator.as_raw());
+        let new_cell = || {
+            cell::allocate_with(heap, &allocator, |_| TestCell {
+                header: CellHeader::new(),
+                next: TestMember(Cell::new(0)),
+                destroyed: &raw const *destroyed,
+            })
+        };
+
+        let by_member = new_cell();
+        let by_word = new_cell();
+        let member_holder = new_cell();
+        member_holder.as_ref().next.set(by_member);
+        let word_holder = cell::allocate_with(heap, &word_allocator, |_| WordCell {
+            header: CellHeader::new(),
+            word: Cell::new(by_word.as_ptr().expose_provenance()),
+        });
+        let member_root = capi::gc_root_create(member_holder.as_ptr().cast());
+        let word_root = capi::gc_root_create(word_holder.as_ptr().cast());
+        let weak_by_member = WeakImpl::for_cell(by_member.cast());
+        let weak_by_word = WeakImpl::for_cell(by_word.cast());
+
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        // The collection moved the cell that only a member refers to, so it moves what it can.
+        assert!(weak_by_member.cell().is_some_and(|cell| cell != by_member.cast()));
+        assert_eq!(weak_by_word.cell(), Some(by_word.cast()));
+        assert_eq!(destroyed.get(), 0);
+
+        word_holder.as_ref().word.set(0);
+        capi::gc_heap_collect_garbage_without_scanning_the_stack(&*heap);
+        assert_eq!(weak_by_word.cell(), None);
+        assert_eq!(destroyed.get(), 1);
+
+        capi::gc_root_destroy(member_root);
+        capi::gc_root_destroy(word_root);
+        drop(weak_by_member);
+        drop(weak_by_word);
+        capi::gc_heap_destroy(heap);
+        allocator.destroy();
+        word_allocator.destroy();
     }
 }

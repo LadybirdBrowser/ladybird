@@ -198,6 +198,7 @@ unsafe extern "C" {
     pub fn gc_visitor_visit_cells(visitor: *mut GCVisitor, cells: *const *mut c_void, count: usize);
     pub fn gc_visitor_visit_values(visitor: *mut GCVisitor, values: *const u64, count: usize);
     pub fn gc_visitor_visit_ephemeron(visitor: *mut GCVisitor, key: *mut c_void, value: *const u64);
+    pub fn gc_visitor_visit_conservatively(visitor: *mut GCVisitor, heap: &GCHeap, words: *const usize, count: usize);
 
     pub fn gc_primitive_storage_allocate(
         size: usize,
