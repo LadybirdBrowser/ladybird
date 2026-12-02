@@ -1,0 +1,10 @@
+Ladybird now leaves the inline children of a -webkit-box inline.
+Chrome 158, Firefox 151 and WebKit 26.5 lay the issue’s spans out on
+one line, in a 24px box, and keep a span inline even when it has
+-webkit-box-flex: 1 (run with engine-compare). In wpt.fyi’s stable
+runs of 2026-11-30, Chrome 158, Firefox 161 and Safari 27.2 all fail
+compat/webkit-box-blockify.html. Blink’s BlockifiesChildren() excludes
+legacy boxes, Gecko’s NeedsAnonFlexOrGridItem() wraps their inline
+content in anonymous items, and WebKit’s Style::Adjuster separates
+deprecated boxes from modern flex blockification. And the note in the
+Compat Standard links to whatwg/compat#87, which is still open.
