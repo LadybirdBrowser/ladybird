@@ -54,6 +54,7 @@ pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
 use super::id_map::get_an_element_by_id;
 use super::insert::with_nodes_to_insert;
+use super::node::Node;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
@@ -93,6 +94,7 @@ use super::queries::LocatedNamespaceKind;
 use super::queries::XMLNS_NAMESPACE;
 use super::queries::compare_document_position as node_compare_document_position;
 use super::queries::equals;
+use super::queries::is_shadow_including_inclusive_descendant_of;
 use super::queries::locate_a_namespace;
 use super::queries::lookup_prefix as queries_lookup_prefix;
 use super::queries::shadow_including_root;
@@ -103,7 +105,9 @@ pub use super::range::RangeComparison;
 use super::range::RangeCore;
 pub use super::range::RangeException;
 pub use super::range::RangeInterface;
+pub use super::range::RelativeBoundaryPointPosition;
 pub use super::range::SetBoundaryPoints;
+use super::range::position_of_boundary_point as range_position_of_boundary_point;
 pub use super::range::range_collapse;
 pub use super::range::range_collapsed;
 pub use super::range::range_common_ancestor_container;
@@ -435,6 +439,81 @@ pub unsafe fn get_root_node(this: &NodeCell, composed: bool) -> &NodeCell {
         false => node.root(),
     };
     cell_of(this, root)
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-document
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn node_document(this: &NodeCell) -> &NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    cell_of(this, node.document())
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-length
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn node_length(this: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    unsafe { Node::from_cell(this, &main_thread) }.length()
+}
+
+/// The number of children of the node.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn child_count(this: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    core::iter::successors(node.first_child(), |child| child.next_sibling()).count()
+}
+
+/// The position of the boundary point (`node_a`, `offset_a`) relative to (`node_b`, `offset_b`).
+/// https://dom.spec.whatwg.org/#concept-range-bp-position
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn position_of_boundary_point(
+    node_a: &NodeCell,
+    offset_a: u32,
+    node_b: &NodeCell,
+    offset_b: u32,
+) -> RelativeBoundaryPointPosition {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live, and nothing changes the DOM while the token is borrowed.
+    let (node_a, node_b) = unsafe {
+        (
+            Node::from_cell(node_a, &main_thread),
+            Node::from_cell(node_b, &main_thread),
+        )
+    };
+    range_position_of_boundary_point((node_a, offset_a), (node_b, offset_b))
+}
+
+/// Whether `this` is a shadow-including inclusive ancestor of `other`.
+/// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn is_shadow_including_inclusive_ancestor_of(this: &NodeCell, other: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (this, other) = unsafe { (node(this), node(other)) };
+    is_shadow_including_inclusive_descendant_of(other, this)
 }
 
 /// The behavior of the direct getter of a tree link of the node, which the engine calls only when it does not follow

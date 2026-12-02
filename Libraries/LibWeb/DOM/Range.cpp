@@ -35,6 +35,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
+#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 
@@ -129,7 +130,7 @@ void RustRangeHooks::range_collapsed(AbstractRange* range)
     static_cast<Range&>(*range).boundary_points_collapsed();
 }
 
-void Range::set_associated_selection(Badge<Selection::Selection>, GC::Ptr<Selection::Selection> selection)
+void Range::set_associated_selection(GC::Ptr<Selection::Selection> selection)
 {
     auto had_selection = m_associated_selection != nullptr;
     m_associated_selection = selection;
@@ -190,8 +191,7 @@ Optional<RelativeBoundaryPointPosition> position_of_boundary_point_relative_to_o
     return position;
 }
 
-// The DOMException a range method throws, as libweb_rust answers it, given the argument that caused it.
-static WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException exception, u32 argument)
+WebIDL::ExceptionOr<void> throw_range_exception(RustFFI::RangeException exception, u32 argument)
 {
     switch (exception) {
     case RustFFI::RangeException::None:

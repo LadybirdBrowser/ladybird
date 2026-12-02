@@ -1,5 +1,5 @@
 // https://w3c.github.io/selection-api/#selection-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface Selection {
     readonly attribute Node? anchorNode;
     readonly attribute unsigned long anchorOffset;

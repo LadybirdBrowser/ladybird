@@ -27,6 +27,16 @@ use crate::bindings::{Exception, WebIdlResult};
 pub(crate) struct DomRange(NonNull<RangeCell>);
 
 impl DomRange {
+    /// The range whose cell starts at `cell`.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be the start of a live range.
+    #[inline(always)]
+    pub(crate) unsafe fn from_cell(cell: &RangeCell) -> Self {
+        Self(NonNull::from(cell))
+    }
+
     #[inline(always)]
     pub(crate) fn cell(&self) -> &RangeCell {
         // SAFETY: A DomRange holds a live range, see above.
