@@ -1,0 +1,3 @@
+a: container 300px, absolute child 300px
+b: container 300px, absolute child 300px
+c: container 300px, absolute child 300px
