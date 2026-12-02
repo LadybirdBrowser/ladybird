@@ -1955,3 +1955,40 @@ TEST_CASE(video_producer_suspends_while_frames_are_held_and_wakes_the_consumer)
     EXPECT(pump_until(loop, [&] { return woken; }));
     EXPECT_EQ(producer->peek().status, Media::PipelineStatus::Suspended);
 }
+
+TEST_CASE(a_suspended_video_producer_describes_no_decoder_until_it_resumes)
+{
+    auto& loop = never_destroyed_event_loop();
+
+    auto stream = load_test_file("big_buck_bunny_5s.webm"sv);
+    auto demuxer = create_demuxer(stream);
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Video));
+    VERIFY(!tracks.is_empty());
+
+    auto producer = TRY_OR_FAIL(Media::DecodedVideoProducer::try_create(loop, demuxer, tracks[0]));
+    producer->set_reports_debug_info(true);
+    producer->start();
+
+    auto expect_decoding_described = [&] {
+        auto info = producer->debug_info();
+        EXPECT(!info.decoding.is_suspended);
+        EXPECT(info.decoding.decoder_name.has_value());
+        EXPECT(info.decoding.codec.has_value());
+        EXPECT(info.last_frame.has_value());
+    };
+
+    EXPECT(pump_until(loop, [&] { return producer->peek().status == Media::PipelineStatus::HaveData; }));
+    expect_decoding_described();
+
+    // The producer reports itself suspended at once, but releases its decoder once its decode thread gets to it.
+    producer->suspend();
+    EXPECT(pump_until(loop, [&] { return producer->debug_info().decoding.is_suspended; }));
+    auto info = producer->debug_info();
+    EXPECT(info.decoding.is_suspended);
+    EXPECT(!info.decoding.decoder_name.has_value());
+    EXPECT(!info.decoding.codec.has_value());
+    EXPECT(!info.last_frame.has_value());
+
+    EXPECT(seek_to_resume_and_pump_until_woken_with_data(loop, *producer, AK::Duration::zero()).has_value());
+    expect_decoding_described();
+}

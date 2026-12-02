@@ -43,6 +43,8 @@ public:
     u64 id() const { return m_id; }
     Gfx::IntSize size() const;
     Subsampling subsampling() const;
+    // Names the kind of surface and how its pixels lay out, for people diagnosing playback.
+    String describe_format() const;
 
     // Reads the pixels back into memory, which works only where the platform lets this process map the surface.
     ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_bitmap(CodingIndependentCodePoints const&) const;

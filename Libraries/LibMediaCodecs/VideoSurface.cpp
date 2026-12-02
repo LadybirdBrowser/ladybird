@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
+#include <AK/CharacterTypes.h>
 #include <LibGfx/Bitmap.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
@@ -36,6 +38,26 @@ Subsampling VideoSurface::subsampling() const
 #endif
     // Every other surface a decoder hands out is NV12 or P010.
     return Subsampling::yuv420();
+}
+
+String VideoSurface::describe_format() const
+{
+#if defined(AK_OS_MACOS)
+    auto pixel_format = m_io_surface.pixel_format();
+    char four_character_code[] = {
+        static_cast<char>(pixel_format >> 24),
+        static_cast<char>((pixel_format >> 16) & 0xff),
+        static_cast<char>((pixel_format >> 8) & 0xff),
+        static_cast<char>(pixel_format & 0xff),
+    };
+    if (!all_of(ReadonlySpan<char> { four_character_code }, is_ascii_printable))
+        return MUST(String::formatted("IOSurface {:#010x}", pixel_format));
+    return MUST(String::formatted("IOSurface {}", StringView { four_character_code, sizeof(four_character_code) }));
+#elif defined(AK_OS_LINUX)
+    return MUST(String::formatted("dma-buf {}", m_dma_buf.format()));
+#else
+    return "Surface"_string;
+#endif
 }
 
 ErrorOr<NonnullRefPtr<Gfx::Bitmap>> VideoSurface::read_back_bitmap([[maybe_unused]] CodingIndependentCodePoints const& cicp) const

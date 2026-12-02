@@ -648,6 +648,15 @@ void AudioPlaybackSink::reopen_playback_stream_after_loss()
     create_playback_stream();
 }
 
+AudioOutputDebugInfo AudioPlaybackSink::debug_info() const
+{
+    MutexLocker locker { m_output_thread_data->m_output_mutex };
+    auto const& stream = m_output_thread_data->m_playback_stream;
+    if (stream == nullptr)
+        return {};
+    return { MUST(String::from_utf8(stream->name())), stream->sample_specification(), {} };
+}
+
 bool AudioPlaybackSink::playback_stream_is_current(Audio::PlaybackStream const& stream) const
 {
     return m_output_thread_data->m_playback_stream.ptr() == &stream;

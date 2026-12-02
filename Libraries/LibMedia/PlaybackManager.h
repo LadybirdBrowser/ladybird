@@ -20,6 +20,7 @@
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
+#include <LibCore/Timer.h>
 #include <LibMedia/DemuxerScanState.h>
 #include <LibMedia/Export.h>
 #include <LibMedia/Forward.h>
@@ -27,6 +28,7 @@
 #include <LibMedia/MediaTime.h>
 #include <LibMedia/MediaTimeline.h>
 #include <LibMedia/PipelineStatus.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/PlaybackStates/Forward.h>
 #include <LibMedia/PlaybackStates/PlaybackState.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
@@ -122,6 +124,11 @@ public:
     void set_volume(double);
     void set_playback_rate(float);
 
+    // While a reporter is set, the playback is described to it at an interval, for people diagnosing it. Its tracks
+    // only do the work of describing themselves while one is set.
+    using DebugInfoReporter = Function<void(PlaybackDebugInfo)>;
+    void set_debug_info_reporter(DebugInfoReporter);
+
     Function<void()> on_playback_state_change;
     Function<void()> on_playback_state_settled_change;
     Function<void(AK::Duration)> on_duration_change;
@@ -208,6 +215,7 @@ private:
     // Timeline position for synchronizing newly arrived live media.
     AK::Duration live_edge() const;
     void disable_audio();
+    PlaybackDebugInfo debug_info() const;
 
     void set_up_producers();
     void attach_video_sink(VideoTrackData&, NonnullRefPtr<VideoSink>);
@@ -289,6 +297,10 @@ private:
     NonnullRefPtr<WeakPlaybackManagerLink> m_weak_link;
 
     NonnullRefPtr<AudioOutputFactory> m_audio_output_factory;
+    // Why audio is not played, once its output failed to open.
+    Optional<String> m_audio_disabled_reason;
+    DebugInfoReporter m_debug_info_reporter;
+    RefPtr<Core::Timer> m_debug_info_timer;
     NonnullRefPtr<MediaClock> m_clock;
     MediaTimeReader m_time_reader;
     HostHooks m_host_hooks;
