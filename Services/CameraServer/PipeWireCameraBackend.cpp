@@ -32,6 +32,12 @@
 #include <spa/utils/names.h>
 #include <spa/utils/result.h>
 
+// Older PipeWire's headers don't name the dummy video converter. A build against them still preloads it from a newer
+// PipeWire, and an older one, which lacks it, just fails to load it.
+#ifndef SPA_NAME_VIDEO_CONVERT_DUMMY
+#    define SPA_NAME_VIDEO_CONVERT_DUMMY "video.convert.dummy"
+#endif
+
 // The cameras as PipeWire has them: every node of class Video/Source, whoever provides it (V4L2, libcamera, or another
 // program). This is also how a camera comes through the desktop's camera portal, which hands over a PipeWire
 // connection that shows only the cameras the user allowed.
