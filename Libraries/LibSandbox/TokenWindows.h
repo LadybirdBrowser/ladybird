@@ -43,6 +43,8 @@ Confinement confinement_of(Policy const&);
 // Whether a helper with this policy may be kept from making memory that it wrote executable.
 bool may_be_kept_from_generating_code(Policy const&);
 
+bool may_be_kept_from_the_window_system(Policy const&);
+
 // The integrity levels that the system knows, by the number that it gives each.
 enum class IntegrityLevel : u32 {
     Untrusted = 0x0000,

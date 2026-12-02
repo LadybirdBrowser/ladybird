@@ -48,6 +48,12 @@ bool may_be_kept_from_generating_code(Policy const& policy)
     return (policy.system_services & services_that_generate_code) == SystemService::None;
 }
 
+bool may_be_kept_from_the_window_system(Policy const& policy)
+{
+    auto services_that_need_no_window_system = SystemService::Fonts | SystemService::SharedSurfaces | SystemService::JIT;
+    return (policy.system_services & ~services_that_need_no_window_system) == SystemService::None;
+}
+
 IntegrityLevel final_integrity_level_of(Confinement confinement)
 {
     return confinement == Confinement::Lockdown ? IntegrityLevel::Untrusted : IntegrityLevel::Low;

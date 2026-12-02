@@ -15,6 +15,11 @@
 
 namespace Sandbox {
 
+static void attach_to_the_window_system()
+{
+    (void)LoadLibraryW(L"user32.dll");
+}
+
 ErrorOr<void> enter(Policy const& policy)
 {
     // The process runs on the token that it is confined by, which is too little to start a process on. So its launcher
@@ -30,6 +35,9 @@ ErrorOr<void> enter(Policy const& policy)
     // What says where a helper crashed loads the library that walks the stack when it first needs it, which would be
     // too late for a helper that may not open a file anymore. A crash would then end in a second one.
     (void)LoadLibraryW(L"dbghelp.dll");
+
+    if (!may_be_kept_from_the_window_system(policy))
+        attach_to_the_window_system();
 
     // Winsock sets itself up the first time that a socket is used, from what it finds in the registry and in a library
     // that it loads then. A helper in lockdown is handed sockets to use, and by then it is too late for that as well,
