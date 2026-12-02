@@ -2650,6 +2650,12 @@ pub unsafe fn xml_serializer_serialize_to_string(
     xml_serialization_serialize_to_string(&mut main_thread, root)
 }
 
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
+/// NB: The algorithm only matches ASCII characters, so it runs on the UTF-8 bytes of `string` as they are.
+pub fn parse_floating_point_number(string: &str) -> Option<f64> {
+    crate::html::microsyntaxes::parse_floating_point_number(string.as_bytes())
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 ///
 /// # Safety
