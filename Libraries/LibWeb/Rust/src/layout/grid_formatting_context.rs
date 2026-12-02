@@ -3154,7 +3154,7 @@ impl<'pass> GridFormattingContext<'pass> {
     fn min_content_contribution_with(&self, item: GridItem, axis: Axis, preferred_behaves_as_auto: bool) -> CssPixels {
         let max = self.maximum_size(item, axis);
         let maximum = if max.is_length_percentage() && !max.contains_percentage() {
-            max.to_px(CssPixels::default())
+            self.outer_maximum_size(item, axis)
         } else if axis.is_column()
             && max.is_length_percentage()
             && formatting_context::cyclic_percentage_intrinsic_contribution(
@@ -3211,7 +3211,7 @@ impl<'pass> GridFormattingContext<'pass> {
     fn max_content_contribution_with(&self, item: GridItem, axis: Axis, preferred_behaves_as_auto: bool) -> CssPixels {
         let max = self.maximum_size(item, axis);
         let maximum = if max.is_length_percentage() && !max.contains_percentage() {
-            max.to_px(CssPixels::default())
+            self.outer_maximum_size(item, axis)
         } else {
             CssPixels::from_raw(i32::MAX)
         };
@@ -3257,6 +3257,18 @@ impl<'pass> GridFormattingContext<'pass> {
     // hypothetical auto-sized float that contains only that box, if that hypothetical float's containing block is
     // zero-sized/infinitely-sized.
     // NB: The box in that float has its min and max sizes applied, and its min size wins over its max size.
+    // A maximum clamps an outer size, so it includes the item's margins, borders and padding, whatever its box-sizing.
+    fn outer_maximum_size(&self, item: GridItem, axis: Axis) -> CssPixels {
+        let inner_maximum = self.sizing().calculate_inner_size_for_property(
+            sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
+            axis.sizing_axis(),
+            axis.select(SizingProperty::MaxWidth, SizingProperty::MaxHeight),
+            self.item_available_space(item),
+            self.track_sizing_constraints(),
+        );
+        self.add_outer_size(item, axis, inner_maximum)
+    }
+
     fn clamp_contribution(&self, item: GridItem, axis: Axis, content: CssPixels, maximum: CssPixels) -> CssPixels {
         let contribution = self.add_outer_size(item, axis, content).min(maximum);
         if !self.minimum_size(item, axis).is_length_percentage() {
