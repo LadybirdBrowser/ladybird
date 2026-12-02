@@ -15,7 +15,7 @@
 namespace Media {
 
 // The decoders hosted by the VideoDecoderServer, reached through RemoteVideoDecoder.
-MEDIA_API ReadonlySpan<VideoDecoderRegistration> remote_video_decoders();
+MEDIA_API DelegatedVideoDecoderSet remote_video_decoders();
 MEDIA_API ReadonlySpan<VideoDecoderRegistration> ffmpeg_video_decoders();
 MEDIA_API ReadonlySpan<AudioDecoderRegistration> audio_decoders();
 

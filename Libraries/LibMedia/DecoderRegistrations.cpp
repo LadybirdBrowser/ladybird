@@ -21,17 +21,9 @@
 
 namespace Media {
 
-static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_remote_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, DecoderLatency latency)
+DelegatedVideoDecoderSet remote_video_decoders()
 {
-    return NonnullOwnPtr<VideoDecoder> { TRY(RemoteVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
-}
-
-ReadonlySpan<VideoDecoderRegistration> remote_video_decoders()
-{
-    static Array const decoders {
-        VideoDecoderRegistration { RemoteVideoDecoder::capabilities, create_remote_video_decoder },
-    };
-    return decoders;
+    return { RemoteVideoDecoder::capabilities, RemoteVideoDecoder::try_create };
 }
 
 static DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_ffmpeg_video_decoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, DecoderLatency latency)

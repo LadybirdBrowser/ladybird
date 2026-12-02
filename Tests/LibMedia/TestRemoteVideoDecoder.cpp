@@ -48,17 +48,53 @@ Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_software_video_
     return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
 }
 
+Atomic<bool> s_refusing_decoder_is_hosted { false };
+Atomic<u32> s_refused_stream_count { 0 };
+
+// Refuses the first frame of every stream, as a hardware decoder refuses a stream it finds it cannot decode only
+// once it sees the frame.
+class RefusingVideoDecoder final : public Media::VideoDecoder {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+    {
+        if (!s_refusing_decoder_is_hosted.load())
+            return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "No test is refusing streams"sv);
+        return NonnullOwnPtr<Media::VideoDecoder> { adopt_own(*new RefusingVideoDecoder) };
+    }
+
+    virtual void set_storage_freed_callback(Function<void()>) override { }
+    virtual void set_decode_completed_callback(Function<void(Media::DecodeCompletion)>) override { }
+    virtual bool has_any_decode_in_progress() const override { return false; }
+    virtual Media::DecoderErrorOr<void> receive_coded_data(Media::CodedFrame const&, Media::DecodeIntent) override
+    {
+        s_refused_stream_count++;
+        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "The decoder refuses every stream"sv);
+    }
+    virtual void signal_end_of_stream() override { }
+    virtual Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> take_next_output(Media::ColorMetadata const&, Optional<AK::Duration>) override
+    {
+        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NeedsMoreInput, "The decoder refuses every stream"sv);
+    }
+    virtual void flush() override { }
+};
+
 ReadonlySpan<Media::VideoDecoderRegistration> hosted_decoders()
 {
-    // The withholding decoder answers only while a test is withholding outputs.
+    // The withholding decoder answers only while a test is withholding outputs, and the refusing decoder only while a
+    // test has it refuse streams.
     static Array decoders {
         WithholdingVideoDecoder::registrations()[0],
+        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, RefusingVideoDecoder::create },
         Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, create_software_video_decoder },
     };
     return decoders;
 }
 
 Atomic<u32> s_server_launch_count { 0 };
+// The broker refuses to launch a server once this runs out, as the Browser does after losing servers too often.
+Atomic<u32> s_remaining_server_launches { NumericLimits<u32>::max() };
 Atomic<u32> s_unresponsive_server_report_count { 0 };
 
 // The server that is running, if any. Its connection is only touched on its own thread.
@@ -222,7 +258,14 @@ void install_transport_requester_on_its_own_thread()
     auto thread = MUST(Threading::Thread::try_create("Transport Requester"sv, [&]() -> intptr_t {
         Core::EventLoop loop;
         Media::RemoteVideoDecoder::set_server_broker(
-            [](auto callback) { callback(launch_in_process_server()); },
+            [](auto callback) {
+                if (s_remaining_server_launches.load() == 0) {
+                    callback(Error::from_string_literal("The broker launches no more servers"));
+                    return;
+                }
+                s_remaining_server_launches--;
+                callback(launch_in_process_server());
+            },
             [] {
                 // Only the stuck server stalls, and its replacement is only requested after this report.
                 MutexLocker locker { s_running_server_mutex };
@@ -313,26 +356,37 @@ TEST_CASE(a_stuck_server_is_reported_and_replaced)
     EXPECT_EQ(s_unresponsive_server_report_count.load() - reports_before, 1u);
 }
 
-TEST_CASE(a_decoder_that_keeps_losing_its_server_falls_back_to_the_next_decoder)
+TEST_CASE(a_decoder_whose_server_is_no_longer_launched_falls_back_to_the_next_decoder)
 {
     auto expected = decode_every_frame_locally(test_video_path);
 
+    constexpr u32 allowed_launches = 2;
     auto launches_before = s_server_launch_count.load();
-    bool server_was_running = false;
-    {
-        MutexLocker locker { s_running_server_mutex };
-        server_was_running = s_running_server_event_loop != nullptr;
-    }
+    s_remaining_server_launches.store(allowed_launches);
     close_servers_after_decoded_frames(3);
     auto actual = decode_every_frame(test_video_path);
     close_servers_after_decoded_frames(0);
+    s_remaining_server_launches.store(NumericLimits<u32>::max());
     EXPECT_EQ(actual, expected);
 
-    // Every server it lost was replaced, except the last.
-    auto expected_launches = Media::RemoteVideoDecoder::MAXIMUM_SERVER_LOSSES;
-    if (!server_was_running)
-        expected_launches++;
-    EXPECT_EQ(s_server_launch_count.load() - launches_before, expected_launches);
+    // Every server that the broker launched was lost, and once it refused, decoding fell back to this process.
+    EXPECT_EQ(s_server_launch_count.load() - launches_before, allowed_launches);
+}
+
+TEST_CASE(a_stream_one_server_decoder_refuses_falls_back_to_the_next_server_decoder)
+{
+    auto expected = decode_every_frame_locally(test_video_path);
+
+    // Without a local decoder to fall back to, only the server's next decoder can decode the stream.
+    Media::install_video_decoders({ Media::remote_video_decoders() });
+    s_refusing_decoder_is_hosted.store(true);
+    auto refused_before = s_refused_stream_count.load();
+    auto actual = decode_every_frame(test_video_path);
+    s_refusing_decoder_is_hosted.store(false);
+    use_remote_decoders();
+
+    EXPECT(s_refused_stream_count.load() > refused_before);
+    EXPECT_EQ(actual, expected);
 }
 
 TEST_CASE(a_seek_discards_the_frames_in_flight)
@@ -358,7 +412,7 @@ namespace {
 // flight stay unanswered until the test releases an output.
 struct StalledDecoding {
     NonnullRefPtr<WithheldOutputs> withheld_outputs;
-    NonnullOwnPtr<Media::RemoteVideoDecoder> decoder;
+    NonnullOwnPtr<Media::VideoDecoder> decoder;
 };
 
 StalledDecoding submit_until_the_server_stops_answering(size_t unanswered_submission_count)
@@ -374,7 +428,7 @@ StalledDecoding submit_until_the_server_stops_answering(size_t unanswered_submis
     MUST(demuxer->create_context_for_track(track));
 
     auto first_coded_frame = MUST(demuxer->get_next_sample_for_track(track));
-    auto decoder = MUST(Media::RemoteVideoDecoder::try_create(first_coded_frame.codec_id(), first_coded_frame.new_codec_configuration().value()));
+    auto decoder = MUST(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { first_coded_frame.codec_id() }, first_coded_frame.new_codec_configuration().value())).decoder;
     decoder->set_decode_completed_callback([](Media::DecodeCompletion) { });
 
     MUST(decoder->receive_coded_data(first_coded_frame, Media::DecodeIntent::Output));
@@ -386,7 +440,7 @@ StalledDecoding submit_until_the_server_stops_answering(size_t unanswered_submis
 
 // Takes output on a thread of its own, so that a wait inside the call can be observed and ended from the test.
 struct OutputTaker {
-    explicit OutputTaker(Media::RemoteVideoDecoder& decoder)
+    explicit OutputTaker(Media::VideoDecoder& decoder)
         : thread(MUST(Threading::Thread::try_create("Taker"sv, [this, &decoder]() -> intptr_t {
             auto result = decoder.take_next_output({});
             MutexLocker locker { mutex };
@@ -455,7 +509,7 @@ TEST_CASE(output_the_server_decoder_finishes_later_wakes_the_client)
     size_t wake_count = 0;
 
     auto first_coded_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
-    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(first_coded_frame.codec_id(), first_coded_frame.new_codec_configuration().value()));
+    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { first_coded_frame.codec_id() }, first_coded_frame.new_codec_configuration().value())).decoder;
     decoder->set_decode_completed_callback([&](Media::DecodeCompletion completion) {
         if (completion != Media::DecodeCompletion::ProducedOutput)
             return;
@@ -512,7 +566,7 @@ TEST_CASE(a_frame_waiting_to_be_taken_counts_as_a_decode_in_progress)
     bool output_arrived = false;
 
     auto coded_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
-    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(coded_frame.codec_id(), coded_frame.new_codec_configuration().value()));
+    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { coded_frame.codec_id() }, coded_frame.new_codec_configuration().value())).decoder;
     decoder->set_decode_completed_callback([&](Media::DecodeCompletion completion) {
         if (completion != Media::DecodeCompletion::ProducedOutput)
             return;
@@ -559,7 +613,7 @@ TEST_CASE(a_server_out_of_slots_is_waited_for_until_a_frame_is_released)
     TRY_OR_FAIL(demuxer->create_context_for_track(track));
 
     auto coded_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
-    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(coded_frame.codec_id(), coded_frame.new_codec_configuration().value()));
+    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { coded_frame.codec_id() }, coded_frame.new_codec_configuration().value())).decoder;
     size_t storage_freed_count = 0;
     decoder->set_storage_freed_callback([&] { storage_freed_count++; });
     decoder->set_decode_completed_callback([](Media::DecodeCompletion) { });
@@ -618,7 +672,7 @@ TEST_CASE(scene_peaks_from_the_container_reach_the_server_with_their_frames)
     Mutex wake_mutex;
     ConditionVariable wake_condition { wake_mutex };
     auto first_coded_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
-    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(first_coded_frame.codec_id(), first_coded_frame.new_codec_configuration().value()));
+    auto decoder = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { first_coded_frame.codec_id() }, first_coded_frame.new_codec_configuration().value())).decoder;
     decoder->set_decode_completed_callback([&](Media::DecodeCompletion) {
         MutexLocker locker { wake_mutex };
         wake_condition.broadcast();
