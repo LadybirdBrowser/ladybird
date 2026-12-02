@@ -1700,8 +1700,9 @@ fn rules_leaving_take_their_selectors_out_of_the_invalidation_map_in_place() {
     let live = engine
         .retained
         .live_style
-        .as_deref()
+        .as_deref_mut()
         .expect("the engine owns the document");
+    live.ensure_invalidation_current();
     let map = live.current_invalidation().expect("the map describes the rules");
     let built = InvalidationMap::build(live.index());
     for trigger in &triggers {

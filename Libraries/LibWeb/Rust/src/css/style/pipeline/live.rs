@@ -71,6 +71,12 @@ pub(super) enum LiveField {
 pub(in super::super) struct Live {
     pub(super) index: Arc<RuleIndex>,
     invalidation: Arc<InvalidationMap>,
+    /// Whether `invalidation` needs to be rebuilt from `index` before it is next read.
+    invalidation_needs_rebuild: bool,
+    /// Entries that died from `index` since `invalidation` was last updated.
+    pending_invalidation_died: Vec<u32>,
+    /// First entry index in `index` not yet added to `invalidation`.
+    pending_invalidation_arrived_from: Option<usize>,
     pub(super) initial: Arc<InitialStyle>,
     /// What `initial` was computed from, which it is computed again for where it moves.
     initial_inputs: InitialStyleInputs,
@@ -535,15 +541,52 @@ impl Live {
         report.add(MemoryOwner::LiveScratch, self.scratch.heap_size() + hints);
     }
 
+    /// Whether `invalidation` already describes `index` with no deferred updates.
+    fn invalidation_is_current(&self) -> bool {
+        !self.invalidation_needs_rebuild
+            && self.pending_invalidation_died.is_empty()
+            && self.pending_invalidation_arrived_from.is_none()
+    }
+
+    /// Apply any deferred updates to `invalidation` so it describes `index` as it stands.
+    pub(super) fn ensure_invalidation_current(&mut self) {
+        if self.invalidation_needs_rebuild {
+            self.invalidation = Arc::new(InvalidationMap::build(&self.index));
+            self.invalidation_needs_rebuild = false;
+            self.pending_invalidation_died.clear();
+            self.pending_invalidation_arrived_from = None;
+            return;
+        }
+        if self.pending_invalidation_died.is_empty() && self.pending_invalidation_arrived_from.is_none() {
+            return;
+        }
+        let invalidation = Arc::make_mut(&mut self.invalidation);
+        let entries = self.index.entries.len();
+        let first_arrived = self.pending_invalidation_arrived_from.take().unwrap_or(entries);
+        let died = std::mem::take(&mut self.pending_invalidation_died);
+        invalidation.update(&self.index, &died, first_arrived..entries);
+    }
+
+    /// Apply any deferred updates to `invalidation` where [`Self::current_invalidation`] answers
+    /// it once they are applied, leaving them deferred where an input restyling every element, or
+    /// a change to the rules, waits for the next pass, which answers none anyway.
+    pub(super) fn ensure_invalidation_answerable(&mut self) {
+        if !self.pending_everything && !self.pending_index_rebuild {
+            self.ensure_invalidation_current();
+        }
+    }
+
     /// The invalidation map, where it describes the rules and elements as they stand: none where
     /// an input restyling every element, or a change to the rules, waits for the next pass.
     /// The invalidation map [`Self::current_invalidation`] answers, shared.
     pub(super) fn current_invalidation_shared(&self) -> Option<&Arc<InvalidationMap>> {
-        (!self.pending_everything && !self.pending_index_rebuild).then_some(&self.invalidation)
+        (!self.pending_everything && !self.pending_index_rebuild && self.invalidation_is_current())
+            .then_some(&self.invalidation)
     }
 
     pub(super) fn current_invalidation(&self) -> Option<&InvalidationMap> {
-        (!self.pending_everything && !self.pending_index_rebuild).then_some(&*self.invalidation)
+        (!self.pending_everything && !self.pending_index_rebuild && self.invalidation_is_current())
+            .then_some(&*self.invalidation)
     }
 
     /// Note what a transaction restyles, for the pass after it, while what it replaced is at hand:
@@ -1093,6 +1136,10 @@ impl Live {
         transaction: &StyleUpdate,
         changes: &[(StyleNodeID, ElementChange)],
     ) {
+        if changes.is_empty() && transaction.declarations.is_empty() && transaction.style_inputs.is_empty() {
+            return;
+        }
+        self.ensure_invalidation_current();
         if self.restyles_nothing(state, transaction, changes) {
             return;
         }
@@ -2058,7 +2105,9 @@ impl Live {
         let renumbering = index.renumbering_from(&self.index);
         self.records.renumber_matches(&renumbering);
         self.hints.renumber_reasons(&renumbering);
-        self.invalidation = Arc::new(InvalidationMap::build(&index));
+        self.invalidation_needs_rebuild = true;
+        self.pending_invalidation_died.clear();
+        self.pending_invalidation_arrived_from = None;
         self.index = Arc::new(index);
     }
 
@@ -2161,21 +2210,49 @@ impl Live {
             // The elements a pass does not restyle keep their matches, but for those matching
             // an entry that died, which match again.
             if changes.any_died() {
-                let numbering = changes.numbering(&self.index);
-                self.records.renumber_matches(&numbering);
-                self.hints.renumber_reasons(&numbering);
+                if changes.user_agent_moved {
+                    let numbering = changes.numbering(&self.index);
+                    self.records.renumber_matches(&numbering);
+                    self.hints.renumber_reasons(&numbering);
+                } else {
+                    let died = changes.died();
+                    if let Some(&max_dead) = died.iter().max() {
+                        let mut is_dead = vec![false; max_dead as usize + 1];
+                        for &entry in died {
+                            is_dead[entry as usize] = true;
+                        }
+                        self.records.drop_dead_matches(&is_dead);
+                        self.hints.drop_dead_reasons(&is_dead);
+                    }
+                }
             }
             // The entries that died leave the invalidation map, and those that arrived are added
             // to it, but for another user agent index, from whose map it is built again.
+            // NB: Defer updating the invalidation map until an element change or hover query
+            //     actually consults it, avoiding repeated updates across rule-only passes such as
+            //     media query resizes.
             if self.index.wants_compaction() {
                 self.rebuild_index(state);
             } else if changes.user_agent_moved {
-                self.invalidation = Arc::new(InvalidationMap::build(&self.index));
-            } else if changes.any_died() || changes.arrived_entries > 0 {
-                let invalidation = Arc::make_mut(&mut self.invalidation);
-                let entries = self.index.entries.len();
-                let first_arrived = changes.first_arrived_entry.map_or(entries, |first| first as usize);
-                invalidation.update(&self.index, changes.died(), first_arrived..entries);
+                self.invalidation_needs_rebuild = true;
+                self.pending_invalidation_died.clear();
+                self.pending_invalidation_arrived_from = None;
+            } else if !self.invalidation_needs_rebuild && (changes.any_died() || changes.arrived_entries > 0) {
+                let pending_arrived = self.pending_invalidation_arrived_from.unwrap_or(usize::MAX);
+                self.pending_invalidation_died.extend(
+                    changes
+                        .died()
+                        .iter()
+                        .copied()
+                        .filter(|&entry| (entry as usize) < pending_arrived),
+                );
+                if let Some(first_arrived) = changes.first_arrived_entry {
+                    let first = first_arrived as usize;
+                    self.pending_invalidation_arrived_from = Some(
+                        self.pending_invalidation_arrived_from
+                            .map_or(first, |prev| prev.min(first)),
+                    );
+                }
             }
         }
         if hinted {
@@ -2777,6 +2854,13 @@ impl Hints {
         self.reasons.clear();
         self.descendant_reasons.clear();
         self.topmost.clear();
+    }
+
+    /// Drop any hint reasons referencing an entry flagged in `is_dead`.
+    fn drop_dead_reasons(&mut self, is_dead: &[bool]) {
+        for reasons in [&mut self.reasons, &mut self.descendant_reasons] {
+            reasons.retain(|&(_, entry)| !is_dead.get(entry as usize).copied().unwrap_or(false));
+        }
     }
 
     /// Renumber the entries elements are restyled for for a rebuilt rule index, where
@@ -4274,6 +4358,9 @@ impl StyleEngine {
         self.retained.live_style = Some(Box::new(Live {
             index: Arc::new(index),
             invalidation: Arc::new(invalidation),
+            invalidation_needs_rebuild: false,
+            pending_invalidation_died: Vec::new(),
+            pending_invalidation_arrived_from: None,
             initial: Arc::new(initial),
             initial_inputs,
             records: RetainedRecords::default(),

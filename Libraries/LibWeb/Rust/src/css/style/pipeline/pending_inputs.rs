@@ -92,6 +92,14 @@ impl StyleEngine {
         });
     }
 
+    /// Apply the updates the invalidation map defers, where it describes the rules and elements as
+    /// they stand once they are applied.
+    fn ensure_invalidation_answerable(&mut self) {
+        if let Some(live) = self.retained.live_style.as_deref_mut() {
+            live.ensure_invalidation_answerable();
+        }
+    }
+
     /// The engine of the document and its invalidation map, where the map describes the
     /// rules and elements as they stand.
     fn current_invalidation(&self) -> Option<(&Live, &InvalidationMap)> {
@@ -104,10 +112,11 @@ impl StyleEngine {
     /// holds no row for always may, and so may a change made to
     /// the projection since the last barrier or geometry read seal that does by
     /// [`Self::change_may_affect_layout_geometry`].
-    pub(in super::super) fn pending_inputs_may_affect_layout_geometry(&self) -> bool {
+    pub(in super::super) fn pending_inputs_may_affect_layout_geometry(&mut self) -> bool {
         if !self.host.element_inputs.is_empty() {
             return true;
         }
+        self.ensure_invalidation_answerable();
         let current = self.current_invalidation();
         self.retained.projection.any_change_since_seal(|node, change| {
             current.is_none_or(|(live, map)| self.change_may_affect_layout_geometry(live, map, node, change))
@@ -198,9 +207,10 @@ impl StyleEngine {
     /// answering whether they say which elements may. They do not where no map describes the rules, or where any element
     /// may.
     fn update_hover_carriers(&mut self) -> bool {
-        let Some(live) = self.retained.live_style.as_deref() else {
+        let Some(live) = self.retained.live_style.as_deref_mut() else {
             return false;
         };
+        live.ensure_invalidation_answerable();
         let Some(map) = live.current_invalidation_shared() else {
             return false;
         };
@@ -376,6 +386,7 @@ mod tests {
             set_tag(&mut engine, nodes[2], "span");
             add_class(&mut engine, nodes[3], "a");
             start_live(&mut engine, nodes[0]);
+            engine.ensure_invalidation_answerable();
             let (live, map) = engine.current_invalidation().expect("the map describes the rules");
             let compounds = map.hover_compounds(&live.index);
             assert!(!compounds.every_element(), "{selector}");
@@ -395,7 +406,8 @@ mod tests {
     #[test]
     fn hover_compounds_with_no_key_answer_for_every_element() {
         for selector in ["*:hover", ":hover", ":not(:hover)", "[data-x]:hover", ":not(.a):hover"] {
-            let (engine, _) = document_with_rules(&format!("{selector} {{ color: red; }}"));
+            let (mut engine, _) = document_with_rules(&format!("{selector} {{ color: red; }}"));
+            engine.ensure_invalidation_answerable();
             let (live, map) = engine.current_invalidation().expect("the map describes the rules");
             assert!(map.hover_compounds(&live.index).every_element(), "{selector}");
         }
