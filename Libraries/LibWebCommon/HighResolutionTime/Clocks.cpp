@@ -22,11 +22,11 @@ DOMHighResTimeStamp coarsen_time(DOMHighResTimeStamp timestamp, HTML::CanUseCros
         coarsening_factor = 200;
 
     // 3. In an implementation-defined manner, coarsen and potentially jitter timestamp such that its resolution will not exceed time resolution
-    auto bucket = static_cast<i64>(floor(timestamp * static_cast<double>(coarsening_factor)));
-    timestamp = static_cast<double>(bucket) / static_cast<double>(coarsening_factor);
+    auto bucket = floor(timestamp * static_cast<double>(coarsening_factor));
+    timestamp = bucket / static_cast<double>(coarsening_factor);
     // NB: Division can represent the exact bucket boundary slightly below its intended value. Move such a result up
     //     by one representable value so that coarsening it again does not select the previous bucket.
-    if (floor(timestamp * static_cast<double>(coarsening_factor)) < static_cast<double>(bucket))
+    if (floor(timestamp * static_cast<double>(coarsening_factor)) < bucket)
         timestamp = nextafter(timestamp, AK::Infinity<double>);
 
     // FIXME: Applying jitter to the coarsened timestamp here may decrease our susceptibility to timing attacks.
