@@ -333,6 +333,12 @@ void Client::playback_session_duration_changed(u64 session_id, AK::Duration dura
         playback_manager->duration_changed({}, duration);
 }
 
+void Client::playback_session_debug_info_reported(u64 session_id, Media::PlaybackDebugInfo info)
+{
+    if (auto* playback_manager = find_playback_manager(session_id))
+        playback_manager->debug_info_reported({}, move(info));
+}
+
 void Client::playback_session_seek_decided(u64 session_id, u64 seek_request_id, Media::SeekDecision decision)
 {
     if (auto* playback_manager = find_playback_manager(session_id))

@@ -291,6 +291,21 @@ void RemotePlaybackManager::set_playback_rate(float rate)
         m_client->async_set_playback_rate(m_session_id, rate);
 }
 
+void RemotePlaybackManager::set_debug_info_reporter(Function<void(Media::PlaybackDebugInfo)> reporter)
+{
+    auto was_reporting = static_cast<bool>(m_debug_info_reporter);
+    m_debug_info_reporter = move(reporter);
+    auto reports = static_cast<bool>(m_debug_info_reporter);
+    if (reports != was_reporting && can_send())
+        m_client->async_set_playback_session_reports_debug_info(m_session_id, reports);
+}
+
+void RemotePlaybackManager::debug_info_reported(Badge<Client>, Media::PlaybackDebugInfo info)
+{
+    if (m_debug_info_reporter)
+        m_debug_info_reporter(move(info));
+}
+
 void RemotePlaybackManager::set_audio_group(Audio::PlaybackGroupId audio_group)
 {
     if (can_send())

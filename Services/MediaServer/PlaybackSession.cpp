@@ -130,6 +130,17 @@ void PlaybackSession::report_playback_state()
     m_connection.async_playback_session_state_changed(m_id, m_applied_seek_request_id, m_manager->state(), m_manager->is_playing(), m_manager->available_data(), m_reported_playback_state_is_settled, m_manager->current_time());
 }
 
+void PlaybackSession::set_reports_debug_info(bool reports)
+{
+    if (!reports) {
+        m_manager->set_debug_info_reporter(nullptr);
+        return;
+    }
+    m_manager->set_debug_info_reporter([this](Media::PlaybackDebugInfo info) {
+        m_connection.async_playback_session_debug_info_reported(m_id, info);
+    });
+}
+
 void PlaybackSession::report_media_stream_scan_states()
 {
     for (auto& [stream_id, source] : m_media_stream_sources) {
