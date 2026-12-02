@@ -1,0 +1,2 @@
+while disabled, the other end shows black at 320x180
+once enabled, the other end shows the track's pictures

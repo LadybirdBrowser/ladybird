@@ -62,6 +62,9 @@ public:
     // Takes whole frames of native-endian 32-bit float samples, the first of which was captured at the given time.
     void push_audio(ReadonlyBytes interleaved_samples, MonotonicTime captured_at);
     void push_video_frame(CodecID, FrameFlags, MonotonicTime captured_at, FixedArray<u8> data);
+    // A disabled video track shows a black frame instead of the frames it is given, at the size their keyframes have,
+    // or the picture size given here, for a source that gives no frames while disabled.
+    void set_enabled(bool, Optional<Gfx::IntSize> picture_size = {});
     // Called on the thread that created the demuxer, when the frames to come can't be decoded without a keyframe.
     Function<void()> on_keyframe_needed;
 
@@ -96,6 +99,8 @@ private:
     DecoderErrorOr<CodedFrame> get_next_video_frame();
     void request_keyframe_while_locked();
     void follow_video_format_while_locked(CodecID, ReadonlyBytes data);
+    void note_video_size_while_locked(Gfx::IntSize);
+    void queue_black_frame_while_locked(MonotonicTime captured_at);
 
     Track m_track;
     NonnullRefPtr<Core::WeakEventLoopReference> m_event_loop;
@@ -144,12 +149,20 @@ private:
         // What the frame is decoded with, if its codec needs a configuration.
         RefPtr<CodecConfiguration const> codec_configuration;
     };
+    // Takes a frame that the track gave, which lasts until the next one.
+    void queue_video_frame_while_locked(PendingVideoFrame);
+    // Returns whether the frame was kept.
+    bool append_video_frame_while_locked(PendingVideoFrame);
     Vector<PendingVideoFrame> m_video_frames;
     bool m_waiting_for_keyframe { true };
     // Like a file's headers, a video track's first keyframe tells what the track holds, and the track isn't reported
     // until one has arrived or the track has ended.
     bool m_video_track_is_known { false };
     bool m_keyframe_request_is_pending { false };
+    bool m_enabled { true };
+    // The size of the pictures that the latest keyframe started, and of the black frame shown while disabled.
+    Optional<Gfx::IntSize> m_video_size;
+    Optional<Gfx::IntSize> m_black_frame_size;
     bool m_reader_depends_on_earlier_frames { false };
     Optional<MonotonicTime> m_last_video_captured_at;
     // When the end of the media given so far was captured.

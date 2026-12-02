@@ -135,6 +135,12 @@ void PlaybackSession::end_live_source(u64 source_id)
         live_source.value()->end();
 }
 
+void PlaybackSession::set_live_source_enabled(u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size)
+{
+    if (auto live_source = m_live_sources.get(source_id); live_source.has_value())
+        live_source.value()->set_enabled(enabled, picture_size);
+}
+
 void PlaybackSession::remove_live_source(u64 seek_request_id, u64 source_id)
 {
     m_applied_seek_request_id = seek_request_id;

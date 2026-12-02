@@ -8,6 +8,7 @@
 #include <AK/ScopeGuard.h>
 #include <LibMedia/LiveDemuxer.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
+#include <LibMediaCodecs/Codecs/RawYUV.h>
 
 namespace Media {
 
@@ -174,6 +175,16 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
     if (is_keyframe)
         keyframe_size = m_video_format_tracker->picture_size();
 
+    if (!m_enabled) {
+        // A disabled track shows black, at the size that its keyframes say its pictures are.
+        if (keyframe_size.has_value()) {
+            note_video_size_while_locked(keyframe_size.value());
+            if (keyframe_size != m_black_frame_size)
+                queue_black_frame_while_locked(captured_at);
+        }
+        return;
+    }
+
     if (m_waiting_for_keyframe) {
         // Decoding starts from a keyframe whose headers have said what the decoder needs to know, such as the
         // parameter sets that it refers to.
@@ -184,33 +195,101 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
         m_waiting_for_keyframe = false;
     }
 
+    if (keyframe_size.has_value())
+        note_video_size_while_locked(keyframe_size.value());
     if (!m_video_track_is_known) {
         VERIFY(is_keyframe);
-        if (keyframe_size.has_value())
-            m_track.set_video_data({ .pixel_width = static_cast<u64>(keyframe_size->width()), .pixel_height = static_cast<u64>(keyframe_size->height()), .color_metadata = {} });
         m_video_track_is_known = true;
     }
+    queue_video_frame_while_locked({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = {}, .data = move(data), .codec_configuration = move(codec_configuration) });
+}
 
+void LiveDemuxer::note_video_size_while_locked(Gfx::IntSize size)
+{
+    if (!m_video_track_is_known)
+        m_track.set_video_data({ .pixel_width = static_cast<u64>(size.width()), .pixel_height = static_cast<u64>(size.height()), .color_metadata = {} });
+    m_video_track_is_known = true;
+    m_video_size = size;
+}
+
+void LiveDemuxer::queue_video_frame_while_locked(PendingVideoFrame frame)
+{
+    frame.duration = DEFAULT_VIDEO_FRAME_DURATION;
+    if (m_last_video_captured_at.has_value() && frame.captured_at > m_last_video_captured_at.value())
+        frame.duration = min(frame.captured_at - m_last_video_captured_at.value(), MAXIMUM_VIDEO_FRAME_DURATION);
+    auto captured_at = frame.captured_at;
+    auto duration = frame.duration;
+    if (!append_video_frame_while_locked(move(frame)))
+        return;
+    m_last_video_captured_at = captured_at;
+    m_given_media_captured_until = captured_at + duration;
+}
+
+bool LiveDemuxer::append_video_frame_while_locked(PendingVideoFrame frame)
+{
     if (m_video_frames.size() >= MAXIMUM_QUEUED_VIDEO_FRAMES) {
         // Nothing is reading, so only the frames from here on are worth keeping.
         m_video_frames.clear();
-        if (!is_keyframe) {
+        if (!has_flag(frame.flags, FrameFlags::Keyframe)) {
             m_waiting_for_keyframe = true;
             request_keyframe_while_locked();
-            return;
+            return false;
         }
     }
 
-    auto duration = DEFAULT_VIDEO_FRAME_DURATION;
-    if (m_last_video_captured_at.has_value() && captured_at > m_last_video_captured_at.value())
-        duration = min(captured_at - m_last_video_captured_at.value(), MAXIMUM_VIDEO_FRAME_DURATION);
-    m_last_video_captured_at = captured_at;
-    m_given_media_captured_until = captured_at + duration;
-
-    m_video_frames.append({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = duration, .data = move(data), .codec_configuration = move(codec_configuration) });
+    m_video_frames.append(move(frame));
     drop_media_before_the_live_position_while_locked();
     set_read_is_blocked_while_locked(false);
     m_data_changed.broadcast();
+    return true;
+}
+
+void LiveDemuxer::queue_black_frame_while_locked(MonotonicTime captured_at)
+{
+    if (!m_video_size.has_value())
+        return;
+    Codecs::RawYUVFormat format {
+        .size = m_video_size.value(),
+        .bit_depth = 8,
+        .subsampling = Subsampling::yuv420(),
+        .cicp = { ColorPrimaries::BT709, TransferCharacteristics::BT709, MatrixCoefficients::BT709, VideoFullRangeFlag::Studio },
+    };
+    m_black_frame_size = m_video_size;
+    auto configuration = adopt_ref(*new CodecConfiguration(format.to_configuration()));
+    // A raw frame without data is black, which the decoder fills in. It lasts until another frame replaces it, so that
+    // a seek or a display that has fallen behind can't pass it by while nothing comes after it. It isn't media that the
+    // track gave, so the track's end doesn't wait for it.
+    (void)append_video_frame_while_locked({ .codec_id = CodecID::RawYUV, .flags = FrameFlags::Keyframe, .captured_at = captured_at, .duration = AK::Duration::max(), .data = {}, .codec_configuration = move(configuration) });
+}
+
+void LiveDemuxer::set_enabled(bool enabled, Optional<Gfx::IntSize> picture_size)
+{
+    MutexLocker locker { m_mutex };
+    // Disabled audio arrives as silence already.
+    if (m_track.type() != TrackType::Video || m_ended) {
+        m_enabled = enabled;
+        return;
+    }
+    if (picture_size.has_value()) {
+        note_video_size_while_locked(picture_size.value());
+        m_data_changed.broadcast();
+    }
+    if (m_enabled == enabled) {
+        if (!enabled && m_video_size != m_black_frame_size)
+            queue_black_frame_while_locked(MonotonicTime::now() - PLAYBACK_DELAY);
+        return;
+    }
+    m_enabled = enabled;
+
+    if (enabled) {
+        m_black_frame_size.clear();
+        m_waiting_for_keyframe = true;
+        request_keyframe_while_locked();
+        return;
+    }
+    // What the track gave before it was disabled isn't shown anymore, and the black frame is shown from now on.
+    m_video_frames.clear();
+    queue_black_frame_while_locked(MonotonicTime::now() - PLAYBACK_DELAY);
 }
 
 void LiveDemuxer::follow_video_format_while_locked(CodecID codec_id, ReadonlyBytes data)
@@ -401,6 +480,11 @@ DecoderErrorOr<DemuxerSeekResult> LiveDemuxer::seek_to_most_recent_keyframe(Trac
     auto keyframe_index = m_video_frames.find_first_index_if([](auto const& frame) { return has_flag(frame.flags, FrameFlags::Keyframe); });
     if (keyframe_index.has_value()) {
         m_video_frames.remove(0, keyframe_index.value());
+    } else if (!m_enabled) {
+        // A disabled track has given its black frame already, so it is given again.
+        m_video_frames.clear();
+        m_black_frame_size.clear();
+        queue_black_frame_while_locked(MonotonicTime::now() - PLAYBACK_DELAY);
     } else if (m_reader_depends_on_earlier_frames || !m_video_frames.is_empty()) {
         m_video_frames.clear();
         m_waiting_for_keyframe = true;

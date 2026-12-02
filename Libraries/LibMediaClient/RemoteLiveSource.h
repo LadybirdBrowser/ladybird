@@ -14,6 +14,7 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibCore/Promise.h>
+#include <LibGfx/Size.h>
 #include <LibMedia/Track.h>
 #include <LibMediaClient/Forward.h>
 #include <LibMediaCodecs/CodecID.h>
@@ -42,6 +43,9 @@ public:
     void push_video_frame(Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes);
     // The track plays out what it has been given, and then has reached its end.
     void end();
+    // A disabled video track shows black instead of what it is given, at the size of its pictures, which its keyframes
+    // say, or which comes with this for a source that gives no frames while disabled.
+    void set_enabled(bool, Optional<Gfx::IntSize> picture_size = {});
 
     // The video that the source is given can't be decoded until it includes a keyframe.
     Function<void()> on_keyframe_needed;

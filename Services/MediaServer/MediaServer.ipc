@@ -60,6 +60,8 @@ endpoint MediaServer
     add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
     // The source's track plays out what it has been given, and then has reached its end.
     end_live_source(u64 session_id, u64 source_id) =|
+    // A disabled video source shows black instead of what it is given.
+    set_live_source_enabled(u64 session_id, u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size) =|
     // Takes the source's track out of playback, and forgets the source.
     remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
 

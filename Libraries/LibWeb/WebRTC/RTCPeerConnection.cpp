@@ -1547,13 +1547,16 @@ void RTCPeerConnection::update_black_video_for_sender(u64 sender_id)
     video->sends_black = true;
     if (video->black_frame_encoder)
         return;
-    // NB: Black frames are sent at the size of the track's latest key frame, so nothing is sent until there has been one.
+    // NB: Black frames are sent at the size of the track's latest key frame, or of the pictures of a track that hasn't
+    //     given one.
     Optional<Gfx::IntSize> size;
     if (video->key_frame_format_tracker)
         size = video->key_frame_format_tracker->picture_size();
     if (!size.has_value())
+        size = track.video_picture_size();
+    if (!size.has_value())
         return;
-    auto picture = Media::I420Picture::create_black(size->width(), size->height());
+    auto picture = Media::I420Picture::create_black(size.value().width(), size.value().height());
     if (picture.is_error())
         return;
     auto encoder = MediaCapture::VideoTrackEncoder::create(video->codec.codec, [weak_self = GC::Weak { *this }, sender_id](Media::CodecID codec_id, bool is_key_frame, MonotonicTime captured_at, ByteBuffer data) {
