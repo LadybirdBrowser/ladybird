@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<style>
+.box { width: 100px; height: 20px; background: teal; transition: visibility 0s 1s; }
+.box.hidden { visibility: hidden; }
+</style>
+<div class="box" id="first"></div>
+<div class="box" id="second"></div>
+<script src="../include.js"></script>
+<script>
+    async function changeAfterIdle(box) {
+        // Let the document go idle, so that no rendering update runs right before the style change.
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        const start = performance.now();
+        const ended = new Promise(resolve => box.addEventListener("transitionend", () => resolve(performance.now() - start), { once: true }));
+        box.classList.add("hidden");
+        println(`${box.id}, read right after the change: ${getComputedStyle(box).visibility}`);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const sampleTime = performance.now() - start;
+        println(`${box.id}, visible within the delay: ${sampleTime >= 1000 || getComputedStyle(box).visibility === "visible"}`);
+        const elapsed = await ended;
+        println(`${box.id}, transitionend after the delay: ${elapsed >= 900}`);
+        println(`${box.id}, after transitionend: ${getComputedStyle(box).visibility}`);
+    }
+
+    promiseTest(async () => {
+        await changeAfterIdle(document.getElementById("first"));
+        await changeAfterIdle(document.getElementById("second"));
+    });
+</script>

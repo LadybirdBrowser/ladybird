@@ -1,0 +1,8 @@
+first, read right after the change: visible
+first, visible within the delay: true
+first, transitionend after the delay: true
+first, after transitionend: hidden
+second, read right after the change: visible
+second, visible within the delay: true
+second, transitionend after the delay: true
+second, after transitionend: hidden

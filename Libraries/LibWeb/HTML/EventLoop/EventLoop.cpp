@@ -1584,9 +1584,14 @@ void EventLoop::note_script_ran_beside_rendering_update_in_flight()
         m_rendering_update_in_flight->script_ran_beside = true;
 }
 
+bool EventLoop::has_rendering_update_in_flight_of(DOM::Document const& document) const
+{
+    return m_rendering_update_in_flight && &m_rendering_update_in_flight->document() == &document;
+}
+
 u64 EventLoop::first_rendering_update_to_gather_resize_observations_of(DOM::Document const& document) const
 {
-    if (m_rendering_update_in_flight && &m_rendering_update_in_flight->document() == &document)
+    if (has_rendering_update_in_flight_of(document))
         return m_rendering_update_in_flight->serial + 1;
     return 0;
 }

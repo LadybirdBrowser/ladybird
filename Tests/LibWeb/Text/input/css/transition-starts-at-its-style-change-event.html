@@ -56,13 +56,15 @@
             getComputedStyle(rendered).width;
         });
         await renderFrameAfter(0);
-        // A style change between frames comes at the time of the frame before it.
-        const readChangeTime = await renderFrameAfter(50);
+        const frameBeforeReadTime = await renderFrameAfter(0);
+        await new Promise(resolve => setTimeout(resolve, 50));
 
+        const readStartTime = performance.now();
         read.style.width = "100px";
         delayed.style.opacity = "0";
         replayed.style.width = "100px";
         getComputedStyle(read).width;
+        const readEndTime = performance.now();
         delayed.getAnimations()[0].effect.updateTiming({ delay: 200 });
         const replayedTransition = replayed.getAnimations()[0];
         replayedTransition.cancel();
@@ -80,7 +82,8 @@
         const scrollFrameTime = await renderFrameAfter(50);
 
         println(`a transition a rendering update starts begins at its style change event: ${Math.abs(rendered.getAnimations()[0].startTime - renderedChangeTime) < 1}`);
-        println(`a transition a style read starts begins at its style change event: ${Math.abs(read.getAnimations()[0].startTime - readChangeTime) < 1}`);
+        const readChangeTime = read.getAnimations()[0].startTime;
+        println(`a transition a style read starts begins at the read, not at the frame before it: ${readChangeTime - frameBeforeReadTime > 10 && readChangeTime >= readStartTime - 1 && readChangeTime <= readEndTime + 1}`);
         println(`a delay script sets before it is ready does not move it: ${Math.abs(delayed.getAnimations()[0].startTime - readChangeTime) < 1}`);
         println(`a transition script cancels and plays again begins at the frame after: ${Math.abs(replayedTransition.startTime - replayFrameTime) < 1}`);
         println(`a transition a scroll event handler starts begins at its style change event: ${scrollFrameTime - scrolledChangeTime > 10 && Math.abs(scrolled.getAnimations()[0].startTime - scrolledChangeTime) < 1}`);

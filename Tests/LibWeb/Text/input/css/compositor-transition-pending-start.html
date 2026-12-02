@@ -161,6 +161,8 @@
         getComputedStyle(retargetTarget).opacity;
         const originalRetargetAnimation = retargetTarget.getAnimations()[0];
         internals.updateCompositorAnimations();
+        // Let the clock pass the injected frame's time, so that the retarget's style change comes after the original's.
+        await new Promise(resolve => setTimeout(resolve, Math.max(0, document.timeline.currentTime - performance.now()) + 1));
         internals.beginRenderingTrace();
         retargetTarget.classList.add("second");
         getComputedStyle(retargetTarget).opacity;

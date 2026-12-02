@@ -291,6 +291,10 @@ public:
 private:
     GC::Ref<DOM::Document> m_document;
 
+    // The time of the style change event of a style update outside a rendering update, which all its transitions share.
+    mutable Optional<double> m_style_change_event_time_outside_rendering;
+    mutable size_t m_style_change_event_time_generation { 0 };
+
     mutable Length::FontMetrics m_root_element_font_metrics;
     mutable bool m_root_element_font_metrics_depend_on_viewport_metrics { false };
     mutable double m_root_element_effective_zoom { 1 };
