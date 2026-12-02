@@ -309,6 +309,12 @@ bool web_rust_document_resize_observers_has_active_observations(GC::ForeignCell*
 bool web_rust_document_resize_observers_has_skipped_observations(GC::ForeignCell*);
 size_t web_rust_document_resize_observers_broadcast_active_observations(JSVM*, GC::ForeignCell*, Layout::BegunRead const*);
 void web_rust_document_resize_observers_document_was_destroyed(JSVM*, GC::ForeignCell*);
+
+// Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
+bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
+bool web_rust_document_intersection_observers_has_observation_targets(GC::ForeignCell*);
+bool web_rust_document_intersection_observers_run_update_steps(JSVM*, void* document, GC::ForeignCell*, double time, MonotonicTime const* visual_animation_sample_time);
+void web_rust_document_intersection_observers_visit(GC::ForeignCell*, void* context, void (*on_observer)(void*, Web::IntersectionObserver::ObserverView const*), void (*on_target)(void*, void*));
 }
 
 void Document::PendingScrollEvent::visit_edges(GC::Cell::Visitor& visitor) const
@@ -1152,6 +1158,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_first_base_element_with_target_in_tree_order);
     visitor.visit(m_parser);
     visitor.visit(m_lazy_load_intersection_observer);
+    visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_visual_viewport);
@@ -7283,19 +7290,14 @@ void Document::inform_all_viewport_clients_about_the_current_viewport_rect()
         client->did_set_viewport_rect(viewport_rect());
 }
 
-void Document::register_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, IntersectionObserver::IntersectionObserver& observer)
-{
-    VERIFY(!m_intersection_observers.contains(observer));
-    m_intersection_observers.set(observer);
-}
-
 bool Document::has_intersection_observation_targets() const
 {
-    for (auto const& observer : m_intersection_observers) {
-        if (!observer.observation_targets().is_empty())
-            return true;
-    }
-    return false;
+    return m_intersection_observers && web_rust_document_intersection_observers_has_observation_targets(m_intersection_observers.ptr());
+}
+
+bool Document::has_intersection_observers() const
+{
+    return m_intersection_observers && web_rust_document_intersection_observers_has_observers(m_intersection_observers.ptr());
 }
 
 bool Document::has_resize_observers() const
@@ -7319,267 +7321,23 @@ void Document::assign_slottables_if_needed()
         shadow_root->assign_slottables_if_needed();
 }
 
-// https://www.w3.org/TR/intersection-observer/#queue-an-intersection-observer-task
-void Document::queue_intersection_observer_task()
-{
-    auto window = this->window();
-    if (!window)
-        return;
-
-    // 1. If document’s IntersectionObserverTaskQueued flag is set to true, return.
-    if (m_intersection_observer_task_queued)
-        return;
-
-    // 2. Set document’s IntersectionObserverTaskQueued flag to true.
-    m_intersection_observer_task_queued = true;
-
-    // 3. Queue a task on the IntersectionObserver task source associated with the document's event loop to notify intersection observers.
-    HTML::queue_global_task(HTML::Task::Source::IntersectionObserver, HTML::relevant_global_object(*window), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Document& self) {
-        // https://www.w3.org/TR/intersection-observer/#notify-intersection-observers
-        // 1. Set document’s IntersectionObserverTaskQueued flag to false.
-        self.m_intersection_observer_task_queued = false;
-
-        // 2. Let notify list be a list of all IntersectionObservers whose root is in the DOM tree of document.
-        GC::RootVector<GC::Ref<IntersectionObserver::IntersectionObserver>> notify_list;
-        for (auto& observer : self.m_intersection_observers)
-            notify_list.append(observer);
-
-        // 3. For each IntersectionObserver object observer in notify list, run these steps:
-        for (auto& observer : notify_list) {
-            // 2. Let queue be a copy of observer’s internal [[QueuedEntries]] slot.
-            // 3. Clear observer’s internal [[QueuedEntries]] slot.
-            auto queue = observer->take_records();
-
-            // 1. If observer’s internal [[QueuedEntries]] slot is empty, continue.
-            if (queue.is_empty())
-                continue;
-
-            // 4. Let callback be the value of observer’s internal [[callback]] slot.
-
-            // 5. Invoke callback with queue as the first argument, observer as the second argument, and observer as the callback this value. If this throws an exception, report the exception.
-            IntersectionObserver::invoke_intersection_observer_callback(*observer, queue);
-        }
-    }));
-}
-
-// https://www.w3.org/TR/intersection-observer/#queue-an-intersectionobserverentry
-void Document::queue_an_intersection_observer_entry(IntersectionObserver::IntersectionObserver& observer, HighResolutionTime::DOMHighResTimeStamp time, GC::Ref<Geometry::DOMRectReadOnly> root_bounds, GC::Ref<Geometry::DOMRectReadOnly> bounding_client_rect, GC::Ref<Geometry::DOMRectReadOnly> intersection_rect, bool is_intersecting, double intersection_ratio, GC::Ref<Element> target)
-{
-    // 1. Construct an IntersectionObserverEntry, passing in time, rootBounds, boundingClientRect, intersectionRect, isIntersecting, and target.
-    auto entry = IntersectionObserver::IntersectionObserverEntry::create(time, root_bounds, bounding_client_rect, intersection_rect, is_intersecting, intersection_ratio, target);
-
-    // 2. Append it to observer’s internal [[QueuedEntries]] slot.
-    observer.queue_entry({}, entry);
-
-    // 3. Queue an intersection observer task for document.
-    queue_intersection_observer_task();
-}
-
-static CSSPixelRect apply_observer_scroll_margin(void const* context, CSSPixelRect clip_rect)
-{
-    auto const& scroll_margin = static_cast<IntersectionObserver::IntersectionObserver const*>(context)->scroll_margin_values();
-    if (scroll_margin.is_empty())
-        return clip_rect;
-    clip_rect.inflate(
-        scroll_margin[0].to_px(clip_rect.height()),
-        scroll_margin[1].to_px(clip_rect.width()),
-        scroll_margin[2].to_px(clip_rect.height()),
-        scroll_margin[3].to_px(clip_rect.width()));
-    return clip_rect;
-}
-
-// https://www.w3.org/TR/intersection-observer/#compute-the-intersection
-static Optional<CSSPixelRect> compute_intersection(Layout::BegunRead const& read, GC::Ref<Element> target, CSSPixelRect target_rect, IntersectionObserver::IntersectionObserver const& observer, Layout::Box const* root_layout_box, CSSPixelRect const& root_bounds, MonotonicTime visual_animation_sample_time)
-{
-    auto& document = target->document();
-    CSSPixelRect rect;
-    auto intersects = Layout::RustFFI::layout_script_intersection_observer_intersection_rect(
-        document.layout_node_arena().host(), Layout::Node::slot_id(target->layout_node(read)), target_rect,
-        Layout::Node::slot_id(root_layout_box), root_bounds,
-        Painting::viewport_mapping_with_visual_animations_sampled_at(document, visual_animation_sample_time),
-        &observer, apply_observer_scroll_margin, &rect);
-    if (!intersects)
-        return {};
-    return rect;
-}
-
 // https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
 void Document::run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time)
 {
-    // 1. Let observer list be a list of all IntersectionObservers whose root is in the DOM tree of document.
-    //    For the top-level browsing context, this includes implicit root observers.
-    // 2. For each observer in observer list:
-
     // AD-HOC: With no observer there is nothing to observe, and nothing to prepare the paint state for: the rendering
     //         update prepares it when it paints.
-    if (m_intersection_observers.is_empty())
+    if (!m_intersection_observers)
         return;
-
-    // NOTE: We make a copy of the intersection observers list to avoid modifying it while iterating.
-    GC::RootVector<GC::Ref<IntersectionObserver::IntersectionObserver>> intersection_observers;
-    for (auto& observer : m_intersection_observers)
-        intersection_observers.append(observer);
 
     // Every document the observers read is mapped with the compositor's animations sampled at one time, as the screen
     // shows them then.
     auto const visual_animation_sample_time = MonotonicTime::now();
 
-    for (auto& observer : intersection_observers) {
-        observer->remove_dead_observation_targets();
-
-        auto intersection_root_node = observer->intersection_root_node();
-        // NB: The root and the targets may each be in another document than this one, and their boxes are reads of
-        //     the render state of their own documents.
-        Layout::ForcedReadScope root_read { intersection_root_node->document() };
-
-        // 1. Let rootBounds be observer’s root intersection rectangle.
-        if (!intersection_root_node->document().has_paint_state())
-            continue;
-        auto root_bounds = observer->root_intersection_rectangle(root_read, visual_animation_sample_time);
-
-        // Pre-compute per-observer values to avoid repeated work in the per-target loop.
-        // An inline element root has a committed box but no Layout::Box. No containing block chain passes
-        // through it, so it stops no walk.
-        Layout::Box const* root_layout_box = nullptr;
-        if (auto const* root_layout_node = intersection_root_node->layout_node(root_read); root_layout_node && Painting::has_committed_box(*root_layout_node))
-            root_layout_box = as_if<Layout::Box>(root_layout_node);
-        bool is_implicit_root = observer->is_implicit_root();
-        bool root_is_element = intersection_root_node->is_element();
-
-        // The top-level viewport shows none of an implicit root whose rect is empty, whereas an empty rect would
-        // still count the targets edge-adjacent to it.
-        bool root_is_hidden = is_implicit_root && root_bounds.is_empty();
-
-        // 2. For each target in observer’s internal [[ObservationTargets]] slot, processed in the same order that
-        //    observe() was called on each target:
-        for (auto& observed_target : observer->observation_targets()) {
-            // NB: A collection during this loop can clear a target that the pruning above kept.
-            auto maybe_target = observed_target.target.ptr();
-            if (!maybe_target)
-                continue;
-            GC::Ref<Element> target = *maybe_target;
-            // 1. Let:
-            // thresholdIndex be 0.
-            size_t threshold_index = 0;
-
-            // isIntersecting be false.
-            bool is_intersecting = false;
-
-            bool intersection_geometry_intersects = false;
-
-            // targetRect be a DOMRectReadOnly with x, y, width, and height set to 0.
-            CSSPixelRect target_rect { 0, 0, 0, 0 };
-
-            // intersectionRect be a DOMRectReadOnly with x, y, width, and height set to 0.
-            CSSPixelRect intersection_rect { 0, 0, 0, 0 };
-
-            // SPEC ISSUE: It doesn’t pass in intersection ratio to "queue an IntersectionObserverEntry" despite needing it.
-            //             This is default 0, as isIntersecting is default false, see step 9.
-            double intersection_ratio = 0.0;
-
-            // 2. If the intersection root is not the implicit root, and target is not in the same document as the intersection root, skip to step 11.
-            // 3. If the intersection root is an Element, and target is not a descendant of the intersection root in the containing block chain, skip to step 11.
-            // NOTE: Check if target has a layout node is not in the spec but required to match other browsers.
-            // AD-HOC: A target whose document was excluded from this rendering update has stale layout; treat it as
-            //         not intersecting like other engines instead of reading its geometry.
-            Layout::ForcedReadScope target_read { target->document() };
-            auto const* target_layout_node = target->document().layout_is_up_to_date() ? target->layout_node(target_read) : nullptr;
-            bool root_contains_target = !root_is_element;
-            if (root_is_element && root_layout_box && target_layout_node) {
-                for (auto const* containing_block = target_layout_node->containing_block(); containing_block; containing_block = containing_block->containing_block()) {
-                    if (containing_block == root_layout_box) {
-                        root_contains_target = true;
-                        break;
-                    }
-                }
-            }
-            if (!root_is_hidden && target_layout_node && (is_implicit_root || &target->document() == &intersection_root_node->document()) && root_contains_target) {
-                if (!target->document().has_paint_state())
-                    continue;
-
-                // 4. Set targetRect to the DOMRectReadOnly obtained by getting the bounding box for target.
-                target_rect = target->bounding_client_rect_assuming_layout_clean(target_read, visual_animation_sample_time);
-
-                // 5. Let intersectionRect be the result of running the compute the intersection algorithm on target and
-                //    observer’s intersection root.
-                auto maybe_intersection_rect = compute_intersection(target_read, target, target_rect, *observer, root_layout_box, root_bounds, visual_animation_sample_time);
-                if (maybe_intersection_rect.has_value())
-                    intersection_rect = *maybe_intersection_rect;
-
-                // 6. Let targetArea be targetRect’s area.
-                auto target_area = target_rect.width() * target_rect.height();
-
-                // 7. Let intersectionArea be intersectionRect’s area.
-                auto intersection_area = intersection_rect.size().area();
-
-                // 8. Let isIntersecting be true if targetRect and rootBounds intersect or are edge-adjacent, even if the
-                //    intersection has zero area (because rootBounds or targetRect have zero area).
-                // AD-HOC: By that step, a target that its ancestors clip away entirely is intersecting while it lies
-                //         within rootBounds. Check what is left of it after the clips instead, edge-inclusively.
-                intersection_geometry_intersects = maybe_intersection_rect.has_value();
-
-                // 9. If targetArea is non-zero, let intersectionRatio be intersectionArea divided by targetArea.
-                //    Otherwise, let intersectionRatio be 1 if isIntersecting is true, or 0 if isIntersecting is false.
-                if (target_area != 0.0)
-                    intersection_ratio = (intersection_area / target_area).to_double();
-                else
-                    intersection_ratio = intersection_geometry_intersects ? 1.0 : 0.0;
-
-                // 10. Set thresholdIndex to the index of the first entry in observer.thresholds whose value is greater
-                //     than intersectionRatio, or the length of observer.thresholds if intersectionRatio is greater than
-                //     or equal to the last entry in observer.thresholds.
-                // NB: Thresholds are sorted in ascending order, so we use binary search.
-                if (intersection_geometry_intersects) {
-                    auto const& thresholds = observer->thresholds();
-                    size_t lo = 0;
-                    size_t hi = thresholds.size();
-                    while (lo < hi) {
-                        size_t mid = lo + (hi - lo) / 2;
-                        if (thresholds[mid] > intersection_ratio)
-                            hi = mid;
-                        else
-                            lo = mid + 1;
-                    }
-                    threshold_index = lo;
-                }
-
-                // INTEROP: All other engines report isIntersecting as false when the intersection ratio is below the
-                //          first threshold. See https://github.com/w3c/IntersectionObserver/issues/432.
-                is_intersecting = threshold_index > 0;
-            }
-
-            // 11. Let intersectionObserverRegistration be the IntersectionObserverRegistration record in target’s
-            //     internal [[RegisteredIntersectionObservers]] slot whose observer property is equal to observer.
-            // NB: This implementation deviates from the spec's storage model. intersectionObserverRegistration here
-            //     aliases the observer-side observation target state, since target's registered observers only keep
-            //     the observer reference. This avoids an extra lookup through target on every update.
-            auto& intersection_observer_registration = observed_target;
-
-            // 12. Let previousThresholdIndex be the intersectionObserverRegistration’s previousThresholdIndex property.
-            auto previous_threshold_index = intersection_observer_registration.previous_threshold_index;
-
-            // 13. Let previousIsIntersecting be the intersectionObserverRegistration’s previousIsIntersecting property.
-            auto previous_is_intersecting = intersection_observer_registration.previous_is_intersecting;
-
-            // 14. If thresholdIndex does not equal previousThresholdIndex or if isIntersecting does not equal
-            //     previousIsIntersecting, queue an IntersectionObserverEntry, passing in observer, time,
-            //     rootBounds, targetRect, intersectionRect, isIntersecting, and target.
-            if (threshold_index != previous_threshold_index || is_intersecting != previous_is_intersecting) {
-                auto root_bounds_as_dom_rect = Geometry::DOMRectReadOnly::create(static_cast<double>(root_bounds.x()), static_cast<double>(root_bounds.y()), static_cast<double>(root_bounds.width()), static_cast<double>(root_bounds.height()));
-
-                // SPEC ISSUE: It doesn't pass in intersectionRatio, but it's required.
-                auto target_dom_rect = Geometry::DOMRectReadOnly::create(static_cast<double>(target_rect.x()), static_cast<double>(target_rect.y()), static_cast<double>(target_rect.width()), static_cast<double>(target_rect.height()));
-                auto intersection_dom_rect = Geometry::DOMRectReadOnly::create(static_cast<double>(intersection_rect.x()), static_cast<double>(intersection_rect.y()), static_cast<double>(intersection_rect.width()), static_cast<double>(intersection_rect.height()));
-                queue_an_intersection_observer_entry(observer, time, root_bounds_as_dom_rect, target_dom_rect, intersection_dom_rect, is_intersecting, intersection_ratio, target);
-            }
-
-            // 15. Assign thresholdIndex to intersectionObserverRegistration’s previousThresholdIndex property.
-            intersection_observer_registration.previous_threshold_index = threshold_index;
-
-            // 16. Assign isIntersecting to intersectionObserverRegistration’s previousIsIntersecting property.
-            intersection_observer_registration.previous_is_intersecting = is_intersecting;
-        }
-    }
+    // NB: The steps run in Bindings/Rust/src/intersection_observer, which reads the geometry of the observers through
+    //     IntersectionObserver/IntersectionObserver.cpp. A document whose intersection observers are all gone lets go
+    //     of their cell, so that its rendering updates make no call into Rust until another observer is registered.
+    if (!web_rust_document_intersection_observers_run_update_steps(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(this), m_intersection_observers.ptr(), time, &visual_animation_sample_time))
+        m_intersection_observers = nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
@@ -7592,12 +7350,10 @@ void Document::start_intersection_observing_a_lazy_loading_element(Element& elem
 
     // 2. If doc's lazy load intersection observer is null, set it to a new IntersectionObserver instance, initialized as follows:
     if (!m_lazy_load_intersection_observer) {
-        auto options = IntersectionObserver::IntersectionObserverOptions {};
-        options.scroll_margin = "1250px 625px"_utf16;
-
         // The callback is these steps, with arguments entries and observer:
         auto wrapped_callback = IntersectionObserver::create_lazy_load_intersection_observer_callback(*this);
-        m_lazy_load_intersection_observer = IntersectionObserver::IntersectionObserver::create_with_implicit_root_document(wrapped_callback, options, *this).release_value_but_fixme_should_propagate_errors();
+        // The options is an IntersectionObserverInit dictionary with the following dictionary members: «[ "scrollMargin" → lazy load scroll margin ]»
+        m_lazy_load_intersection_observer = IntersectionObserver::IntersectionObserver::create_internal(*this, wrapped_callback, "0px"_utf16, "1250px 625px"_utf16);
     }
 
     // 3. Call doc's lazy load intersection observer's observe method with element as the argument.
@@ -7622,17 +7378,14 @@ void Document::start_observing_video_viewport_intersection(HTML::HTMLVideoElemen
 {
     VERIFY(&video.document() == this);
     if (!m_video_viewport_intersection_observer) {
-        auto options = IntersectionObserver::IntersectionObserverOptions {};
-        // Videos start decoding a little before they scroll into view, so that their frames are ready when they do.
-        options.root_margin = "250px"_utf16;
-
         // The sinks read the observations themselves, in the rendering update that made them.
         auto& realm = relevant_settings_object().realm();
         auto callback = JS::NativeFunction::create(realm, Utf16FlyString {}, GC::create_function(GC::Heap::the(), [](JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
             return JS::js_undefined();
         }));
         auto wrapped_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(callback, realm);
-        m_video_viewport_intersection_observer = IntersectionObserver::IntersectionObserver::create_with_implicit_root_document(wrapped_callback, options, *this).release_value_but_fixme_should_propagate_errors();
+        // Videos start decoding a little before they scroll into view, so that their frames are ready when they do.
+        m_video_viewport_intersection_observer = IntersectionObserver::IntersectionObserver::create_internal(*this, wrapped_callback, "250px"_utf16, "0px"_utf16);
     }
     m_video_viewport_intersection_observer->observe(video);
 }
@@ -7647,42 +7400,36 @@ bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) co
 {
     if (!m_video_viewport_intersection_observer)
         return false;
-    for (auto const& observation_target : m_video_viewport_intersection_observer->observation_targets()) {
-        if (observation_target.target.ptr().ptr() == &video)
-            return observation_target.previous_is_intersecting;
-    }
-    return false;
+    return m_video_viewport_intersection_observer->target_is_intersecting(const_cast<HTML::HTMLVideoElement&>(video));
 }
 
-void Document::process_lazy_load_intersection_observer_entries(ReadonlySpan<GC::Ref<IntersectionObserver::IntersectionObserverEntry>> entries)
+// NB: The steps for each entry of the callback of the lazy load intersection observer, which
+//     IntersectionObserver/IntersectionObserver.cpp iterates over.
+void Document::process_lazy_load_intersection_observer_entry(Element& target, bool is_intersecting)
 {
-    // For each entry in entries using a method of iteration which does not
-    // trigger developer-modifiable array accessors or iteration hooks:
-    for (auto entry : entries) {
-        // 1. Let resumptionSteps be null.
-        GC::Ptr<GC::Function<void()>> resumption_steps;
+    // 1. Let resumptionSteps be null.
+    GC::Ptr<GC::Function<void()>> resumption_steps;
 
-        // 2. If entry.isIntersecting is true, then set resumptionSteps to
-        // entry.target's lazy load resumption steps.
-        if (entry->is_intersecting()) {
-            // 5. Set entry.target's lazy load resumption steps to null.
-            VERIFY(entry->target()->is_lazy_loading());
-            resumption_steps = entry->target()->take_lazy_load_resumption_steps({});
-        }
-
-        // 3. If resumptionSteps is null, then continue.
-        if (!resumption_steps)
-            continue;
-
-        // 4. Stop intersection-observing a lazy loading element for entry.target.
-        stop_intersection_observing_a_lazy_loading_element(entry->target());
-
+    // 2. If entry.isIntersecting is true, then set resumptionSteps to
+    // entry.target's lazy load resumption steps.
+    if (is_intersecting) {
         // 5. Set entry.target's lazy load resumption steps to null.
-        entry->target()->take_lazy_load_resumption_steps({});
-
-        // 6. Invoke resumptionSteps.
-        resumption_steps->function()();
+        VERIFY(target.is_lazy_loading());
+        resumption_steps = target.take_lazy_load_resumption_steps({});
     }
+
+    // 3. If resumptionSteps is null, then continue.
+    if (!resumption_steps)
+        return;
+
+    // 4. Stop intersection-observing a lazy loading element for entry.target.
+    stop_intersection_observing_a_lazy_loading_element(target);
+
+    // 5. Set entry.target's lazy load resumption steps to null.
+    target.take_lazy_load_resumption_steps({});
+
+    // 6. Invoke resumptionSteps.
+    resumption_steps->function()();
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
@@ -8302,6 +8049,37 @@ struct CompositorAnimationUpdatePass {
     Layout::RustFFI::FfiViewportMapping viewport_mapping {};
     GC::RootVector<Animations::AnimationRef> animations;
     GC::RootHashMap<GC::Ptr<Element>, CSSPixelRect> observation_target_rect_cache;
+    // The intersection observers of the document that have observation targets, with their intersection roots and
+    // the ranges of their live targets in intersection_observation_targets.
+    struct ObserverWithTargets {
+        IntersectionObserver::ObserverView view;
+        size_t first_target { 0 };
+        size_t target_count { 0 };
+    };
+    Vector<ObserverWithTargets> intersection_observers;
+    GC::RootVector<GC::Ref<Node>> intersection_roots;
+    GC::RootVector<GC::Ref<Element>> intersection_observation_targets;
+    bool is_collecting_intersection_observer { false };
+
+    static void collect_intersection_observer(void* context, IntersectionObserver::ObserverView const* view)
+    {
+        auto& pass = of(context);
+        auto root = IntersectionObserver::intersection_root_node(*view);
+        pass.is_collecting_intersection_observer = !!root;
+        if (!root)
+            return;
+        pass.intersection_observers.append({ .view = *view, .first_target = pass.intersection_observation_targets.size(), .target_count = 0 });
+        pass.intersection_roots.append(*root);
+    }
+
+    static void collect_intersection_observation_target(void* context, void* target)
+    {
+        auto& pass = of(context);
+        if (!pass.is_collecting_intersection_observer)
+            return;
+        pass.intersection_observation_targets.append(*static_cast<Element*>(target));
+        ++pass.intersection_observers.last().target_count;
+    }
     GC::RootHashTable<GC::Ref<Element>> elements_with_intersection_observation_descendants;
     GC::RootHashTable<GC::Ref<Element>> elements_with_visibility_observation_descendants;
     // The target the keyframes of the compositor animation being built resolve their values against.
@@ -8319,14 +8097,14 @@ struct CompositorAnimationUpdatePass {
 
     Layout::Node* node(Compositing::RustFFI::NodeSlotId slot) const { return document->layout_node_arena().node_if_live(read, slot); }
 
-    bool transform_subtree_is_clipped_outside(Element const& animated_target, CSSPixelRect const& root_bounds, IntersectionObserver::IntersectionObserver const* observer = nullptr, Layout::Node const* intersection_root = nullptr) const
+    bool transform_subtree_is_clipped_outside(Element const& animated_target, CSSPixelRect const& root_bounds, IntersectionObserver::ObserverView const* observer = nullptr, Layout::Node const* intersection_root = nullptr) const
     {
         auto const* layout_node = animated_target.unsafe_layout_node(read);
         if (!layout_node)
             return false;
         return Layout::RustFFI::layout_script_transform_subtree_is_clipped_outside(
             layout_node->document_host(), Layout::Node::slot_id(layout_node), Layout::Node::slot_id(intersection_root), root_bounds,
-            viewport_mapping, observer, observer ? apply_observer_scroll_margin : nullptr);
+            viewport_mapping, observer, observer ? IntersectionObserver::apply_observer_scroll_margin : nullptr);
     }
 
     static Compositing::RustFFI::NodeSlotId layout_node(void* context, Animations::RustFFI::FfiCompositorTarget target)
@@ -8668,20 +8446,18 @@ bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(v
         return false;
     };
 
-    for (auto const& observer : pass.document->m_intersection_observers) {
-        if (observer.observation_targets().is_empty())
-            continue;
-        auto root = observer.intersection_root_node();
+    for (size_t observer_index = 0; observer_index < pass.intersection_observers.size(); ++observer_index) {
+        auto const& observer = pass.intersection_observers[observer_index];
+        auto root = pass.intersection_roots[observer_index];
         if (root->is_element() && animated_target.is_shadow_including_inclusive_ancestor_of(*root))
             return true;
-        auto const* root_layout_node = !observer.is_implicit_root() && &root->document() == &animated_target.document()
+        bool is_implicit_root = !observer.view.root;
+        auto const* root_layout_node = !is_implicit_root && &root->document() == &animated_target.document()
             ? root->unsafe_layout_node(pass.read)
             : nullptr;
-        bool subtree_is_clipped_outside_root = pass.transform_subtree_is_clipped_outside(animated_target, observer.root_intersection_rectangle(pass.read), &observer, root_layout_node);
-        for (auto const& observation : observer.observation_targets()) {
-            auto target = observation.target.ptr();
-            if (!target)
-                continue;
+        bool subtree_is_clipped_outside_root = pass.transform_subtree_is_clipped_outside(animated_target, IntersectionObserver::root_intersection_rectangle(observer.view, *root, pass.read), &observer.view, root_layout_node);
+        for (size_t target_index = 0; target_index < observer.target_count; ++target_index) {
+            auto target = pass.intersection_observation_targets[observer.first_target + target_index];
             if (!animated_target.is_shadow_including_inclusive_ancestor_of(*target) || subtree_is_clipped_outside_root)
                 continue;
             if (query->only_translates_horizontally && ancestor_transform_can_map_horizontal_motion_to_vertical(*root)) {
@@ -8692,7 +8468,7 @@ bool CompositorAnimationUpdatePass::transform_affects_intersection_observation(v
                 auto const& target_rect = pass.observation_target_rect_cache.ensure(target, [&] {
                     return target->bounding_client_rect_assuming_layout_clean();
                 });
-                auto root_rect = observer.root_intersection_rectangle(pass.read);
+                auto root_rect = IntersectionObserver::root_intersection_rectangle(observer.view, *root, pass.read);
                 bool vertical_bands_are_disjoint = target_rect.bottom() < root_rect.top() || target_rect.top() > root_rect.bottom();
                 if (vertical_bands_are_disjoint)
                     continue;
@@ -8766,18 +8542,20 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
                 index.set(*element);
         }
     };
-    for (auto const& observer : m_intersection_observers) {
-        if (observer.observation_targets().is_empty())
-            continue;
-        auto root = observer.intersection_root_node();
+    if (m_intersection_observers) {
+        web_rust_document_intersection_observers_visit(m_intersection_observers.ptr(), &pass,
+            CompositorAnimationUpdatePass::collect_intersection_observer,
+            CompositorAnimationUpdatePass::collect_intersection_observation_target);
+    }
+    for (size_t observer_index = 0; observer_index < pass.intersection_observers.size(); ++observer_index) {
+        auto const& observer = pass.intersection_observers[observer_index];
+        auto root = pass.intersection_roots[observer_index];
         if (root->is_element())
             index_shadow_including_element_ancestors(*root, pass.elements_with_intersection_observation_descendants);
-        for (auto const& observation : observer.observation_targets()) {
-            auto target = observation.target.ptr();
-            if (!target)
-                continue;
+        for (size_t target_index = 0; target_index < observer.target_count; ++target_index) {
+            auto target = pass.intersection_observation_targets[observer.first_target + target_index];
             index_shadow_including_element_ancestors(*target, pass.elements_with_intersection_observation_descendants);
-            if (observer.track_visibility())
+            if (observer.view.track_visibility)
                 index_shadow_including_element_ancestors(*target, pass.elements_with_visibility_observation_descendants);
         }
     }

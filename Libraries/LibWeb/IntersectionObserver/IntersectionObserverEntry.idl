@@ -1,5 +1,5 @@
 // https://w3c.github.io/IntersectionObserver/#intersectionobserverentry
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface IntersectionObserverEntry {
     // FIXME: constructor(IntersectionObserverEntryInit intersectionObserverEntryInit);
     readonly attribute DOMHighResTimeStamp time;
@@ -8,7 +8,7 @@ interface IntersectionObserverEntry {
     readonly attribute DOMRectReadOnly intersectionRect;
     readonly attribute boolean isIntersecting;
     readonly attribute double intersectionRatio;
-    [DirectGetter] readonly attribute Element target;
+    readonly attribute Element target;
 };
 
 dictionary IntersectionObserverEntryInit {

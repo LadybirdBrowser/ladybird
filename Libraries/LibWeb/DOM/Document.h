@@ -1360,11 +1360,15 @@ public:
     bool has_speculative_fetch_url(URL::URL const& url) const { return m_list_of_speculative_fetch_urls.contains(url); }
     void add_speculative_fetch_url(URL::URL url) { m_list_of_speculative_fetch_urls.set(move(url)); }
 
-    void register_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, IntersectionObserver::IntersectionObserver&);
     bool has_intersection_observation_targets() const;
 
     bool has_resize_observers() const;
-    bool has_intersection_observers() const { return !m_intersection_observers.is_empty(); }
+    bool has_intersection_observers() const;
+
+    // The IntersectionObservers whose root is in the document, a cell of the Rust implementation of IntersectionObserver,
+    // or null until one is registered.
+    GC::Ptr<GC::ForeignCell> intersection_observers() const { return m_intersection_observers; }
+    void set_intersection_observers(GC::Ref<GC::ForeignCell> intersection_observers) { m_intersection_observers = intersection_observers; }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-document-resizeobservers-slot
     // The [[resizeObservers]] slot, a cell of the Rust implementation of ResizeObserver, or null until one is registered.
@@ -1379,7 +1383,7 @@ public:
 
     void start_intersection_observing_a_lazy_loading_element(Element&);
     void stop_intersection_observing_a_lazy_loading_element(Element&);
-    void process_lazy_load_intersection_observer_entries(ReadonlySpan<GC::Ref<IntersectionObserver::IntersectionObserverEntry>>);
+    void process_lazy_load_intersection_observer_entry(Element& target, bool is_intersecting);
 
     void start_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
     void stop_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
@@ -1961,9 +1965,6 @@ private:
     };
     WebIDL::ExceptionOr<void> run_the_document_write_steps(Utf16View text, AddLineFeed line_feed);
 
-    void queue_intersection_observer_task();
-    void queue_an_intersection_observer_entry(IntersectionObserver::IntersectionObserver&, HighResolutionTime::DOMHighResTimeStamp time, GC::Ref<Geometry::DOMRectReadOnly> root_bounds, GC::Ref<Geometry::DOMRectReadOnly> bounding_client_rect, GC::Ref<Geometry::DOMRectReadOnly> intersection_rect, bool is_intersecting, double intersection_ratio, GC::Ref<Element> target);
-
     Element* find_a_potential_indicated_element(Utf16View fragment) const;
 
     template<typename GetNotifier, typename... Args>
@@ -2386,12 +2387,7 @@ private:
 
     PaintTiming::DocumentPaintTimingState m_paint_timing_state;
 
-    // NOTE: Not in the spec per se, but Document must be able to access all IntersectionObservers whose root is in the document.
-    GC::WeakHashSet<IntersectionObserver::IntersectionObserver> m_intersection_observers;
-
-    // https://www.w3.org/TR/intersection-observer/#document-intersectionobservertaskqueued
-    // Each document has an IntersectionObserverTaskQueued flag which is initialized to false.
-    bool m_intersection_observer_task_queued { false };
+    GC::Ptr<GC::ForeignCell> m_intersection_observers;
 
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
     // Each Document has a lazy load intersection observer, initially set to null but can be set to an IntersectionObserver instance.

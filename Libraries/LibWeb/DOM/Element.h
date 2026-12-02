@@ -801,10 +801,13 @@ public:
 
     bool check_visibility(CheckVisibilityOptions const&);
 
-    void register_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, GC::Ref<IntersectionObserver::IntersectionObserver>);
-    void unregister_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, GC::Ref<IntersectionObserver::IntersectionObserver>);
     // Whether an intersection observer of any document observes the element.
     bool is_intersection_observation_target() const;
+
+    // The intersection observers that observe the element, a cell of the Rust implementation of IntersectionObserver,
+    // or null.
+    GC::Ptr<GC::ForeignCell> intersection_observer_registrations() const;
+    void set_intersection_observer_registrations(GC::Ref<GC::ForeignCell>);
 
     // The resize observers that observe the element, a cell of the Rust implementation of ResizeObserver, or null.
     GC::Ptr<GC::ForeignCell> resize_observer_registrations() const;

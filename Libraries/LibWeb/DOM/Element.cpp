@@ -140,7 +140,6 @@
 #include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
-#include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -227,10 +226,7 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
         for (auto& pseudo_element : *pseudo_element_data)
             visitor.visit(pseudo_element.value);
     }
-    if (registered_intersection_observers) {
-        for (auto& observer : *registered_intersection_observers)
-            visitor.visit(observer);
-    }
+    visitor.visit(registered_intersection_observers);
     visitor.visit(registered_resize_observers);
 }
 
@@ -5259,28 +5255,26 @@ bool Element::id_reference_exists(Utf16View id_reference) const
     return !!document().get_element_by_id(id_reference);
 }
 
-void Element::register_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, GC::Ref<IntersectionObserver::IntersectionObserver> observer)
-{
-    auto& registered_intersection_observers = ensure_element_rare_data().registered_intersection_observers;
-    if (!registered_intersection_observers)
-        registered_intersection_observers = make<Vector<GC::Ref<IntersectionObserver::IntersectionObserver>>>();
-    registered_intersection_observers->append(observer);
+extern "C" {
+// Defined in Bindings/Rust/src/intersection_observer/element_registrations.rs.
+bool web_rust_element_intersection_observer_registrations_is_empty(GC::ForeignCell*);
 }
 
 bool Element::is_intersection_observation_target() const
 {
     auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->registered_intersection_observers && !rare_data->registered_intersection_observers->is_empty();
+    return rare_data && rare_data->registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->registered_intersection_observers.ptr());
 }
 
-void Element::unregister_intersection_observer(Badge<IntersectionObserver::IntersectionObserver>, GC::Ref<IntersectionObserver::IntersectionObserver> observer)
+GC::Ptr<GC::ForeignCell> Element::intersection_observer_registrations() const
 {
-    auto* rare_data = element_rare_data();
-    if (!rare_data || !rare_data->registered_intersection_observers)
-        return;
-    rare_data->registered_intersection_observers->remove_first_matching([&observer](GC::Ref<IntersectionObserver::IntersectionObserver> const& entry) {
-        return entry == observer;
-    });
+    auto const* rare_data = element_rare_data();
+    return rare_data ? rare_data->registered_intersection_observers : nullptr;
+}
+
+void Element::set_intersection_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
+{
+    ensure_element_rare_data().registered_intersection_observers = registrations;
 }
 
 GC::Ptr<GC::ForeignCell> Element::resize_observer_registrations() const

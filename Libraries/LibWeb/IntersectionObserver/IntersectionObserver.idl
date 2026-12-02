@@ -2,7 +2,7 @@
 callback IntersectionObserverCallback = undefined (sequence<IntersectionObserverEntry> entries, IntersectionObserver observer);
 
 // https://w3c.github.io/IntersectionObserver/#intersection-observer-interface
-[Exposed=(Window)]
+[Exposed=(Window), ImplementedIn=Rust]
 interface IntersectionObserver {
     constructor(IntersectionObserverCallback callback, optional IntersectionObserverInit options = {});
     readonly attribute (Element or Document)? root;

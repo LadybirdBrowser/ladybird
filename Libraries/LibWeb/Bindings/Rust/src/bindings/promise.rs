@@ -80,6 +80,7 @@ pub(crate) enum TaskSource {
     Geolocation = 10,
     NavigationAndTraversal = 12,
     FileReading = 13,
+    IntersectionObserver = 14,
     PerformanceTimeline = 15,
     Clipboard = 17,
     Permissions = 18,

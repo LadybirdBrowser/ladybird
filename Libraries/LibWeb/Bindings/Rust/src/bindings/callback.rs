@@ -128,6 +128,14 @@ impl CallbackFunction {
         self.0.0.as_ptr()
     }
 
+    /// # Safety
+    ///
+    /// `callback` must be a live WebIDL::CallbackType of a callback function.
+    pub(crate) unsafe fn from_raw(callback: *mut c_void) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { CallbackType::from_raw(callback) })
+    }
+
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function
     pub(crate) fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {
         CallbackType::from_js(vm, value, false).map(Self)
