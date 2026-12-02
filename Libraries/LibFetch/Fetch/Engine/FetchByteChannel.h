@@ -123,7 +123,7 @@ public:
     // A waiter fires only once the channel ends: closes, errors, or is cancelled or transferred.
     struct EndOnly { };
     // Fires as BufferedAtLeast does, and keeps a copy of the first byte_count bytes and the state from the moment it
-    // is due, for take_prefix().
+    // is due, for take_prefix(). An error leaves the bytes it can keep.
     struct PrefixOf {
         u64 byte_count;
     };

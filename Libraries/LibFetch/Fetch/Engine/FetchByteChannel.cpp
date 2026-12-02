@@ -152,9 +152,8 @@ FetchByteChannel::TerminateResult FetchByteChannel::terminate_locked(State termi
     if (!m_state.has<Open>())
         return TerminateResult::AlreadyTerminated;
 
+    // An errored channel keeps its bytes for PrefixOf waiters only.
     if (terminal_state.has<Errored>()) {
-        m_chunks.clear();
-        m_copied_tail.clear();
         m_buffered_byte_count = 0;
         m_whole_body.clear();
     }
@@ -273,6 +272,9 @@ Vector<Core::ImmutableBytes> FetchByteChannel::transfer_out()
 // https://fetch.spec.whatwg.org/#concept-http-network-fetch
 FetchByteChannel::TakeResult FetchByteChannel::take_locked(u64 limit, PendingNotifications& notifications)
 {
+    if (m_state.has<Errored>())
+        return { .taken = {}, .state = m_state, .buffered_byte_count = 0 };
+
     seal_copied_tail_locked();
 
     TakeResult result;
@@ -335,6 +337,9 @@ FetchByteChannel::TakeResult FetchByteChannel::take_all()
 FetchByteChannel::TakeResult FetchByteChannel::peek_up_to(u64 limit)
 {
     MutexLocker locker { m_mutex };
+    if (m_state.has<Errored>())
+        return { .taken = {}, .state = m_state, .buffered_byte_count = 0 };
+
     seal_copied_tail_locked();
 
     TakeResult result;

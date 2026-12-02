@@ -446,20 +446,12 @@ void IncrementalDocumentParser::discard_input_bytes()
 
 void IncrementalDocumentParser::process_body_error(JS::Value)
 {
-    m_body = nullptr;
+    // An errored stream drops the bytes nobody has read, so a parser that got none has only the resource header.
+    if (should_continue() && m_input_bytes.is_empty() && m_source.is_empty())
+        m_input_bytes = MUST(ByteBuffer::copy(m_body->sniff_bytes_if_available()->bytes));
 
-    // The bytes received are all the prescan gets.
-    if (m_prescan && should_continue())
-        continue_prescan(true);
-
-    // Bytes withheld while the tokenizer was behind are still part of the document. This ends the parse, so no
-    // declaration can still change how they decode: feed them to the tokenizer with the encoding as it stands.
-    if (should_continue() && !undecoded_input_bytes().is_empty())
-        decode_and_process(undecoded_input_bytes().size());
-
-    discard_input_bytes();
     dbgln("FIXME: Load html page with an error if incremental read of body failed.");
-    HTMLParser::the_end(m_document, m_parser);
+    process_end_of_body();
 }
 
 void IncrementalDocumentParser::register_deferred_start()
