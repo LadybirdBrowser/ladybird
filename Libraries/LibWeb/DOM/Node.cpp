@@ -17,6 +17,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -2435,6 +2436,12 @@ static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == siz
 
 // The callbacks through which libweb_rust's DOM algorithms (see Rust/src/dom/hooks.rs) run the virtual hooks of nodes
 // and the steps whose state C++ keeps.
+extern "C" {
+// Defined in Bindings/Rust/src/dom/mutation_observer.rs.
+void web_mutation_observer_enqueue_records(JSVM*, size_t type, void* target, RustFFI::MutationRecordFacts const*, void* added_nodes, void* removed_nodes, void* previous_sibling, void* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
+void web_mutation_observer_append_to_transient_node_set(JSVM*, MutationObserver* observer, void* node);
+}
+
 class RustDOMHooks {
 public:
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -2988,13 +2995,6 @@ public:
     // https://dom.spec.whatwg.org/#queue-a-mutation-record
     static void enqueue_mutation_records(Node* target, RustFFI::MutationRecordFacts const* facts, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers)
     {
-        auto const& type = mutation_record_type(facts->record_type);
-        auto attribute_name = optional_fly_string(facts->name);
-        auto attribute_namespace = optional_fly_string(facts->namespace_uri);
-        Optional<Utf16String> old_value;
-        if (!facts->old_value_is_null)
-            old_value = Utf16String::from_raw(facts->old_value);
-
         // NB: The observers come as pointers from libweb_rust's memory, which a collection would not keep in place.
         GC::DeferGC defer_gc(target->heap());
 
@@ -3003,19 +3003,18 @@ public:
         auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*target);
 
         // 5. For each observer → mappedOldValue of interestedObservers:
+        //    1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName
+        //       set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue, addedNodes set to
+        //       addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling
+        //       set to nextSibling.
+        //    2. Enqueue record to observer’s record queue.
+        // NB: Rust makes the records, see Bindings/Rust/src/dom/mutation_observer.rs.
+        web_mutation_observer_enqueue_records(JS::HostABI::vm_to_abi(JS::VM::the()), mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<GC::Cell*>(added_nodes_list.ptr()), static_cast<GC::Cell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
+
         for (auto const& interested_observer : interested_observers) {
             auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(interested_observer.observer));
 
-            // 1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName
-            //    set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue, addedNodes set to
-            //    addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling
-            //    set to nextSibling.
-            auto record = MutationRecord::create(type, *target, added_nodes_list, removed_nodes_list, previous_sibling, next_sibling, attribute_name, attribute_namespace, interested_observer.mapped_old_value ? old_value : Optional<Utf16String> {});
-
-            // 2. Enqueue record to observer’s record queue.
-            observer.enqueue_record({}, move(record));
-
-            // 3. Append observer to the surrounding agent’s pending mutation observers.
+            //    3. Append observer to the surrounding agent’s pending mutation observers.
             if (!surrounding_agent.pending_mutation_observers.contains_slow(GC::Ref { observer }))
                 surrounding_agent.pending_mutation_observers.append(observer);
         }
@@ -3030,7 +3029,7 @@ public:
         auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(observer_pointer));
 
         // 6. Append a weak reference to node to observer’s transient node set.
-        observer.append_to_transient_node_set({}, *node);
+        web_mutation_observer_append_to_transient_node_set(JS::HostABI::vm_to_abi(JS::VM::the()), &observer, static_cast<GC::Cell*>(node));
 
         // 7. Append observer to the surrounding agent’s pending mutation observers.
         auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*node);

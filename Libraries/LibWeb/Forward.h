@@ -476,7 +476,6 @@ class HTMLCollection;
 class IDLEventListener;
 class LiveNodeList;
 class MutationObserver;
-class MutationRecord;
 class NamedNodeMap;
 class Node;
 class NodeFilter;

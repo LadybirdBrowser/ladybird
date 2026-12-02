@@ -20,9 +20,10 @@
 //! node's list holds registered observers, transient ones too; and on each document, which record types its observers
 //! have ever asked for, and whether something but its observers hears of every mutation in it.
 //!
-//! The MutationObserver objects, their record queues, the MutationRecord objects and the mutation observer microtask
-//! stay C++'s: queuing a mutation record works out the interested observers here, and calls into C++ only when there
-//! are some, or when something but the observers hears of the mutation.
+//! The MutationObserver objects, their record queues and the MutationRecord objects are the bindings crate's, which
+//! changes the lists through the functions here, and the mutation observer microtask is C++'s: queuing a mutation record
+//! works out the interested observers here, and calls into C++ only when there are some, or when something but the
+//! observers hears of the mutation.
 
 use core::alloc::Layout;
 use core::cell::Cell;
@@ -106,7 +107,7 @@ pub struct InterestedObserver {
     pub mapped_old_value: bool,
 }
 
-/// An opaque DOM::MutationObserver.
+/// An opaque MutationObserver, a cell of the bindings crate.
 #[repr(C)]
 pub struct MutationObserverCell {
     _opaque: core::cell::UnsafeCell<[u8; 0]>,
@@ -779,7 +780,7 @@ pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(element: &N
     queue_a_mutation_record(&mut main_thread, target, facts, &[], &[], None, None);
 }
 
-/// Which registered observers rust_dom_remove_registered_observers() removes.
+/// Which registered observers remove_registered_observers_of() removes.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisteredObserversToRemove {
@@ -799,8 +800,7 @@ pub enum RegisteredObserversToRemove {
 /// # Safety
 ///
 /// The node and the observer must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_has_registered_observer(target: &NodeCell, observer: &MutationObserverCell) -> bool {
+pub unsafe fn has_registered_observer_of(target: &NodeCell, observer: &MutationObserverCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
@@ -823,8 +823,7 @@ pub unsafe extern "C" fn rust_dom_has_registered_observer(target: &NodeCell, obs
 ///
 /// The node and the observer must be live, the strings must be live for the call, and the call must be made on the main
 /// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_registered_observer(
+pub unsafe fn set_registered_observer(
     target: &NodeCell,
     observer: &MutationObserverCell,
     options: u8,
@@ -870,8 +869,7 @@ pub unsafe extern "C" fn rust_dom_set_registered_observer(
 /// # Safety
 ///
 /// The nodes and the observer must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_registered_observers(
+pub unsafe fn remove_registered_observers_of(
     node: &NodeCell,
     observer: &MutationObserverCell,
     which: RegisteredObserversToRemove,
