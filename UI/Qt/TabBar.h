@@ -255,6 +255,8 @@ private:
     int m_hovered_tab_index { -1 };
     int m_hover_animation_tab_index { -1 };
     int m_scroll_offset { 0 };
+    class WheelScrollAnimation;
+    WheelScrollAnimation* m_wheel_scroll_animation { nullptr };
     qreal m_hover_progress { 0.0 };
     QVariantAnimation* m_hover_animation { nullptr };
 

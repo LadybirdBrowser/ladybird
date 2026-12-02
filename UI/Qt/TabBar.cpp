@@ -12,6 +12,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/StdLibExtras.h>
 #include <AK/kmalloc.h>
+#include <LibCompositing/Scrolling/SmoothScrollAnimation.h>
 #include <LibCore/EventLoop.h>
 #include <LibWebView/HistoryStore.h>
 #include <UI/Qt/AllTabsPopover.h>
@@ -38,9 +39,11 @@
 #if defined(LADYBIRD_HAS_WAYLAND_CLIENT)
 #    include <UI/Qt/WaylandWindow.h>
 #endif
+#include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WindowControlButton.h>
 #include <UI/Qt/WindowControlsReveal.h>
 
+#include <QAbstractAnimation>
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCursor>
@@ -745,9 +748,52 @@ private:
     QPixmap m_pixmap;
 };
 
+class TabBar::WheelScrollAnimation final : public QAbstractAnimation {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit WheelScrollAnimation(TabBar& tab_bar)
+        : QAbstractAnimation(&tab_bar)
+        , m_tab_bar(tab_bar)
+    {
+    }
+
+    int destination_offset() const { return state() == Running ? m_destination_offset : m_tab_bar.m_scroll_offset; }
+
+    void scroll_to(int offset)
+    {
+        m_destination_offset = offset;
+        Gfx::FloatPoint destination { offset, 0 };
+        if (state() == Running) {
+            m_animation->retarget(destination, AK::Duration::from_milliseconds(currentTime()));
+        } else {
+            // NB: The tab strip's offsets are already in logical pixels.
+            m_animation.emplace(Gfx::FloatPoint { m_tab_bar.m_scroll_offset, 0 }, destination, 1.0, Compositing::ScrollAnimationKind::Wheel);
+            start();
+        }
+    }
+
+private:
+    // NB: Qt supplies the frame times. The shared wheel animation determines when it is complete.
+    virtual int duration() const override { return -1; }
+
+    virtual void updateCurrentTime(int milliseconds) override
+    {
+        auto sample = m_animation->sample(AK::Duration::from_milliseconds(milliseconds));
+        m_tab_bar.set_scroll_offset(qRound(sample.offset.x()));
+        if (sample.complete)
+            stop();
+    }
+
+    TabBar& m_tab_bar;
+    Optional<Compositing::SmoothScrollAnimation> m_animation;
+    int m_destination_offset { 0 };
+};
+
 TabBar::TabBar(TabWidget* tab_widget)
     : QTabBar(tab_widget)
     , m_tab_widget(tab_widget)
+    , m_wheel_scroll_animation(new WheelScrollAnimation(*this))
 {
     setMouseTracking(true);
     setAcceptDrops(true);
@@ -899,6 +945,7 @@ void TabBar::set_tab_layout(TabLayout tab_layout)
     if (m_tab_layout == tab_layout)
         return;
 
+    m_wheel_scroll_animation->stop();
     m_tab_layout = tab_layout;
     m_scroll_offset = 0;
     m_locked_tab_width = {};
@@ -1639,6 +1686,9 @@ void TabBar::dropEvent(QDropEvent* event)
 
 bool TabBar::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::MouseButtonPress && qobject_cast<TabBarButton*>(watched))
+        m_wheel_scroll_animation->stop();
+
     // NB: Qt drops the pointer's moves over the microphone indicator rather than passing them on to the tab bar, so the
     //     indicator keeps its tab hovered like the buttons do.
     auto hovered_tab_for_button = [this](QObject* button) {
@@ -1663,6 +1713,7 @@ bool TabBar::eventFilter(QObject* watched, QEvent* event)
 
 void TabBar::mousePressEvent(QMouseEvent* event)
 {
+    m_wheel_scroll_animation->stop();
     auto pressed_tab = tab_index_at(event->pos());
     m_pressed_tab = (m_tab_widget && pressed_tab >= 0) ? m_tab_widget->tab(pressed_tab) : nullptr;
 
@@ -1782,12 +1833,12 @@ void TabBar::mouseDoubleClickEvent(QMouseEvent* event)
 void TabBar::wheelEvent(QWheelEvent* event)
 {
     // Scrolling moves the tabs when they overflow, and never switches tabs.
-    if (max_scroll_offset() <= 0) {
+    auto scroll_limit = max_scroll_offset();
+    if (scroll_limit <= 0) {
         event->ignore();
         return;
     }
 
-    auto old_offset = m_scroll_offset;
     auto is_horizontal = tab_layout() == TabLayout::Horizontal;
     // NB: On a horizontal strip, both a vertical wheel and a sideways swipe scroll the tabs.
     auto dominant_delta = [&](QPoint delta) {
@@ -1798,19 +1849,32 @@ void TabBar::wheelEvent(QWheelEvent* event)
     auto pixel_delta = dominant_delta(event->pixelDelta());
     auto angle_delta = dominant_delta(event->angleDelta());
 
+    auto animate = is_horizontal && !wheel_event_scrolls_continuously(*event) && !SystemAppearance::prefers_reduced_motion();
+    // NB: A wheel tick adds to the pending destination so reversing the wheel subtracts from the remaining travel.
+    auto previous_destination = animate ? min(m_wheel_scroll_animation->destination_offset(), scroll_limit) : m_scroll_offset;
+    auto destination = previous_destination;
     if (pixel_delta != 0) {
-        set_scroll_offset(m_scroll_offset - pixel_delta);
+        destination -= pixel_delta;
     } else if (angle_delta != 0) {
         auto scroll_delta = angle_delta * (is_horizontal ? HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP : VERTICAL_TAB_HEIGHT) / 120;
         if (scroll_delta == 0)
             scroll_delta = angle_delta > 0 ? 1 : -1;
-        set_scroll_offset(m_scroll_offset - scroll_delta);
+        destination -= scroll_delta;
     }
 
-    if (m_scroll_offset != old_offset)
-        event->accept();
-    else
+    if (!animate && (destination != previous_destination || event->phase() == Qt::ScrollBegin))
+        m_wheel_scroll_animation->stop();
+    destination = clamp(destination, 0, scroll_limit);
+    if (destination == previous_destination) {
         event->ignore();
+        return;
+    }
+
+    if (animate)
+        m_wheel_scroll_animation->scroll_to(destination);
+    else
+        set_scroll_offset(destination);
+    event->accept();
 }
 
 Optional<int> TabBar::dragged_tab_index() const
@@ -2877,6 +2941,7 @@ void TabBar::ensure_tab_visible(int index)
     if (index < 0 || index >= count())
         return;
 
+    m_wheel_scroll_animation->stop();
     if (tab_layout() == TabLayout::Horizontal) {
         // A tab scrolled into view clears the fade at the end it comes from, unless it is the first or the last.
         auto tab_rect = horizontal_tab_rect_in_strip(*this, index);
