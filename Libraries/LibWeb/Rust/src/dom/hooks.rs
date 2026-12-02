@@ -647,6 +647,9 @@ pub struct ElementStepHooks {
     pub media_position: unsafe extern "C" fn(element: RawNodeRef, position: MediaPosition) -> f64,
     /// See [`queue_media_element_task`].
     pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
+    /// See [`image_step`].
+    pub image_step:
+        unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, other: RawNullableNodeRef) -> f64,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -2040,6 +2043,43 @@ pub enum DataListStep {
 pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRef, step: DataListStep, root: NodeRef) {
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe { (hooks(main_thread).element_steps.data_list_step)(data_list, step, root) }
+}
+
+/// A step that C++ takes for the source set of an img or link element, see [`image_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageStep {
+    /// The source size that parsing the string as a sizes attribute with the img element `other`, or null, gives for
+    /// the node document of the node, in CSS pixels.
+    /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
+    SourceSizeInPixels,
+    /// Whether the string, a media query list, matches the environment of the node document of the node, as 1 or 0.
+    MediaMatchesTheEnvironment,
+    /// Whether the string is a supported image MIME type, or the empty string, as 1 or 0.
+    IsSupportedImageType,
+    /// Whether the node, an img element, allows auto-sizes, as 1 or 0.
+    /// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
+    AllowsAutoSizes,
+    /// Sets the dimension attribute source of the node, an img element, to `other`, a source element, or to the node
+    /// itself where `other` is null.
+    /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
+    SetDimensionAttributeSource,
+}
+
+/// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.
+///
+/// Parsing a sizes attribute with an img element records its last auto-sizes width, and may update the layout of its
+/// document. Runs no script.
+#[inline]
+pub(crate) fn image_step(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    step: ImageStep,
+    string: usize,
+    other: Option<NodeRef>,
+) -> f64 {
+    // SAFETY: The callback is called on the main thread with live nodes and a live string.
+    unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
 }
 
 /// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].

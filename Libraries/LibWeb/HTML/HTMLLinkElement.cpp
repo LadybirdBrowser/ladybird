@@ -54,6 +54,17 @@
 
 namespace Web::HTML {
 
+#if defined(AK_OS_LINUX)
+static_assert(sizeof(HTMLLinkElement) == 472);
+#endif
+
+static double device_pixel_ratio_of(EnvironmentSettingsObject& environment)
+{
+    if (auto const* window = window_from_global_object(environment.global_object()))
+        return window->device_pixel_ratio();
+    return 1.0;
+}
+
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
 {
     return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(relevant_global_object(element)));
@@ -431,7 +442,7 @@ GC::Ref<HTMLLinkElement::LinkProcessingOptions> HTMLLinkElement::create_link_opt
 
         // source set
         //     el's source set
-        m_source_set,
+        // NB: The preload steps, which alone use it, select an image source from el's source set.
 
         // base URL
         //     document's document base URL
@@ -681,10 +692,12 @@ void HTMLLinkElement::fetch_and_process_linked_preconnect_resource()
 void HTMLLinkElement::fetch_and_process_linked_preload_resource()
 {
     // 1. Update the source set for el.
-    update_the_source_set(*this);
-
     // 2. Let options be the result of creating link options from el.
     auto options = create_link_options();
+    size_t image_source = 0;
+    double pixel_density = 0;
+    if (DOM::RustFFI::rust_html_select_an_image_source(this, device_pixel_ratio_of(options->environment), &image_source, &pixel_density))
+        options->image_source_from_source_set = Utf16String::adopt_raw(image_source);
 
     // 3. Let destination be the result of translating the keyword representing the state of el's as attribute.
     auto destination = translate_a_preload_destination(attribute(HTML::AttributeNames::as).value_or({}));
@@ -1052,12 +1065,8 @@ void HTMLLinkElement::preload(LinkProcessingOptions& options, GC::Ptr<GC::Functi
     // 2. If options's destination is "image" and options's source set is not null, then set options's href to the
     //    result of selecting an image source from options's source set.
     // NB: A link with neither an href nor an imagesrcset has an empty source set, with no image source to select.
-    if (options.destination == Fetch::Infrastructure::Request::Destination::Image && options.source_set.has_value() && !options.source_set->is_empty()) {
-        auto device_pixel_ratio = 1.0;
-        if (auto const* window = window_from_global_object(options.environment->global_object()))
-            device_pixel_ratio = window->device_pixel_ratio();
-        options.href = options.source_set->select_an_image_source(device_pixel_ratio).source.url;
-    }
+    if (options.destination == Fetch::Infrastructure::Request::Destination::Image && options.image_source_from_source_set.has_value())
+        options.href = *options.image_source_from_source_set;
     if (options.href.is_empty())
         return;
 
@@ -1273,7 +1282,6 @@ void HTMLLinkElement::process_link_headers(DOM::Document& document, HTTP::Header
         auto options = GC::Heap::the().allocate<LinkProcessingOptions>(
             CORSSettingAttribute::NoCORS,
             ReferrerPolicy::ReferrerPolicy::EmptyString,
-            Optional<SourceSet> {},
 
             // base URL
             //     doc's document base URL
@@ -1321,7 +1329,10 @@ void HTMLLinkElement::process_link_headers(DOM::Document& document, HTTP::Header
             auto srcset = Utf16String::from_utf8(*image_srcset);
             auto image_sizes = link_object.target_attribute("imagesizes"sv);
             auto sizes = image_sizes.has_value() ? Utf16String::from_utf8(*image_sizes) : Utf16String {};
-            options->source_set = SourceSet::create(document, default_source, srcset, sizes);
+            size_t image_source = 0;
+            double pixel_density = 0;
+            if (DOM::RustFFI::rust_html_select_an_image_source_from_new_source_set(&document, default_source.raw_identity(), srcset.raw_identity(), sizes.raw_identity(), device_pixel_ratio_of(options->environment), &image_source, &pixel_density))
+                options->image_source_from_source_set = Utf16String::adopt_raw(image_source);
         }
 
         // 9. Run the process a link header steps for rel given options.
@@ -1807,7 +1818,6 @@ bool HTMLLinkElement::should_fetch_and_process_resource_type() const
 HTMLLinkElement::LinkProcessingOptions::LinkProcessingOptions(
     CORSSettingAttribute crossorigin,
     ReferrerPolicy::ReferrerPolicy referrer_policy,
-    Optional<SourceSet> source_set,
     URL::URL base_url,
     URL::Origin origin,
     GC::Ref<HTML::EnvironmentSettingsObject> environment,
@@ -1818,7 +1828,6 @@ HTMLLinkElement::LinkProcessingOptions::LinkProcessingOptions(
     : cryptographic_nonce_metadata(move(cryptographic_nonce_metadata))
     , crossorigin(crossorigin)
     , referrer_policy(referrer_policy)
-    , source_set(move(source_set))
     , base_url(move(base_url))
     , origin(move(origin))
     , environment(environment)

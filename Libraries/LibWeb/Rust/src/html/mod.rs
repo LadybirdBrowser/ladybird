@@ -46,6 +46,7 @@ pub(crate) mod radio_button_group;
 pub(crate) mod select;
 pub(crate) mod selected_content;
 pub(crate) mod source;
+pub(crate) mod source_set;
 pub(crate) mod summary;
 pub(crate) mod table;
 pub(crate) mod template;

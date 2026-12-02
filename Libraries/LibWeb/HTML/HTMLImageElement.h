@@ -21,7 +21,6 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/HTML/SourceSet.h>
 #include <LibWeb/Layout/ImageProvider.h>
 
 namespace Web::HTML {
@@ -36,6 +35,8 @@ class HTMLImageElement final
     LAZY_LOADING_ELEMENT(HTMLImageElement);
 
 public:
+    static double rust_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, DOM::Node* other);
+
     virtual ~HTMLImageElement() override;
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
@@ -93,10 +94,12 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     void restart_the_animation();
 
+    struct SelectedImageSource {
+        Utf16String url;
+        double pixel_density { 1.0 };
+    };
     // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
-    [[nodiscard]] Optional<ImageSourceAndPixelDensity> select_an_image_source();
-
-    void set_source_set(SourceSet);
+    [[nodiscard]] Optional<SelectedImageSource> select_an_image_source();
 
     // NB: The next update of the image data presents this resource instead of fetching the image.
     void set_resource_from_navigation_response(GC::Ref<SharedResourceRequest>);
@@ -205,8 +208,6 @@ private:
     // The box kind last published for the image, which its box was built with unless it is marked to be built again.
     CSS::ElementBoxKind m_recorded_box_kind { CSS::ElementBoxKind::Image };
 
-    SourceSet m_source_set;
-
     CSSPixelSize m_last_seen_viewport_size;
     Optional<double> m_image_document_zoom_level;
 
@@ -227,7 +228,5 @@ private:
     GC::Ptr<HTMLMapElement> m_cached_associated_map_element;
     Optional<u64> m_cached_associated_map_element_dom_tree_version;
 };
-
-void update_the_source_set(DOM::Element&);
 
 }
