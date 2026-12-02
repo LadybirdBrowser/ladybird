@@ -15,15 +15,16 @@ use super::buffer_source::{
     write_checked,
 };
 use super::constants::{
-    GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE, GL_COLOR, GL_CURRENT_QUERY, GL_DEPTH, GL_INVALID_ENUM,
-    GL_INVALID_INDEX, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_NUM_SAMPLE_COUNTS, GL_QUERY_RESULT,
-    GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_COMPARE_FUNC, GL_TEXTURE_COMPARE_MODE,
-    GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT, GL_TEXTURE_MAX_LOD, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
-    GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
+    GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE, GL_ARRAY_BUFFER, GL_COLOR, GL_COPY_READ_BUFFER,
+    GL_COPY_WRITE_BUFFER, GL_CURRENT_QUERY, GL_DEPTH, GL_ELEMENT_ARRAY_BUFFER, GL_INVALID_ENUM, GL_INVALID_INDEX,
+    GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_NUM_SAMPLE_COUNTS, GL_PIXEL_PACK_BUFFER, GL_PIXEL_UNPACK_BUFFER,
+    GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE, GL_SAMPLES, GL_STENCIL, GL_TEXTURE_COMPARE_FUNC,
+    GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT, GL_TEXTURE_MAX_LOD,
+    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
+    GL_TRANSFORM_FEEDBACK_BUFFER, GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN, GL_TRUE, GL_UNIFORM_ARRAY_STRIDE,
     GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES, GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS, GL_UNIFORM_BLOCK_BINDING,
     GL_UNIFORM_BLOCK_DATA_SIZE, GL_UNIFORM_BLOCK_INDEX, GL_UNIFORM_BLOCK_NAME_LENGTH,
-    GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER, GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER,
+    GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER, GL_UNIFORM_BLOCK_REFERENCED_BY_VERTEX_SHADER, GL_UNIFORM_BUFFER,
     GL_UNIFORM_IS_ROW_MAJOR, GL_UNIFORM_MATRIX_STRIDE, GL_UNIFORM_OFFSET, GL_UNIFORM_SIZE, GL_UNIFORM_TYPE,
     GL_WAIT_FAILED,
 };
@@ -76,6 +77,19 @@ impl RenderingContext<WebGL2> {
         write_offset: i64,
         size: i64,
     ) -> WebIdlResult<()> {
+        // https://registry.khronos.org/webgl/specs/latest/2.0/#COPYING_BUFFERS
+        // "Attempting to use copyBufferSubData to copy between buffers that have element array and other data WebGL
+        // buffer types as specified in section Buffer Object Binding generates an INVALID_OPERATION error and no
+        // copying is performed."
+        if let (Some(read_kind), Some(write_kind)) = (
+            self.kind_of_buffer_at(read_target),
+            self.kind_of_buffer_at(write_target),
+        ) && read_kind != write_kind
+        {
+            self.set_error(GL_INVALID_OPERATION);
+            return Ok(());
+        }
+
         self.proxy
             .copy_buffer_sub_data(read_target, write_target, read_offset, write_offset, size);
         Ok(())
@@ -1423,6 +1437,22 @@ impl RenderingContext<WebGL2> {
     pub(crate) fn resume_transform_feedback(&self, _: &mut CallContext) -> WebIdlResult<()> {
         self.proxy.resume_transform_feedback();
         Ok(())
+    }
+
+    /// NB: Only a buffer at COPY_READ_BUFFER or COPY_WRITE_BUFFER can be of either type. GL reports a target that is
+    ///     not a buffer target or that holds no buffer.
+    fn kind_of_buffer_at(&self, target: u32) -> Option<BufferKind> {
+        match target {
+            GL_ELEMENT_ARRAY_BUFFER => Some(BufferKind::ElementArray),
+            GL_COPY_READ_BUFFER => self.copy_read_buffer_binding.get().and_then(|buffer| buffer.kind()),
+            GL_COPY_WRITE_BUFFER => self.copy_write_buffer_binding.get().and_then(|buffer| buffer.kind()),
+            GL_ARRAY_BUFFER
+            | GL_PIXEL_PACK_BUFFER
+            | GL_PIXEL_UNPACK_BUFFER
+            | GL_TRANSFORM_FEEDBACK_BUFFER
+            | GL_UNIFORM_BUFFER => Some(BufferKind::OtherData),
+            _ => None,
+        }
     }
 
     fn buffer_handle_for_indexed_binding(&self, target: u32, buffer: Option<Ref<WebGLBuffer>>) -> Option<u32> {

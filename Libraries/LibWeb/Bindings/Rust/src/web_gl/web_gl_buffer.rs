@@ -44,6 +44,10 @@ impl WebGLBuffer {
         self.kind.allows_binding_to(target)
     }
 
+    pub(crate) fn kind(&self) -> Option<BufferKind> {
+        self.kind.get()
+    }
+
     pub(crate) fn was_bound_as(&self, kind: BufferKind) {
         self.kind.record_binding_as(kind);
     }

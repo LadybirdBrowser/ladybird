@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A buffer of indices can be bound to COPY_READ_BUFFER and COPY_WRITE_BUFFER, and keeps its type there.
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        const names = {
+            [gl.NO_ERROR]: "NO_ERROR",
+            [gl.INVALID_ENUM]: "INVALID_ENUM",
+            [gl.INVALID_OPERATION]: "INVALID_OPERATION",
+        };
+        function check(label, call) {
+            gl.getError();
+            call();
+            println(`${label}: ${names[gl.getError()]}`);
+        }
+
+        const indices = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, 8, gl.STATIC_DRAW);
+
+        check("bindBuffer(COPY_WRITE_BUFFER, indices)", () => gl.bindBuffer(gl.COPY_WRITE_BUFFER, indices));
+        check("bufferSubData(COPY_WRITE_BUFFER)", () =>
+            gl.bufferSubData(gl.COPY_WRITE_BUFFER, 0, new Uint16Array([1, 2, 3, 4]))
+        );
+        check("bindBuffer(COPY_READ_BUFFER, indices)", () => gl.bindBuffer(gl.COPY_READ_BUFFER, indices));
+        const result = new Uint16Array(4);
+        gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, result);
+        println(`indices: ${result.join(",")}`);
+        check("bindBuffer(ARRAY_BUFFER, indices)", () => gl.bindBuffer(gl.ARRAY_BUFFER, indices));
+
+        const otherIndices = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, otherIndices);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, 8, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, otherIndices);
+        check("copyBufferSubData() between buffers of indices", () =>
+            gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, 8)
+        );
+        gl.getBufferSubData(gl.COPY_WRITE_BUFFER, 0, result);
+        println(`copied indices: ${result.join(",")}`);
+
+        const data = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, data);
+        gl.bufferData(gl.ARRAY_BUFFER, 8, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.COPY_WRITE_BUFFER, data);
+        check("copyBufferSubData() from indices to other data", () =>
+            gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, 8)
+        );
+        check("copyBufferSubData() from indices to an invalid target", () =>
+            gl.copyBufferSubData(gl.COPY_READ_BUFFER, 0x1234, 0, 0, 8)
+        );
+
+        // NB: A buffer without a type becomes a buffer of other data at COPY_WRITE_BUFFER.
+        const untyped = gl.createBuffer();
+        check("bindBuffer(COPY_WRITE_BUFFER, untyped)", () => gl.bindBuffer(gl.COPY_WRITE_BUFFER, untyped));
+        check("bindBuffer(ELEMENT_ARRAY_BUFFER, untyped)", () => gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, untyped));
+    });
+</script>

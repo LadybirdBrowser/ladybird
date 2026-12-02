@@ -9,10 +9,20 @@
 //! A buffer holds indices or other data, and which of the two is decided by the first target that it is bound to. A
 //! target that an operation does not bind buffers to has no kind, so that a bind that fails for its target cannot
 //! decide the kind of a buffer.
+//!
+//! "Any call to one of these functions which attempts to bind a WebGLBuffer that has the element array WebGL buffer
+//! type to a binding point that falls under other data, or bind a WebGLBuffer which has the other data WebGL buffer
+//! type to ELEMENT_ARRAY_BUFFER will generate an INVALID_OPERATION error, and the state of the binding point will
+//! remain untouched."
+//!
+//! NB: Other data is "all binding points except ELEMENT_ARRAY_BUFFER, COPY_READ_BUFFER and COPY_WRITE_BUFFER", so a
+//!     buffer of either kind can be bound to COPY_READ_BUFFER and COPY_WRITE_BUFFER.
 
 use core::cell::Cell;
 
-use super::constants::{GL_ELEMENT_ARRAY_BUFFER, GL_TRANSFORM_FEEDBACK_BUFFER, GL_UNIFORM_BUFFER};
+use super::constants::{
+    GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, GL_ELEMENT_ARRAY_BUFFER, GL_TRANSFORM_FEEDBACK_BUFFER, GL_UNIFORM_BUFFER,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BufferKind {
@@ -35,9 +45,16 @@ impl KindOfFirstBinding {
     pub(crate) fn allows_binding_to(&self, target: u32) -> bool {
         match self.0.get() {
             None => true,
-            Some(BufferKind::ElementArray) => target == GL_ELEMENT_ARRAY_BUFFER,
+            Some(BufferKind::ElementArray) => matches!(
+                target,
+                GL_ELEMENT_ARRAY_BUFFER | GL_COPY_READ_BUFFER | GL_COPY_WRITE_BUFFER
+            ),
             Some(BufferKind::OtherData) => target != GL_ELEMENT_ARRAY_BUFFER,
         }
+    }
+
+    pub(crate) fn get(&self) -> Option<BufferKind> {
+        self.0.get()
     }
 
     pub(crate) fn record_binding_as(&self, kind: BufferKind) {
@@ -68,6 +85,8 @@ mod tests {
         let kind = KindOfFirstBinding::default();
         kind.record_binding_as(BufferKind::ElementArray);
         assert!(kind.allows_binding_to(GL_ELEMENT_ARRAY_BUFFER));
+        assert!(kind.allows_binding_to(GL_COPY_READ_BUFFER));
+        assert!(kind.allows_binding_to(GL_COPY_WRITE_BUFFER));
         assert!(!kind.allows_binding_to(GL_ARRAY_BUFFER));
         assert!(!kind.allows_binding_to(GL_UNIFORM_BUFFER));
 
