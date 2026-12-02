@@ -1184,8 +1184,11 @@ impl<'a> GraphBuilder<'a, '_> {
                 let result = if op == UnaryOp::BitwiseNot {
                     let all_ones = self.int32_constant(-1);
                     self.int32_binary(BinaryOp::BitwiseXor, integer, all_ones)
-                } else {
+                } else if crate::passes::may_stand_for_result(&self.graph, integer) {
                     integer
+                } else {
+                    let double = self.int32_to_float64(integer);
+                    self.emit(Op::Float64ToInt32, &[double], Some(Repr::Int32))
                 };
                 let result = self.tagged(result);
                 self.end_hot_path(&mut paths, &[result]);

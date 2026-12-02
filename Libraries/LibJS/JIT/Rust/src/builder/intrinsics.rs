@@ -429,7 +429,8 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// The tagged result of `Math.<op>(integer)` of a `Repr::Int32`
-    /// `integer`: itself for the functions that round, and the absolute
+    /// `integer`: itself for the functions that round, where it may stand
+    /// for the result (see `may_stand_for_result()`), and the absolute
     /// value but for the smallest int32, whose absolute value is no int32
     /// and goes to a slow path of `slow_paths`.
     fn build_int32_math_function(
@@ -439,7 +440,11 @@ impl<'a> GraphBuilder<'a, '_> {
         integer: NodeId,
     ) -> NodeId {
         match op {
-            Float64UnaryOp::Floor | Float64UnaryOp::Ceil | Float64UnaryOp::Round => self.tagged(integer),
+            Float64UnaryOp::Floor | Float64UnaryOp::Ceil | Float64UnaryOp::Round
+                if crate::passes::may_stand_for_result(&self.graph, integer) =>
+            {
+                self.tagged(integer)
+            }
             // NB: Negating the smallest int32 overflows, and exits.
             Float64UnaryOp::Abs if self.may_speculate(ExitKind::Overflow) => {
                 let zero = self.int32_constant(0);
@@ -458,7 +463,11 @@ impl<'a> GraphBuilder<'a, '_> {
                 let result = self.emit(Op::Int32Abs, &[integer], Some(Repr::Int32));
                 self.tagged(result)
             }
-            Float64UnaryOp::Sqrt | Float64UnaryOp::Negate => {
+            Float64UnaryOp::Sqrt
+            | Float64UnaryOp::Negate
+            | Float64UnaryOp::Floor
+            | Float64UnaryOp::Ceil
+            | Float64UnaryOp::Round => {
                 let double = self.int32_to_float64(integer);
                 let result = self.emit(Op::Float64Unary { op }, &[double], Some(Repr::Float64));
                 self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged))
