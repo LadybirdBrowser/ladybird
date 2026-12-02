@@ -1252,6 +1252,7 @@ TEST_CASE(a_redirect_whose_fetch_stops_while_it_looks_up_a_known_hsts_host_is_no
     request_server.hold_known_hsts_host_lookups();
     request_server.send_headers(request_id, 302, { { "Location"sv, "http://localhost:8000/looked-up"sv } });
     request_server.send_finished(request_id);
+    request_server.deliver_sent_messages();
     request_server.wait_for_known_hsts_host_lookup();
 
     controller->stop_fetch();
