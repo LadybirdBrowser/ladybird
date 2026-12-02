@@ -59,6 +59,10 @@
 
 namespace Web::HTML {
 
+#if defined(AK_OS_LINUX)
+static_assert(sizeof(HTMLImageElement) == 568);
+#endif
+
 // NB: The steps of an image that finished loading run as a task of their own, in the order the images finished. An image
 //     can finish loading in a document that is not fully active, where a task of the document would never run. The steps
 //     run even if the document goes away first, as they end what delays a load event and may belong to another document
@@ -131,33 +135,9 @@ void HTMLImageElement::initialize_element()
     }));
 }
 
-// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
 static void update_dimension_attribute_source(HTMLImageElement& image)
 {
-    // INTEROP: Chrome, Firefox and Safari expose dimension hints to synchronous style queries before the deferred
-    //          image update. Select only the source element here; resolving sizes could depend on layout, and
-    //          currentSrc must remain deferred.
-    if (is<HTMLPictureElement>(image.parent())) {
-        for (auto* child = image.parent()->first_child(); child != &image; child = child->next_sibling()) {
-            auto* source = as_if<HTMLSourceElement>(child);
-            if (!source)
-                continue;
-            auto srcset = source->attribute(HTML::AttributeNames::srcset);
-            if (!srcset.has_value() || parse_a_srcset_attribute(*srcset).is_empty())
-                continue;
-            if (auto media = source->attribute(HTML::AttributeNames::media); media.has_value()
-                && !CSS::RustMediaList::parse(*media).evaluate(image.document()))
-                continue;
-            if (auto type = source->attribute(HTML::AttributeNames::type); type.has_value() && !is_supported_image_type(*type))
-                continue;
-
-            // 5.9. If child has width or height attributes, set el's dimension attribute source to child.
-            //      Otherwise, set el's dimension attribute source to el.
-            image.set_dimension_attribute_source(source->has_attribute(HTML::AttributeNames::width) || source->has_attribute(HTML::AttributeNames::height) ? source : nullptr);
-            return;
-        }
-    }
-    image.set_dimension_attribute_source(nullptr);
+    image.set_dimension_attribute_source(as_if<DOM::Element>(DOM::RustFFI::rust_html_image_dimension_attribute_source(&image)));
 }
 
 void HTMLImageElement::adopted_from(DOM::Document& old_document)
@@ -1062,10 +1042,10 @@ after_step_7:
 
         // 10. Let selected source and selected pixel density be
         //    the URL and pixel density that results from selecting an image source, respectively.
-        Optional<ImageSource> selected_source;
+        Optional<SelectedImageSource> selected_source;
         Optional<float> pixel_density;
         if (auto result = self.select_an_image_source(); result.has_value()) {
-            selected_source = result.value().source;
+            selected_source = result.value();
             pixel_density = result.value().pixel_density;
         }
 
@@ -1533,7 +1513,7 @@ void HTMLImageElement::react_to_changes_in_the_environment()
     Optional<Utf16String> selected_source;
     Optional<float> pixel_density;
     if (auto result = select_an_image_source(); result.has_value()) {
-        selected_source = result.value().source.url;
+        selected_source = result.value().url;
         pixel_density = result.value().pixel_density;
     }
 
@@ -1708,175 +1688,49 @@ void HTMLImageElement::restart_the_animation()
         image_data->restart_animation();
 }
 
-// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-void update_the_source_set(DOM::Element& element)
-{
-    // When asked to update the source set for a given img or link element el, user agents must do the following:
-    VERIFY(is<HTMLImageElement>(element) || is<HTMLLinkElement>(element));
-
-    // 1. Set el's source set to an empty source set.
-    if (auto* image_element = as_if<HTMLImageElement>(element)) {
-        image_element->set_source_set(SourceSet {});
-    } else if (auto* link_element = as_if<HTMLLinkElement>(element)) {
-        link_element->set_source_set(SourceSet {});
-    }
-
-    // 2. Let elements be « el ».
-    GC::RootVector<DOM::Element*> elements;
-    elements.append(&element);
-
-    // 3. If el is an img element whose parent node is a picture element,
-    //    then replace the contents of elements with el's parent node's child elements, retaining relative order.
-    if (is<HTMLImageElement>(element) && element.parent() && is<HTMLPictureElement>(*element.parent())) {
-        elements.clear();
-        element.parent()->for_each_child_of_type<DOM::Element>([&](auto& child) {
-            elements.append(&child);
-            return IterationDecision::Continue;
-        });
-    }
-
-    // 4. Let img be el if el is an img element, otherwise null.
-    HTMLImageElement* img = nullptr;
-    if (is<HTMLImageElement>(element))
-        img = static_cast<HTMLImageElement*>(&element);
-
-    // 5. For each child in elements:
-    for (auto child : elements) {
-        // 1. If child is el:
-        if (child == &element) {
-            // 1. Let default source be the empty string.
-            Utf16String default_source;
-
-            // 2. Let srcset be the empty string.
-            Utf16String srcset;
-
-            // 3. Let sizes be the empty string.
-            Utf16String sizes;
-
-            // 4. If el is an img element that has a srcset attribute, then set srcset to that attribute's value.
-            if (is<HTMLImageElement>(element)) {
-                if (auto srcset_value = element.attribute(HTML::AttributeNames::srcset); srcset_value.has_value())
-                    srcset = srcset_value.release_value();
-            }
-
-            // 5. Otherwise, if el is a link element that has an imagesrcset attribute, then set srcset to that attribute's value.
-            else if (is<HTMLLinkElement>(element)) {
-                if (auto imagesrcset_value = element.attribute(HTML::AttributeNames::imagesrcset); imagesrcset_value.has_value())
-                    srcset = imagesrcset_value.release_value();
-            }
-
-            // 6. If el is an img element that has a sizes attribute, then set sizes to that attribute's value.
-            if (is<HTMLImageElement>(element)) {
-                if (auto sizes_value = element.attribute(HTML::AttributeNames::sizes); sizes_value.has_value())
-                    sizes = sizes_value.release_value();
-            }
-
-            // 7. Otherwise, if el is a link element that has an imagesizes attribute, then set sizes to that attribute's value.
-            else if (is<HTMLLinkElement>(element)) {
-                if (auto imagesizes_value = element.attribute(HTML::AttributeNames::imagesizes); imagesizes_value.has_value())
-                    sizes = imagesizes_value.release_value();
-            }
-
-            // 8. If el is an img element that has a src attribute, then set default source to that attribute's value.
-            if (is<HTMLImageElement>(element)) {
-                if (auto src_value = element.attribute(HTML::AttributeNames::src); src_value.has_value())
-                    default_source = src_value.release_value();
-            }
-
-            // 9. Otherwise, if el is a link element that has an href attribute, then set default source to that attribute's value.
-            else if (is<HTMLLinkElement>(element)) {
-                if (auto href_value = element.attribute(HTML::AttributeNames::href); href_value.has_value())
-                    default_source = href_value.release_value();
-            }
-
-            // 10. Set el's source set to the result of creating a source set given default source, srcset, sizes, and img.
-            auto source_set = SourceSet::create(element.document(), default_source, srcset, sizes, img);
-            if (auto* image_element = as_if<HTMLImageElement>(element)) {
-                image_element->set_source_set(move(source_set));
-            } else if (auto* link_element = as_if<HTMLLinkElement>(element)) {
-                link_element->set_source_set(move(source_set));
-            }
-
-            // 11. Return.
-            return;
-        }
-        // 2. If child is not a source element, then continue.
-        if (!is<HTMLSourceElement>(child))
-            continue;
-
-        // 3. If child does not have a srcset attribute, continue to the next child.
-        if (!child->has_attribute(HTML::AttributeNames::srcset))
-            continue;
-
-        // 4. Parse child's srcset attribute and let source set be the returned source set.
-        auto source_set = parse_a_srcset_attribute(child->attribute(HTML::AttributeNames::srcset).value_or({}));
-
-        // 5. If source set has zero image sources, continue to the next child.
-        if (source_set.is_empty())
-            continue;
-
-        // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
-        if (child->has_attribute(HTML::AttributeNames::media)) {
-            if (!CSS::RustMediaList::parse(child->attribute(HTML::AttributeNames::media).value_or({})).evaluate(element.document()))
-                continue;
-        }
-
-        // 7. Parse child's sizes attribute with img, and let source set's source size be the returned value.
-        auto sizes = child->attribute(HTML::AttributeNames::sizes);
-        // AD-HOC: Parsing a sizes attribute treats an absent attribute as the empty string, but the source element's
-        //         sizes attribute definition says:
-        //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
-        //         "If the img element allows auto-sizes, then the sizes attribute can be omitted on previous sibling
-        //         source elements. In such cases, it is equivalent to specifying auto."
-        if (!sizes.has_value() && img && img->allows_auto_sizes())
-            sizes = "auto"_utf16;
-        source_set.m_source_size = parse_a_sizes_attribute(element.document(), sizes.value_or({}), img);
-
-        // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next child.
-        if (child->has_attribute(HTML::AttributeNames::type)) {
-            auto mime_type = child->attribute(HTML::AttributeNames::type).value_or({});
-            if (!is_supported_image_type(mime_type))
-                continue;
-        }
-
-        // 9. If child has width or height attributes, set el's dimension attribute source to child.
-        //    Otherwise, set el's dimension attribute source to el.
-        if (child->has_attribute(HTML::AttributeNames::width) || child->has_attribute(HTML::AttributeNames::height))
-            img->set_dimension_attribute_source(child);
-        else
-            img->set_dimension_attribute_source(nullptr);
-
-        // 10. Normalize the source densities of source set.
-        source_set.normalize_source_densities(element.document());
-
-        // 11. Set el's source set to source set.
-        img->set_source_set(move(source_set));
-
-        // 12. Return.
-        return;
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
-Optional<ImageSourceAndPixelDensity> HTMLImageElement::select_an_image_source()
+Optional<HTMLImageElement::SelectedImageSource> HTMLImageElement::select_an_image_source()
 {
-    // 1. Update the source set for el.
-    update_the_source_set(*this);
-
-    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
-    if (m_source_set.is_empty())
-        return {};
-
-    // 3. Return the result of selecting an image from el's source set.
     auto device_pixel_ratio = 1.0;
     if (auto window = document().window())
         device_pixel_ratio = window->device_pixel_ratio();
-    return m_source_set.select_an_image_source(device_pixel_ratio);
+    FlatPtr url = 0;
+    double pixel_density = 0;
+    if (!DOM::RustFFI::rust_html_select_an_image_source(this, device_pixel_ratio, &url, &pixel_density))
+        return {};
+    return SelectedImageSource { Utf16String::adopt_raw(url), pixel_density };
 }
 
-void HTMLImageElement::set_source_set(SourceSet source_set)
+double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, DOM::Node* other)
 {
-    m_source_set = move(source_set);
+    switch (step) {
+    case DOM::RustFFI::ImageStep::SourceSizeInPixels: {
+        // https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
+        auto& document = node->document();
+        CSS::Parser::Parser css_parser { CSS::Parser::ParsingParams { document } };
+        auto source_size = css_parser.parse_as_sizes_attribute(Utf16String::from_raw(string), as_if<HTMLImageElement>(other));
+
+        // https://html.spec.whatwg.org/multipage/images.html#source-size-2
+        // When a source size has a unit relative to the viewport, it must be interpreted relative to the img element's
+        // node document's viewport. Other units must be interpreted the same as in Media Queries.
+
+        // https://drafts.csswg.org/mediaqueries/#units
+        // Relative length units in media queries are based on the initial value, which means that units are never
+        // based on results of declarations.
+        auto const& length_resolution_context = CSS::Length::ResolutionContext::for_document(document);
+        return CSS::Length::from_style_value(source_size->absolutized({ length_resolution_context }), {}).absolute_length_to_px().to_double();
+    }
+    case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
+        return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
+    case DOM::RustFFI::ImageStep::IsSupportedImageType:
+        return is_supported_image_type(Utf16String::from_raw(string));
+    case DOM::RustFFI::ImageStep::AllowsAutoSizes:
+        return as<HTMLImageElement>(*node).allows_auto_sizes();
+    case DOM::RustFFI::ImageStep::SetDimensionAttributeSource:
+        as<HTMLImageElement>(*node).set_dimension_attribute_source(as_if<DOM::Element>(other));
+        return 0;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 Optional<CSSPixels> HTMLImageElement::concrete_object_size_width_if_rendered() const

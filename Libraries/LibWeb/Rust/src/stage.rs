@@ -203,6 +203,7 @@ ffi_entry!(crate::html::options_collection::MainThreadFfiEntry);
 ffi_entry!(crate::html::popover::MainThreadFfiEntry);
 ffi_entry!(crate::html::select::MainThreadFfiEntry);
 ffi_entry!(crate::html::selected_content::MainThreadFfiEntry);
+ffi_entry!(crate::html::source_set::MainThreadFfiEntry);
 ffi_entry!(crate::html::summary::MainThreadFfiEntry);
 ffi_entry!(crate::html::template::MainThreadFfiEntry);
 ffi_entry!(crate::html::title::MainThreadFfiEntry);
