@@ -41,7 +41,8 @@ ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const& file_pat
     auto name = Utf16String::from_utf8(LexicalPath::basename(file_path));
 
     auto file = TRY(Core::File::open(file_path, Core::File::OpenMode::Read));
-    return Web::HTML::SelectedFile { move(name), IPC::File::adopt_file(move(file)) };
+    auto last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(file->fd());
+    return Web::HTML::SelectedFile { move(name), IPC::File::adopt_file(move(file)), last_modified };
 }
 
 ErrorOr<IPC::File> open_local_file_for_renderer(ByteString const& path)

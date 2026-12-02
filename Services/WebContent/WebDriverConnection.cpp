@@ -1937,8 +1937,10 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
                 auto path = paths[index].to_byte_string();
 
                 Web::FileRequest file_request(path, [connection, self, paths = move(paths), index, selected_files = move(selected_files), path](ErrorOr<i32> file_descriptor_or_error) mutable {
+                    Optional<i64> last_modified;
                     auto contents_or_error = [&]() -> ErrorOr<ByteBuffer> {
                         auto opened_file = TRY(Core::File::adopt_fd(TRY(file_descriptor_or_error), Core::File::OpenMode::Read));
+                        last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(opened_file->fd());
                         return opened_file->read_until_eof();
                     }();
 
@@ -1949,7 +1951,8 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
 
                     selected_files.append(Web::HTML::SelectedFile {
                         Utf16String::from_utf8(LexicalPath::basename(path)),
-                        contents_or_error.release_value() });
+                        contents_or_error.release_value(),
+                        last_modified });
                     self(move(paths), index + 1, move(selected_files));
                 });
 
