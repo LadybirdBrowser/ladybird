@@ -65,6 +65,17 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
     : m_skia_backend_context(move(skia_backend_context))
     , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), scrollbars_always_shown, gpu_backend(m_skia_backend_context)))
 {
+#ifdef USE_DIRECTX
+    if (m_skia_backend_context) {
+        auto fence = Direct3DCompletionFence::create(m_skia_backend_context->direct3d_context(), [this] {
+            check_gpu_completions();
+        });
+        if (fence.is_error())
+            dbgln("Compositor: Polling for finished GPU work, as there is no fence to tell of it: {}", fence.error());
+        else
+            m_gpu_completion_fence = fence.release_value();
+    }
+#endif
 }
 
 RustFFI::GpuBackend CompositorState::gpu_backend([[maybe_unused]] RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
@@ -118,6 +129,9 @@ CompositorState::PresentedContext::PresentedContext(ConnectionFromWebContent& we
 
 CompositorState::~CompositorState()
 {
+#ifdef USE_DIRECTX
+    m_gpu_completion_fence = nullptr;
+#endif
     if (m_gpu_completion_timer) {
         m_gpu_completion_timer->on_timeout = {};
         m_gpu_completion_timer->stop();
@@ -1327,7 +1341,8 @@ u64 CompositorState::submit_frame(Gfx::PaintingSurface* surface)
     else
         did_finish();
     m_frame_being_submitted = {};
-    schedule_gpu_completion_check();
+    if (m_frame_submitted_with_no_gpu_work_in_flight != token)
+        schedule_gpu_completion_check();
     return token;
 }
 
@@ -1388,6 +1403,12 @@ void CompositorState::schedule_gpu_completion_check()
 {
     if (!m_skia_backend_context || m_gpu_work_in_flight.is_empty())
         return;
+#ifdef USE_DIRECTX
+    if (m_gpu_completion_fence) {
+        m_gpu_completion_fence->signal_once_submitted_work_completes();
+        return;
+    }
+#endif
     if (!m_gpu_completion_timer) {
         m_gpu_completion_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(gpu_completion_check_interval_ms), [this] {
             check_gpu_completions();
