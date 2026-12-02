@@ -247,6 +247,18 @@ impl<'w> ValueLiveness<'w> {
         if !flows_out && self.blocks[value.index()] as usize == block {
             return Ok(());
         }
+        // NB: `live` and `last_death` are unused until the backwards walk below, so we reuse them here to deduplicate
+        //     per-block seeds (frame states in the same block reference the same live locals repeatedly).
+        let mark = block as u32 + 1;
+        let seen = if flows_out {
+            &mut self.last_death[value.index()]
+        } else {
+            &mut self.live[value.index()]
+        };
+        if *seen == mark {
+            return Ok(());
+        }
+        *seen = mark;
         // NB: The frame states of the nodes give a block seeds that its inputs do not tell, so the seeds of one
         //     block alone can be past the limit.
         check_items(self.seeds.len() + 1)?;
@@ -305,17 +317,30 @@ impl<'w> ValueLiveness<'w> {
             }
         }
 
-        self.use_pairs.sort_unstable();
-        let mut index = 0;
-        while index < self.use_pairs.len() {
-            let value = high(self.use_pairs[index]);
-            let start = index;
-            while index < self.use_pairs.len() && high(self.use_pairs[index]) == value {
-                self.uses.push(low(self.use_pairs[index]));
-                index += 1;
-            }
-            self.use_runs[value as usize] = Run::new(start, index);
+        // Scatter `use_pairs` into per-value runs in O(N). Because blocks were walked in linear order, positions for
+        // each value are already non-decreasing, so no sort is needed. Reuse `live` as temporary counts / write cursors.
+        self.live.fill(0);
+        self.last_death.fill(0);
+        for &entry in &self.use_pairs {
+            self.live[high(entry) as usize] += 1;
         }
+        let mut cursor = 0usize;
+        for (value, count) in self.live.iter_mut().enumerate() {
+            let n = *count as usize;
+            if n != 0 {
+                self.use_runs[value] = Run::new(cursor, cursor + n);
+                *count = cursor as u32;
+                cursor += n;
+            }
+        }
+        self.uses.resize(cursor, 0);
+        for &entry in &self.use_pairs {
+            let value = high(entry) as usize;
+            let dst = self.live[value] as usize;
+            self.uses[dst] = low(entry);
+            self.live[value] = (dst + 1) as u32;
+        }
+        self.live.fill(0);
 
         // Walk up from the uses of each value, as far as the block of its definition.
         self.seeds.sort_unstable();
