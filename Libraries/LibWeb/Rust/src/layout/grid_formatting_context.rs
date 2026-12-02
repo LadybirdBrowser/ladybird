@@ -2628,6 +2628,13 @@ impl<'pass> GridFormattingContext<'pass> {
             .offset(container_size - self.track_sum(axis), OverflowSafety::Unsafe)
     }
 
+    // Absolute positioning happens after the grid has been sized, so the padding edges are those of its final size,
+    // which its content can make larger than the size it was laid out against (one from its aspect-ratio, e.g.).
+    fn container_content_size(&self, axis: Axis) -> CssPixels {
+        let cells = self.container_cells.get();
+        axis.select(cells.content_inline_size, cells.content_block_size)
+    }
+
     fn container_padding_start(&self, axis: Axis) -> CssPixels {
         let used = &self.container_cells;
         let (left_or_top, right_or_bottom) = axis.select(
@@ -5195,11 +5202,10 @@ impl<'pass> GridFormattingContext<'pass> {
         let Some((position, span)) = placement else {
             let padding_start = self.container_padding_start(axis);
             let padding_end = self.container_padding_end(axis);
-            let content_size = match self.axis_available(axis) {
-                AvailableSize::Definite(size) => size,
-                _ => self.track_sum(axis),
-            };
-            return (-padding_start, content_size + padding_start + padding_end);
+            return (
+                -padding_start,
+                self.container_content_size(axis) + padding_start + padding_end,
+            );
         };
         self.placed_axis_grid_area(axis, position, span, &self.axis_track_offsets(axis))
     }
@@ -5297,12 +5303,7 @@ impl<'pass> GridFormattingContext<'pass> {
             if is_start {
                 -self.container_padding_start(axis)
             } else {
-                let mut offset = match self.axis_available(axis) {
-                    AvailableSize::Definite(size) => size,
-                    _ => self.track_sum(axis),
-                };
-                offset += self.container_padding_end(axis);
-                offset
+                self.container_content_size(axis) + self.container_padding_end(axis)
             }
         };
         let start_offset = start_line.map_or_else(|| augmented_edge(true), |line| explicit_line_position(line, false));
