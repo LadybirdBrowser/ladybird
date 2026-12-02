@@ -1,0 +1,66 @@
+A Ladybird media element task takes its document from the element each
+time the event loop checks it: the associated Document of the window
+that’s the node document’s relevant global object. So queued events
+follow an adopted element, fire while the node document is inert but
+its window is live, and are dropped once that window’s document is
+destroyed. Only a resource selection step waits for the node document
+to be fully active, and resumes once it is. HTML instead fixes a
+task’s document at queue time, from the element’s relevant global
+object, and has no step that moves queued tasks at adoption.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0, and WebKit 26.5 (through
+engine-compare.mjs), the probes gave these results. A video created in
+a createHTMLDocument() document fired volumechange and ratechange
+while inert in Chrome and WebKit, as in Ladybird; Firefox held them
+until the video was adopted into a fully active document. Events
+queued in an iframe’s document, after which the video was adopted into
+the parent before the iframe was removed, fired in all three, as in
+Ladybird. Events queued while the video sat in a removed iframe’s
+document, and adopted back in the same task, fired in all three, as in
+Ladybird. A load() after eight volume changes left only the later
+ratechange in all three, as in Ladybird.
+
+The engines differ among themselves on events queued for an element
+whose own iframe had just been removed: Chrome and WebKit dropped them
+even after adoption into the parent, while Firefox fired them, as
+Ladybird does. And a volumechange queued in a fully active document,
+after which the video was adopted into a removed iframe’s document
+and stayed there for a while, Ladybird drops, as Chrome and WebKit
+do; Firefox fired it once the video was adopted back.
+
+Blink’s HTMLMediaElement::DidMoveToNewDocument() moves the element’s
+timers to the new document, and AttachToNewFrame() restarts a load
+that’s under way. Its EventQueue posts to the execution context it
+was created for, and ContextDestroyed() closes it. WebKit’s
+HTMLMediaElement::didMoveToNewDocument() moves the load-event delay,
+and ActiveDOMObject::didMoveToNewDocument() its observed context; its
+queued event tasks stay in the old document’s EventLoopTaskGroup. And
+Gecko’s HTMLMediaElement::QueueTask() posts runners to the main
+thread, while NotifyOwnerDocumentActivityChanged() suspends the element
+through SuspendOrResumeElement(), whose EventBlocker holds runners
+while the owner document is inactive, and dispatches them in order
+once that document is active again.
+
+An earlier probe of the round trip in f721d9181c5’s tests (in Chrome
+158.0.8127.38) found Firefox firing the failed candidate’s error and
+going on to the next source, as Ladybird does. Chrome and WebKit
+instead loaded a source inserted before the failed candidate.
+
+Two more probes, in the same versions. With an iframe removed after
+its video fired loadedmetadata, and the video adopted into the parent
+700ms later, Ladybird finishes the load (readyState 4) and then fires
+loadeddata, canplay and canplaythrough, but drops what was queued
+while the iframe’s document was destroyed. Chrome reached readyState
+4 too, firing nothing after adoption; Firefox reached it and fired the
+held events; WebKit stayed at readyState 0. And a video given a
+missing src in a createHTMLDocument() document fires loadstart and
+error only once it’s adopted into a fully active document, as in
+Firefox and WebKit; Chrome fired them while the video was inert.
+Ladybird holds back the rejection of play() along with them; Chrome
+rejected it while inert, and Firefox and WebKit at once.
+
+And for a muted video in a parent document whose play() promise was
+still pending, moved into an iframe and paused there, with the iframe
+removed before the pause task ran: Once the video was adopted back
+into the parent, the promise rejected with AbortError in Ladybird,
+Chrome and Firefox. In WebKit it stayed pending.
