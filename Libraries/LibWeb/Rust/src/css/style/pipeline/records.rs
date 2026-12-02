@@ -1629,6 +1629,40 @@ impl RetainedRecords {
         cells.release();
     }
 
+    /// Drop any held match list that references an entry flagged in `is_dead`, without copying
+    /// pages or interning tables when live entry numbers did not change.
+    pub(super) fn drop_dead_matches(&mut self, is_dead: &[bool]) {
+        // NB: Elements sharing a style hold one list, which is checked once. The lists dropped are
+        //     kept until the end, so that no other list takes the place of one of them.
+        let mut checked: HashMap<*const u32, bool> = HashMap::default();
+        let mut dropped: Vec<MatchList> = Vec::new();
+        let mut has_dead = |matches: &MatchList| {
+            *checked.entry(matches.as_ptr()).or_insert_with(|| {
+                matches
+                    .iter()
+                    .any(|&entry| is_dead.get(entry as usize).copied().unwrap_or(false))
+            })
+        };
+        for page_index in 0..self.pages.len() {
+            if !self.pages[page_index].iter().any(|slot| {
+                slot.held
+                    .as_ref()
+                    .and_then(|held| held.matches.as_ref())
+                    .is_some_and(&mut has_dead)
+            }) {
+                continue;
+            }
+            for held in Arc::make_mut(&mut self.pages[page_index])
+                .iter_mut()
+                .filter_map(|slot| slot.held.as_mut())
+            {
+                if held.matches.as_ref().is_some_and(&mut has_dead) {
+                    dropped.extend(held.matches.take());
+                }
+            }
+        }
+    }
+
     /// Renumber the matches the records hold for a rebuilt rule index, where `renumbering` has the
     /// entry standing for each one of the index before. An element that matched an entry the
     /// rebuilt index lost holds no matches, and is matched against the whole index when restyled.

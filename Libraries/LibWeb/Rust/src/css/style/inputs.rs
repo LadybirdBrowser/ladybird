@@ -2133,7 +2133,7 @@ impl StyleEngine {
     /// layout. This is deliberately a proof of independence rather than a list of properties which
     /// usually avoid layout: anything not explicitly known to preserve geometry remains observable.
     #[must_use]
-    pub fn pending_transaction_may_affect_layout_geometry(&self) -> bool {
+    pub fn pending_transaction_may_affect_layout_geometry(&mut self) -> bool {
         self.host.element_inputs.moves_environment()
             || self.retained.projection.has_written_links()
             || self.host.program_staging.is_dirty()
