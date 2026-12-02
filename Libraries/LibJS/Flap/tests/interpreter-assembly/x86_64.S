@@ -13755,6 +13755,33 @@ asm_handler_UnaryMinus_cold:
     jmp [r12 + rax * 8]
 .Lasm_UnaryMinus.ssa_block_4:
     btc rax, 63
+    movq xmm0, rax
+    cvttsd2si edx, xmm0
+    movsxd rcx, edx
+    cvtsi2sd xmm3, rcx
+    ucomisd xmm0, xmm3
+    jp .Lasm_UnaryMinus.ssa_box_number_15_not_integer
+    jne .Lasm_UnaryMinus.ssa_box_number_15_not_integer
+    test rdx, rdx
+    jz .Lasm_UnaryMinus.ssa_box_number_15_check_negative_zero
+    mov eax, edx
+    movabs r11, 9221683186994511872
+    or rax, r11
+    jmp .Lasm_UnaryMinus.ssa_box_number_15_done
+.Lasm_UnaryMinus.ssa_box_number_15_check_negative_zero:
+    movq rax, xmm0
+    test rax, rax
+    js .Lasm_UnaryMinus.ssa_box_number_15_not_integer
+    mov eax, edx
+    movabs r11, 9221683186994511872
+    or rax, r11
+    jmp .Lasm_UnaryMinus.ssa_box_number_15_done
+.Lasm_UnaryMinus.ssa_box_number_15_not_integer:
+    movq rax, xmm0
+    ucomisd xmm0, xmm0
+    jp .Lasm_UnaryMinus.canon_nan_3
+.Lasm_UnaryMinus.canon_nan_3_ret:
+.Lasm_UnaryMinus.ssa_box_number_15_done:
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
     add r13d, 5
@@ -13777,6 +13804,9 @@ asm_handler_UnaryMinus_cold:
     add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
+.Lasm_UnaryMinus.canon_nan_3:
+    movabs rax, 9221120237041090560
+    jmp .Lasm_UnaryMinus.canon_nan_3_ret
 asm_handler_UnaryMinus_cold_end:
 asm_handler_PostfixDecrement_cold:
 # Cold paths for PostfixDecrement
