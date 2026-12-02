@@ -81,6 +81,8 @@ public:
     static bool rust_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
     static double rust_media_position(DOM::Node*, DOM::RustFFI::MediaPosition);
     static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
+    static DOM::RustFFI::MediaBufferedAhead rust_media_buffered_ahead(DOM::Node*);
+    static void rust_set_media_error(DOM::Node*, u8 code, size_t message);
 
     // NB: A move runs no children changed steps, so the move algorithm reports these instead.
     void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
@@ -305,15 +307,9 @@ private:
     void load_url_resource(URL::URL const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void load_remote_resource(ByteRange const&);
     void load_local_resource(MediaProvider const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
-    bool preload_attribute_is_in_none_state() const;
-    bool preload_attribute_is_in_automatic_state() const;
-    bool should_suspend_the_download() const;
     void update_download_suspension();
     void stop_suspending_the_download_after_first_frame();
     void stop_suspending_the_download_after_a_track_change();
-    bool should_wait_for_an_implementation_defined_event_before_fetching_the_resource() const;
-    void wait_for_an_implementation_defined_event_before_fetching_the_resource(u32 fetch_generation);
-    void continue_fetching_the_resource_after_an_implementation_defined_event();
     void run_remote_mode_resource_fetch_steps(ByteRange, u32 fetch_generation);
 
     void add_current_video_sink(Media::VideoSinkHandle);
@@ -328,12 +324,7 @@ private:
     void set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void listen_for_playback_manager_errors();
     void handle_playback_manager_error(Media::DecoderError&&);
-    enum class FetchingStatus : u8 {
-        Ongoing,
-        Complete,
-        Interrupted,
-    };
-    void process_media_data(FetchingStatus);
+    void process_media_data(DOM::RustFFI::MediaFetchingStatus);
     void maybe_complete_remote_fetch();
     void queue_interrupted_fetch_steps();
 
@@ -342,7 +333,7 @@ private:
         Local,
     };
 
-    void handle_media_source_failure(Span<GC::Ref<WebIDL::Promise>> promises, Utf16String error_message);
+    void handle_media_source_failure(Utf16String const& error_message);
     void forget_media_resource_specific_tracks();
     void detach_attached_media_source();
     void set_ready_state(ReadyState);
@@ -387,7 +378,6 @@ private:
 
     void set_network_state(NetworkState);
     void set_delaying_the_load_event(bool);
-    bool should_be_kept_alive() const;
     void update_pending_activity();
 
     void upon_has_ended_playback_possibly_changed();
