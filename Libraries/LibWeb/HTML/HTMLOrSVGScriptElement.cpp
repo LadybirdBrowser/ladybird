@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
-#include <AK/Utf16StringBuilder.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/HTMLIntegration.h>
@@ -106,79 +104,7 @@ void HTMLOrSVGScriptElement::begin_delaying_document_load_event(DOM::Document& d
 // https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-block
 void HTMLOrSVGScriptElement::execute_script()
 {
-    auto& element = as_element();
-
-    // 1. Let document be el's node document.
-    GC::Ref<DOM::Document> document = element.document();
-
-    // 2. If el's preparation-time document is not equal to document, then return.
-    if (m_preparation_time_document.ptr() != document.ptr()) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because the preparation time document is not the same as the node document.");
-        return;
-    }
-
-    // 3. Unblock rendering on el.
-    element.unblock_rendering();
-
-    // 3. If el's result is null, then fire an event named error at el, and return.
-    if (m_result.has<ResultState::Null>()) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because the element's result is null.");
-        element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
-        return;
-    }
-
-    // 5. If el's from an external file is true, or el's type is "module", then increment document's ignore-destructive-writes counter.
-    bool incremented_destructive_writes_counter = false;
-    if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE) || script_type() == ScriptType::Module) {
-        document->increment_ignore_destructive_writes_counter();
-        incremented_destructive_writes_counter = true;
-    }
-
-    // 5. Switch on el's type:
-    // -> "classic"
-    if (script_type() == ScriptType::Classic) {
-        // 1. Let oldCurrentScript be the value to which document's currentScript object was most recently set.
-        auto old_current_script = document->current_script();
-        // 2. If el's root is not a shadow root, then set document's currentScript attribute to el. Otherwise, set it to null.
-        if (!is<DOM::ShadowRoot>(element.root()))
-            document->set_current_script({}, &element);
-        else
-            document->set_current_script({}, nullptr);
-
-        if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE))
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Running script {}", source_attribute_value());
-        else
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Running inline script");
-
-        // 3. Run the classic script given by el's result.
-        (void)as<ClassicScript>(*m_result.get<GC::Ref<Script>>()).run();
-
-        // 4. Set document's currentScript attribute to oldCurrentScript.
-        document->set_current_script({}, old_current_script);
-    }
-    // -> "module"
-    else if (script_type() == ScriptType::Module) {
-        // 1. Assert: document's currentScript attribute is null.
-        VERIFY(document->current_script() == nullptr);
-
-        // 2. Run the module script given by el's result.
-        (void)as<ModuleScript>(*m_result.get<GC::Ref<Script>>()).run();
-    }
-    // -> "importmap"
-    else if (script_type() == ScriptType::ImportMap) {
-        HTML::TemporaryExecutionContext execution_context { document->relevant_settings_object() };
-
-        // 1. Register an import map given el's relevant global object and el's result.
-        m_result.get<GC::Ref<ImportMapParseResult>>()->register_import_map(relevant_window(element));
-    }
-
-    // 7. Decrement the ignore-destructive-writes counter of document, if it was incremented in the earlier step.
-    if (incremented_destructive_writes_counter)
-        document->decrement_ignore_destructive_writes_counter();
-
-    // 8. If el's from an external file is true, then fire an event named load at el.
-    if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE))
-        element.dispatch_event(create_event_for_element(element, HTML::EventNames::load));
+    DOM::RustFFI::rust_execute_script(&as_element(), &m_script_core);
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
@@ -307,9 +233,57 @@ bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::Scr
         return self.m_result.has<ResultState::Uninitialized>();
     case Step::ParserDocumentHasAStyleSheetThatIsBlockingScripts:
         return self.m_parser_document->has_a_style_sheet_that_is_blocking_scripts();
-    case Step::ExecuteScript:
-        self.execute_script();
+    case Step::PreparationTimeDocumentIs:
+        return self.m_preparation_time_document.ptr() == other;
+    case Step::UnblockRendering:
+        element.unblock_rendering();
         return false;
+    case Step::ResultIsNull:
+        return self.m_result.has<ResultState::Null>();
+    case Step::FireErrorEvent:
+        element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
+        return false;
+    case Step::FireLoadEvent:
+        element.dispatch_event(create_event_for_element(element, HTML::EventNames::load));
+        return false;
+    case Step::IncrementIgnoreDestructiveWritesCounter:
+        as<DOM::Document>(*other).increment_ignore_destructive_writes_counter();
+        return false;
+    case Step::DecrementIgnoreDestructiveWritesCounter:
+        as<DOM::Document>(*other).decrement_ignore_destructive_writes_counter();
+        return false;
+    case Step::RunClassicScript: {
+        auto& document = as<DOM::Document>(*other);
+
+        // 1. Let oldCurrentScript be the value to which document's currentScript object was most recently set.
+        auto old_current_script = document.current_script();
+        // 2. If el's root is not a shadow root, then set document's currentScript attribute to el. Otherwise, set it to null.
+        if (!is<DOM::ShadowRoot>(element.root()))
+            document.set_current_script({}, &element);
+        else
+            document.set_current_script({}, nullptr);
+
+        // 3. Run the classic script given by el's result.
+        (void)as<ClassicScript>(*self.m_result.get<GC::Ref<Script>>()).run();
+
+        // 4. Set document's currentScript attribute to oldCurrentScript.
+        document.set_current_script({}, old_current_script);
+        return false;
+    }
+    case Step::RunModuleScript:
+        // 1. Assert: document's currentScript attribute is null.
+        VERIFY(as<DOM::Document>(*other).current_script() == nullptr);
+
+        // 2. Run the module script given by el's result.
+        (void)as<ModuleScript>(*self.m_result.get<GC::Ref<Script>>()).run();
+        return false;
+    case Step::RegisterImportMap: {
+        HTML::TemporaryExecutionContext execution_context { as<DOM::Document>(*other).relevant_settings_object() };
+
+        // 1. Register an import map given el's relevant global object and el's result.
+        self.m_result.get<GC::Ref<ImportMapParseResult>>()->register_import_map(relevant_window(element));
+        return false;
+    }
     }
     VERIFY_NOT_REACHED();
 }
