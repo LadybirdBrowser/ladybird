@@ -13,6 +13,7 @@ pub(crate) mod description;
 pub(crate) mod emitter;
 pub(crate) mod finalize;
 pub(crate) mod finalize_support;
+pub(crate) mod frame_links;
 pub(crate) mod ir;
 pub(crate) mod machine_verify;
 pub(crate) mod registers;

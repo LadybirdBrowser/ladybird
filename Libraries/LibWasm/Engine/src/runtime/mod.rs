@@ -48,6 +48,8 @@ pub mod suspension;
 #[cfg(not(wasm_suspendable_calls))]
 #[path = "no_suspension.rs"]
 pub mod suspension;
+#[cfg(all(test, any(wasm_suspendable_calls, all(wasm_interpreter, target_os = "linux"))))]
+mod test_backtrace;
 
 use crate::abi::{
     EntryRecord, ExecutionContext, FRAME_HEADER_SIZE, FUNCTION_KIND_HOST, FUNCTION_KIND_WASM,

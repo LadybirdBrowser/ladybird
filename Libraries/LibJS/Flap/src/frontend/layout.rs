@@ -79,6 +79,8 @@ define_known_layout_constants! {
     HeapRegionOffsetMask => "HEAP_REGION_OFFSET_MASK";
     SpillAreaOffset => "SPILL_AREA_OFFSET";
     SpillAreaSlots => "SPILL_AREA_SLOTS";
+    FrameSavedFp => "FRAME_SAVED_FP";
+    FrameReturnIp => "FRAME_RETURN_IP";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
