@@ -1,0 +1,8 @@
+entry is a FileSystemFileEntry: true
+entry is a FileSystemEntry: true
+name=photo.txt, isFile=true, isDirectory=false
+file() without a callback: TypeError
+callback ran asynchronously: true
+file: name=photo.txt, type=text/plain, size=7, text=payload
+each call gives a new File: true
+second file text=payload

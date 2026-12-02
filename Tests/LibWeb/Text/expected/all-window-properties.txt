@@ -180,6 +180,7 @@ FileList
 FileReader
 FileSystemDirectoryHandle
 FileSystemEntry
+FileSystemFileEntry
 FileSystemFileHandle
 FileSystemHandle
 FileSystemWritableFileStream

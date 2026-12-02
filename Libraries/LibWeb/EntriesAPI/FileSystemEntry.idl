@@ -8,3 +8,6 @@ interface FileSystemEntry {
 
     [FIXME] undefined getParent(optional FileSystemEntryCallback successCallback, optional ErrorCallback errorCallback);
 };
+
+// https://wicg.github.io/entries-api/#callbackdef-errorcallback
+callback ErrorCallback = undefined (DOMException err);

@@ -25,7 +25,12 @@ use crate::file_api::file::{File, FilePropertyBag};
 
 unsafe extern "C" {
     #[allow(improper_ctypes, reason = "Gc passes a pointer to the realm cell")]
-    fn web_drag_data_store_create_file_entry(file_name: Utf16String, realm: Gc<Realm>) -> NonNull<c_void>;
+    fn web_drag_data_store_create_file_entry(
+        data: Span<'_, u8>,
+        file_name: Utf16String,
+        type_string: Utf16String,
+        realm: Gc<Realm>,
+    ) -> NonNull<c_void>;
     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
     fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
     fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>) -> *mut NativeDragImage;
@@ -241,16 +246,20 @@ impl DragDataStore {
     }
 
     pub(super) fn create_file_entry(&self, index: usize, realm: Gc<Realm>) -> CppInterface {
-        let name = {
-            let items = self.item_list.borrow();
-            let DragDataStoreItemData::File { name, .. } = &items[index].data else {
-                unreachable!("the item is a file");
-            };
-            name.clone()
+        let items = self.item_list.borrow();
+        let item = &items[index];
+        let DragDataStoreItemData::File { data, name } = &item.data else {
+            unreachable!("the item is a file");
         };
-        // SAFETY: The realm is live. LibWeb takes ownership of the name and returns a live FileSystemEntry wrapper.
+        // SAFETY: The realm is live, and LibWeb copies the bytes during this call. LibWeb takes ownership of the
+        //         strings and returns a live FileSystemFileEntry wrapper.
         unsafe {
-            let wrapper = web_drag_data_store_create_file_entry(name, realm);
+            let wrapper = web_drag_data_store_create_file_entry(
+                Span::new(data.as_slice()),
+                name.clone(),
+                Utf16String::from(&item.type_string),
+                realm,
+            );
             CppInterface::from_wrapper(Gc::from_non_null(wrapper.cast()))
         }
     }

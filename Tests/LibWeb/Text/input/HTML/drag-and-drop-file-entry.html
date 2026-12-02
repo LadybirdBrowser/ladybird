@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<div id="target" style="width: 200px; height: 200px"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        let entry = null;
+
+        target.addEventListener("dragenter", e => e.preventDefault());
+        target.addEventListener("dragover", e => e.preventDefault());
+        target.addEventListener("drop", e => {
+            e.preventDefault();
+            entry = e.dataTransfer.items[0].webkitGetAsEntry();
+        });
+
+        internals.simulateDragStart(50, 50, "photo.txt", "payload");
+        internals.simulateDragMove(100, 100);
+        internals.simulateDrop(100, 100);
+
+        println(`entry is a FileSystemFileEntry: ${entry instanceof FileSystemFileEntry}`);
+        println(`entry is a FileSystemEntry: ${entry instanceof FileSystemEntry}`);
+        println(`name=${entry.name}, isFile=${entry.isFile}, isDirectory=${entry.isDirectory}`);
+
+        try {
+            entry.file();
+            println("FAIL: file() without a callback didn't throw");
+        } catch (e) {
+            println(`file() without a callback: ${e.name}`);
+        }
+
+        let callReturned = false;
+        let ranBeforeCallReturned = false;
+        entry.file(() => { ranBeforeCallReturned = !callReturned; });
+        callReturned = true;
+
+        const getFile = () => new Promise((resolve, reject) => entry.file(resolve, reject));
+        const filePromise = getFile();
+        const file = await filePromise;
+        println(`callback ran asynchronously: ${!ranBeforeCallReturned}`);
+        println(`file: name=${file.name}, type=${file.type}, size=${file.size}, text=${await file.text()}`);
+
+        const secondFile = await getFile();
+        println(`each call gives a new File: ${secondFile !== file}`);
+        println(`second file text=${await secondFile.text()}`);
+
+        done();
+    });
+</script>

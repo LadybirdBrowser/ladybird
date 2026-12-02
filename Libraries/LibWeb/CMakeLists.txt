@@ -242,6 +242,7 @@ set(SOURCES
     Editing/VisiblePosition.cpp
     Editing/ReplaceSelection.cpp
     EntriesAPI/FileSystemEntry.cpp
+    EntriesAPI/FileSystemFileEntry.cpp
     EventTiming/EventTiming.cpp
     Fetch/Body.cpp
     Fetch/BodyInit.cpp

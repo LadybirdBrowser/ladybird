@@ -16,7 +16,7 @@ enum class EntryType {
     Directory,
 };
 
-class FileSystemEntry final : public Bindings::GCAllocatedWrappable {
+class FileSystemEntry : public Bindings::GCAllocatedWrappable {
     WEB_WRAPPABLE(FileSystemEntry, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(FileSystemEntry);
 
@@ -28,9 +28,10 @@ public:
     bool is_directory() const;
     Utf16String const& name() const;
 
-private:
+protected:
     FileSystemEntry(EntryType entry_type, ByteString name);
 
+private:
     EntryType m_entry_type;
     Utf16String m_name;
 };

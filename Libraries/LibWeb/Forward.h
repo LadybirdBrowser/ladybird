@@ -533,6 +533,7 @@ class MediaKeySystemAccess;
 namespace Web::EntriesAPI {
 
 class FileSystemEntry;
+class FileSystemFileEntry;
 
 }
 
