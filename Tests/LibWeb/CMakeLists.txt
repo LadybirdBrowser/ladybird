@@ -21,7 +21,6 @@ set(TEST_SOURCES
     TestFetchBodyStream.cpp
     TestFetchController.cpp
     TestFetchControllerRegistry.cpp
-    TestFetchManualRedirects.cpp
     TestFetchResponse.cpp
     TestFetchTaskDestination.cpp
     TestFetchURL.cpp

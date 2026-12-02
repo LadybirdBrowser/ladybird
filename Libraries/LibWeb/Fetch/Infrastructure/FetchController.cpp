@@ -56,7 +56,6 @@ void FetchController::visit_edges(JS::Cell::Visitor& visitor)
     visitor.visit(m_report_timing_steps);
     if (m_awaited_end_of_body.has_value())
         visitor.visit(m_awaited_end_of_body->steps);
-    visitor.visit(m_next_manual_redirect_steps);
     visitor.visit(m_algorithms);
     visitor.visit(m_task_destination);
     visitor.visit(m_page);
@@ -120,11 +119,6 @@ void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(JS::Obje
     m_report_timing_steps = report_timing_steps;
 }
 
-void FetchController::set_next_manual_redirect_steps(GC::Ref<GC::Function<void()>> next_manual_redirect_steps)
-{
-    m_next_manual_redirect_steps = next_manual_redirect_steps;
-}
-
 // https://fetch.spec.whatwg.org/#finalize-and-report-timing
 void FetchController::report_timing(JS::Object& global) const
 {
@@ -133,31 +127,6 @@ void FetchController::report_timing(JS::Object& global) const
 
     // 2. Call this’s report timing steps with global.
     m_report_timing_steps->function()(global);
-}
-
-// https://fetch.spec.whatwg.org/#fetch-controller-process-the-next-manual-redirect
-void FetchController::process_next_manual_redirect() const
-{
-    // 1. Assert: controller’s next manual redirect steps are not null.
-    VERIFY(m_next_manual_redirect_steps);
-
-    // 2. Call controller’s next manual redirect steps.
-    m_next_manual_redirect_steps->function()();
-}
-
-void FetchController::resolve_redirect(Engine::Command::ResolveRedirect::Resolution resolution)
-{
-    auto continuation_id = exchange(m_redirect_continuation_id, {});
-    if (!continuation_id.has_value())
-        return;
-
-    VERIFY(m_started_fetch.has_value());
-    Engine::Command::ResolveRedirect resolve {
-        .fetch_id = m_started_fetch->fetch_id,
-        .continuation_id = *continuation_id,
-        .resolution = move(resolution),
-    };
-    m_started_fetch->fetch_executor->post(move(resolve));
 }
 
 void FetchController::resolve_network_interception(Engine::ContinuationId continuation_id, Engine::NetworkDecision decision)

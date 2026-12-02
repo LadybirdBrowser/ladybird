@@ -422,17 +422,6 @@ static void continue_main_fetch_in_parallel(Infrastructure::FetchParams const& f
     // 11. If recursive is false, then run the remaining steps in parallel.
     auto controller = fetch_controller_of(fetch_params);
 
-    // AD-HOC: A manual redirect's next hop runs under its fetch's id once the engine is told of the follow. It does not
-    //         run for a redirect answered before, or for a fetch no longer ongoing, whose hop could only stop or fail.
-    if (controller->started_fetch_id().has_value()) {
-        if (controller->has_unanswered_redirect()) {
-            controller->set_observed_request(observed_request(request, fetch_params.timing_info()));
-            Engine::MainFetchInput next_hop { NonnullRefPtr { fetch_params }, response };
-            controller->resolve_redirect(Engine::Command::ResolveRedirect::Follow { move(next_hop) });
-        }
-        return;
-    }
-
     auto& agent = HTML::surrounding_agent();
     auto fetch_id = Engine::FetchEngineRecords::next_fetch_id();
     agent.fetch_controller_registry.root_fetch(fetch_id, controller);
@@ -448,7 +437,7 @@ static void continue_main_fetch_in_parallel(Infrastructure::FetchParams const& f
 }
 
 // https://fetch.spec.whatwg.org/#concept-main-fetch
-// NB: This is main fetch given recursive false, which the agent runs for a fetch and a manual redirect's next hop.
+// NB: This is main fetch given recursive false, which the agent runs for a fetch.
 void main_fetch(Infrastructure::FetchParams const& fetch_params, ContentSecurityPolicy::ViolationReporter const& report_violation, Engine::KnownHSTSHostProvider& known_hsts_host_provider)
 {
     auto steps = prepare_main_fetch(fetch_params, report_violation, known_hsts_host_provider);
@@ -487,30 +476,9 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
     auto& realm = controller->realm();
     auto request = controller->request();
     auto const& response = *delivery.response;
-    controller->set_redirect_continuation_id(delivery.manual_redirect.has_value() ? delivery.manual_redirect->continuation_id : Optional<Engine::ContinuationId> {});
 
-    // https://fetch.spec.whatwg.org/#concept-http-fetch
-    // NB: This is HTTP fetch's step for a navigation's manual redirect, which sets fetchParams's controller's next
-    //     manual redirect steps to run HTTP-redirect fetch given fetchParams and response.
-    if (auto const& manual_redirect = delivery.manual_redirect; manual_redirect.has_value()) {
-        controller->set_next_manual_redirect_steps(GC::create_function(controller->heap(), GC::captures(manual_redirect->fetch_params, manual_redirect->response), [](NonnullRefPtr<Infrastructure::FetchParams const>& fetch_params, NonnullRefPtr<Infrastructure::Response>& response) {
-            // https://fetch.spec.whatwg.org/#concept-http-redirect-fetch
-            auto steps = prepare_redirect_hop(*fetch_params, *response);
-            auto controller = fetch_controller_of(*fetch_params);
-
-            // AD-HOC: Abandon the redirect when HTTP-redirect fetch returns early, as nothing else answers it.
-            if (steps.has<NonnullRefPtr<Infrastructure::Response>>()) {
-                controller->resolve_redirect(Engine::Command::ResolveRedirect::Abandon {});
-                return;
-            }
-            VERIFY(steps.get<Recursive>() == Recursive::No);
-
-            // 22. Return the result of running main fetch given fetchParams and recursive.
-            auto& realm = controller->realm();
-            auto& known_hsts_host_provider = controller->started_fetch_executor().known_hsts_host_provider();
-            main_fetch(*fetch_params, ContentSecurityPolicy::violation_reporter_for_request(realm, fetch_params->request()), known_hsts_host_provider);
-        }));
-    }
+    // NB: Only a navigation processes a manual redirect, and the UI process fetches navigations.
+    VERIFY(!delivery.manual_redirect.has_value());
 
     // NB: The body view takes the channel that the internal response's body arrives through.
     auto body_view = delivery.body.visit(

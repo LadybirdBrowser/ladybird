@@ -46,22 +46,14 @@ public:
     [[nodiscard]] FetchControlBlock& control_block() const { return *m_control_block; }
 
     void set_report_timing_steps(GC::Ref<GC::Function<void(JS::Object&)>> report_timing_steps);
-    void set_next_manual_redirect_steps(GC::Ref<GC::Function<void()>> next_manual_redirect_steps);
 
     [[nodiscard]] State state() const { return m_control_block->state(); }
     [[nodiscard]] RefPtr<FetchTimingInfo> full_timing_info() const { return m_control_block->full_timing_info(); }
 
     [[nodiscard]] bool has_report_timing_steps() const { return m_report_timing_steps != nullptr; }
     void report_timing(JS::Object&) const;
-    void process_next_manual_redirect() const;
-
-    // Posts the answer to the manual redirect handed over last, unless it was answered before.
-    void resolve_redirect(Engine::Command::ResolveRedirect::Resolution);
 
     void resolve_network_interception(Engine::ContinuationId, Engine::NetworkDecision);
-    [[nodiscard]] bool has_unanswered_redirect() const { return m_redirect_continuation_id.has_value(); }
-    // The continuation of the manual redirect handed over last, if it waits for an answer.
-    void set_redirect_continuation_id(Optional<Engine::ContinuationId> continuation_id) { m_redirect_continuation_id = continuation_id; }
 
     // Once the network has delivered all of the delivery's body, runs the steps given its end time, unless the fetch has
     // ended. An abort, termination, stop or later call drops it.
@@ -165,14 +157,6 @@ private:
     // serialized abort reason (default null)
     //     Null or a Record (result of StructuredSerialize).
     Optional<HTML::IPCSerializationRecord> m_serialized_abort_reason;
-
-    // https://fetch.spec.whatwg.org/#fetch-controller-next-manual-redirect-steps
-    // next manual redirect steps (default null)
-    //     Null or an algorithm accepting nothing.
-    GC::Ptr<GC::Function<void()>> m_next_manual_redirect_steps;
-
-    // The continuation of the manual redirect opened last, until it is answered.
-    Optional<Engine::ContinuationId> m_redirect_continuation_id;
 
     // AD-HOC: The fetch params' algorithms are kept on their controller, which every copy of the fetch params shares.
     // https://fetch.spec.whatwg.org/#fetch-params-process-request-body
