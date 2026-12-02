@@ -25,11 +25,8 @@
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/HTML/CloseEvent.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -104,7 +101,6 @@ bool web_web_socket_has_connection(void* connection);
 size_t web_web_socket_subprotocol_in_use(void* connection);
 void web_web_socket_close(void* connection, u16 code, ReadonlyBytes reason);
 void web_web_socket_send(void* connection, ReadonlyBytes bytes, bool is_text);
-void* web_web_socket_create_close_event(JS::Object* global_object, bool was_clean, u16 code, size_t reason);
 }
 
 static JSVM* vm_abi()
@@ -158,15 +154,6 @@ void web_web_socket_send(void* connection, ReadonlyBytes bytes, bool is_text)
         websocket.send(StringView { bytes });
     else
         websocket.send(bytes, false);
-}
-
-void* web_web_socket_create_close_event(JS::Object* global_object, bool was_clean, u16 code, size_t reason)
-{
-    HTML::CloseEventInit event_init {};
-    event_init.was_clean = was_clean;
-    event_init.code = code;
-    event_init.reason = Utf16String::from_raw(reason);
-    return static_cast<GC::Cell*>(HTML::CloseEvent::create(HTML::EventNames::close, event_init, HighResolutionTime::current_high_resolution_time(*global_object)).ptr());
 }
 
 void WebSocketConnection::visit_edges(Cell::Visitor& visitor)
