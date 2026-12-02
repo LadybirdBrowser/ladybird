@@ -11,8 +11,8 @@
 #include <AK/ThreadSafeWeakable.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
 #include <LibRequests/Request.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
 
 namespace Web::Fetch::Engine {
 

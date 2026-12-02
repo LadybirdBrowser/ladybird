@@ -12,11 +12,11 @@
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <LibFetch/Export.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
-#include <LibFetch/Fetch/Engine/NetworkInterception.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
 #include <LibWebCommon/WebDriver/BiDi.h>
 #include <LibWebCommon/WebDriver/Error.h>
 

@@ -11,9 +11,9 @@
 #include <AK/JsonObject.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkObservation.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebDriver/Response.h>
 

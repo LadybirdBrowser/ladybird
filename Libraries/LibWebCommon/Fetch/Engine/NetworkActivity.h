@@ -12,14 +12,14 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibCore/ImmutableBytes.h>
-#include <LibFetch/Fetch/Engine/FetchTimingSeed.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
-#include <LibFetch/Fetch/Engine/NetworkInterception.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Fetch/Engine/FetchTimingSeed.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestPriority.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
