@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        for (const name of ["isQuery", "isSampler", "isTransformFeedback"]) {
+            if (typeof gl[name] !== "function") {
+                println(`${name}() is missing`);
+                return;
+            }
+        }
+
+        println(`isQuery(null): ${gl.isQuery(null)}`);
+        const query = gl.createQuery();
+        println(`isQuery() before beginQuery(): ${gl.isQuery(query)}`);
+        gl.beginQuery(gl.ANY_SAMPLES_PASSED, query);
+        gl.endQuery(gl.ANY_SAMPLES_PASSED);
+        println(`isQuery() after beginQuery(): ${gl.isQuery(query)}`);
+        gl.deleteQuery(query);
+        println(`isQuery() after deleteQuery(): ${gl.isQuery(query)}`);
+
+        println(`isSampler(null): ${gl.isSampler(null)}`);
+        const sampler = gl.createSampler();
+        println(`isSampler(): ${gl.isSampler(sampler)}`);
+        gl.deleteSampler(sampler);
+        println(`isSampler() after deleteSampler(): ${gl.isSampler(sampler)}`);
+
+        println(`isTransformFeedback(null): ${gl.isTransformFeedback(null)}`);
+        const transformFeedback = gl.createTransformFeedback();
+        println(`isTransformFeedback() before bindTransformFeedback(): ${gl.isTransformFeedback(transformFeedback)}`);
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+        println(`isTransformFeedback() after bindTransformFeedback(): ${gl.isTransformFeedback(transformFeedback)}`);
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+        gl.deleteTransformFeedback(transformFeedback);
+        println(`isTransformFeedback() after deleteTransformFeedback(): ${gl.isTransformFeedback(transformFeedback)}`);
+
+        const other = document.createElement("canvas").getContext("webgl2");
+        println(`isSampler() of a sampler of another context: ${gl.isSampler(other.createSampler())}`);
+        println(`INVALID_OPERATION for it: ${gl.getError() === gl.INVALID_OPERATION}`);
+    });
+</script>
