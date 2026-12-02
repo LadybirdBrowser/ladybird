@@ -34,3 +34,13 @@ test("issue #3930, instanceof on arrow function", () => {
         a instanceof a;
     }).toThrow(TypeError);
 });
+
+test("constructor without @@hasInstance", () => {
+    class C {}
+    const c = new C();
+    Object.setPrototypeOf(C, null);
+
+    expect(c instanceof C).toBeTrue();
+    expect({} instanceof C).toBeFalse();
+    expect((() => {}) instanceof C).toBeFalse();
+});

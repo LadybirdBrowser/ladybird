@@ -1814,8 +1814,7 @@ pub fn instance_of(vm: &Vm, value: Value, target: Value) -> ThrowCompletionOr<Va
     }
 
     // 5. Return ? OrdinaryHasInstance(target, V).
-    // NOTE: This passes target as the instance and V as the constructor.
-    ordinary_has_instance(vm, target, value)
+    ordinary_has_instance(vm, value, target)
 }
 
 // 7.3.22 OrdinaryHasInstance ( C, O ), https://tc39.es/ecma262/#sec-ordinaryhasinstance
