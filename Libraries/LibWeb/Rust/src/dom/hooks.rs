@@ -28,6 +28,7 @@ use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
+use super::node::NodeCell;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
@@ -650,6 +651,18 @@ pub struct ElementStepHooks {
     /// See [`image_step`].
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, other: RawNullableNodeRef) -> f64,
+    /// See [`image_request_step`].
+    pub image_request_step: unsafe extern "C" fn(
+        img: RawNodeRef,
+        step: ImageRequestStep,
+        request: *mut c_void,
+        string: usize,
+        number: f64,
+        document: RawNullableNodeRef,
+    ) -> usize,
+    /// See [`queue_image_continuation`].
+    pub queue_image_continuation:
+        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -2064,6 +2077,8 @@ pub enum ImageStep {
     /// itself where `other` is null.
     /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
     SetDimensionAttributeSource,
+    /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
+    DevicePixelRatio,
 }
 
 /// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `other`.
@@ -2080,6 +2095,274 @@ pub(crate) fn image_step(
 ) -> f64 {
     // SAFETY: The callback is called on the main thread with live nodes and a live string.
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
+}
+
+/// An ImageRequest of an img element, which C++ keeps alive for as long as Rust holds it: as the img element's current
+/// or pending request, or in the state of a continuation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageRequestHandle(NonNull<c_void>);
+
+impl ImageRequestHandle {
+    #[inline(always)]
+    pub(crate) fn from_raw(raw: *mut c_void) -> Option<Self> {
+        NonNull::new(raw).map(Self)
+    }
+
+    #[inline(always)]
+    pub(crate) fn as_raw(self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+}
+
+#[inline(always)]
+fn raw_image_request(request: Option<ImageRequestHandle>) -> *mut c_void {
+    request.map_or(core::ptr::null_mut(), ImageRequestHandle::as_raw)
+}
+
+/// A step that C++ takes for "update the image data" of an img element and the algorithms around it, see
+/// [`image_request_step`]. A step that names no request acts on the img element itself.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageRequestStep {
+    /// Whether the node document of the img element is fully active, as 1 or 0.
+    IsFullyActive,
+    /// The current request.
+    CurrentRequest,
+    /// The pending request, or 0 where it is null.
+    PendingRequest,
+    /// The state of the request, an IMAGE_REQUEST_STATE_*.
+    RequestState,
+    /// Sets the state of the request to the number, an IMAGE_REQUEST_STATE_*.
+    SetRequestState,
+    /// The current URL of the request, as a string whose reference passes to the caller.
+    RequestCurrentUrl,
+    /// Sets the current URL of the request to the string, for the node document and the crossorigin attribute state of
+    /// the img element.
+    SetRequestCurrentUrl,
+    /// Whether the current pixel density of the current request is the number, as 1 or 0.
+    CurrentPixelDensityIs,
+    /// Whether the request was aborted, as 1 or 0.
+    RequestWasAborted,
+    /// Whether the request is available or fetching, as 1 or 0.
+    RequestIsAvailableOrFetching,
+    /// The result of encoding-parsing-and-serializing a URL given the string, relative to the node document, as a
+    /// string whose reference passes to the caller, or 0 for failure.
+    EncodingParseAndSerializeUrl,
+    /// Whether the will lazy load element steps given the img element return true, as 1 or 0.
+    WillLazyLoadElement,
+    /// Stops delaying the load event of the node document for the img element.
+    ClearLoadEventDelayer,
+    /// Delays the load event of the node document for the img element.
+    DelayLoadEvent,
+    /// Where the list of available images has an entry for the key of the string, sets its ignore higher-layer caching
+    /// flag, aborts the image request for the current and the pending request, sets the pending request to null, sets
+    /// the current request to a new completely available one with its image data and the number as its current pixel
+    /// density, prepares it for presentation and tells the rendering of the image data, and returns 1. Returns 0 where
+    /// the list has no entry for the key.
+    UseAvailableImage,
+    /// UseAvailableImage, which also stops delaying the load event of the node document for the img element.
+    UseAvailableImageForSelectedSource,
+    /// Aborts the image request for the current request and the pending request.
+    AbortCurrentAndPendingRequests,
+    /// Stops waiting for the fetches of the aborted current and pending request, and stops delaying the load event.
+    StopDelayingTheLoadEventForAbortedRequests,
+    /// Aborts the image request for the pending request.
+    AbortPendingRequest,
+    /// Sets the pending request to null.
+    ClearPendingRequest,
+    /// Tells the layout, the rendering and the alternative text of the img element that its image data changed.
+    ImageDataChanged,
+    /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
+    RestartTheAnimation,
+    /// Takes the lazy load resumption steps of the img element and invokes them, and returns 1, or returns 0 where they
+    /// are null.
+    RunLazyLoadResumptionSteps,
+    /// Rejects the decode() calls that wait for the lazy load resumption steps, as these were superseded.
+    RejectDecodesWaitingForLazyLoad,
+    /// A new image request whose current URL is the string and whose current pixel density is the number, or which
+    /// presents the resource from a navigation response that the img element was given.
+    CreateImageRequest,
+    /// A new image request whose current URL is the string and whose current pixel density is the number.
+    CreateImageRequestForEnvironment,
+    /// Makes the request the current request.
+    SetCurrentRequest,
+    /// Makes the request the pending request.
+    SetPendingRequest,
+    /// Removes the shadow tree that shows the alternative text of the img element.
+    RemoveAltTextShadowTree,
+    /// Sets the image data of the request to that of its fetched resource.
+    SetImageDataFromFetch,
+    /// Aborts the image request for the current request, upgrades the pending request to the current request and
+    /// prepares the request for presentation.
+    UpgradeFetchedPendingRequest,
+    /// https://html.spec.whatwg.org/multipage/images.html#upgrade-the-pending-request-to-the-current-request
+    UpgradePendingRequest,
+    /// Registers the img element with the decoded image data of its current request.
+    RegisterWithDecodedImageData,
+    /// Adds the image of the fetched request to the list of available images of the document, using the key of the
+    /// string, the crossorigin attribute state in the number and the origin of the document, where the document still
+    /// has that fetch for its key, and prunes its image caches.
+    AddFetchedImageToListOfAvailableImages,
+    /// Adds the image data of the request to the list of available images of the node document, using the key of the
+    /// string, the crossorigin attribute state in the number and the origin of the document, with the ignore
+    /// higher-layer caching flag set, and prunes its image caches.
+    AddImageToListOfAvailableImages,
+    /// Sets the image data of the request to that of the entry for the key of the string and the crossorigin attribute
+    /// state in the number in the list of available images, and returns 1, or returns 0 where the list has none.
+    TakeImageDataFromListOfAvailableImages,
+    /// Tells paint timing that the request became completely available and fires an event named load at the img element.
+    FireLoadEvent,
+    /// Fires an event named error at the img element.
+    FireErrorEvent,
+}
+
+// The states of an image request, as C++'s ImageRequest::State has them.
+// https://html.spec.whatwg.org/multipage/images.html#img-req-state
+
+pub const IMAGE_REQUEST_STATE_UNAVAILABLE: u8 = 0;
+pub const IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE: u8 = 1;
+pub const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
+pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
+
+/// Runs `step` for `img`, an img element, with `request`, `string`, the raw word of a live string or 0, `number` and
+/// `document`.
+///
+/// Firing events runs script, and so does running the lazy load resumption steps where they resume the fetch, as adding
+/// callbacks to a fetch that already failed fires an error event. Aborting requests and rejecting decode() calls queue
+/// tasks but run no script; the other steps run no script either.
+#[inline]
+pub(crate) fn image_request_step(
+    main_thread: &mut MainThread<'_>,
+    img: NodeRef,
+    step: ImageRequestStep,
+    request: Option<ImageRequestHandle>,
+    string: usize,
+    number: f64,
+    document: Option<NodeRef>,
+) -> usize {
+    // SAFETY: The callback is called on the main thread with a live img element, a request C++ keeps alive, a live
+    //         string and a live document.
+    unsafe {
+        (hooks(main_thread).element_steps.image_request_step)(
+            img,
+            step,
+            raw_image_request(request),
+            string,
+            number,
+            document.into(),
+        )
+    }
+}
+
+/// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. C++ keeps its
+/// ImageContinuationState until it continues, and then runs rust_html_image_continue() with it.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageContinuation {
+    /// Once the node document is fully active, queue a microtask to continue "update the image data".
+    UpdateTheImageDataWhenFullyActive,
+    /// A microtask, the rest of "update the image data" from its step 9.
+    RestOfUpdateTheImageData,
+    /// An element task that finishes presenting an image from the list of available images.
+    AvailableImageTask,
+    /// An element task that finishes "update the image data" without a selected source.
+    NoSelectedSourceTask,
+    /// An element task that finishes "update the image data" where parsing the selected source failed.
+    InvalidSelectedSourceTask,
+    /// An element task that restarts the animation.
+    RestartTheAnimationTask,
+    /// Fetches the image: creates the request for the selected source, adds callbacks for the fetch to the image
+    /// request, and fetches the image.
+    FetchTheImage,
+    /// Sets the lazy load resumption steps of the img element to fetch the image, and starts intersection-observing it.
+    DeferFetchingTheImage,
+    /// The lazy load resumption steps.
+    LazyLoadResumption,
+    /// Adds callbacks for the fetch of the image request, which continue with FetchFinished and FetchFailed.
+    AwaitTheFetch,
+    /// The fetch of the image finished, which continues with FetchSucceeded in a task of its own.
+    FetchFinished,
+    FetchSucceeded,
+    FetchFailed,
+    /// Fetches the image for "react to changes in the environment": creates the request for the selected source, adds
+    /// callbacks for the fetch, which continue with EnvironmentFetchFinished, and fetches it.
+    FetchTheImageForEnvironment,
+    /// The fetch of the image for "react to changes in the environment" finished, which continues with
+    /// EnvironmentFetchSucceeded in a task of its own.
+    EnvironmentFetchFinished,
+    EnvironmentFetchSucceeded,
+    /// An element task, step 16 of "react to changes in the environment".
+    EnvironmentImageTask,
+}
+
+// The flags of an ImageContinuationState.
+
+/// https://html.spec.whatwg.org/multipage/images.html#restart-the-animation
+pub const IMAGE_CONTINUATION_RESTART_ANIMATIONS: u8 = 1 << 0;
+pub const IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS: u8 = 1 << 1;
+/// Whether fetching the image delays the load event of the node document.
+pub const IMAGE_CONTINUATION_DELAYS_LOAD_EVENT: u8 = 1 << 2;
+/// Whether the request that fetches the image has "imageset" as its initiator.
+pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
+
+/// What an ImageContinuation continues with: the strings are raw words of live strings or 0 for the empty string, and
+/// C++ copies them as it queues the continuation.
+#[repr(C)]
+pub struct ImageContinuationState {
+    pub image_request: *mut c_void,
+    /// The document that a fetch belongs to, as the start of its cell, or null.
+    // NB: An opaque pointer, as C++ keeps the document alive through the continuation that holds the state.
+    pub document: *mut c_void,
+    /// The URL string, the result of encoding-parsing-and-serializing the selected source.
+    pub url: usize,
+    pub previous_url: usize,
+    pub selected_source: usize,
+    pub update_the_image_data_count: u64,
+    pub flags: u8,
+    /// The crossorigin attribute state that the key of the image in the list of available images has.
+    pub cors_setting: u8,
+}
+
+impl ImageContinuationState {
+    #[inline(always)]
+    pub(crate) fn image_request(&self) -> Option<ImageRequestHandle> {
+        ImageRequestHandle::from_raw(self.image_request)
+    }
+
+    /// The document that a fetch belongs to, or none.
+    #[inline(always)]
+    pub(crate) fn document(&self) -> Option<NodeRef> {
+        // SAFETY: C++ keeps the document of the state alive for as long as the state is.
+        NonNull::new(self.document.cast::<NodeCell>()).map(|cell| unsafe { NodeRef::from_cell_unchecked(cell) })
+    }
+
+    /// Sets the document that a fetch belongs to.
+    #[inline(always)]
+    pub(crate) fn set_document(&mut self, document: Option<NodeRef>) {
+        self.document = document.map_or(core::ptr::null_mut(), |document| {
+            core::ptr::from_ref(document.cell()).cast_mut().cast()
+        });
+    }
+
+    #[inline(always)]
+    pub(crate) fn has(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
+}
+
+/// Queues `continuation` for `img`, an img element, with `state`.
+///
+/// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and so
+/// runs script. Queuing any other continuation runs no script.
+#[inline]
+pub(crate) fn queue_image_continuation(
+    main_thread: &mut MainThread<'_>,
+    img: NodeRef,
+    continuation: ImageContinuation,
+    state: &ImageContinuationState,
+) {
+    // SAFETY: The callback is called on the main thread with a live img element and live strings.
+    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, continuation, state) }
 }
 
 /// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].

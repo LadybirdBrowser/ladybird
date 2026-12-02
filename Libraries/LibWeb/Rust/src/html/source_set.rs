@@ -719,6 +719,22 @@ fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) ->
 
 /// Writes the URL and pixel density of the image source that selecting an image source from `source_set` gives to
 /// `url` and `pixel_density`, and returns whether there is one.
+/// Updates the source set for `element`, an img or link element, and selects an image source from it for a display
+/// whose device pixel ratio is `device_pixel_ratio`.
+/// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
+pub(crate) fn select_an_image_source(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    device_pixel_ratio: f64,
+) -> Option<(ak::Utf16String, f64)> {
+    // 1. Update the source set for el.
+    let source_set = update_the_source_set(main_thread, element);
+
+    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
+    // 3. Return the result of selecting an image from el's source set.
+    source_set.select_an_image_source(device_pixel_ratio)
+}
+
 fn write_selected_image_source(
     source_set: &SourceSet,
     device_pixel_ratio: f64,

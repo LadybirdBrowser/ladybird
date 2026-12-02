@@ -197,6 +197,7 @@ ffi_entry!(crate::html::form_owner::MainThreadFfiEntry);
 ffi_entry!(crate::html::frameset::MainThreadFfiEntry);
 ffi_entry!(crate::html::gauges::MainThreadFfiEntry);
 ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
+ffi_entry!(crate::html::image::MainThreadFfiEntry);
 ffi_entry!(crate::html::label::MainThreadFfiEntry);
 ffi_entry!(crate::html::option::MainThreadFfiEntry);
 ffi_entry!(crate::html::options_collection::MainThreadFfiEntry);
