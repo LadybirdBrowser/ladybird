@@ -19,6 +19,12 @@ set(TEST_SOURCES
     TestPrimitiveStorage.cpp
 )
 
+# The graph dump only lists the frames of the stack in a build with cpptrace, and it finds them by their frame
+# pointers, which Windows does not keep.
+if (NOT WIN32 AND cpptrace_FOUND AND LADYBIRD_ENABLE_CPPTRACE)
+    list(APPEND TEST_SOURCES TestGCGraphDump.cpp)
+endif()
+
 # Rust code that allocates from a heap, which only runs in a process that links LibGC as the C++ build does.
 import_rust_crate(MANIFEST_PATH RustAPI/Cargo.toml CRATE_NAME libgc_api_test FEATURES allocator)
 

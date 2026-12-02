@@ -1975,7 +1975,8 @@ NO_SANITIZE_ADDRESS void Heap::gather_conservative_roots(ConservativeScanOrigin 
         Vector<FlatPtr> frame_starts;
         std::vector<cpptrace::frame_ptr> return_addresses;
 
-        FlatPtr current_fp = bit_cast<FlatPtr>(__builtin_frame_address(0));
+        // The walk starts at the entry point's frame, which is the lowest one that the scan below covers.
+        FlatPtr current_fp = stack_reference;
         AK::unwind_stack_from_frame_pointer(
             current_fp,
             [&](FlatPtr address) -> Optional<FlatPtr> {
