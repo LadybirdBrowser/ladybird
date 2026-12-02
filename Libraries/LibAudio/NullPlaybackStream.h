@@ -15,6 +15,8 @@ namespace Audio {
 class AUDIO_API NullPlaybackStream final : public PlaybackStream {
 public:
     static NonnullRefPtr<PlaybackStream> create(OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback);
+    // For a stream that stands in for a device, in that device's format.
+    static NonnullRefPtr<PlaybackStream> create(SampleSpecification, OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback);
 
     virtual SampleSpecification sample_specification() const override;
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> resume() override;
