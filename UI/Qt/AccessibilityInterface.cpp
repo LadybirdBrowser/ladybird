@@ -313,7 +313,7 @@ void* AccessibilityInterface::interface_cast(QAccessible::InterfaceType type)
     }
     case QAccessible::TableInterface: {
         auto const* data = node_data();
-        if (data && is_table_container_role(data->role.bytes_as_string_view()) && data->details->table_row_count >= 0)
+        if (data && is_table_container_role(data->role.bytes_as_string_view()))
             return static_cast<QAccessibleTableInterface*>(this);
         break;
     }
@@ -1583,7 +1583,14 @@ int AccessibilityInterface::rowCount() const
 int AccessibilityInterface::columnCount() const
 {
     auto const* data = node_data();
-    return data ? max(0, data->details->table_column_count) : 0;
+    if (!data)
+        return 0;
+    if (data->details->table_column_count >= 0)
+        return data->details->table_column_count;
+    int columns = 0;
+    for (auto const& cell : table_cell_placements(*m_manager, *data))
+        columns = max(columns, cell.column + cell.column_span);
+    return columns;
 }
 
 QAccessibleInterface* AccessibilityInterface::cellAt(int row, int column) const

@@ -74,13 +74,6 @@ class TableHeaderTests(AccessibilityBridgeTestCase):
 
 
 class AriaGridTests(AccessibilityBridgeTestCase):
-    """An ARIA grid or treegrid is a table to the AT (is_table_container_role() in AccessibilityInterface.cpp), so a
-    gridcell's TableCell interface counts its row index within them.
-
-    Atspi.TableCell.get_table() isn't checked: Qt's adaptor answers GetTable with a null reference unless the table
-    implements QAccessibleTableInterface (AtSpiAdaptor::tableCellInterface()), which the bridge provides for native
-    tables. Orca finds a cell's table by walking up to the table-role ancestor instead."""
-
     FIXTURE = "grid.html"
 
     def _cell(self, name):
@@ -90,9 +83,15 @@ class AriaGridTests(AccessibilityBridgeTestCase):
 
     def test_grid_and_treegrid_are_tables(self):
         """role=grid and role=treegrid both map to "table", like a table element."""
-        names = [table.get_name() for table in find_all_by_role(self.doc, "table")]
-        self.assertIn("Scores", names)
-        self.assertIn("Files", names)
+        tables = {table.get_name(): table for table in find_all_by_role(self.doc, "table")}
+        for name, rows, last_cell in (("Scores", 3, "25"), ("Files", 2, "file")):
+            with self.subTest(name=name):
+                table = tables[name]
+                self.assertTrue(supports_interface(table, "table"))
+                self.assertEqual((Atspi.Table.get_n_rows(table), Atspi.Table.get_n_columns(table)), (rows, 2))
+                cell = Atspi.Table.get_accessible_at(table, rows - 1, 1)
+                self.assertEqual(cell.get_name(), last_cell)
+                self.assertEqual(Atspi.TableCell.get_table(cell).get_name(), name)
 
     def test_gridcell_position_counts_rows_across_rowgroups(self):
         """A gridcell's row index is its row's index within the grid — the header row, in its own rowgroup, is row 0."""
