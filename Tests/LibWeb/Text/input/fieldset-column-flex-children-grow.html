@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<fieldset style="display: flex; flex-direction: column; height: 200px; margin: 0; padding: 0; border: 0">
+  <div id="grow" style="flex: 1; background: lime">flex: 1</div>
+</fieldset>
+<p id="result"></p>
+<script>
+  result.textContent = "child height: " + grow.offsetHeight + "px";
+  document.title = grow.offsetHeight;
+</script>
+<script>
+    test(() => println(document.getElementById("result").textContent));
+</script>
