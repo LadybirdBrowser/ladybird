@@ -32,7 +32,10 @@ if (APPLE OR LINUX)
 endif()
 
 if (WIN32)
-    list(APPEND TEST_SOURCES TestLibCoreProcessWindows.cpp)
+    list(APPEND TEST_SOURCES
+        TestLibCoreNotifierWindows.cpp
+        TestLibCoreProcessWindows.cpp
+    )
 
     # What the process tests spawn, to see from the other side what a spawn hands its child.
     add_executable(TestLibCoreProcessChild WindowsProcessChild.cpp)
