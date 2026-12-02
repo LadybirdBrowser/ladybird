@@ -13,6 +13,7 @@ import time
 from contextlib import contextmanager
 from typing import Callable
 from typing import Optional
+from typing import Sequence
 
 from AppKit import NSWorkspace
 from ApplicationServices import AXIsProcessTrusted
@@ -119,7 +120,9 @@ class LadybirdContext:
         wait_for_web_area: bool = True,
         environment: Optional[dict[str, str]] = None,
         launch_via_launch_services: bool = False,
+        background_urls: Sequence[str] = (),
     ):
+        self._background_urls = list(background_urls)
         self._launch_via_launch_services = launch_via_launch_services
         self._environment = environment or {}
         self._url = url
@@ -186,7 +189,14 @@ class LadybirdContext:
         env["XDG_DATA_HOME"] = os.path.join(self._profile_directory, "xdg-data")
         env["XDG_DOWNLOAD_DIR"] = os.path.join(self._profile_directory, "downloads")
         os.makedirs(env["XDG_DOWNLOAD_DIR"], mode=0o700)
-        arguments = ["--force-cpu-painting", "--profile-path", self._profile_directory, self._url]
+        # Every URL after the first opens in a background tab.
+        arguments = [
+            "--force-cpu-painting",
+            "--profile-path",
+            self._profile_directory,
+            self._url,
+            *self._background_urls,
+        ]
         if self._launch_via_launch_services:
             bundle = self._binary.parents[2].resolve()
             if bundle.suffix != ".app":

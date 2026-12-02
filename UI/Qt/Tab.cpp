@@ -929,7 +929,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
 void Tab::create_tab_context_menu()
 {
-    auto& application = ApplicationActions::the();
+    // The application's reload action reloads the current tab, so this one is the tab's own, showing the same shortcuts.
+    auto* reload_tab_action = new QAction("Reload", this);
+    reload_tab_action->setShortcuts(Application::the().reload_action()->shortcuts());
+    reload_tab_action->setShortcutContext(Qt::WidgetShortcut);
+    reload_tab_action->setShortcutVisibleInContextMenu(true);
+    QObject::connect(reload_tab_action, &QAction::triggered, this, [this]() {
+        if (is_loaded())
+            view().reload();
+    });
 
     auto* duplicate_tab_action = new QAction("&Duplicate Tab", this);
     QObject::connect(duplicate_tab_action, &QAction::triggered, this, [this]() {
@@ -1007,7 +1015,7 @@ void Tab::create_tab_context_menu()
     m_context_menu = new QMenu("Context menu", this);
     m_context_menu->addAction(new_tab_action);
     m_context_menu->addSeparator();
-    m_context_menu->addAction(create_application_action(*this, application.reload_action(), IncludeActionIcon::No));
+    m_context_menu->addAction(reload_tab_action);
     m_context_menu->addAction(duplicate_tab_action);
     m_context_menu->addAction(m_pin_tab_action);
     m_context_menu->addAction(mute_tab_action);
@@ -1022,12 +1030,13 @@ void Tab::create_tab_context_menu()
     m_context_menu->addSeparator();
     m_context_menu->addAction(Application::the().reopen_recently_closed_tab_action());
 
-    QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, new_tab_action, close_following_tabs_action, mute_tab_action, unload_tab_action, move_to_new_window_action]() {
+    QObject::connect(m_context_menu, &QMenu::aboutToShow, this, [this, new_tab_action, reload_tab_action, close_following_tabs_action, mute_tab_action, unload_tab_action, move_to_new_window_action]() {
         auto is_horizontal = m_window->tab_widget().tab_bar()->tab_layout() == TabLayout::Horizontal;
         new_tab_action->setText(is_horizontal ? "New Tab to the &Right" : "New Tab &Below");
         close_following_tabs_action->setText(is_horizontal ? "Close Tabs to the R&ight" : "Close Tabs B&elow");
 
-        // A tab that hasn't loaded has no page to mute yet.
+        // A tab that hasn't loaded has no page to reload or mute yet.
+        reload_tab_action->setEnabled(is_loaded());
         mute_tab_action->setEnabled(is_loaded());
         mute_tab_action->setText(is_loaded() && view().page_mute_state() == Web::HTML::MuteState::Muted ? "Un&mute Tab" : "&Mute Tab");
         move_to_new_window_action->setEnabled(m_window->tab_count() > 1);
