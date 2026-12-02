@@ -216,6 +216,9 @@ fn paint_box_shadow_layers<O: Observer>(
             );
         } else {
             let shadow_rect = outer_box_shadow_rect(&geometry, recorder.inputs.device_pixels_per_css_pixel);
+            if shadow_rect.is_empty() {
+                continue;
+            }
 
             let mut shadow_corner_radii = corner_radii;
             adjust_corners_for_spread_distance(&mut shadow_corner_radii, spread_distance);
