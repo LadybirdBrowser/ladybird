@@ -1,5 +1,5 @@
 // https://drafts.csswg.org/resize-observer-1/#resizeobserversize
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface ResizeObserverSize {
     readonly attribute unrestricted double inlineSize;
     readonly attribute unrestricted double blockSize;

@@ -240,8 +240,6 @@
 #include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/ResizeObserver/ResizeObserver.h>
-#include <LibWeb/ResizeObserver/ResizeObserverEntry.h>
 #include <LibWeb/SVG/SMILTimeContainer.h>
 #include <LibWeb/SVG/SVGAnimateMotionElement.h>
 #include <LibWeb/SVG/SVGAnimationElement.h>
@@ -303,6 +301,14 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(JSVM*, Document*, Animations::RustFFI::DocumentAnimations*, Animations::RustFFI::FfiTreeOrder, PendingAnimationEventHost const*);
+
+// Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
+bool web_rust_document_resize_observers_is_empty(GC::ForeignCell*);
+bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::ForeignCell*, size_t depth, u64 rendering_update_serial);
+bool web_rust_document_resize_observers_has_active_observations(GC::ForeignCell*);
+bool web_rust_document_resize_observers_has_skipped_observations(GC::ForeignCell*);
+size_t web_rust_document_resize_observers_broadcast_active_observations(JSVM*, GC::ForeignCell*, Layout::BegunRead const*);
+void web_rust_document_resize_observers_document_was_destroyed(JSVM*, GC::ForeignCell*);
 }
 
 void Document::PendingScrollEvent::visit_edges(GC::Cell::Visitor& visitor) const
@@ -1146,6 +1152,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_first_base_element_with_target_in_tree_order);
     visitor.visit(m_parser);
     visitor.visit(m_lazy_load_intersection_observer);
+    visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_visual_viewport);
     visitor.visit(m_named_timelines);
@@ -6140,11 +6147,8 @@ void Document::destroy()
     m_has_been_destroyed = true;
     rendering_pending_document_changed(*this);
     rendering_pending_document_changed(*this);
-    for (auto& observer : m_resize_observers) {
-        if (observer)
-            observer->document_was_destroyed({});
-    }
-    m_resize_observers.clear();
+    if (m_resize_observers)
+        web_rust_document_resize_observers_document_was_destroyed(JS::HostABI::vm_to_abi(vm()), m_resize_observers.ptr());
 
     // 6. Set document's browsing context to null.
     m_browsing_context = nullptr;
@@ -7294,15 +7298,9 @@ bool Document::has_intersection_observation_targets() const
     return false;
 }
 
-void Document::register_resize_observer(Badge<ResizeObserver::ResizeObserver>, ResizeObserver::ResizeObserver& observer)
+bool Document::has_resize_observers() const
 {
-    if (!m_resize_observers.contains_slow(GC::Weak<ResizeObserver::ResizeObserver> { observer }))
-        m_resize_observers.append(observer);
-}
-
-void Document::unregister_resize_observer(Badge<ResizeObserver::ResizeObserver>, ResizeObserver::ResizeObserver& observer)
-{
-    m_resize_observers.remove_all_matching([&](auto const& entry) { return !entry || entry.ptr().ptr() == &observer; });
+    return m_resize_observers && !web_rust_document_resize_observers_is_empty(m_resize_observers.ptr());
 }
 
 void Document::add_shadow_root_needing_slot_assignment(Badge<ShadowRoot>, ShadowRoot& shadow_root)
@@ -9353,177 +9351,30 @@ GC::RootVector<GC::Ref<DOM::Element>> Document::named_elements_with_name(Utf16Fl
     return named_elements;
 }
 
-// https://drafts.csswg.org/resize-observer-1/#calculate-depth-for-node
-static size_t calculate_depth_for_node(Node const& node)
+// NB: The steps of the rendering update that gather and broadcast the resize observations are in
+//     Bindings/Rust/src/resize_observer/document_resize_observers.rs.
+void Document::gather_active_resize_observations_at_depth(size_t depth, u64 rendering_update_serial)
 {
-    // 1. Let p be the parent-traversal path from node to a root Element of this element’s flattened DOM tree.
-    // 2. Return number of nodes in p.
-
-    size_t depth = 0;
-    for (auto const* current = &node; current; current = current->parent())
-        ++depth;
-    return depth;
+    // NB: A document whose resize observers are all gone lets go of their cell, so that its rendering updates make no
+    //     call into Rust until another observer is registered.
+    if (m_resize_observers && !web_rust_document_resize_observers_gather_active_observations_at_depth(m_resize_observers.ptr(), depth, rendering_update_serial))
+        m_resize_observers = nullptr;
 }
 
-// https://drafts.csswg.org/resize-observer-1/#gather-active-observations-h
-void Document::gather_active_observations_at_depth(size_t depth, u64 rendering_update_serial)
-{
-    // 1. Let depth be the depth passed in.
-
-    // 2. For each observer in [[resizeObservers]] run these steps:
-    GC::RootVector<GC::Ref<ResizeObserver::ResizeObserver>> resize_observers;
-    for (auto const& observer : m_resize_observers) {
-        if (observer)
-            resize_observers.append(*observer);
-    }
-
-    for (auto const& observer : resize_observers) {
-        observer->remove_dead_observations();
-
-        // 1. Clear observer’s [[activeTargets]], and [[skippedTargets]].
-        observer->active_targets().clear();
-        observer->skipped_targets().clear();
-
-        // 2. For each observation in observer.[[observationTargets]] run this step:
-        for (auto& observation : observer->observation_targets()) {
-            // NB: An observation made beside a rendering update in flight is gathered by the rendering updates after it.
-            if (observation->first_rendering_update_to_gather() > rendering_update_serial)
-                continue;
-
-            // 1. If observation.isActive() is true
-            if (observation->is_active()) {
-                auto target = observation->target();
-                VERIFY(target);
-
-                // 1. Let targetDepth be result of calculate depth for node for observation.target.
-                auto target_depth = calculate_depth_for_node(*target);
-
-                // 2. If targetDepth is greater than depth then add observation to [[activeTargets]].
-                if (target_depth > depth) {
-                    observer->active_targets().append(observation);
-                } else {
-                    // 3. Else add observation to [[skippedTargets]].
-                    observer->skipped_targets().append(observation);
-                }
-            }
-        }
-    }
-}
-
-// https://drafts.csswg.org/resize-observer-1/#broadcast-active-resize-observations
 size_t Document::broadcast_active_resize_observations(Layout::BegunRead const& read)
 {
-    // 1. Let shallowestTargetDepth be ∞
-    auto shallowest_target_depth = NumericLimits<size_t>::max();
-
-    // 2. For each observer in document.[[resizeObservers]] run these steps:
-
-    // NOTE: We make a copy of the resize observers list to avoid modifying it while iterating.
-    GC::RootVector<GC::Ref<ResizeObserver::ResizeObserver>> resize_observers;
-    for (auto const& observer : m_resize_observers) {
-        if (observer)
-            resize_observers.append(*observer);
-    }
-
-    // Keep all gathered targets alive while resize observer callbacks run.
-    GC::RootVector<GC::Ref<Element>> active_targets;
-    for (auto const& observer : resize_observers) {
-        for (auto const& observation : observer->active_targets()) {
-            if (auto target = observation->target())
-                active_targets.append(*target);
-        }
-    }
-
-    for (auto const& observer : resize_observers) {
-        // 1. If observer.[[activeTargets]] slot is empty, continue.
-        if (observer->active_targets().is_empty()) {
-            continue;
-        }
-
-        // 2. Let entries be an empty list of ResizeObserverEntryies.
-        GC::RootVector<GC::Ref<ResizeObserver::ResizeObserverEntry>> entries;
-
-        // 3. For each observation in [[activeTargets]] perform these steps:
-        for (auto const& observation : observer->active_targets()) {
-            auto target = observation->target();
-            if (!target)
-                continue;
-
-            // 1. Let entry be the result of running create and populate a ResizeObserverEntry given observation.target.
-            auto entry = ResizeObserver::ResizeObserverEntry::create_and_populate(read, *target).release_value_but_fixme_should_propagate_errors();
-
-            // 2. Add entry to entries.
-            entries.append(entry);
-
-            // 3. Set observation.lastReportedSizes to matching entry sizes.
-            switch (observation->observed_box()) {
-            case ResizeObserver::ObservedBox::BorderBox:
-                // Matching sizes are entry.borderBoxSize if observation.observedBox is "border-box"
-                observation->set_last_reported_sizes(entry->border_box_size());
-                break;
-            case ResizeObserver::ObservedBox::ContentBox:
-                // Matching sizes are entry.contentBoxSize if observation.observedBox is "content-box"
-                observation->set_last_reported_sizes(entry->content_box_size());
-                break;
-            case ResizeObserver::ObservedBox::DevicePixelContentBox:
-                // Matching sizes are entry.devicePixelContentBoxSize if observation.observedBox is "device-pixel-content-box"
-                observation->set_last_reported_sizes(entry->device_pixel_content_box_size());
-                break;
-            }
-
-            // 4. Set targetDepth to the result of calculate depth for node for observation.target.
-            auto target_depth = calculate_depth_for_node(*target);
-
-            // 5. Set shallowestTargetDepth to targetDepth if targetDepth < shallowestTargetDepth
-            if (target_depth < shallowest_target_depth)
-                shallowest_target_depth = target_depth;
-        }
-
-        if (entries.is_empty()) {
-            observer->active_targets().clear();
-            continue;
-        }
-
-        // 4. Invoke observer.[[callback]] with entries.
-        ResizeObserver::invoke_resize_observer_callback(*observer, entries);
-
-        // 5. Clear observer.[[activeTargets]].
-        observer->active_targets().clear();
-    }
-
-    return shallowest_target_depth;
+    VERIFY(m_resize_observers);
+    return web_rust_document_resize_observers_broadcast_active_observations(JS::HostABI::vm_to_abi(vm()), m_resize_observers.ptr(), &read);
 }
 
-// https://drafts.csswg.org/resize-observer-1/#has-active-observations-h
 bool Document::has_active_resize_observations()
 {
-    // 1. For each observer in [[resizeObservers]] run this step:
-    for (auto const& observer : m_resize_observers) {
-        if (!observer)
-            continue;
-        // 1. If observer.[[activeTargets]] is not empty, return true.
-        if (!observer->active_targets().is_empty())
-            return true;
-    }
-
-    // 2. Return false.
-    return false;
+    return m_resize_observers && web_rust_document_resize_observers_has_active_observations(m_resize_observers.ptr());
 }
 
-// https://drafts.csswg.org/resize-observer-1/#has-skipped-observations-h
 bool Document::has_skipped_resize_observations()
 {
-    // 1. For each observer in [[resizeObservers]] run this step:
-    for (auto const& observer : m_resize_observers) {
-        if (!observer)
-            continue;
-        // 1. If observer.[[skippedTargets]] is not empty, return true.
-        if (!observer->skipped_targets().is_empty())
-            return true;
-    }
-
-    // 2. Return false.
-    return false;
+    return m_resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_resize_observers.ptr());
 }
 
 GC::Ref<WebIDL::ObservableArray> Document::adopted_style_sheets() const

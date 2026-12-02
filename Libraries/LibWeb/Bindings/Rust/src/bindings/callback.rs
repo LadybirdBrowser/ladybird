@@ -31,8 +31,17 @@ unsafe extern "C" {
         arguments: ak::Span<'_, Value>,
     ) -> RawNativeFunctionResult;
 
-    /// WebIDL::invoke_callback() of the WebIDL::CallbackType with the arguments and the "report" exception behavior.
-    fn web_bindings_invoke_callback_function_and_report(callback: *mut c_void, arguments: ak::Span<'_, Value>);
+    /// WebIDL::invoke_callback() of the WebIDL::CallbackType with the this value, if `has_this_value`, the arguments
+    /// and the "report" exception behavior.
+    fn web_bindings_invoke_callback_function_and_report(
+        callback: *mut c_void,
+        has_this_value: bool,
+        this_value: u64,
+        arguments: ak::Span<'_, Value>,
+    );
+
+    /// The realm of the callback context of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-callback-context
+    fn web_bindings_callback_context_realm(callback: *mut c_void) -> *mut c_void;
 
     /// The callback function object of the WebIDL::CallbackType.
     fn web_bindings_callback_function_callback(callback: *mut c_void) -> *mut c_void;
@@ -141,7 +150,38 @@ impl CallbackFunction {
     /// Invokes the callback function with the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function
     pub(crate) fn invoke_and_report(&self, arguments: &[Value]) {
         // SAFETY: The slot keeps the callback alive, and the values are live for the call.
-        unsafe { web_bindings_invoke_callback_function_and_report(self.0.0.as_ptr(), ak::Span::new(arguments)) };
+        unsafe {
+            web_bindings_invoke_callback_function_and_report(
+                self.0.0.as_ptr(),
+                false,
+                Value::UNDEFINED.to_raw(),
+                ak::Span::new(arguments),
+            );
+        }
+    }
+
+    /// Invokes the callback function with the this value, the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function
+    pub(crate) fn invoke_with_this_and_report(&self, this_value: Value, arguments: &[Value]) {
+        // SAFETY: The slot keeps the callback alive, and the values are live for the call.
+        unsafe {
+            web_bindings_invoke_callback_function_and_report(
+                self.0.0.as_ptr(),
+                true,
+                this_value.to_raw(),
+                ak::Span::new(arguments),
+            );
+        }
+    }
+
+    /// The realm of the callback context, https://webidl.spec.whatwg.org/#dfn-callback-context
+    pub(crate) fn callback_context_realm(&self) -> Gc<Realm> {
+        // SAFETY: The slot keeps the callback alive, and LibWeb returns the live realm of its callback context.
+        unsafe {
+            Gc::from_non_null(
+                NonNull::new(web_bindings_callback_context_realm(self.0.0.as_ptr()).cast())
+                    .expect("a callback context has a realm"),
+            )
+        }
     }
 
     pub(crate) fn callback_realm(&self) -> Gc<Realm> {

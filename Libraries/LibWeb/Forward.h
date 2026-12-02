@@ -154,7 +154,6 @@ enum class RequestDuplex : u8;
 enum class RequestMode : u8;
 enum class RequestPriority : u8;
 enum class RequestRedirect : u8;
-enum class ResizeObserverBoxOptions : u8;
 enum class ResponseType : u8;
 enum class ServiceWorkerState : u8;
 enum class ServiceWorkerUpdateViaCache : u8;
@@ -987,14 +986,6 @@ namespace Web::ReferrerPolicy {
 namespace Web::RequestIdleCallback {
 
 class IdleDeadline;
-
-}
-
-namespace Web::ResizeObserver {
-
-class ResizeObserver;
-
-using ObservedBox = Bindings::ResizeObserverBoxOptions;
 
 }
 

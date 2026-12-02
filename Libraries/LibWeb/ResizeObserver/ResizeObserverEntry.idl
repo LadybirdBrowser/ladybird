@@ -1,7 +1,7 @@
 // https://drafts.csswg.org/resize-observer-1/#resize-observer-entry-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface ResizeObserverEntry {
-    [DirectGetter] readonly attribute Element target;
+    readonly attribute Element target;
     readonly attribute DOMRectReadOnly contentRect;
     readonly attribute FrozenArray<ResizeObserverSize> borderBoxSize;
     readonly attribute FrozenArray<ResizeObserverSize> contentBoxSize;

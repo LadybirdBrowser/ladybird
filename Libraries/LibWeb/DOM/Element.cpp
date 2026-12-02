@@ -231,8 +231,7 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
         for (auto& observer : *registered_intersection_observers)
             visitor.visit(observer);
     }
-    if (registered_resize_observers)
-        visitor.visit(*registered_resize_observers);
+    visitor.visit(registered_resize_observers);
 }
 
 OwnPtr<Node::RareData> Element::create_rare_data() const
@@ -5284,22 +5283,15 @@ void Element::unregister_intersection_observer(Badge<IntersectionObserver::Inter
     });
 }
 
-void Element::register_resize_observer(Badge<ResizeObserver::ResizeObserver>, GC::Ref<ResizeObserver::ResizeObserver> observer)
+GC::Ptr<GC::ForeignCell> Element::resize_observer_registrations() const
 {
-    auto& registered_resize_observers = ensure_element_rare_data().registered_resize_observers;
-    if (!registered_resize_observers)
-        registered_resize_observers = make<Vector<GC::Ref<ResizeObserver::ResizeObserver>>>();
-    registered_resize_observers->append(observer);
+    auto const* rare_data = element_rare_data();
+    return rare_data ? rare_data->registered_resize_observers : nullptr;
 }
 
-void Element::unregister_resize_observer(Badge<ResizeObserver::ResizeObserver>, GC::Ref<ResizeObserver::ResizeObserver> observer)
+void Element::set_resize_observer_registrations(GC::Ref<GC::ForeignCell> registrations)
 {
-    auto* rare_data = element_rare_data();
-    if (!rare_data || !rare_data->registered_resize_observers)
-        return;
-    rare_data->registered_resize_observers->remove_first_matching([&observer](GC::Ref<ResizeObserver::ResizeObserver> const& entry) {
-        return entry == observer;
-    });
+    ensure_element_rare_data().registered_resize_observers = registrations;
 }
 
 CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const
