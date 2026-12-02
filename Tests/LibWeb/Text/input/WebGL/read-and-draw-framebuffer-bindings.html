@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // WebGL 2 has separate READ_FRAMEBUFFER and DRAW_FRAMEBUFFER bindings, and FRAMEBUFFER sets both.
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        const names = {
+            [gl.NO_ERROR]: "NO_ERROR",
+            [gl.INVALID_ENUM]: "INVALID_ENUM",
+            [gl.INVALID_OPERATION]: "INVALID_OPERATION",
+        };
+        const read = gl.createFramebuffer();
+        const draw = gl.createFramebuffer();
+        function name(framebuffer) {
+            if (framebuffer === null) return "null";
+            if (framebuffer === read) return "read";
+            if (framebuffer === draw) return "draw";
+            return "unknown";
+        }
+        function bindings(label) {
+            gl.getError();
+            const values = [
+                gl.getParameter(gl.FRAMEBUFFER_BINDING),
+                gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
+                gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+            ].map(name);
+            println(
+                `${label}: FRAMEBUFFER=${values[0]} DRAW=${values[1]} READ=${values[2]} ${names[gl.getError()]}`
+            );
+        }
+        function check(label, call) {
+            gl.getError();
+            call();
+            println(`${label}: ${names[gl.getError()]}`);
+        }
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, read);
+        bindings("FRAMEBUFFER bound to read");
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+        bindings("DRAW_FRAMEBUFFER bound to draw");
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        bindings("DRAW_FRAMEBUFFER bound to null");
+        check("bindFramebuffer() with an invalid target", () => gl.bindFramebuffer(0x1234, draw));
+        bindings("after an invalid target");
+
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 4, 4);
+        check("framebufferTexture2D(READ_FRAMEBUFFER)", () =>
+            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+        );
+        check("framebufferTexture2D(DRAW_FRAMEBUFFER) without a framebuffer", () =>
+            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+        );
+        const type = gl.getFramebufferAttachmentParameter(
+            gl.READ_FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE
+        );
+        println(`READ_FRAMEBUFFER attachment is a texture: ${type === gl.TEXTURE}`);
+        println(`read is complete: ${gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE}`);
+
+        gl.deleteFramebuffer(read);
+        bindings("after deleting read");
+    });
+</script>
