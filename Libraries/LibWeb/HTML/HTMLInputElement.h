@@ -122,6 +122,7 @@ public:
     void suggestions_source_element_did_change();
 
     void did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state);
+    void did_dismiss_color_picker(Optional<Utf16String> value_before_picker);
     void did_pick_date(Optional<Utf16String> picked_value);
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
     void show_the_picker_if_applicable();

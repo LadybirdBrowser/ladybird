@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<input id="input" type="color" value="#123456" />
+<script src="./include.js"></script>
+<script>
+    async function previewThenCancel(input, assignedWhileOpen) {
+        // The test harness's picker previews #ff0000, and then is dismissed without picking a color.
+        const restored = new Promise(resolve => {
+            input.addEventListener("input", function listener() {
+                if (input.value === "#123456") {
+                    input.removeEventListener("input", listener);
+                    resolve();
+                }
+            });
+        });
+        internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+        input.showPicker();
+        if (assignedWhileOpen)
+            input.value = assignedWhileOpen;
+        await restored;
+        while (input.matches(":open"))
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        println(`value: ${input.value}`);
+        println(`open: ${input.matches(":open")}`);
+    }
+
+    promiseTest(async () => {
+        const input = document.getElementById("input");
+        input.addEventListener("input", () => println(`input: ${input.value}`));
+        input.addEventListener("change", () => println(`change: ${input.value}`));
+
+        await previewThenCancel(input);
+
+        println("value assigned while the picker is open:");
+        await previewThenCancel(input, "#00ff00");
+    });
+</script>
