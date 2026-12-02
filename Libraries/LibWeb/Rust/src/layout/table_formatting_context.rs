@@ -2062,6 +2062,7 @@ impl<'pass> TableFormattingContext<'pass> {
 
     fn compute_outer_content_sizes(&mut self) {
         let basis = self.table_constraints.inline_basis();
+        let fixed = self.use_fixed_mode_layout();
         // Only lengths take part in the outer sizes of a column. A percentage width or max-width is the column's
         // percentage contribution (https://www.w3.org/TR/css-tables-3/#percentage-contribution) and is resolved
         // against the assignable table inline size during distribution, not against the containing block.
@@ -2081,9 +2082,12 @@ impl<'pass> TableFormattingContext<'pass> {
             };
             let size = length_or_zero(style.width());
             // The outer min-content width of a table-column or table-column-group is max('min-width', 'width').
+            // AD-HOC: Like other engines, take only 'min-width' as the minimum in automatic table layout: a column's
+            //         'width' is what it prefers, as a cell's is, and a table narrower than its columns shrinks them.
+            let min_content_size = if fixed { min_size.max(size) } else { min_size };
             // The outer max-content width of a table-column or table-column-group is
             // max('min-width', min('max-width', 'width')).
-            (min_size.max(size), min_size.max(max_size.min(size)))
+            (min_content_size, min_size.max(max_size.min(size)))
         };
         for &range in &self.column_track_ranges {
             let (min_size, max_size) = outer_sizes(self.style(self.column_sizing_box(range)));
