@@ -2740,14 +2740,7 @@ fn lay_out_run_root_and_contents<'pass>(
             finalize_float_root(run, sized_root, input, &result);
         }
         ParticipationInParentFormattingContext::AtomicInline => {
-            finalize_atomic_root_block_size(
-                &run.sizing(),
-                run.pass,
-                sized_root,
-                input.available_space,
-                input.containing_block_constraints,
-                result.automatic_content_block_size,
-            );
+            finalize_atomic_root_block_size(run, sized_root, input, result.automatic_content_block_size);
         }
         ParticipationInParentFormattingContext::AbsolutelyPositioned(abspos_inputs) => {
             abspos_engine::AbsposEngine::for_run(run).finalize_out_of_flow_root_after_inside_layout(
@@ -3205,29 +3198,28 @@ fn dominant_baseline_is_central(style: StyleValues<'_>) -> bool {
     ) && style.text_orientation() != text_orientation::SIDEWAYS
 }
 
-/// Resolves the final block size of the atomic inline-level root `sized_root` once the run of its contents completed
-/// with the automatic content block size `automatic_content_block_size_of_completed_body_run`.
-pub(crate) fn finalize_atomic_root_block_size(
-    sizing: &sizing_context::SizingContext<'_, '_>,
-    pass: LayoutPass<'_>,
+fn finalize_atomic_root_block_size(
+    run: &FormattingContextRun,
     sized_root: sizing_context::SizedCells<'_>,
-    available_space: AvailableSpace,
-    constraints: ContainingBlockConstraints,
+    input: &LayoutInput,
     automatic_content_block_size_of_completed_body_run: CssPixels,
 ) {
-    let node = sized_root.sized_box().node;
+    let node = run.box_;
+    let available_space = input.available_space;
+    let constraints = input.containing_block_constraints;
+    let sizing = run.sizing();
     if sizing.box_is_sized_as_replaced_element(sized_root.sized_box(), available_space, constraints) {
         return;
     }
     if sizing.should_treat_block_size_as_auto(sized_root.sized_box(), available_space, constraints) {
         let parent_lays_out_root_as_math_content =
-            formatting_context_type_created_by_box(NodeFacts::new(&pass, pass.parent(node)))
+            formatting_context_type_created_by_box(NodeFacts::new(&run.pass, run.pass.parent(node)))
                 == Some(FormattingContextType::Math);
         let automatic_block_size = if parent_lays_out_root_as_math_content {
             automatic_content_block_size_of_completed_body_run
         } else {
             block_formatting_context::floor_list_item_automatic_block_size_by_marker_line_height(
-                pass,
+                run.pass,
                 node,
                 automatic_content_block_size_of_completed_body_run,
             )
