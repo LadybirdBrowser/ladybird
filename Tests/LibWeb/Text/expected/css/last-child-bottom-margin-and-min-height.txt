@@ -1,0 +1,12 @@
+a: height 100, gap below it 0
+b: height 100, gap below it 0
+c: height 100, gap below it 0
+d: height 20, gap below it 24
+e: height 20, gap below it 24
+f: height 30, gap below it 0
+g: height 10, gap below it 0
+h: height 100, gap below it 0
+i: height 101, gap below it 0
+j: height 20, gap below it 24
+k: height 100, gap below it 0
+l: height 100, gap below it 0
