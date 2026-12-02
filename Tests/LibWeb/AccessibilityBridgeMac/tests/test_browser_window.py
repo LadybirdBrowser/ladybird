@@ -20,6 +20,8 @@ from AppKit import NSWorkspace  # noqa: E402
 from ApplicationServices import AXUIElementPerformAction  # noqa: E402
 from ApplicationServices import AXValueGetValue  # noqa: E402
 from ApplicationServices import kAXChildrenAttribute  # noqa: E402
+from ApplicationServices import kAXDescriptionAttribute  # noqa: E402
+from ApplicationServices import kAXMenuBarAttribute  # noqa: E402
 from ApplicationServices import kAXPositionAttribute  # noqa: E402
 from ApplicationServices import kAXRoleAttribute  # noqa: E402
 from ApplicationServices import kAXSizeAttribute  # noqa: E402
@@ -106,8 +108,25 @@ def _tab(window, title):
     return tabs[0] if tabs else None
 
 
+def _buttons_described(window, description):
+    return _find_all(
+        window,
+        lambda e: _ax_attr(e, kAXRoleAttribute) == "AXButton" and _ax_attr(e, kAXDescriptionAttribute) == description,
+    )
+
+
 def _press(element):
     AXUIElementPerformAction(element, "AXPress")
+
+
+def _press_menu_bar_item(app, title):
+    items = _find_all(
+        _ax_attr(app, kAXMenuBarAttribute),
+        lambda e: _ax_attr(e, kAXRoleAttribute) == "AXMenuItem" and _ax_attr(e, kAXTitleAttribute) == title,
+    )
+    if not items:
+        raise AssertionError(f"No {title!r} item in the menu bar")
+    _press(items[0])
 
 
 def _activate(pid):
@@ -125,33 +144,42 @@ def _activate(pid):
         raise AssertionError("Ladybird couldn't become the active application")
 
 
-def _choose_from_context_menu(pid, window, element, item_title):
-    """Right-clicks element, the way a user opens its context menu, and picks the menu's item_title."""
-    _activate(pid)
+def _frame(element):
     _, position = AXValueGetValue(_ax_attr(element, kAXPositionAttribute), kAXValueCGPointType, None)
     _, size = AXValueGetValue(_ax_attr(element, kAXSizeAttribute), kAXValueCGSizeType, None)
-    point = (position.x + size.width / 2, position.y + size.height / 2)
+    return position, size
 
-    def menu_item():
+
+def _choose_from_context_menu(pid, window, element, *item_titles):
+    """Right-clicks element, the way a user opens its context menu, and picks the menu's item_titles in turn."""
+    position, size = _frame(element)
+    _choose_from_context_menu_at(pid, window, (position.x + size.width / 2, position.y + size.height / 2), *item_titles)
+
+
+def _choose_from_context_menu_at(pid, window, point, *item_titles):
+    """Right-clicks at point, and picks the context menu's item_titles in turn: each one before the last opens a
+    submenu."""
+    _activate(pid)
+
+    def menu_item(title):
         items = _find_all(
             window,
-            lambda e: _ax_attr(e, kAXRoleAttribute) == "AXMenuItem" and _ax_attr(e, kAXTitleAttribute) == item_title,
+            lambda e: _ax_attr(e, kAXRoleAttribute) == "AXMenuItem" and _ax_attr(e, kAXTitleAttribute) == title,
         )
         return items[0] if items else None
 
     for event_type in (kCGEventRightMouseDown, kCGEventRightMouseUp):
         CGEventPost(kCGHIDEventTap, CGEventCreateMouseEvent(None, event_type, point, kCGMouseButtonRight))
-    item = wait_for(menu_item, description=f"the context menu's {item_title!r} item")
-    if not item:
-        shown = [
-            _ax_attr(e, kAXTitleAttribute)
-            for e in _find_all(window, lambda e: _ax_attr(e, kAXRoleAttribute) == "AXMenuItem")
-        ]
-        raise AssertionError(
-            f"Right-clicking {_ax_attr(element, kAXTitleAttribute)!r} showed no {item_title!r} item; menu items: {shown}"
-        )
-    _press(item)
-    wait_for(lambda: menu_item() is None, description="the context menu to close")
+    for title in item_titles:
+        item = wait_for(lambda title=title: menu_item(title), description=f"the context menu's {title!r} item")
+        if not item:
+            shown = [
+                _ax_attr(e, kAXTitleAttribute)
+                for e in _find_all(window, lambda e: _ax_attr(e, kAXRoleAttribute) == "AXMenuItem")
+            ]
+            raise AssertionError(f"The context menu at {point} showed no {title!r} item; menu items: {shown}")
+        _press(item)
+    wait_for(lambda: menu_item(item_titles[0]) is None, description="the context menu to close")
 
 
 class _ServedTabsTestCase(unittest.TestCase):
@@ -192,6 +220,57 @@ class TabContextMenuTests(_ServedTabsTestCase):
         )
         time.sleep(0.5)
         self.assertEqual(self.server.count("current"), current_loads, "the current tab reloaded instead")
+
+
+class SidebarTests(unittest.TestCase):
+    def setUp(self):
+        self.server = _PageServer()
+        self.addCleanup(self.server.close)
+        self.ctx = LadybirdContext(
+            self.server.url("page"), settings={"tabs": {"verticalTabsEnabled": True, "verticalTabsExpanded": True}}
+        )
+        self.ctx.start()
+        self.addCleanup(self.ctx.stop)
+
+    def _sidebar_buttons(self):
+        """How many windows offer to hide their sidebar, and how many to show it."""
+        windows = _windows(self.ctx.app)
+        return (
+            sum(len(_buttons_described(window, "Hide Sidebar")) for window in windows),
+            sum(len(_buttons_described(window, "Show Sidebar")) for window in windows),
+        )
+
+    def test_hiding_one_windows_sidebar_leaves_the_others_open(self):
+        app = self.ctx.app
+        _press_menu_bar_item(app, "New Window")
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (2, 0)), f"got {self._sidebar_buttons()}")
+
+        hide_buttons = _buttons_described(_windows(app)[0], "Hide Sidebar")
+        _press(hide_buttons[0])
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (1, 1)), f"got {self._sidebar_buttons()}")
+
+        # A new window starts with its sidebar as the user last left one.
+        _press_menu_bar_item(app, "New Window")
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (1, 2)), f"got {self._sidebar_buttons()}")
+
+    def test_moving_the_sidebar_to_the_other_side_gives_every_window_the_setting(self):
+        app = self.ctx.app
+        _press_menu_bar_item(app, "New Window")
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (2, 0)), f"got {self._sidebar_buttons()}")
+
+        # The windows overlap, so hide the sidebar of the one behind, and right-click the front one's.
+        _press(_buttons_described(_windows(app)[1], "Hide Sidebar")[0])
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (1, 1)), f"got {self._sidebar_buttons()}")
+
+        # Below the tabs, the sidebar's empty area opens the window's own context menu: Click halfway down it.
+        window = _windows(app)[0]
+        self.assertTrue(_buttons_described(window, "Hide Sidebar"), "the front window's sidebar isn't open")
+        tabs_position, tabs_size = _frame(_find_all(window, lambda e: _ax_attr(e, kAXRoleAttribute) == "AXTabGroup")[0])
+        window_position, window_size = _frame(window)
+        tabs_bottom = tabs_position.y + tabs_size.height
+        point = (tabs_position.x + tabs_size.width / 2, (tabs_bottom + window_position.y + window_size.height) / 2)
+        _choose_from_context_menu_at(self.ctx.pid, window, point, "Tab Layout", "Down the Right Side")
+        self.assertTrue(wait_for(lambda: self._sidebar_buttons() == (0, 2)), f"got {self._sidebar_buttons()}")
 
 
 if __name__ == "__main__":

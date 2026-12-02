@@ -69,7 +69,7 @@ def wait_for(
     return result
 
 
-def _make_profile_directory() -> str:
+def _make_profile_directory(settings: Optional[dict] = None) -> str:
     """A self-contained profile for one launch, marked past its first run.
 
     Ladybird shows about:welcome ahead of any launch URL until the profile has completed its first run
@@ -77,13 +77,14 @@ def _make_profile_directory() -> str:
     the welcome page. A --profile-path profile whose Settings.json already says the first run is complete opens the
     test page as the only tab. And it isolates the launch the same way --temporary-profile does: without a profile of
     its own, the launch hands its URL to any browser already running on the default profile and exits, and the tests
-    would read (and write) whoever's real profile. The caller removes the directory when it stops the browser.
+    would read (and write) whoever's real profile. The caller removes the directory when it stops the browser. Any
+    settings given go into Settings.json alongside.
     """
     root = tempfile.mkdtemp(prefix="ladybird-ax-profile-")
     config = os.path.join(root, "config")
     os.makedirs(config, mode=0o700)
     with open(os.path.join(config, "Settings.json"), "w", encoding="utf-8") as f:
-        json.dump({"firstRunComplete": True}, f)
+        json.dump({"firstRunComplete": True, **(settings or {})}, f)
     return root
 
 
@@ -121,8 +122,10 @@ class LadybirdContext:
         environment: Optional[dict[str, str]] = None,
         launch_via_launch_services: bool = False,
         background_urls: Sequence[str] = (),
+        settings: Optional[dict] = None,
     ):
         self._background_urls = list(background_urls)
+        self._settings = settings
         self._launch_via_launch_services = launch_via_launch_services
         self._environment = environment or {}
         self._url = url
@@ -183,7 +186,7 @@ class LadybirdContext:
         # --force-cpu-painting: skip the GPU/Metal path. Per Services/WebContent/main.cpp the CPU backend is what other
         # test harnesses use ("the GPU backend is not deterministic"), and these AX tests don't depend on rendering at
         # all — they inspect the NSAccessibility surface, which is independent of which painter ran.
-        self._profile_directory = _make_profile_directory()
+        self._profile_directory = _make_profile_directory(self._settings)
         # A data directory of its own, so the launch stays out of the user's crash-report store: Ladybird offers the
         # newest pending report from that store in a popover on every launch, and a crash here would land in it.
         env["XDG_DATA_HOME"] = os.path.join(self._profile_directory, "xdg-data")

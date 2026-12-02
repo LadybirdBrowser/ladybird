@@ -38,6 +38,7 @@ public:
     virtual ~ApplicationActions() override;
 
     void update_for_active_view();
+    void update_vertical_tabs_action();
     void devtools_enabled_changed(bool enabled);
 
     Action& navigate_back_action() { return *m_navigate_back_action; }
@@ -81,7 +82,6 @@ private:
     void create_debug_menu(PageOptions const&);
     void update_force_dark_action();
     void update_website_color_scheme_actions();
-    void update_vertical_tabs_action();
 
     RefPtr<Action> m_navigate_back_action;
     RefPtr<Action> m_navigate_forward_action;
