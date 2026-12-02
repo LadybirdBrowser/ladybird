@@ -151,6 +151,10 @@ fn rejects_registers_of_other_profiles() {
 }
 
 fn compile_for(target: Target, source: &str) -> Result<String, String> {
+    compile_for_with_constants(target, source, "")
+}
+
+fn compile_for_with_constants(target: Target, source: &str, constants: &str) -> Result<String, String> {
     Compiler::new(CompileOptions {
         target,
         has_jscvt: false,
@@ -165,7 +169,10 @@ fn compile_for(target: Target, source: &str) -> Result<String, String> {
             name: "wasm.flap",
             contents: source,
         },
-        constants: None,
+        constants: Some(SourceInput {
+            name: "layout.conf",
+            contents: constants,
+        }),
     })
     .map(|assembly| assembly.as_str().to_owned())
     .map_err(|error| error.to_string())
@@ -213,6 +220,108 @@ fn dispatches_on_the_byte_the_instruction_pointer_points_at_on_aarch64() {
     assert!(entry.contains("mov x27, x1"), "{entry}");
     assert!(entry.contains(":lo12:asm_dispatch_table"), "{entry}");
     assert!(assembly.contains(".Lexit:\n    mov sp, x29\n"), "{assembly}");
+}
+
+/// Where the frames of a runtime keep their caller's frame pointer and the address they return to.
+const FRAME_LINKS: &str = "const FRAME_SAVED_FP = -16\nconst FRAME_RETURN_IP = -8\n";
+
+/// The code from `label` up to the next empty line.
+fn code_at<'a>(assembly: &'a str, label: &str) -> &'a str {
+    let code = assembly.split(label).nth(1).unwrap();
+    code.split("\n\n").next().unwrap()
+}
+
+#[test]
+fn links_the_entry_frame_and_follows_the_links_to_it_on_aarch64() {
+    let target = |object_format| Target {
+        architecture: Architecture::Aarch64,
+        object_format,
+    };
+    let constants = format!("{FRAME_LINKS}const SPILL_AREA_OFFSET = 0\nconst SPILL_AREA_SLOTS = 32\n");
+    let assembly = compile_for_with_constants(target(ObjectFormat::Elf), PROGRAM, &constants).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    // The links go between the frame record and the spill area, and the frame's address comes from them once they
+    // are there.
+    let links = "    .cfi_offset d8, -16\n    sub sp, sp, #272\n    stur x29, [x29, #-16]\n    stur xzr, [x29, #-8]\n    \
+                 .cfi_escape 0x0f, 0x2a, 0x8d, 0x00, ";
+    let (_, after_links) = entry.split_once(links).unwrap_or_else(|| panic!("{entry}"));
+    assert!(after_links.starts_with("0x2f, "), "{entry}");
+    assert!(after_links.contains(", 0x23, 0x70\n    mov x21, x0"), "{entry}");
+    assert!(
+        assembly.contains(".Lexit:\n    .cfi_def_cfa x29, 112\n    mov sp, x29\n"),
+        "{assembly}"
+    );
+
+    // Mach-O has no unwind information for the exit.
+    let assembly = compile_for_with_constants(target(ObjectFormat::MachO), PROGRAM, &constants).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    assert!(entry.contains(links), "{entry}");
+    assert!(assembly.contains(".Lexit:\n    mov sp, x29\n"), "{assembly}");
+
+    // A runtime whose frames have no links keeps `fp` at the entry frame, which the frame's address then comes from.
+    let assembly = compile_aarch64(PROGRAM).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    assert!(entry.contains("    .cfi_offset d8, -16\n    mov x21, x0"), "{entry}");
+}
+
+#[test]
+fn links_the_entry_frame_and_follows_the_links_to_it_on_x86_64() {
+    let assembly = compile_with_constants(PROGRAM, FRAME_LINKS).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    // The links go between the frame record and the saved registers, and the frame's address comes from them once
+    // they are there.
+    let links = "    .cfi_def_cfa_register rbp\n    sub rsp, 16\n    mov QWORD PTR [rbp - 16], rbp\n    \
+                 mov QWORD PTR [rbp - 8], 0\n    .cfi_escape 0x0f, 0x2a, 0x76, 0x00, ";
+    let (_, after_links) = entry.split_once(links).unwrap_or_else(|| panic!("{entry}"));
+    assert!(after_links.starts_with("0x2f, "), "{entry}");
+    assert!(
+        after_links.contains(", 0x23, 0x10\n    push rbx\n    .cfi_offset rbx, -40\n"),
+        "{entry}"
+    );
+    assert!(
+        after_links.contains("    push r15\n    .cfi_offset r15, -72\n    sub rsp, 8\n"),
+        "{entry}"
+    );
+    let exit = code_at(&assembly, ".Lexit:\n");
+    assert!(exit.starts_with("    lea rsp, [rbp - 56]\n    pop r15\n"), "{exit}");
+    // The frame's address comes from `fp` again before the stack pointer goes above the links.
+    assert!(
+        exit.contains("    .cfi_restore rbx\n    .cfi_def_cfa rbp, 16\n    mov rsp, rbp\n    pop rbp\n"),
+        "{exit}"
+    );
+
+    // A runtime whose frames have no links keeps `fp` at the entry frame, which the frame's address then comes from.
+    let assembly = compile(PROGRAM).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    assert!(
+        entry.contains("    .cfi_def_cfa_register rbp\n    push rbx\n    .cfi_offset rbx, -24\n"),
+        "{entry}"
+    );
+    let exit = code_at(&assembly, ".Lexit:\n");
+    assert!(exit.starts_with("    lea rsp, [rbp - 40]\n"), "{exit}");
+    assert!(
+        exit.contains("    pop rbx\n    .cfi_restore rbx\n    pop rbp\n"),
+        "{exit}"
+    );
+}
+
+#[test]
+fn does_not_link_the_entry_frame_on_windows() {
+    let target = Target {
+        architecture: Architecture::X86_64,
+        object_format: ObjectFormat::Coff,
+    };
+    let assembly = compile_for_with_constants(target, PROGRAM, FRAME_LINKS).unwrap();
+    let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+    assert!(
+        entry.contains("    .seh_setframe rbp, 0\n    push rbx\n    .seh_pushreg rbx\n"),
+        "{entry}"
+    );
+    assert!(!entry.contains(".cfi_"), "{entry}");
+    assert!(
+        code_at(&assembly, ".Lexit:\n").starts_with("    lea rsp, [rbp - 40]\n    pop r15\n"),
+        "{assembly}"
+    );
 }
 
 #[test]

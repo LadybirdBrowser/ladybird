@@ -16,6 +16,7 @@ use super::emitter::{
     SimpleInstruction, SimpleOperand, emit_file_header, emit_handlers, emit_label, emit_program,
     emit_simple_instruction, integer, native, pair, quad, simple, single, vector, w, word,
 };
+use super::frame_links::FrameLinks;
 use super::ir::{
     MachineCondition as Condition, MachineFunction as Handler, MachineInstruction, MachineMemoryAddress,
     MachineOperand as Operand, MachineProgram as Program, RuntimeConstants,
@@ -763,6 +764,7 @@ fn runtime(program: &Program) -> &RuntimeConstants {
 
 const AARCH64_FRAME_SIZE: u32 = 112;
 const AARCH64_COFF_FRAME_SIZE: u32 = 128;
+const DWARF_X29: u8 = 29;
 pub(crate) const COFF_RAW_NATIVE_RETURN_SLOT: i64 = 112;
 pub(crate) const COFF_RAW_NATIVE_VARIANT_SLOT: i64 = 120;
 
@@ -862,7 +864,7 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
                     |_| {},
                 )
             },
-            |out| generate_wasm_exit_point(out, object_format),
+            |out| generate_wasm_exit_point(out, program, object_format),
         );
     }
 
@@ -923,7 +925,8 @@ fn generate_exit_point(out: &mut String, fmt: ObjectFormat) {
 /// table (x19), hands `argument` to the first handler in `vsp` (x27), and dispatches. Handlers build the frames of
 /// WebAssembly functions below it and must restore `fp` to this frame before they `exit`. If the runtime has a spill
 /// area, the frame keeps it free above the stack pointer, for the first handler to spill to before it moves the
-/// stack pointer.
+/// stack pointer. If the runtime's frames have links, this frame has them below its frame record, and the unwind
+/// information follows them from `fp` (see frame_links.rs).
 fn generate_wasm_entry_point(out: &mut String, program: &Program, fmt: ObjectFormat) {
     let frame_size = frame_size_for_format(fmt);
     w!(out, "    stp x29, x30, [sp, #-{frame_size}]!");
@@ -955,8 +958,13 @@ fn generate_wasm_entry_point(out: &mut String, program: &Program, fmt: ObjectFor
         (Some(offset), Some(slots)) => (offset + slots * 8 + 15) & !15,
         _ => 0,
     };
-    if spill_area != 0 {
-        emit_add_imm(out, "sp", "sp", -spill_area);
+    let frame_links = FrameLinks::of(runtime(program), fmt);
+    let frame_links_size = frame_links.map_or(0, FrameLinks::size);
+    emit_add_imm(out, "sp", "sp", -(spill_area + frame_links_size));
+    if let Some(links) = frame_links {
+        emit_str64(out, "x29", "x29", links.saved_frame_pointer);
+        emit_str64(out, "xzr", "x29", links.return_address);
+        w!(out, "{}", links.canonical_frame_address(DWARF_X29, frame_size));
     }
     w!(out, "    mov x21, x0              // ip");
     w!(out, "    mov x27, x1              // vsp = argument");
@@ -966,11 +974,15 @@ fn generate_wasm_entry_point(out: &mut String, program: &Program, fmt: ObjectFor
     w!(out);
 }
 
-fn generate_wasm_exit_point(out: &mut String, fmt: ObjectFormat) {
+fn generate_wasm_exit_point(out: &mut String, program: &Program, fmt: ObjectFormat) {
     let frame_size = frame_size_for_format(fmt);
     w!(out, ".Lexit:");
     if matches!(fmt, ObjectFormat::Coff) {
         w!(out, "    .seh_startepilogue");
+    }
+    if matches!(fmt, ObjectFormat::Elf) && FrameLinks::of(runtime(program), fmt).is_some() {
+        // The frame gives up its links here, so its address comes from `fp`, which handlers have restored to it.
+        w!(out, "    .cfi_def_cfa x29, {frame_size}");
     }
     w!(out, "    mov sp, x29");
     emit_saved_register_pairs(out, fmt, FrameAction::Restore);
@@ -1225,6 +1237,20 @@ fn emit_str32(out: &mut String, src: &str, base: &str, offset: i64) {
     if offset == 0 {
         w!(out, "    str {src}, [{base}]");
     } else if unsigned_memory_offset_fits(MemoryWidth::Word, offset) {
+        w!(out, "    str {src}, [{base}, #{offset}]");
+    } else if (-256..=255).contains(&offset) {
+        w!(out, "    stur {src}, [{base}, #{offset}]");
+    } else {
+        emit_mov_imm(out, registers::X9, offset);
+        w!(out, "    str {src}, [{base}, x9]");
+    }
+}
+
+/// Emit a str (64-bit) to [base + offset].
+fn emit_str64(out: &mut String, src: &str, base: &str, offset: i64) {
+    if offset == 0 {
+        w!(out, "    str {src}, [{base}]");
+    } else if unsigned_memory_offset_fits(MemoryWidth::DoubleWord, offset) {
         w!(out, "    str {src}, [{base}, #{offset}]");
     } else if (-256..=255).contains(&offset) {
         w!(out, "    stur {src}, [{base}, #{offset}]");

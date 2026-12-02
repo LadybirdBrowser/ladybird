@@ -808,6 +808,10 @@ handler Enter() @opcode(0xf0) {
     let _ = atomic_load8([entry_sp, 0]);
     probe_stack(entry_sp, new_sp);
     sp = new_sp;
+    # This frame returns nowhere, which names the interpreter's own frame as its caller (see frame_links.rs in Flap).
+    let entry_fp: u64 = fp;
+    store64([runtime_fp, FRAME_SAVED_FP], entry_fp);
+    store64([runtime_fp, FRAME_RETURN_IP], 0);
     fp = runtime_fp;
     store64([runtime_fp, FRAME_INSTANCE], 0);
     store64([runtime_fp, FRAME_CONTEXT], context_pointer);
@@ -864,6 +868,11 @@ handler MemoryFault() @opcode(0xf2) {
 # code in the context's first argument.
 handler TrapFromNative() @opcode(0xef) {
     let context_pointer = context();
+    # Unwinding from the interpreter's code follows frame headers up to the interpreter's own frame, which the headers
+    # of compiled frames do not lead to, so leave the frame that trapped before trapping.
+    let mut entry_fp: u64;
+    load64(entry_fp, [context_pointer, CONTEXT_ENTRY_FP]);
+    fp = entry_fp;
     let mut code: u64;
     load64(code, [context_pointer, CONTEXT_ARGUMENTS]);
     trap_with(code, context_pointer);

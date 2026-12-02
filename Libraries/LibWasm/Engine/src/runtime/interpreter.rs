@@ -326,3 +326,63 @@ pub fn install_fault_handler() {
     #[cfg(wasm_interpreter)]
     fault::install();
 }
+
+// A Mach-O linker gives each handler of the interpreter an unwind table entry of its own, with no unwind information
+// in it, so the unwinder of macOS does not get to the interpreter's.
+#[cfg(all(test, wasm_interpreter, target_os = "linux"))]
+mod tests {
+    use crate::runtime::test_backtrace::functions_of_frames;
+    use crate::runtime::{ExternValue, FunctionAddress, MarkedValues, Store, Trap, Value};
+    use crate::types::FuncType;
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    #[inline(never)]
+    fn enter(store: &mut Store, function: FunctionAddress) {
+        assert_eq!(store.invoke(function, &[]), Ok(MarkedValues::default()));
+    }
+
+    #[test]
+    fn a_backtrace_from_below_the_interpreter_reaches_the_code_that_entered_it() {
+        let mut store = Store::new();
+        store.disable_jit();
+
+        let outer: Rc<Cell<Option<FunctionAddress>>> = Rc::default();
+        let entries_left = Cell::new(1);
+        let reached_enter = Rc::new(Cell::new(false));
+        let host = {
+            let outer = outer.clone();
+            let reached_enter = reached_enter.clone();
+            move |store: &mut Store, _: &[Value]| -> Result<MarkedValues, Trap> {
+                // Enter the interpreter once more from below it, so that the backtrace has two entries to get past.
+                if entries_left.get() > 0 {
+                    entries_left.set(entries_left.get() - 1);
+                    store.invoke(outer.get().unwrap(), &[])?;
+                    return Ok(MarkedValues::default());
+                }
+                let enter = enter as fn(&mut Store, FunctionAddress) as usize;
+                reached_enter.set(functions_of_frames().contains(&enter));
+                Ok(MarkedValues::default())
+            }
+        };
+        let host_type = FuncType {
+            params: vec![],
+            results: vec![],
+        };
+        let host = store.allocate_host_function(host_type, Rc::new(host));
+
+        // The module's `outer` calls the host function.
+        let module = crate::compile(include_bytes!("../../tests/fixtures/nested_traps.wasm")).unwrap();
+        let instance = store
+            .instantiate(Arc::new(module), &[ExternValue::Function(host)])
+            .unwrap();
+        let Some(ExternValue::Function(function)) = store.instance(instance).export("outer") else {
+            panic!("no function export outer");
+        };
+        outer.set(Some(function));
+
+        enter(&mut store, function);
+        assert!(reached_enter.get());
+    }
+}
