@@ -1,0 +1,513 @@
+/*
+ * Copyright (c) 2021, Tim Flynn <trflynn89@serenityos.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! IntersectionObserver, https://w3c.github.io/IntersectionObserver/#intersection-observer-interface
+
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use ak::Utf16String;
+use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Value, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_class::NodeClassId;
+
+use super::document_intersection_observers::register_intersection_observer;
+use super::element_registrations;
+use super::intersection_observer_entry::IntersectionObserverEntry;
+use crate::bindings::callback::CallbackFunction;
+use crate::bindings::conversions::{CppInterface, ToJs, sequence_to_js};
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
+use crate::bindings::dom_node::{DomNode, wrap_wrappable};
+use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::dom::document::{CppDocument, WeakCppDocument};
+use crate::resize_observer::resize_observation::element_node_cell;
+
+unsafe extern "C" {
+    /// Parses a margin from the string, which the hook takes, into the four margins, see
+    /// IntersectionObserver/IntersectionObserver.cpp.
+    fn web_intersection_observer_parse_a_margin(margin_string: usize, margins: *mut Margin) -> bool;
+    /// The four margins serialized space-separated, a string that the caller takes.
+    fn web_intersection_observer_serialize_margins(margins: *const Margin) -> usize;
+    /// The implicit root document of an observer that the window of the associated document creates.
+    fn web_intersection_observer_implicit_root_document(associated_document: *mut c_void) -> *mut c_void;
+    /// What observing a target makes the document, which may be null, and the target's own document do.
+    fn web_intersection_observer_did_observe(document: *mut c_void, target: *mut c_void);
+}
+
+/// A pixel length or a percentage of a margin, as a CSS::LengthPercentage that IntersectionObserver.cpp makes of it.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub(crate) struct Margin {
+    value: f64,
+    /// The CSS::LengthUnit of a length.
+    unit: u8,
+    is_percentage: bool,
+}
+
+/// What the C++ code reads of an observer to compute the geometry of its root and its targets.
+#[repr(C)]
+pub(crate) struct ObserverView {
+    /// The Element or Document of [[root]], or null for an implicit root observer.
+    pub(crate) root: *mut c_void,
+    /// The document that the observer is registered with, or null if it is gone.
+    pub(crate) document: *mut c_void,
+    pub(crate) root_margin: [Margin; 4],
+    pub(crate) scroll_margin: [Margin; 4],
+    pub(crate) track_visibility: bool,
+}
+
+/// A target in [[ObservationTargets]], with the properties of its IntersectionObserverRegistration.
+// NB: This implementation deviates from the spec's storage model. target's [[RegisteredIntersectionObservers]] only
+//     keeps a strong reference to the observer for lifetime management, while the mutable registration fields live
+//     in the observer-side observation target below.
+pub(crate) struct ObservationTarget {
+    pub(crate) target: WeakCppCell,
+    pub(crate) previous_threshold_index: Option<usize>,
+    pub(crate) previous_is_intersecting: bool,
+}
+
+impl ObservationTarget {
+    pub(crate) fn is_target(&self, target: *mut c_void) -> bool {
+        self.target.get().is_some_and(|cell| cell.as_ptr() == target)
+    }
+}
+
+/// The union (double or sequence<double>) of IntersectionObserver.idl.
+pub(crate) enum DoubleOrDoubleSequence {
+    Double(f64),
+    Sequence(Vec<f64>),
+}
+
+// https://w3c.github.io/IntersectionObserver/#intersection-observer-init
+pub(crate) struct IntersectionObserverInit {
+    pub(crate) root: Option<CppInterface>,
+    pub(crate) root_margin: Utf16String,
+    pub(crate) scroll_margin: Utf16String,
+    pub(crate) threshold: DoubleOrDoubleSequence,
+    pub(crate) delay: i32,
+    pub(crate) track_visibility: bool,
+}
+
+// https://w3c.github.io/IntersectionObserver/#intersection-observer-interface
+#[derive(Trace)]
+pub(crate) struct IntersectionObserver {
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-callback-slot
+    callback: CallbackFunction,
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-root
+    root: Option<CppCell>,
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-rootmargin
+    #[gc(untraced)]
+    root_margin: [Margin; 4],
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-scrollmargin
+    #[gc(untraced)]
+    scroll_margin: [Margin; 4],
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-thresholds
+    #[gc(untraced)]
+    thresholds: Vec<f64>,
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-delay
+    #[gc(untraced)]
+    delay: i32,
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-trackvisibility
+    #[gc(untraced)]
+    track_visibility: bool,
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-queuedentries-slot
+    queued_entries: GcRefCell<Vec<Ref<IntersectionObserverEntry>>>,
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-observationtargets-slot
+    #[gc(untraced = "the targets are referenced weakly")]
+    observation_targets: RefCell<Vec<ObservationTarget>>,
+
+    // AD-HOC: This is the document where we've registered the IntersectionObserver.
+    #[gc(untraced = "a weak reference holds no cell")]
+    document: WeakCppDocument,
+}
+
+impl Wrappable for IntersectionObserver {}
+
+pub(crate) fn element_of(target: CppInterface) -> CppCell {
+    let element = DomNode::of_wrapper(&target.wrapper(), NodeClassId::Element)
+        .expect("the bindings converted the value to an Element");
+    // SAFETY: The wrapper keeps the element alive.
+    unsafe { CppCell::from_raw(core::ptr::from_ref(element.cell()).cast_mut().cast()) }
+}
+
+fn node_of(node: CppInterface) -> CppCell {
+    let node =
+        DomNode::of_wrapper(&node.wrapper(), NodeClassId::Node).expect("the bindings converted the value to a Node");
+    // SAFETY: The wrapper keeps the node alive.
+    unsafe { CppCell::from_raw(core::ptr::from_ref(node.cell()).cast_mut().cast()) }
+}
+
+// https://w3c.github.io/IntersectionObserver/#parse-a-margin
+fn parse_a_margin(margin_string: Utf16String) -> Option<[Margin; 4]> {
+    let mut margins = [Margin::default(); 4];
+    // SAFETY: The hook takes the string, and the margins outlive the call.
+    unsafe { web_intersection_observer_parse_a_margin(margin_string.into_raw(), margins.as_mut_ptr()) }
+        .then_some(margins)
+}
+
+fn serialize_margins(margins: &[Margin; 4]) -> Utf16String {
+    // SAFETY: The margins outlive the call, and the hook returns a string that the caller takes.
+    unsafe { Utf16String::from_raw_owned(web_intersection_observer_serialize_margins(margins.as_ptr())) }
+}
+
+impl IntersectionObserver {
+    // https://w3c.github.io/IntersectionObserver/#initialize-a-new-intersectionobserver
+    fn create_with_implicit_root_document(
+        vm: &Vm,
+        callback: CallbackFunction,
+        options: IntersectionObserverInit,
+        implicit_root_document: CppDocument,
+    ) -> WebIdlResult<Ref<Self>> {
+        // 1. Let this be a new IntersectionObserver object
+        // 2. Set this’s internal [[callback]] slot to callback.
+        // NOTE: Steps 1 and 2 are handled by creating the IntersectionObserver at the very end of this function.
+
+        // 3. Attempt to parse a margin from options.rootMargin. If a list is returned, set this’s internal [[rootMargin]] slot to that. Otherwise, throw a SyntaxError exception.
+        let Some(root_margin) = parse_a_margin(options.root_margin) else {
+            return Err(Exception::Dom(
+                "SyntaxError",
+                Utf16String::from_utf8("IntersectionObserver: Cannot parse root margin as a margin."),
+            ));
+        };
+
+        // 4. Attempt to parse a margin from options.scrollMargin. If a list is returned, set this’s internal [[scrollMargin]] slot to that. Otherwise, throw a SyntaxError exception.
+        let Some(scroll_margin) = parse_a_margin(options.scroll_margin) else {
+            return Err(Exception::Dom(
+                "SyntaxError",
+                Utf16String::from_utf8("IntersectionObserver: Cannot parse scroll margin as a margin."),
+            ));
+        };
+
+        // 5. Let thresholds be a list equal to options.threshold.
+        let mut thresholds = match options.threshold {
+            DoubleOrDoubleSequence::Double(threshold) => vec![threshold],
+            DoubleOrDoubleSequence::Sequence(thresholds) => thresholds,
+        };
+
+        // 6. If any value in thresholds is less than 0.0 or greater than 1.0, throw a RangeError exception.
+        if thresholds.iter().any(|value| *value < 0.0 || *value > 1.0) {
+            return Err(Exception::range_error(
+                "Threshold values must be between 0.0 and 1.0 inclusive",
+            ));
+        }
+
+        // 7. Sort thresholds in ascending order.
+        thresholds.sort_by(|left, right| left.partial_cmp(right).unwrap_or(core::cmp::Ordering::Equal));
+
+        // 8. If thresholds is empty, append 0 to thresholds.
+        if thresholds.is_empty() {
+            thresholds.push(0.0);
+        }
+
+        // 9. The thresholds attribute getter will return this sorted thresholds list.
+        // NOTE: Handled implicitly by passing it into the constructor at the end of this function
+
+        // 10. Let delay be the value of options.delay.
+        let mut delay = options.delay;
+
+        // 11. If options.trackVisibility is true and delay is less than 100, set delay to 100.
+        if options.track_visibility && delay < 100 {
+            delay = 100;
+        }
+
+        // 12. Set this’s internal [[delay]] slot to options.delay to delay.
+        // 13. Set this’s internal [[trackVisibility]] slot to options.trackVisibility.
+        // 14. Return this.
+        let root = options.root.map(node_of);
+        let document = match &root {
+            // SAFETY: The root is a live node, whose node document is live.
+            Some(root) => unsafe { CppDocument::from_raw(node_document(root)) },
+            None => implicit_root_document,
+        };
+        let observer = allocate(vm, |_| Self {
+            callback,
+            root,
+            root_margin,
+            scroll_margin,
+            thresholds,
+            delay,
+            track_visibility: options.track_visibility,
+            queued_entries: GcRefCell::default(),
+            observation_targets: RefCell::default(),
+            document: document.downgrade(vm),
+        });
+        register_intersection_observer(vm, &document, observer);
+        Ok(observer)
+    }
+
+    pub(crate) fn construct(
+        cx: &mut CallContext,
+        callback: CallbackFunction,
+        options: IntersectionObserverInit,
+    ) -> WebIdlResult<Ref<Self>> {
+        let window =
+            window_from_global_object(cx.realm().global_object()).expect("IntersectionObserver is exposed to Window");
+        // The implicit root is the top-level browsing context's document.
+        // FIXME: Where another process hosts that document, the document rooting this process's part of the tree stands
+        //        in, so intersections are not clipped by the viewports of the ancestors hosted there.
+        // A window whose browsing context is gone (a removed iframe's) has no top-level browsing context either, so its own
+        // document stands in. Nothing updates its observations.
+        let associated_document = window.associated_document();
+        // SAFETY: The Document is live, and the hook returns a live Document.
+        let implicit_root_document = unsafe {
+            CppDocument::from_raw(web_intersection_observer_implicit_root_document(
+                associated_document.as_ptr(),
+            ))
+        };
+        Self::create_with_implicit_root_document(cx.vm(), callback, options, implicit_root_document)
+    }
+
+    /// An observer of the document with an implicit root, which the document creates for itself.
+    pub(crate) fn create_internal(
+        vm: &Vm,
+        document: CppDocument,
+        callback: CallbackFunction,
+        root_margin: Utf16String,
+        scroll_margin: Utf16String,
+    ) -> Ref<Self> {
+        let options = IntersectionObserverInit {
+            root: None,
+            root_margin,
+            scroll_margin,
+            threshold: DoubleOrDoubleSequence::Double(0.0),
+            delay: 0,
+            track_visibility: false,
+        };
+        let Ok(observer) = Self::create_with_implicit_root_document(vm, callback, options, document) else {
+            unreachable!("the margins of an internal observer parse");
+        };
+        observer
+    }
+
+    pub(crate) fn document(&self) -> Option<CppDocument> {
+        self.document.get()
+    }
+
+    pub(crate) fn observation_targets(&self) -> &RefCell<Vec<ObservationTarget>> {
+        &self.observation_targets
+    }
+
+    pub(crate) fn thresholds_list(&self) -> &[f64] {
+        &self.thresholds
+    }
+
+    pub(crate) fn view(&self) -> ObserverView {
+        ObserverView {
+            root: self.root.as_ref().map_or(core::ptr::null_mut(), CppCell::as_ptr),
+            document: self
+                .document()
+                .map_or(core::ptr::null_mut(), |document| document.as_ptr()),
+            root_margin: self.root_margin,
+            scroll_margin: self.scroll_margin,
+            track_visibility: self.track_visibility,
+        }
+    }
+
+    pub(crate) fn remove_dead_observation_targets(&self) {
+        self.observation_targets
+            .borrow_mut()
+            .retain(|observed_target| observed_target.target.get().is_some());
+    }
+
+    /// Whether the last update of intersection observations found the target intersecting.
+    pub(crate) fn target_is_intersecting(&self, target: *mut c_void) -> bool {
+        self.observation_targets
+            .borrow()
+            .iter()
+            .find(|observed_target| observed_target.is_target(target))
+            .is_some_and(|observed_target| observed_target.previous_is_intersecting)
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-observe
+    pub(crate) fn observe(this: &Ref<Self>, cx: &mut CallContext, target: CppInterface) -> WebIdlResult<()> {
+        Self::observe_element(this, cx.vm(), &element_of(target));
+        Ok(())
+    }
+
+    pub(crate) fn observe_element(this: &Ref<Self>, vm: &Vm, target: &CppCell) {
+        // Run the observe a target Element algorithm, providing this and target.
+        // https://www.w3.org/TR/intersection-observer/#observe-a-target-element
+        // 1. If target is in observer’s internal [[ObservationTargets]] slot, return.
+        if this
+            .observation_targets
+            .borrow()
+            .iter()
+            .any(|observed_target| observed_target.is_target(target.as_ptr()))
+        {
+            return;
+        }
+
+        // 2. Let intersectionObserverRegistration be an IntersectionObserverRegistration record with an observer
+        //    property set to observer, a previousThresholdIndex property set to -1, and a previousIsIntersecting
+        //    property set to false.
+        // NB: This implementation deviates from the spec's storage model. target's
+        //     [[RegisteredIntersectionObservers]] only keeps a strong reference to the observer for lifetime
+        //     management, while the mutable registration fields live in the observer-side observation target below.
+        element_registrations::register_intersection_observer(vm, target, *this);
+
+        // 3. Append intersectionObserverRegistration to target’s internal [[RegisteredIntersectionObservers]] slot.
+        // NB: Keeping previousThresholdIndex and previousIsIntersecting on the observer-side observation target lets
+        //     the update loop read and write them without a second lookup through target’s registered observers.
+        //
+        // 4. Add target to observer’s internal [[ObservationTargets]] slot.
+        this.observation_targets.borrow_mut().push(ObservationTarget {
+            target: WeakCppCell::new(vm, target),
+            previous_threshold_index: None,
+            previous_is_intersecting: false,
+        });
+
+        // AD-HOC: Registering an observation changes whether transforms can remain compositor driven. Bring any pending
+        //         throttled animation state to a point where compositor eligibility can be updated by the requested frame.
+        let document = this
+            .document()
+            .map_or(core::ptr::null_mut(), |document| document.as_ptr());
+        // SAFETY: The document is null or live, and the cell is a live Element.
+        unsafe { web_intersection_observer_did_observe(document, target.as_ptr()) };
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-unobserve
+    pub(crate) fn unobserve(this: &Ref<Self>, _: &mut CallContext, target: CppInterface) -> WebIdlResult<()> {
+        Self::unobserve_element(this, &element_of(target));
+        Ok(())
+    }
+
+    pub(crate) fn unobserve_element(this: &Ref<Self>, target: &CppCell) {
+        // Run the unobserve a target Element algorithm, providing this and target.
+        // https://www.w3.org/TR/intersection-observer/#unobserve-a-target-element
+        // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal [[RegisteredIntersectionObservers]] slot, if present.
+        element_registrations::unregister_intersection_observer(target, *this);
+
+        // 2. Remove target from this’s internal [[ObservationTargets]] slot, if present
+        let mut observation_targets = this.observation_targets.borrow_mut();
+        if let Some(index) = observation_targets
+            .iter()
+            .position(|observed_target| observed_target.is_target(target.as_ptr()))
+        {
+            observation_targets.remove(index);
+        }
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-disconnect
+    pub(crate) fn disconnect(this: &Ref<Self>, _: &mut CallContext) -> WebIdlResult<()> {
+        // For each target in this’s internal [[ObservationTargets]] slot:
+        // 1. Remove the IntersectionObserverRegistration record whose observer property is equal to this from target’s internal
+        //    [[RegisteredIntersectionObservers]] slot.
+        // 2. Remove target from this’s internal [[ObservationTargets]] slot.
+        let observation_targets = core::mem::take(&mut *this.observation_targets.borrow_mut());
+        for observed_target in &observation_targets {
+            if let Some(target) = observed_target.target.get() {
+                element_registrations::unregister_intersection_observer(&target, *this);
+            }
+        }
+        Ok(())
+    }
+
+    // https://www.w3.org/TR/intersection-observer/#dom-intersectionobserver-takerecords
+    pub(crate) fn take_records<'vm>(
+        &self,
+        cx: &mut CallContext<'vm>,
+    ) -> WebIdlResult<MarkedVec<'vm, Ref<IntersectionObserverEntry>>> {
+        Ok(self.take_queued_entries(cx.vm()))
+    }
+
+    pub(crate) fn take_queued_entries<'vm>(&self, vm: &'vm Vm) -> MarkedVec<'vm, Ref<IntersectionObserverEntry>> {
+        // 1. Let queue be a copy of this’s internal [[QueuedEntries]] slot.
+        let queue = MarkedVec::new(vm);
+        let mut queued_entries = self.queued_entries.borrow_mut(vm);
+        for entry in queued_entries.iter() {
+            queue.push(*entry);
+        }
+
+        // 2. Clear this’s internal [[QueuedEntries]] slot.
+        queued_entries.clear();
+
+        // 3. Return queue.
+        queue
+    }
+
+    pub(crate) fn queue_entry(&self, vm: &Vm, entry: Ref<IntersectionObserverEntry>) {
+        self.queued_entries.borrow_mut(vm).push(entry);
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-root
+    pub(crate) fn root(&self, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+        Ok(self.root.as_ref().map(|root| {
+            let root = NonNull::new(root.as_ptr()).expect("a root is a node");
+            // SAFETY: The observer keeps its root alive, an Element or a Document, which is a
+            //         Bindings::GCAllocatedWrappable.
+            unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, root)) }
+        }))
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-rootmargin
+    pub(crate) fn root_margin(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+        // On getting, return the result of serializing the elements of [[rootMargin]] space-separated, where pixel
+        // lengths serialize as the numeric value followed by "px", and percentages serialize as the numeric value
+        // followed by "%". Note that this is not guaranteed to be identical to the options.rootMargin passed to the
+        // IntersectionObserver constructor. If no rootMargin was passed to the IntersectionObserver
+        // constructor, the value of this attribute is "0px 0px 0px 0px".
+        Ok(serialize_margins(&self.root_margin))
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-scrollmargin
+    pub(crate) fn scroll_margin(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+        // On getting, return the result of serializing the elements of [[scrollMargin]] space-separated, where pixel
+        // lengths serialize as the numeric value followed by "px", and percentages serialize as the numeric value
+        // followed by "%". Note that this is not guaranteed to be identical to the options.scrollMargin passed to the
+        // IntersectionObserver constructor. If no scrollMargin was passed to the IntersectionObserver
+        // constructor, the value of this attribute is "0px 0px 0px 0px".
+        Ok(serialize_margins(&self.scroll_margin))
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-thresholds
+    pub(crate) fn thresholds(&self, _: &mut CallContext) -> WebIdlResult<Vec<f64>> {
+        Ok(self.thresholds.clone())
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-delay
+    pub(crate) fn delay(&self, _: &mut CallContext) -> WebIdlResult<i32> {
+        Ok(self.delay)
+    }
+
+    // https://w3c.github.io/IntersectionObserver/#dom-intersectionobserver-trackvisibility
+    pub(crate) fn track_visibility(&self, _: &mut CallContext) -> WebIdlResult<bool> {
+        Ok(self.track_visibility)
+    }
+
+    /// Invokes [[callback]] with the queue as the first argument, the observer as the second argument, and the
+    /// observer as the callback this value, reporting the exception that it throws.
+    pub(crate) fn invoke_callback(this: Ref<Self>, vm: &Vm, queue: &MarkedVec<'_, Ref<IntersectionObserverEntry>>) {
+        let cx = &CallContext::new(vm, this.callback.callback_context_realm());
+        let Ok(wrapped_queue) = sequence_to_js(cx, queue.to_vec(), |entry| entry.to_js(cx)) else {
+            unreachable!("creating an array of wrappers throws nothing");
+        };
+
+        // NOTE: This does not follow the spec as written precisely, but this is the
+        // same thing we do elsewhere and there is a WPT test that relies on this.
+        let wrapped_observer = Value::from_object(wrap(cx, this));
+        this.callback
+            .invoke_with_this_and_report(wrapped_observer, &[wrapped_queue, wrapped_observer]);
+    }
+}
+
+fn node_document(node: &CppCell) -> *mut c_void {
+    let cell = element_node_cell(node);
+    // SAFETY: The node is live, and this runs on the main thread.
+    let document = unsafe { dom_bindings::owner_document(cell) }.unwrap_or(cell);
+    core::ptr::from_ref(document).cast_mut().cast()
+}

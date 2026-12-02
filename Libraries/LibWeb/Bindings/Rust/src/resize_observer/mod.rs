@@ -14,7 +14,7 @@
 
 pub(crate) mod document_resize_observers;
 mod element_registrations;
-mod resize_observation;
+pub(crate) mod resize_observation;
 #[allow(
     clippy::module_inception,
     reason = "the module mirrors the specification's ResizeObserver interface, which the crate module is named after"

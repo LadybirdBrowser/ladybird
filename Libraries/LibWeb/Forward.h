@@ -858,7 +858,6 @@ class WebUI;
 namespace Web::IntersectionObserver {
 
 class IntersectionObserver;
-class IntersectionObserverEntry;
 
 }
 
