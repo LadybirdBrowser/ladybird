@@ -89,6 +89,7 @@ if (APPLE)
 endif()
 
 if (WIN32)
+    target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
     ladybird_windows_bin(Compositor CONSOLE)
 endif()
 
