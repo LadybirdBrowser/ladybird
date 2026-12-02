@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Format.h>
 #include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <LibMedia/Export.h>
@@ -37,5 +38,40 @@ struct ContainerMimeType {
 };
 
 MEDIA_API Optional<ContainerMimeType> container_mime_type_from_mime_type(StringView type, StringView subtype);
+
+constexpr StringView container_id_to_string(ContainerID container_id)
+{
+    switch (container_id) {
+    case ContainerID::ISOBMFF:
+        return "ISOBMFF"sv;
+    case ContainerID::Matroska:
+        return "Matroska"sv;
+    case ContainerID::WebM:
+        return "WebM"sv;
+    case ContainerID::Ogg:
+        return "Ogg"sv;
+    case ContainerID::MPEGAudio:
+        return "MPEG audio"sv;
+    case ContainerID::AAC:
+        return "ADTS"sv;
+    case ContainerID::FLAC:
+        return "FLAC"sv;
+    case ContainerID::WAV:
+        return "WAV"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+}
+
+namespace AK {
+
+template<>
+struct Formatter<Media::ContainerID> : Formatter<StringView> {
+    ErrorOr<void> format(FormatBuilder& builder, Media::ContainerID container_id)
+    {
+        return Formatter<StringView>::format(builder, Media::container_id_to_string(container_id));
+    }
+};
 
 }

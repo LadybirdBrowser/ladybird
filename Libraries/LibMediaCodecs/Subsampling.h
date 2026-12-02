@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Format.h>
 #include <LibGfx/Size.h>
 
 namespace Media {
@@ -47,6 +48,20 @@ public:
 private:
     bool m_x = false;
     bool m_y = false;
+};
+
+}
+
+namespace AK {
+
+template<>
+struct Formatter<Media::Subsampling> : Formatter<StringView> {
+    ErrorOr<void> format(FormatBuilder& builder, Media::Subsampling subsampling)
+    {
+        if (subsampling.x())
+            return Formatter<StringView>::format(builder, subsampling.y() ? "4:2:0"sv : "4:2:2"sv);
+        return Formatter<StringView>::format(builder, subsampling.y() ? "4:4:0"sv : "4:4:4"sv);
+    }
 };
 
 }
