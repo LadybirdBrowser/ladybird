@@ -5,15 +5,21 @@
  */
 
 #include <AK/BitCast.h>
+#include <AK/ByteString.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Optional.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
+#include <LibGC/CompressedPointer.h>
+#include <LibGC/CrossHeapMember.h>
 #include <LibGC/Heap.h>
+#include <LibGC/HeapGroup.h>
 #include <LibGC/NanBoxedValue.h>
 #include <LibGC/Ptr.h>
 #include <LibTest/TestCase.h>
@@ -28,6 +34,64 @@ class TestCell : public GC::Cell {
 };
 
 GC_DEFINE_ALLOCATOR(TestCell);
+
+class WordsCell final : public GC::Cell {
+    GC_CELL(WordsCell, GC::Cell);
+    GC_DECLARE_ALLOCATOR(WordsCell);
+
+public:
+    Vector<FlatPtr> words;
+
+private:
+    virtual void visit_edges(Visitor& visitor) override
+    {
+        Base::visit_edges(visitor);
+        visitor.visit_conservatively(heap(), words);
+    }
+};
+
+GC_DEFINE_ALLOCATOR(WordsCell);
+
+class ForeignWordsHolder final : public GC::Cell {
+    GC_CELL(ForeignWordsHolder, GC::Cell);
+    GC_DECLARE_ALLOCATOR(ForeignWordsHolder);
+
+public:
+    GC::CrossHeapMember<WordsCell> words_cell;
+
+private:
+    virtual void visit_edges(Visitor& visitor) override
+    {
+        Base::visit_edges(visitor);
+        words_cell.visit(visitor);
+    }
+};
+
+GC_DEFINE_ALLOCATOR(ForeignWordsHolder);
+
+static bool s_allocated_in_another_heap_when_destroyed = false;
+
+class AllocatesInAnotherHeapWhenDestroyed final : public GC::Cell {
+    GC_CELL(AllocatesInAnotherHeapWhenDestroyed, GC::Cell);
+    GC_DECLARE_ALLOCATOR(AllocatesInAnotherHeapWhenDestroyed);
+
+public:
+    virtual ~AllocatesInAnotherHeapWhenDestroyed() override
+    {
+        (void)m_another_heap.allocate<TestCell>();
+        s_allocated_in_another_heap_when_destroyed = true;
+    }
+
+private:
+    explicit AllocatesInAnotherHeapWhenDestroyed(GC::Heap& another_heap)
+        : m_another_heap(another_heap)
+    {
+    }
+
+    GC::Heap& m_another_heap;
+};
+
+GC_DEFINE_ALLOCATOR(AllocatesInAnotherHeapWhenDestroyed);
 
 static GC::Heap& test_heap()
 {
@@ -383,6 +447,206 @@ TEST_CASE(visit_variant_skips_untraced_alternative)
 
     EXPECT_EQ(visitor.visited_cells.size(), 0u);
     EXPECT(!visitor.visited_cells.contains(cell.ptr()));
+}
+
+// The edges of a cell in a dump of the heap's graph.
+static HashTable<FlatPtr> edges_of(GC::Heap& heap, GC::Cell const& cell)
+{
+    auto graph = heap.dump_graph();
+    auto node = graph.get_object(ByteString::number(bit_cast<FlatPtr>(&cell)));
+    VERIFY(node.has_value());
+
+    HashTable<FlatPtr> edges;
+    for (auto const& edge : node->get_array("edges"sv)->values())
+        edges.set(edge.as_string().to_number<FlatPtr>().value());
+    return edges;
+}
+
+// The cells that the words refer to as the heap finds them: the edges of a cell that visits the words.
+static HashTable<FlatPtr> cells_that_words_refer_to(GC::Heap& heap, Vector<FlatPtr> words)
+{
+    auto holder = GC::make_root(heap.allocate<WordsCell>());
+    holder->words = move(words);
+
+    return edges_of(heap, *holder);
+}
+
+// A cell with an allocated cell on either side of it, which a word that refers to the one in the middle does not reach.
+static GC::Ref<TestCell> allocate_cell_between_two_others(GC::Heap& heap)
+{
+    (void)heap.allocate<TestCell>();
+    auto cell = heap.allocate<TestCell>();
+    (void)heap.allocate<TestCell>();
+    return cell;
+}
+
+TEST_CASE(visit_conservatively_finds_cell_a_word_points_into)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto address = bit_cast<FlatPtr>(allocate_cell_between_two_others(heap).ptr());
+
+    for (auto word : { address, address + sizeof(FlatPtr) }) {
+        auto cells = cells_that_words_refer_to(heap, { word });
+
+        EXPECT_EQ(cells.size(), 1u);
+        EXPECT(cells.contains(address));
+    }
+}
+
+TEST_CASE(visit_conservatively_finds_cell_of_nan_boxed_word)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto cell = allocate_cell_between_two_others(heap);
+    auto word = bit_cast<FlatPtr>(TestNanBox::from_cell(cell.ptr()));
+
+    auto cells = cells_that_words_refer_to(heap, { word });
+
+    EXPECT_EQ(cells.size(), 1u);
+    EXPECT(cells.contains(bit_cast<FlatPtr>(cell.ptr())));
+}
+
+TEST_CASE(visit_conservatively_finds_cell_of_compressed_pointer_in_either_half)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto cell = allocate_cell_between_two_others(heap);
+    auto compressed = static_cast<FlatPtr>(GC::compress(cell.ptr()));
+
+    for (auto word : { compressed, compressed << 32 }) {
+        auto cells = cells_that_words_refer_to(heap, { word });
+
+        EXPECT_EQ(cells.size(), 1u);
+        EXPECT(cells.contains(bit_cast<FlatPtr>(cell.ptr())));
+    }
+}
+
+TEST_CASE(visit_conservatively_finds_nothing_for_words_that_name_no_cell)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto cell = heap.allocate<TestCell>();
+    int local = 0;
+    // A compressed pointer only ever names the start of a cell.
+    auto compressed_into_cell = static_cast<FlatPtr>(GC::compress(cell.ptr())) + 1;
+
+    auto cells = cells_that_words_refer_to(heap, { 0, 1, bit_cast<FlatPtr>(1.0), bit_cast<FlatPtr>(&local), compressed_into_cell });
+
+    EXPECT(cells.is_empty());
+}
+
+TEST_CASE(visit_conservatively_finds_no_cell_in_memory_that_was_freed)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    heap.set_incremental_sweep_enabled(false);
+    // A live cell keeps the block with the heap once the other one dies.
+    auto kept = GC::make_root(heap.allocate<TestCell>());
+    auto address_of_kept = bit_cast<FlatPtr>(kept.ptr());
+    auto address_of_freed = bit_cast<FlatPtr>(heap.allocate<TestCell>().ptr());
+    heap.collect_garbage_without_scanning_the_stack();
+
+    auto cells = cells_that_words_refer_to(heap, { address_of_freed, address_of_kept });
+
+    EXPECT_EQ(cells.size(), 1u);
+    EXPECT(cells.contains(address_of_kept));
+}
+
+TEST_CASE(visit_conservatively_finds_no_cell_of_another_heap)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto address = bit_cast<FlatPtr>(heap.allocate<TestCell>().ptr());
+    auto address_in_other_heap = bit_cast<FlatPtr>(test_heap().allocate<TestCell>().ptr());
+
+    auto cells = cells_that_words_refer_to(heap, { address_in_other_heap, address });
+
+    EXPECT_EQ(cells.size(), 1u);
+    EXPECT(cells.contains(address));
+}
+
+struct WordsInAnotherHeap {
+    GC::Root<ForeignWordsHolder> holder;
+    FlatPtr dead_cell { 0 };
+};
+
+// Has a cell of `heap` hold a cell of `other_heap` whose word names a dead cell that `other_heap` has yet to sweep, and
+// leaves an allocator of `other_heap` with free cells out, which a word could point into and pass for one that refers
+// to a cell.
+static WordsInAnotherHeap hold_words_naming_an_unswept_dead_cell_of_another_heap(GC::Heap& heap, GC::Heap& other_heap)
+{
+    auto holder = GC::make_root(heap.allocate<ForeignWordsHolder>());
+    holder->words_cell = other_heap.allocate<WordsCell>().ptr();
+
+    auto dead_cell = bit_cast<FlatPtr>(other_heap.allocate<TestCell>().ptr());
+    other_heap.collect_garbage_without_scanning_the_stack();
+    holder->words_cell->words = { dead_cell };
+
+    // Allocating a cell of another type leaves the block of the dead cell unswept.
+    (void)other_heap.allocate<WordsCell>();
+    EXPECT(other_heap.is_incremental_sweep_active());
+    EXPECT(!other_heap.has_given_back_local_free_lists());
+
+    return { move(holder), dead_cell };
+}
+
+TEST_CASE(graph_dump_finds_no_unswept_dead_cell_of_another_heap_of_the_group)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::Heap other_heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::HeapGroup group;
+    group.add(heap);
+    group.add(other_heap);
+    auto words = hold_words_naming_an_unswept_dead_cell_of_another_heap(heap, other_heap);
+
+    auto cells = edges_of(heap, *words.holder->words_cell.ptr());
+
+    EXPECT(cells.is_empty());
+    EXPECT(other_heap.has_given_back_local_free_lists());
+
+    group.remove(heap);
+    group.remove(other_heap);
+}
+
+TEST_CASE(retaining_paths_find_no_unswept_dead_cell_of_another_heap_of_the_group)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::Heap other_heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::HeapGroup group;
+    group.add(heap);
+    group.add(other_heap);
+    auto words = hold_words_naming_an_unswept_dead_cell_of_another_heap(heap, other_heap);
+
+    auto paths = heap.find_retaining_paths(
+        [&](GC::Cell& cell) { return bit_cast<FlatPtr>(&cell) == words.dead_cell; }, 1);
+
+    EXPECT(paths.is_empty());
+    EXPECT(other_heap.has_given_back_local_free_lists());
+
+    group.remove(heap);
+    group.remove(other_heap);
+}
+
+TEST_CASE(graph_dump_finishes_a_sweep_that_a_destructor_of_another_heap_starts)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::Heap other_heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::HeapGroup group;
+    group.add(heap);
+    group.add(other_heap);
+    s_allocated_in_another_heap_when_destroyed = false;
+
+    // Gives the heap a block to sweep, so that the sweep its collection starts outlasts the allocation that starts it.
+    auto kept = GC::make_root(heap.allocate<TestCell>());
+    // The sweep of the other heap destroys this cell, whose destructor allocates in the heap and so starts a
+    // collection of it.
+    (void)other_heap.allocate<AllocatesInAnotherHeapWhenDestroyed>(heap);
+    other_heap.collect_garbage_without_scanning_the_stack();
+    EXPECT(other_heap.is_incremental_sweep_active());
+    heap.set_should_collect_on_every_allocation(true);
+
+    (void)heap.dump_graph();
+
+    EXPECT(s_allocated_in_another_heap_when_destroyed);
+    EXPECT(!heap.is_incremental_sweep_active());
+
+    group.remove(heap);
+    group.remove(other_heap);
 }
 
 static_assert(GC::IsVisitable<Vector<GC::Ref<TestCell>>>::value);

@@ -363,6 +363,11 @@ public:
         // The caller must drop its entries whose key died, or the next collection reads a freed key.
         virtual void visit_ephemeron(Cell& key, NanBoxedValue const& value);
 
+        // Visits every cell of the heap that one of the words may refer to, the way a scan of the stack takes its
+        // words, and keeps those cells from moving. Only the thread that owns the heap may call this, and only while
+        // no allocator has cells of a block out to allocate from, as when the heap visits the edges of a cell.
+        void visit_conservatively(Heap const&, ReadonlySpan<FlatPtr> words);
+
         static size_t marker_offset();
 
     protected:

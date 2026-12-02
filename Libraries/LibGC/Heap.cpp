@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Badge.h>
 #include <AK/BinarySearch.h>
 #include <AK/Checked.h>
@@ -37,6 +38,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapAccess.h>
 #include <LibGC/HeapBlock.h>
+#include <LibGC/HeapGroup.h>
 #include <LibGC/NanBoxedValue.h>
 #include <LibGC/Root.h>
 #include <LibGC/Weak.h>
@@ -793,6 +795,25 @@ static void for_each_cell_among_possible_pointers(Heap const& heap, PossiblePoin
     visit(possible_pointers.pointers, false);
 }
 
+NO_SANITIZE_ADDRESS void Cell::Visitor::visit_conservatively(Heap const& heap, ReadonlySpan<FlatPtr> words)
+{
+    // Telling whether a word refers to a cell reads which cells of a block are allocated, see is_allocated().
+    VERIFY(heap.is_on_owner_thread());
+    ASSERT(heap.has_given_back_local_free_lists());
+
+    PossiblePointers possible_pointers;
+    auto bounds = PossiblePointerBounds::current();
+
+    // A visit reports no roots, so the origin goes unread.
+    for (auto word : words)
+        add_possible_value(possible_pointers, word, HeapRoot { .type = HeapRoot::Type::StackPointer }, bounds);
+
+    for_each_cell_among_possible_pointers(heap, possible_pointers, [&](Cell* cell, HashMap<FlatPtr, HeapRoot>&, FlatPtr) {
+        if (cell->state() == Cell::State::Live)
+            visit_cell(*cell);
+    });
+}
+
 class GraphConstructorVisitor final : public Cell::Visitor {
 public:
     explicit GraphConstructorVisitor(HashMap<Cell*, HeapRoot> const& roots)
@@ -887,16 +908,7 @@ AK::JsonObject Heap::build_graph(ReadonlySpan<FlatPtr> callee_saved_registers)
         .callee_saved_registers = callee_saved_registers,
     };
 
-    // An in-progress incremental sweep would leave parts of the heap as freelist
-    // entries while the conservative scan in gather_roots() can still pick up
-    // not-yet-swept (but unreachable) cells whose internal pointers lead to
-    // those freelist entries. Drain the sweep so we operate on a stable heap.
-    finish_pending_incremental_sweep();
-
-    // NB: While an allocator has a block's never-allocated cells out, the block counts them as cells, and the
-    //     conservative scan in gather_roots() would take a possible pointer into one for a live cell. Give them back,
-    //     as a collection does, so that they are the block's lazy region again.
-    give_back_local_free_lists();
+    stabilize_for_walk();
 
     HashMap<Cell*, HeapRoot> roots;
     Vector<StackFrameInfo> stack_frames;
@@ -1007,9 +1019,7 @@ Vector<Heap::RetainingPath> Heap::build_retaining_paths(ReadonlySpan<FlatPtr> ca
         .callee_saved_registers = callee_saved_registers,
     };
 
-    // NB: See build_graph(), which needs a stable heap for the same reasons.
-    finish_pending_incremental_sweep();
-    give_back_local_free_lists();
+    stabilize_for_walk();
 
     HashMap<Cell*, HeapRoot> roots;
     gather_roots(origin, roots);
@@ -1601,6 +1611,45 @@ void Heap::give_back_local_free_lists()
         allocator.give_back_local_free_list({});
 }
 
+void Heap::stabilize_for_walk()
+{
+    // A walk follows CrossHeapMembers into the other heaps of the group, and visits the cells it finds there.
+    auto* self = this;
+    auto heaps = m_group ? m_group->heaps({}) : ReadonlySpan<Heap*> { &self, 1 };
+
+    // finish_pending_incremental_sweep() leaves the sweep of a heap under a deferral pending, so waiting for it would
+    // never end.
+    auto has_sweep_to_finish = [](Heap const* heap) {
+        return heap->is_incremental_sweep_active() && !heap->is_gc_deferred();
+    };
+
+    // An in-progress incremental sweep would leave parts of the heap as freelist
+    // entries while the conservative scan in gather_roots() can still pick up
+    // not-yet-swept (but unreachable) cells whose internal pointers lead to
+    // those freelist entries. Drain the sweep so we operate on a stable heap.
+    while (any_of(heaps, has_sweep_to_finish)) {
+        // Finishing a sweep destroys cells, and a destructor that allocates in another heap of the group can start a
+        // collection there, which leaves that heap with a sweep to finish.
+        for (auto* heap : heaps)
+            heap->finish_pending_incremental_sweep();
+    }
+
+    // NB: While an allocator has a block's never-allocated cells out, the block counts them as cells, and the
+    //     conservative scan in gather_roots() would take a possible pointer into one for a live cell. Give them back,
+    //     as a collection does, so that they are the block's lazy region again.
+    for (auto* heap : heaps)
+        heap->give_back_local_free_lists();
+}
+
+bool Heap::has_given_back_local_free_lists() const
+{
+    for (auto const& allocator : m_all_cell_allocators) {
+        if (allocator.has_local_block())
+            return false;
+    }
+    return true;
+}
+
 void Heap::run_post_gc_tasks()
 {
     auto post_move_tasks = move(m_post_move_tasks);
@@ -1804,8 +1853,7 @@ void Heap::register_sweep_callback(AK::Function<void()> callback)
 
 void Heap::gather_roots(ConservativeScanOrigin const& origin, HashMap<Cell*, HeapRoot>& roots, Vector<StackFrameInfo>* out_stack_frames, IncludeIncomingCrossHeapMembers include_incoming_cross_heap_members)
 {
-    for (auto& allocator : m_all_cell_allocators)
-        VERIFY(!FFI::rust_gc_allocator_local_block(allocator.rust_allocator({})));
+    VERIFY(has_given_back_local_free_lists());
 
     // Cross-heap members targeting this heap act as roots for local collections (as the foreign holder is invisible to a local mark).
     if (include_incoming_cross_heap_members == IncludeIncomingCrossHeapMembers::Yes) {

@@ -269,6 +269,9 @@ GC_API void gc_visitor_visit_values(GCVisitor*, uint64_t const*, size_t count);
 // Visits a NaN-boxed value that is reachable only while key is, such as a WeakMap entry's. A collection that moves cells
 // keeps both where they are.
 GC_API void gc_visitor_visit_ephemeron(GCVisitor*, GCCell* key, uint64_t const* value);
+// See Cell::Visitor::visit_conservatively(). A cell's visit function may call this only if the cell is traced on the
+// thread that owns its heap alone (see gc_allocator_set_traced_on_owner_thread_only()).
+GC_API void gc_visitor_visit_conservatively(GCVisitor*, GCHeap const*, uintptr_t const* words, size_t count);
 
 // The marker a marking GCVisitor points to (see GCLayout::visitor_marker_offset), which these hand cells to directly.
 typedef struct GCMarker GCMarker;

@@ -158,6 +158,9 @@ public:
     // rooting are debug assertions.
     bool is_on_owner_thread() const { return pthread_equal(m_owner_thread, pthread_self()); }
 
+    // Whether no allocator has a run of a block's cells out, see is_allocated().
+    bool has_given_back_local_free_lists() const;
+
     bool should_collect_on_every_allocation() const { return m_should_collect_on_every_allocation; }
     // This is true for any CollectEverything cycle, not only heap teardown.
     bool is_collecting_everything() const { return m_collecting_garbage && m_current_collection_type == CollectionType::CollectEverything; }
@@ -344,6 +347,9 @@ private:
     // must never be in, so every collection does this once it has finished the
     // pending sweep, whose destructors may take new local free lists.
     void give_back_local_free_lists();
+
+    // Finishes the pending sweeps and gives back the local free lists of this heap and the others of its group.
+    void stabilize_for_walk();
 
     void will_allocate(size_t, TriggersCollection = TriggersCollection::Yes);
     void update_allocation_rate();
