@@ -206,9 +206,9 @@ void RequestControlClient::request_adopter_designated(u64 designation_id)
         (*promise)->resolve({});
 }
 
-NonnullRefPtr<Core::Promise<Optional<ByteBuffer>>> RequestControlClient::read_response_body_prefix(RequestTransferLeaseKey transfer_lease, u32 byte_count)
+NonnullRefPtr<Core::Promise<RequestControlClient::ResponseBodyPrefix>> RequestControlClient::read_response_body_prefix(RequestTransferLeaseKey transfer_lease, u32 byte_count)
 {
-    auto promise = Core::Promise<Optional<ByteBuffer>>::construct();
+    auto promise = Core::Promise<ResponseBodyPrefix>::construct();
     if (!is_open()) {
         promise->reject(Error::from_string_literal("RequestServer process died"));
         return promise;
@@ -222,10 +222,10 @@ NonnullRefPtr<Core::Promise<Optional<ByteBuffer>>> RequestControlClient::read_re
     return promise;
 }
 
-void RequestControlClient::response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix)
+void RequestControlClient::response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix, Optional<RequestTimingInfo> timing_info)
 {
     if (auto promise = m_pending_response_body_prefix_reads.take(read_id); promise.has_value())
-        (*promise)->resolve(move(prefix));
+        (*promise)->resolve({ move(prefix), timing_info });
 }
 
 }

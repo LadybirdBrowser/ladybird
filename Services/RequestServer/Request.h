@@ -129,7 +129,7 @@ public:
     static constexpr size_t maximum_response_body_prefix_size = 1445;
 
     // Gets nothing if the request fails first, or holds no transfer lease.
-    void read_response_body_prefix(size_t byte_count, Function<void(Optional<ReadonlyBytes>)>);
+    void read_response_body_prefix(size_t byte_count, Function<void(Optional<ReadonlyBytes>, Optional<Requests::RequestTimingInfo>)>);
 
     // Bound cache-holder inactivity, background-revalidation inactivity and total cache wait. Tests shorten these
     // limits.
@@ -406,6 +406,7 @@ private:
 
     // Kept while the request holds a transfer lease.
     ByteBuffer m_response_body_prefix;
+    Optional<Requests::RequestTimingInfo> m_empty_response_body_timing;
     enum class ResponseBodyState : u8 {
         Arriving,
         Ended,
@@ -414,7 +415,7 @@ private:
     ResponseBodyState m_response_body_state { ResponseBodyState::Arriving };
     struct ResponseBodyPrefixRead {
         size_t byte_count { 0 };
-        Function<void(Optional<ReadonlyBytes>)> on_read;
+        Function<void(Optional<ReadonlyBytes>, Optional<Requests::RequestTimingInfo>)> on_read;
     };
     Vector<ResponseBodyPrefixRead> m_response_body_prefix_reads;
 

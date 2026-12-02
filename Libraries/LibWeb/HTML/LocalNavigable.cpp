@@ -1919,35 +1919,13 @@ static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams 
     return document;
 }
 
-static GC::Ref<DocumentToCreate> navigation_error_document(LocalNavigable& navigable, Optional<Utf16String> const& navigation_id, Bindings::NavigationTimingType navigation_timing_type, UserNavigationInvolvement user_involvement, URL::Origin const& origin, Optional<CrossProcessId> document_id, URL::URL const& url, Utf16String const& error_message)
+static GC::Ref<DocumentToCreate> navigation_error_document(LocalNavigable& navigable, Optional<Utf16String> const& navigation_id, Bindings::NavigationTimingType navigation_timing_type, UserNavigationInvolvement user_involvement, URL::Origin const& origin, Optional<CrossProcessId> document_id, Optional<EnvironmentId> const& environment_id, URL::URL const& url, Utf16String const& error_message)
 {
     auto navigation_params = create_navigation_params_for_inline_content(&navigable, navigation_id, navigation_timing_type, user_involvement, origin, document_id);
+    navigation_params->environment_id = environment_id;
     return DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(url, error_message), [](auto& url, auto& error_message, NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
         return create_navigation_error_document(navigation_params, url, error_message);
     }));
-}
-
-// AD-HOC: Match other browsers and show a UA error page for an empty HTTP error response to a top-level navigation.
-static void create_an_http_error_document(GC::Ref<NavigationParams> navigation_params, URL::URL const& url, PopulateSessionHistoryEntryDocumentOutput& output)
-{
-    stop_response_body_delivery(*navigation_params);
-
-    if (navigation_params->reserved_environment)
-        navigation_params->reserved_environment->discard_environment();
-
-    output.save_extra_document_state = false;
-
-    auto error_message = Utf16String::formatted("HTTP error: {} {}", navigation_params->response->status(), navigation_params->response->status_message());
-
-    output.document_to_create = navigation_error_document(
-        *navigation_params->navigable,
-        navigation_params->id,
-        navigation_params->navigation_timing_type,
-        navigation_params->user_involvement,
-        output.inline_content_origin.value(),
-        navigation_params->document_id,
-        output.redirected_url.value_or(url),
-        error_message);
 }
 
 ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_history_entry_population(URL::URL url, NavigationPopulationRequest const& request, NavigationPopulationResult result, GC::Ref<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps)
@@ -1978,9 +1956,10 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     auto navigation_id = request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id };
     auto navigation_timing_type = request.navigation_timing_type;
     auto response_handling = move(result.response_handling);
+    auto inline_content_environment_id = move(result.inline_content_environment_id);
 
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these steps:
-    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, user_involvement, navigation_id, navigation_params, navigation_timing_type, response_handling, output, completion_steps), [](LocalNavigable& self, auto& url, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& response_handling, auto& output, auto& completion_steps) {
+    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, user_involvement, navigation_id, navigation_params, navigation_timing_type, response_handling, inline_content_environment_id, output, completion_steps), [](LocalNavigable& self, auto& url, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& response_handling, auto& inline_content_environment_id, auto& output, auto& completion_steps) {
         // 1. If navigable's ongoing navigation no longer equals navigationId, then run completionSteps and abort these steps.
         // NB: A reload history job keeps the traversal marker while its document is populated.
         auto is_reload_traversal = navigation_timing_type == Bindings::NavigationTimingType::Reload && self.ongoing_navigation().has<Traversal>();
@@ -2012,7 +1991,7 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             // AD-HOC: Name the URL that actually failed to load: The last URL the navigation was redirected to, if
             //         any — rather than the URL it started at.
             auto error_url = output->redirected_url.value_or(url);
-            output->document_to_create = navigation_error_document(self, navigation_id, navigation_timing_type, user_involvement, output->inline_content_origin.value(), output->document_id, error_url, error_message);
+            output->document_to_create = navigation_error_document(self, navigation_id, navigation_timing_type, user_involvement, output->inline_content_origin.value(), output->document_id, inline_content_environment_id, error_url, error_message);
 
             // 2. Make document unsalvageable given entry's document state's document and "navigation-failure".
             // AD-HOC: That happens when the document is created.
@@ -2028,7 +2007,7 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             //     response's URL is the last URL the navigation was redirected to.
             // INTEROP: A navigation whose fetch failed is reported as failed to WebDriver BiDi too, which is what other
             //          implementations do.
-            if (WebDriver::BiDi::is_active())
+            if (!response_handling.template has<NavigationResponseCreatesAnHTTPErrorPage>() && WebDriver::BiDi::is_active())
                 WebDriver::BiDi::navigation_event(self, "browsingContext.navigationFailed"sv, navigation_id, error_url);
         }
 
@@ -2051,8 +2030,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
                 stop_response_body_delivery(navigation_params);
                 output->save_extra_document_state = false;
             }
-        } else if (response_handling.template has<NavigationResponseCreatesAnHTTPErrorPage>()) {
-            create_an_http_error_document(navigation_params.get<GC::Ref<NavigationParams>>(), url, *output);
         } else {
             stop_response_body_delivery(navigation_params);
         }

@@ -136,23 +136,23 @@ void ControlConnectionFromClient::read_response_body_prefix(u64 read_id, int sou
 {
     auto lease = m_request_transfer_leases.get({ source_client_id, source_request_id });
     if (!lease.has_value()) {
-        async_response_body_prefix_read(read_id, {});
+        async_response_body_prefix_read(read_id, {}, {});
         return;
     }
     auto& requests = lease->owner->m_active_requests;
     auto request = requests.find(lease->request_id);
     if (request == requests.end()) {
-        async_response_body_prefix_read(read_id, {});
+        async_response_body_prefix_read(read_id, {}, {});
         return;
     }
-    request->value->read_response_body_prefix(byte_count, [weak_this = make_weak_ptr<ControlConnectionFromClient>(), read_id](Optional<ReadonlyBytes> prefix) {
+    request->value->read_response_body_prefix(byte_count, [weak_this = make_weak_ptr<ControlConnectionFromClient>(), read_id](Optional<ReadonlyBytes> prefix, Optional<Requests::RequestTimingInfo> timing_info) {
         auto self = weak_this.strong_ref();
         if (!self)
             return;
         Optional<ByteBuffer> bytes;
         if (prefix.has_value())
             bytes = MUST(ByteBuffer::copy(*prefix));
-        self->async_response_body_prefix_read(read_id, move(bytes));
+        self->async_response_body_prefix_read(read_id, move(bytes), timing_info);
     });
 }
 
