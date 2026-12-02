@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use ak::Span;
 
 use super::mime_type::{Essence, MimeType, is_javascript_mime_type_essence_match};
-use super::resource::{SniffingContext, sniff};
+use super::resource::{SniffingContext, sniff, sniff_without_resource_header};
 use crate::rust_panic::abort_on_panic;
 
 /// A string that C++ lends as UTF-8 or as UTF-16, of `length` code units.
@@ -256,4 +256,33 @@ pub unsafe extern "C" fn mime_sniff_sniff(
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { lend_mime_type(&computed_mime_type, ctx, on_mime_type) };
     });
+}
+
+/// Returns false if the computed MIME type depends on the resource header.
+///
+/// # Safety
+///
+/// `supplied_type` must be null or a valid MIME type for the call, `scheme` must be UTF-8, and `on_mime_type` must be
+/// safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mime_sniff_sniff_without_resource_header(
+    sniffing_context: SniffingContext,
+    scheme: Span<'_, u8>,
+    supplied_type: *const FfiMimeType<'_>,
+    no_sniff: bool,
+    ctx: *mut c_void,
+    on_mime_type: OnMimeType,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends a MIME type for the call, if any.
+        let supplied_type = unsafe { supplied_type.as_ref() }.map(FfiMimeType::to_mime_type);
+        let Some(computed_mime_type) =
+            sniff_without_resource_header(sniffing_context, str_from_span(scheme), supplied_type, no_sniff)
+        else {
+            return false;
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_mime_type(&computed_mime_type, ctx, on_mime_type) };
+        true
+    })
 }

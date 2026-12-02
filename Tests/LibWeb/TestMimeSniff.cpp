@@ -474,6 +474,28 @@ TEST_CASE(determine_computed_mime_type_given_text_or_binary_context)
     EXPECT_EQ("application/octet-stream"sv, computed_mime_type.serialized());
 }
 
+TEST_CASE(determine_computed_mime_type_without_resource_header)
+{
+    auto sniff = [](StringView scheme, Optional<StringView> supplied_type) {
+        return Web::MimeSniff::Resource::sniff_without_resource_header(Web::MimeSniff::SniffingConfiguration {
+            .sniffing_context = Web::MimeSniff::SniffingContext::Browsing,
+            .scheme = scheme,
+            .supplied_type = supplied_type.has_value() ? Web::MimeSniff::MimeType::parse(*supplied_type) : Optional<Web::MimeSniff::MimeType> {},
+        });
+    };
+
+    EXPECT_EQ(sniff("https"sv, "application/octet-stream"sv)->serialized(), "application/octet-stream"sv);
+    EXPECT_EQ(sniff("https"sv, "application/zip"sv)->serialized(), "application/zip"sv);
+    EXPECT_EQ(sniff("https"sv, "text/html"sv)->serialized(), "text/html"sv);
+    EXPECT_EQ(sniff("file"sv, "text/plain"sv)->serialized(), "text/plain"sv);
+
+    EXPECT(!sniff("https"sv, {}).has_value());
+    EXPECT(!sniff("https"sv, "unknown/unknown"sv).has_value());
+    EXPECT(!sniff("https"sv, "application/unknown"sv).has_value());
+    EXPECT(!sniff("https"sv, "*/*"sv).has_value());
+    EXPECT(!sniff("https"sv, "text/plain"sv).has_value());
+}
+
 TEST_CASE(determine_minimised_mime_type)
 {
     HashMap<StringView, StringView> mime_type_to_minimised_mime_type_map;

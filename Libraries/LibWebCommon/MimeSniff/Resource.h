@@ -34,6 +34,8 @@ struct SniffingConfiguration {
 class WEBCOMMON_API Resource {
 public:
     static MimeType sniff(ReadonlyBytes data, SniffingConfiguration configuration = {});
+    // Returns nothing if the computed MIME type depends on the resource header.
+    static Optional<MimeType> sniff_without_resource_header(SniffingConfiguration);
 };
 
 }
