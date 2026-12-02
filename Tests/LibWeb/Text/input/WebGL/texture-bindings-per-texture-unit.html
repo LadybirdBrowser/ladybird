@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Each texture unit has its own texture bindings, and queries answer those of the active texture unit.
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+
+        const first = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, first);
+        gl.activeTexture(gl.TEXTURE1);
+        println(`TEXTURE_BINDING_2D of unit 1 before binding: ${gl.getParameter(gl.TEXTURE_BINDING_2D)}`);
+        const second = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, second);
+        println(`TEXTURE_BINDING_2D of unit 1 is the second texture: ${gl.getParameter(gl.TEXTURE_BINDING_2D) === second}`);
+
+        gl.activeTexture(gl.TEXTURE0);
+        println(`TEXTURE_BINDING_2D of unit 0 is the first texture: ${gl.getParameter(gl.TEXTURE_BINDING_2D) === first}`);
+
+        // An invalid texture unit leaves the active one.
+        gl.activeTexture(gl.TEXTURE0 + gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+        println(`activeTexture() with an invalid unit: ${gl.getError() === gl.INVALID_ENUM}`);
+        println(`TEXTURE_BINDING_2D is still that of unit 0: ${gl.getParameter(gl.TEXTURE_BINDING_2D) === first}`);
+
+        // Deleting a texture unbinds it from every texture unit.
+        gl.deleteTexture(second);
+        gl.activeTexture(gl.TEXTURE1);
+        println(`TEXTURE_BINDING_2D of unit 1 after deleting its texture: ${gl.getParameter(gl.TEXTURE_BINDING_2D)}`);
+
+        const volume = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_3D, volume);
+        println(`TEXTURE_BINDING_3D is the 3D texture: ${gl.getParameter(gl.TEXTURE_BINDING_3D) === volume}`);
+    });
+</script>

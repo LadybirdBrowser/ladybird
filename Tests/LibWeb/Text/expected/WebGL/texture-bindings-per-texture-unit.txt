@@ -1,0 +1,7 @@
+TEXTURE_BINDING_2D of unit 1 before binding: [object WebGLTexture]
+TEXTURE_BINDING_2D of unit 1 is the second texture: true
+TEXTURE_BINDING_2D of unit 0 is the first texture: false
+activeTexture() with an invalid unit: true
+TEXTURE_BINDING_2D is still that of unit 0: false
+TEXTURE_BINDING_2D of unit 1 after deleting its texture: null
+TEXTURE_BINDING_3D is the 3D texture: false
