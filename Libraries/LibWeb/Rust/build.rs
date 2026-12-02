@@ -3889,10 +3889,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         Path::new("ComputedValuesRustFFI.h"),
     );
 
-    // Encoding-detection header - namespace Web::HTML::Parser, rust_detect_encoding only.
+    // Encoding-detection header - namespace Web::HTML::Parser.
     let mut html_config = base_config.clone();
     html_config.namespaces = Some(vec!["Web".to_string(), "HTML".to_string(), "Parser".to_string()]);
-    html_config.export.include = vec!["rust_detect_encoding".to_string()];
+    html_config.export.include = [
+        "rust_detect_encoding",
+        "rust_html_extract_character_encoding_from_meta_element",
+        "rust_html_get_an_xml_encoding",
+        "rust_html_prescan_for_utf16_xml_declaration",
+        "rust_html_run_prescan_byte_stream_algorithm",
+        "rust_html_run_bom_sniff",
+    ]
+    .map(String::from)
+    .to_vec();
 
     generate_ffi_header(
         html_config,

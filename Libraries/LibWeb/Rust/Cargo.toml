@@ -15,6 +15,7 @@ thread-sanitizer = []
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 chardetng = "1.0.0"
+encoding_rs = "0.8.44"
 foldhash = "0.2"
 hashbrown = "0.17.1"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }

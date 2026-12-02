@@ -99,11 +99,6 @@ unsafe extern "C" {
         length: u64,
     );
     fn web_xhr_pause_until_sync_send_is_over(sync_send: *mut c_void);
-    fn web_html_get_an_xml_encoding(
-        bytes: ak::Span<'_, u8>,
-        label: *mut c_void,
-        on_label: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
-    );
     fn web_xhr_create_document_response(
         global_object: *mut c_void,
         response: *mut c_void,
@@ -118,11 +113,6 @@ unsafe extern "C" {
 unsafe extern "C" fn on_bytes(bytes: *mut c_void, lent: ak::Span<'_, u8>) {
     // SAFETY: bytes is the vector of the caller, and LibWeb lends the bytes for the call.
     unsafe { *bytes.cast::<Vec<u8>>() = lent.as_slice().to_vec() };
-}
-
-unsafe extern "C" fn on_label(label: *mut c_void, lent: ak::Span<'_, u8>) {
-    // SAFETY: label is the label of the caller, and LibWeb lends the label for the call.
-    unsafe { *label.cast::<Option<Vec<u8>>>() = Some(lent.as_slice().to_vec()) };
 }
 
 // https://xhr.spec.whatwg.org/#xmlhttprequestresponsetype
@@ -953,13 +943,8 @@ impl XMLHttpRequest {
             // NB: The encoding declaration names the encoding, which this finds the way the HTML Standard does when
             //     sniffing an encoding. Without one, charset stays null and is set to UTF-8 below, as the XML
             //     specification requires.
-            let mut xml_encoding: Option<Vec<u8>> = None;
-            // SAFETY: The bytes are lent for the call, and the label outlives it.
-            unsafe {
-                web_html_get_an_xml_encoding(ak::Span::new(&received_bytes), (&raw mut xml_encoding).cast(), on_label);
-            }
-            if let Some(xml_encoding) = xml_encoding {
-                charset = Encoding::for_label(&xml_encoding);
+            if let Some(xml_encoding) = libweb_rust::encoding_detection::get_an_xml_encoding(&received_bytes) {
+                charset = Encoding::for_label(xml_encoding.as_bytes());
             }
         }
 

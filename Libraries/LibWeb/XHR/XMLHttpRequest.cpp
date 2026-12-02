@@ -356,8 +356,8 @@ DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::
         // 5.2. If charset is null, prescan the first 1024 bytes of xhr’s received bytes and if that does not terminate unsuccessfully then let charset be the return value.
         document = DOM::Document::create(page, global_scope.this_impl());
         if (!charset.has_value())
-            if (auto found_charset = HTML::run_prescan_byte_stream_algorithm(*document, received_bytes); found_charset.has_value())
-                charset = Utf16String::from_utf8(MUST(String::from_byte_string(found_charset.value())));
+            if (auto found_charset = HTML::run_prescan_byte_stream_algorithm(received_bytes); found_charset.has_value())
+                charset = Utf16String::from_utf8(*found_charset);
 
         // 5.3. If charset is null, then set charset to UTF-8.
         if (!charset.has_value())
