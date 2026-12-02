@@ -205,6 +205,18 @@ template<>
 struct Formatter<Audio::ChannelMap> : StandardFormatter {
     static ErrorOr<void> format(FormatBuilder& builder, Audio::ChannelMap channel_map)
     {
+        // The standard layouts are named, and any other is listed by channel, since its order is part of what it says.
+        if (channel_map == Audio::ChannelMap::mono())
+            return builder.builder().try_append("mono"sv);
+        if (channel_map == Audio::ChannelMap::stereo())
+            return builder.builder().try_append("stereo"sv);
+        if (channel_map == Audio::ChannelMap::quadrophonic())
+            return builder.builder().try_append("quadrophonic"sv);
+        if (channel_map == Audio::ChannelMap::surround_5_1())
+            return builder.builder().try_append("5.1"sv);
+        if (channel_map == Audio::ChannelMap::surround_7_1())
+            return builder.builder().try_append("7.1"sv);
+
         TRY(builder.builder().try_append("[ "sv));
         auto count = channel_map.channel_count();
         for (u8 i = 0; i < count; i++)
