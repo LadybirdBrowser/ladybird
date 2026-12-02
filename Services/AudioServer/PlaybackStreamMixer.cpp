@@ -13,19 +13,20 @@
 
 namespace Audio {
 
-NonnullRefPtr<PlaybackStreamMixer> PlaybackStreamMixer::create(Core::EventLoop& control_loop, u32 target_latency_ms, DeviceStreamFactory factory, AK::Duration audibility_smoothing)
+NonnullRefPtr<PlaybackStreamMixer> PlaybackStreamMixer::create(Core::EventLoop& control_loop, u32 target_latency_ms, DeviceStreamFactory factory, AK::Duration audibility_smoothing, SilentStreamFactory silent_stream_factory, AK::Duration silence_before_releasing_device)
 {
-    auto state = make_ref_counted<MixState>(control_loop);
-    auto mixer = adopt_ref(*new PlaybackStreamMixer(state, target_latency_ms, move(factory), audibility_smoothing));
+    auto state = make_ref_counted<MixState>(control_loop, silence_before_releasing_device);
+    auto mixer = adopt_ref(*new PlaybackStreamMixer(state, target_latency_ms, move(factory), audibility_smoothing, move(silent_stream_factory)));
     state->m_mixer = mixer.ptr();
     mixer->open_device_stream();
     return mixer;
 }
 
-PlaybackStreamMixer::PlaybackStreamMixer(NonnullRefPtr<MixState> state, u32 device_target_latency_ms, DeviceStreamFactory factory, AK::Duration audibility_smoothing)
+PlaybackStreamMixer::PlaybackStreamMixer(NonnullRefPtr<MixState> state, u32 device_target_latency_ms, DeviceStreamFactory factory, AK::Duration audibility_smoothing, SilentStreamFactory silent_stream_factory)
     : m_state(move(state))
     , m_device_target_latency_ms(device_target_latency_ms)
     , m_device_stream_factory(move(factory))
+    , m_silent_stream_factory(move(silent_stream_factory))
     , m_audibility_smoothing(audibility_smoothing)
     , m_audibility_timer(Core::Timer::create_single_shot(AK::Duration::zero(), [this] { expire_audibility(); }))
 {
@@ -41,7 +42,7 @@ PlaybackStreamMixer::~PlaybackStreamMixer()
 void PlaybackStreamMixer::open_device_stream()
 {
     auto promise = m_device_stream_factory(OutputState::Suspended, m_device_target_latency_ms, [state = m_state](Span<float> buffer, MonotonicTime buffer_starts_playing_at) {
-        return state->mix_into(buffer, buffer_starts_playing_at);
+        return state->mix_into(buffer, buffer_starts_playing_at, Output::Device);
     });
     promise->when_resolved([state = m_state](NonnullRefPtr<PlaybackStream>& stream) {
         if (state->m_mixer)
@@ -61,14 +62,31 @@ void PlaybackStreamMixer::set_device_stream(NonnullRefPtr<PlaybackStream> stream
             state->m_mixer->device_stream_lost();
     });
     m_device_stream = move(stream);
+    if (m_silent_stream_factory) {
+        m_silent_stream = m_silent_stream_factory(*m_device_sample_specification, [state = m_state](Span<float> buffer, MonotonicTime buffer_starts_playing_at) {
+            return state->mix_into(buffer, buffer_starts_playing_at, Output::Silent);
+        });
+    }
+    {
+        MutexLocker locker(m_state->m_mutex);
+        m_state->m_has_silent_stream = m_silent_stream;
+        m_state->m_device_is_unusable = false;
+        // The device only becomes the output once a mix has been found to be audible.
+        m_state->m_output = m_silent_stream ? Output::Silent : Output::Device;
+        m_state->m_sample_rate = m_device_sample_specification->sample_rate();
+        m_state->m_channel_count = m_device_sample_specification->channel_count();
+        m_state->m_mix_for_device.clear();
+    }
     run_device_ready_callbacks();
 }
 
 void PlaybackStreamMixer::device_stream_lost()
 {
     m_device_stream = nullptr;
+    m_silent_stream = nullptr;
     m_device_sample_specification.clear();
     m_device_is_playing = false;
+    m_silent_stream_is_playing = false;
     m_active_client_count = 0;
     m_drain_timers.clear();
 
@@ -321,26 +339,85 @@ bool PlaybackStreamMixer::has_clients() const
 void PlaybackStreamMixer::client_became_active()
 {
     m_active_client_count++;
-    if (m_active_client_count != 1 || m_device_is_playing)
+    if (m_active_client_count != 1)
         return;
-    m_device_is_playing = true;
-    VERIFY(m_device_stream);
-    // A ThreadedPromise resolved on the device thread spins until it has a rejection handler.
-    m_device_stream->resume()->when_rejected([](Error&& error) {
-        warnln("Unexpected error while resuming the mixer's device stream: {}", error);
-    });
+    {
+        // The silent stream takes the mix until it is found to be audible, so that the device is never played for
+        // clients that are not heard.
+        MutexLocker locker(m_state->m_mutex);
+        if (m_state->m_has_silent_stream) {
+            // A device that failed to play gets another chance each time playback starts.
+            m_state->m_device_is_unusable = false;
+            m_state->m_output = Output::Silent;
+            m_state->m_mix_for_device.clear();
+        }
+    }
+    update_playing_output();
 }
 
 void PlaybackStreamMixer::client_became_inactive()
 {
     VERIFY(m_active_client_count > 0);
     m_active_client_count--;
-    if (m_active_client_count != 0 || !m_device_is_playing)
+    if (m_active_client_count == 0)
+        update_playing_output();
+}
+
+void PlaybackStreamMixer::update_playing_output()
+{
+    if (!m_device_stream)
         return;
-    m_device_is_playing = false;
-    m_device_stream->drain_buffer_and_suspend()->when_rejected([](Error&& error) {
-        warnln("Unexpected error while suspending the mixer's device stream: {}", error);
+    Output output;
+    {
+        MutexLocker locker(m_state->m_mutex);
+        output = m_state->m_output;
+    }
+    auto device_should_play = m_active_client_count > 0 && output == Output::Device;
+    auto silent_stream_should_play = m_active_client_count > 0 && output == Output::Silent;
+
+    // A ThreadedPromise resolved on the device thread spins until it has a rejection handler.
+    if (m_silent_stream && m_silent_stream_is_playing != silent_stream_should_play) {
+        m_silent_stream_is_playing = silent_stream_should_play;
+        auto promise = silent_stream_should_play ? m_silent_stream->resume() : m_silent_stream->drain_buffer_and_suspend();
+        promise->when_rejected([](Error&& error) {
+            warnln("Unexpected error while changing the state of the mixer's silent stream: {}", error);
+        });
+        // A callback that was given nothing while the device had the mix must not leave the stream waiting for data.
+        if (silent_stream_should_play)
+            m_silent_stream->notify_data_available();
+    }
+    if (m_device_is_playing == device_should_play)
+        return;
+    m_device_is_playing = device_should_play;
+    // A resume that fails after the device has been suspended or resumed again says nothing about the device now.
+    auto generation = ++m_device_state_generation;
+    if (!device_should_play) {
+        m_device_stream->drain_buffer_and_suspend()->when_rejected([](Error&& error) {
+            warnln("Unexpected error while suspending the mixer's device stream: {}", error);
+        });
+        return;
+    }
+    m_device_stream->resume()->when_rejected([state = m_state, stream = m_device_stream, generation](Error&& error) {
+        warnln("Unexpected error while resuming the mixer's device stream: {}", error);
+        state->m_control_loop.deferred_invoke([state, stream, generation] {
+            if (state->m_mixer && state->m_mixer->m_device_stream == stream && state->m_mixer->m_device_state_generation == generation)
+                state->m_mixer->device_failed_to_resume();
+        });
     });
+}
+
+void PlaybackStreamMixer::device_failed_to_resume()
+{
+    // A device that cannot play would leave the clients' clocks stopped, so the silent stream takes over for good.
+    {
+        MutexLocker locker(m_state->m_mutex);
+        if (!m_state->m_has_silent_stream)
+            return;
+        m_state->m_device_is_unusable = true;
+        m_state->m_output = Output::Silent;
+        m_state->m_mix_for_device.clear();
+    }
+    update_playing_output();
 }
 
 void PlaybackStreamMixer::finish_drain_once_played(MixerClientId id, i64 played_at_ns)
@@ -374,9 +451,11 @@ void PlaybackStreamMixer::finish_drain(MixerClientId id)
         on_drained();
 }
 
-ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, MonotonicTime buffer_starts_playing_at)
+ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> output_buffer, MonotonicTime buffer_starts_playing_at, Output output)
 {
-    buffer.fill(0);
+    output_buffer.fill(0);
+    auto buffer = output_buffer;
+    bool output_changed = false;
     struct DrainedClient {
         MixerClientId id;
         i64 played_at_ns;
@@ -385,6 +464,34 @@ ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, 
     Vector<PlaybackGroupId, 4> newly_audible_groups;
     {
         MutexLocker locker(m_mutex);
+        if (output != m_output)
+            return output == Output::Device ? output_buffer : output_buffer.trim(0);
+
+        auto output_starts_playing_at_ns = buffer_starts_playing_at.nanoseconds();
+        bool played_mix_for_device = false;
+        if (output == Output::Device && !m_mix_for_device.is_empty()) {
+            auto sample_count = min(m_mix_for_device.size(), buffer.size());
+            m_mix_for_device.span().trim(sample_count).copy_to(buffer);
+            m_mix_for_device.remove(0, sample_count);
+            buffer = buffer.slice(sample_count);
+            buffer_starts_playing_at += AK::Duration::from_time_units(static_cast<i64>(sample_count / m_channel_count), 1, m_sample_rate);
+            played_mix_for_device = true;
+            // The clients are next taken from once what the silent stream took from them has been played.
+            if (buffer.is_empty()) {
+                m_output_audible_until_ns = output_starts_playing_at_ns;
+                return output_buffer;
+            }
+        }
+
+        // The clients' consumption is published once the output is known, as it is not played if the device takes over.
+        struct MixedClient {
+            MixerClientId id;
+            Client* client;
+            bool consumed_frames;
+            bool is_playing;
+        };
+        Vector<MixedClient, 8> mixed_clients;
+
         for (auto& [group, group_mix] : m_group_mixes)
             group_mix.has_samples = false;
 
@@ -405,11 +512,16 @@ ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, 
             }
             if (consumed_frames > 0)
                 client.played_at_ns = (buffer_starts_playing_at + AK::Duration::from_time_units(static_cast<i64>(consumed_frames), 1, client.ring.sample_rate())).nanoseconds();
+            if (client.awaits_device) {
+                // What the silent stream took from this client has been played by now, and no earlier.
+                client.awaits_device = false;
+                client.played_at_ns = max(client.played_at_ns, buffer_starts_playing_at.nanoseconds());
+            }
             if (client.state == ClientState::Draining && client.ring.frames_available() == 0) {
                 client.state = ClientState::Drained;
                 drained_clients.append({ .id = id, .played_at_ns = client.played_at_ns });
             }
-            client.ring.publish_consumption(client.played_at_ns, client.state == ClientState::Playing && consumed_frames > 0);
+            mixed_clients.append({ id, &client, consumed_frames > 0, client.state == ClientState::Playing && consumed_frames > 0 });
         }
 
         // A group is heard unless it is muted, and measured either way.
@@ -431,13 +543,10 @@ ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, 
 
         // Unmuted groups too quiet to be audible on their own are all audible while what they play together is, so
         // that sound split between groups is still noticed.
-        bool quiet_groups_are_audible_together = false;
-        if (!an_unmuted_group_is_audible) {
-            float output_peak = 0;
-            for (auto sample : buffer)
-                output_peak = max(output_peak, fabsf(sample));
-            quiet_groups_are_audible_together = output_peak >= AUDIBLE_PEAK;
-        }
+        float output_peak = 0;
+        for (auto sample : buffer)
+            output_peak = max(output_peak, fabsf(sample));
+        auto quiet_groups_are_audible_together = !an_unmuted_group_is_audible && output_peak >= AUDIBLE_PEAK;
 
         for (auto& [group, group_mix] : m_group_mixes) {
             if (!group_mix.has_samples)
@@ -447,10 +556,48 @@ ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, 
             if (is_audible && m_audible_until_ns.set(group, buffer_starts_playing_at.nanoseconds()) == HashSetResult::InsertedNewEntry)
                 newly_audible_groups.append(group);
         }
+
+        // The mix is clipped to the [-1, 1] that devices play, rather than leaving sound beyond it to each platform.
+        for (auto& sample : buffer)
+            sample = clamp(sample, -1.0f, 1.0f);
+
+        if (m_has_silent_stream) {
+            // Groups that are audible on their own may still cancel each other out.
+            auto mix_is_audible = output_peak >= AUDIBLE_PEAK || played_mix_for_device;
+            if (mix_is_audible)
+                m_output_audible_until_ns = output_starts_playing_at_ns;
+            if (output == Output::Silent && mix_is_audible && !m_device_is_unusable) {
+                // The device plays what was taken here first, so that the start of the sound is not lost.
+                m_mix_for_device.append(buffer.data(), buffer.size());
+                m_output = Output::Device;
+                output_changed = true;
+                // The clients taken from here are not played, or drained, before the device has played this mix.
+                // Their clocks hold until then, rather than run ahead of what is heard while the device starts.
+                for (auto& mixed : mixed_clients) {
+                    if (!mixed.consumed_frames)
+                        continue;
+                    mixed.client->awaits_device = true;
+                    mixed.is_playing = false;
+                    if (mixed.client->state != ClientState::Drained)
+                        continue;
+                    mixed.client->state = ClientState::Draining;
+                    drained_clients.remove_all_matching([&](auto& drained) { return drained.id == mixed.id; });
+                }
+            } else if (output == Output::Device && !mix_is_audible && output_starts_playing_at_ns - m_output_audible_until_ns >= m_silence_before_releasing_device_ns) {
+                m_output = Output::Silent;
+                output_changed = true;
+            }
+        }
+
+        for (auto& mixed : mixed_clients)
+            mixed.client->ring.publish_consumption(mixed.client->played_at_ns, mixed.is_playing);
     }
-    // The mix is clipped to the [-1, 1] that devices play, rather than leaving sound beyond it to each platform.
-    for (auto& sample : buffer)
-        sample = clamp(sample, -1.0f, 1.0f);
+    if (output_changed) {
+        m_control_loop.deferred_invoke([self = NonnullRefPtr(*this)] {
+            if (self->m_mixer)
+                self->m_mixer->update_playing_output();
+        });
+    }
     for (auto drained : drained_clients) {
         m_control_loop.deferred_invoke([self = NonnullRefPtr(*this), drained] {
             if (self->m_mixer)
@@ -463,7 +610,7 @@ ReadonlySpan<float> PlaybackStreamMixer::MixState::mix_into(Span<float> buffer, 
                 self->m_mixer->group_became_audible(group);
         });
     }
-    return buffer;
+    return output_buffer;
 }
 
 }

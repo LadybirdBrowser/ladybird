@@ -40,14 +40,21 @@ enum class PlaybackGroupMuteState : u8 {
 // and whether or not the group is muted.
 static constexpr float AUDIBLE_PEAK = 1.0f / 4096;
 
+// How long the device stream keeps playing a mix that has become inaudible, before it is released.
+static constexpr AK::Duration SILENCE_BEFORE_RELEASING_DEVICE = AK::Duration::from_seconds(30);
+
 // Mixes the shared rings of one tab's client streams into one output device stream, which plays only while some
-// client is playing or draining.
+// client is playing or draining. With a silent stream, the device stream plays only while the mix is audible as well;
+// the silent stream takes the mix at the same pace the rest of the time, so that the clients' clocks keep running.
 class PlaybackStreamMixer : public AtomicRefCounted<PlaybackStreamMixer> {
 public:
     using DeviceStreamFactory = Function<NonnullRefPtr<PlaybackStream::CreatePromise>(OutputState, u32 target_latency_ms, PlaybackStream::AudioDataRequestCallback)>;
 
+    // Makes a suspended stream in the device's format that discards what it is given.
+    using SilentStreamFactory = Function<NonnullRefPtr<PlaybackStream>(SampleSpecification const&, PlaybackStream::AudioDataRequestCallback)>;
+
     // Control thread. The device stream opens suspended through the factory.
-    static NonnullRefPtr<PlaybackStreamMixer> create(Core::EventLoop& control_loop, u32 target_latency_ms, DeviceStreamFactory, AK::Duration audibility_smoothing = AUDIBILITY_SMOOTHING);
+    static NonnullRefPtr<PlaybackStreamMixer> create(Core::EventLoop& control_loop, u32 target_latency_ms, DeviceStreamFactory, AK::Duration audibility_smoothing = AUDIBILITY_SMOOTHING, SilentStreamFactory = nullptr, AK::Duration silence_before_releasing_device = SILENCE_BEFORE_RELEASING_DEVICE);
 
     // Control thread. A group becomes audible as soon as it is heard, and inaudible once the smoothing has passed since
     // it last was, or at once when it is revoked or the mixer is let go of.
@@ -98,17 +105,27 @@ private:
         Function<void()> on_drained;
         // When the device will have played the last frame consumed from this ring.
         i64 played_at_ns { 0 };
+        // The silent stream took frames from this ring that the device has yet to play.
+        bool awaits_device { false };
+    };
+
+    // The stream that takes the mix.
+    enum class Output : u8 {
+        Device,
+        Silent,
     };
 
     // Shared with the device callback, which may still be running while the mixer is torn down.
     class MixState : public AtomicRefCounted<MixState> {
     public:
-        explicit MixState(Core::EventLoop& control_loop)
+        MixState(Core::EventLoop& control_loop, AK::Duration silence_before_releasing_device)
             : m_control_loop(control_loop)
+            , m_silence_before_releasing_device_ns(silence_before_releasing_device.to_nanoseconds())
         {
         }
 
-        ReadonlySpan<float> mix_into(Span<float> buffer, MonotonicTime buffer_starts_playing_at);
+        // The stream that is not the current output gets silence and consumes nothing.
+        ReadonlySpan<float> mix_into(Span<float> buffer, MonotonicTime buffer_starts_playing_at, Output);
 
         Core::EventLoop& m_control_loop;
         // Written on the control thread only; the drain completions it posts there check it before use.
@@ -128,9 +145,21 @@ private:
         HashMap<PlaybackGroupId, GroupMix> m_group_mixes;
         // When the device plays the last buffer in which each group was heard, while it still counts as audible.
         HashMap<PlaybackGroupId, i64> m_audible_until_ns;
+
+        i64 const m_silence_before_releasing_device_ns { 0 };
+        // The device is the only output unless there is a silent stream to take its place.
+        bool m_has_silent_stream { false };
+        bool m_device_is_unusable { false };
+        Output m_output { Output::Device };
+        u32 m_sample_rate { 0 };
+        u32 m_channel_count { 0 };
+        // When the device plays the last buffer whose mix was audible.
+        i64 m_output_audible_until_ns { 0 };
+        // The audible mix the silent stream took before the device took over, which the device plays first.
+        Vector<float> m_mix_for_device;
     };
 
-    PlaybackStreamMixer(NonnullRefPtr<MixState>, u32 device_target_latency_ms, DeviceStreamFactory, AK::Duration audibility_smoothing);
+    PlaybackStreamMixer(NonnullRefPtr<MixState>, u32 device_target_latency_ms, DeviceStreamFactory, AK::Duration audibility_smoothing, SilentStreamFactory);
 
     void open_device_stream();
     void set_device_stream(NonnullRefPtr<PlaybackStream>);
@@ -138,6 +167,9 @@ private:
     void set_device_error(Error);
     void run_device_ready_callbacks();
     void client_became_active();
+    // Plays the output the mix asks for while a client is active, and neither otherwise.
+    void update_playing_output();
+    void device_failed_to_resume();
     void client_became_inactive();
     // The ring ran empty; the drain is done once the device has played what it took, at `played_at_ns`.
     void finish_drain_once_played(MixerClientId, i64 played_at_ns);
@@ -155,6 +187,10 @@ private:
     Vector<DeviceReadyCallback> m_device_ready_callbacks;
     size_t m_active_client_count { 0 };
     bool m_device_is_playing { false };
+    u64 m_device_state_generation { 0 };
+    SilentStreamFactory m_silent_stream_factory;
+    RefPtr<PlaybackStream> m_silent_stream;
+    bool m_silent_stream_is_playing { false };
     HashMap<MixerClientId, NonnullRefPtr<Core::Timer>> m_drain_timers;
 
     AK::Duration const m_audibility_smoothing;

@@ -112,9 +112,18 @@ void Tabs::set_audio_output(Audio::AudioOutput audio_output)
 Tabs::Tab& Tabs::tab_for(u64 tab_id)
 {
     return m_tabs.ensure(tab_id, [this, tab_id] {
-        auto mixer = Audio::PlaybackStreamMixer::create(Core::EventLoop::current(), DEVICE_TARGET_LATENCY_MS, [audio_output = m_audio_output](Audio::OutputState state, u32 target_latency_ms, Audio::PlaybackStream::AudioDataRequestCallback callback) {
-            return create_device_stream(audio_output, state, target_latency_ms, move(callback));
-        });
+        // A platform device is only played while the tab is heard. The null output already plays into nothing.
+        Audio::PlaybackStreamMixer::SilentStreamFactory silent_stream_factory;
+        if (m_audio_output == Audio::AudioOutput::Platform) {
+            silent_stream_factory = [](Audio::SampleSpecification const& sample_specification, Audio::PlaybackStream::AudioDataRequestCallback callback) {
+                return Audio::NullPlaybackStream::create(sample_specification, Audio::OutputState::Suspended, DEVICE_TARGET_LATENCY_MS, move(callback));
+            };
+        }
+        auto mixer = Audio::PlaybackStreamMixer::create(
+            Core::EventLoop::current(), DEVICE_TARGET_LATENCY_MS, [audio_output = m_audio_output](Audio::OutputState state, u32 target_latency_ms, Audio::PlaybackStream::AudioDataRequestCallback callback) {
+                return create_device_stream(audio_output, state, target_latency_ms, move(callback));
+            },
+            Audio::AUDIBILITY_SMOOTHING, move(silent_stream_factory));
         if (auto authorized_groups = m_authorized_playback_groups.get(tab_id); authorized_groups.has_value()) {
             for (auto group : *authorized_groups)
                 mixer->set_group_authorization(group, Audio::PlaybackGroupAuthorization::Authorized);
