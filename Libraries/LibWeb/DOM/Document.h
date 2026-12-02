@@ -725,14 +725,6 @@ public:
 
     GC::Ref<NodeList> get_elements_by_name(Utf16View);
 
-    GC::Ref<HTMLCollection> applets();
-    GC::Ref<HTMLCollection> anchors();
-    GC::Ref<HTMLCollection> images();
-    GC::Ref<HTMLCollection> embeds();
-    GC::Ref<HTMLCollection> plugins();
-    GC::Ref<HTMLCollection> links();
-    GC::Ref<HTMLCollection> forms();
-    GC::Ref<HTMLCollection> scripts();
     GC::Ref<HTML::HTMLAllCollection> all();
 
     // https://drafts.csswg.org/css-font-loading/#font-source
@@ -2317,13 +2309,6 @@ private:
     // https://dom.spec.whatwg.org/#concept-document-origin
     URL::Origin m_origin { URL::Origin::create_opaque() };
 
-    GC::Ptr<HTMLCollection> m_applets;
-    GC::Ptr<HTMLCollection> m_anchors;
-    GC::Ptr<HTMLCollection> m_images;
-    GC::Ptr<HTMLCollection> m_embeds;
-    GC::Ptr<HTMLCollection> m_links;
-    GC::Ptr<HTMLCollection> m_forms;
-    GC::Ptr<HTMLCollection> m_scripts;
     GC::Ptr<HTML::HTMLAllCollection> m_all;
 
     // https://drafts.csswg.org/css-font-loading/#font-source

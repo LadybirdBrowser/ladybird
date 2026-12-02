@@ -76,12 +76,12 @@ partial interface Document {
     [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
     [CEReactions] attribute HTMLElement? body;
     readonly attribute HTMLHeadElement? head;
-    [SameObject] readonly attribute HTMLCollection images;
-    [SameObject] readonly attribute HTMLCollection embeds;
-    [SameObject] readonly attribute HTMLCollection plugins;
-    [SameObject] readonly attribute HTMLCollection links;
-    [SameObject] readonly attribute HTMLCollection forms;
-    [SameObject] readonly attribute HTMLCollection scripts;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection images;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection embeds;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection plugins;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection links;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection forms;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection scripts;
     NodeList getElementsByName(DOMString elementName);
     [DirectGetter, ImplementedAs=current_script_for_bindings] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
 
@@ -125,8 +125,8 @@ partial interface Document {
     [CEReactions, LegacyNullToEmptyString] attribute DOMString alinkColor;
     [CEReactions, LegacyNullToEmptyString] attribute DOMString bgColor;
 
-    [SameObject] readonly attribute HTMLCollection anchors;
-    [SameObject] readonly attribute HTMLCollection applets;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection anchors;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection applets;
 
     undefined clear();
     undefined captureEvents();
