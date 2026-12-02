@@ -137,6 +137,49 @@ TEST_CASE(seek_after_pausing_at_the_end_stays_paused)
     EXPECT_EQ(manager->state(), Media::PlaybackState::Paused);
 }
 
+TEST_CASE(debug_info_describes_each_track_under_its_demuxer)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(read_fixture("Ogg/sine_opus_1005ms.ogg"sv));
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null());
+
+    bool source_added = false;
+    manager->add_media_source(stream)->when_resolved([&](auto&) { source_added = true; });
+    if (!spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)) || manager->audio_tracks().is_empty()) {
+        FAIL("Expected an audio track");
+        return;
+    }
+    manager->enable_an_audio_track(manager->audio_tracks()[0], Media::PlaybackManager::ResumeEndedPlayback::No);
+    manager->start();
+    manager->play();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Playing; }, AK::Duration::from_seconds(2)));
+
+    // The first report comes as soon as reporting starts, and the next once the tracks have had time to describe themselves.
+    Vector<Media::PlaybackDebugInfo> reports;
+    manager->set_debug_info_reporter([&](Media::PlaybackDebugInfo info) { reports.append(move(info)); });
+    EXPECT(spin_until(loop, [&] { return reports.size() >= 2; }, AK::Duration::from_seconds(2)));
+    manager->set_debug_info_reporter(nullptr);
+    Optional<Media::PlaybackDebugInfo> info;
+    if (!reports.is_empty())
+        info = reports.last();
+    if (!info.has_value() || info->demuxers.size() != 1 || info->demuxers[0].audio_tracks.size() != 1) {
+        FAIL("Expected one demuxer with one audio track");
+        return;
+    }
+
+    auto const& demuxer = info->demuxers[0];
+    EXPECT_EQ(demuxer.name, "Ogg Demuxer"sv);
+    auto const& audio_track = demuxer.audio_tracks[0];
+    EXPECT_EQ(audio_track.decoding.codec.map([](auto const& codec) { return codec.codec_id(); }), Media::CodecID::Opus);
+    EXPECT(audio_track.decoding.decoder_name.has_value());
+    EXPECT(audio_track.decoding.fallbacks.is_empty());
+    EXPECT(audio_track.decoded_sample_specification.has_value());
+
+    VERIFY(info->audio_output.has_value());
+    EXPECT_EQ(info->audio_output->stream_name, "Null"sv);
+    EXPECT(info->audio_output->stream_sample_specification.has_value());
+}
+
 // A live source needs nothing but the playback it is added to: no other process, and no connection to one.
 TEST_CASE(a_live_source_plays_as_it_is_given_audio)
 {

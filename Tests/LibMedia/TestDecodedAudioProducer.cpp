@@ -342,3 +342,64 @@ TEST_CASE(audio_producer_auto_suspends_and_resumes_only_from_a_seek)
     // A seek resumes decoding and wakes the waiting consumer.
     EXPECT(seek_to_resume_and_pump_until_woken_with_data(loop, *producer, AK::Duration::zero()).has_value());
 }
+
+TEST_CASE(a_suspended_audio_producer_describes_no_decoder_until_it_resumes)
+{
+    auto& loop = never_destroyed_event_loop();
+
+    auto stream = load_test_file("WAV/tone_44100_stereo.wav"sv);
+    auto demuxer = create_demuxer(stream);
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Audio));
+    VERIFY(!tracks.is_empty());
+
+    // The audio producer only suspends itself, so its timeout is long enough that a stalled test thread is not what
+    // suspends it while it is being described.
+    static constexpr auto idle_timeout = AK::Duration::from_milliseconds(500);
+    auto producer = TRY_OR_FAIL(Media::DecodedAudioProducer::try_create(loop, demuxer, tracks[0], idle_timeout));
+    producer->set_reports_debug_info(true);
+    producer->start();
+
+    auto expect_decoding_described = [&] {
+        auto info = producer->debug_info();
+        EXPECT(!info.decoding.is_suspended);
+        EXPECT(info.decoding.decoder_name.has_value());
+        EXPECT(info.decoding.codec.has_value());
+        EXPECT(info.decoded_sample_specification.has_value());
+    };
+
+    EXPECT(pump_until(loop, [&] { return producer->peek().status == Media::PipelineStatus::HaveData; }));
+    expect_decoding_described();
+
+    EXPECT(pump_until(loop, [&] {
+        MUST(Core::System::sleep_ms(static_cast<u32>(idle_timeout.to_milliseconds() * 2)));
+        return producer->peek().status == Media::PipelineStatus::Suspended;
+    }));
+    auto info = producer->debug_info();
+    EXPECT(info.decoding.is_suspended);
+    EXPECT(!info.decoding.decoder_name.has_value());
+    EXPECT(!info.decoding.codec.has_value());
+    EXPECT(!info.decoded_sample_specification.has_value());
+
+    EXPECT(seek_to_resume_and_pump_until_woken_with_data(loop, *producer, AK::Duration::zero()).has_value());
+    expect_decoding_described();
+}
+
+TEST_CASE(reporting_started_while_nothing_is_consumed_names_the_audio_decoder)
+{
+    auto& loop = never_destroyed_event_loop();
+
+    auto stream = load_test_file("WAV/tone_44100_stereo.wav"sv);
+    auto demuxer = create_demuxer(stream);
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Audio));
+    VERIFY(!tracks.is_empty());
+
+    auto producer = TRY_OR_FAIL(Media::DecodedAudioProducer::try_create(loop, demuxer, tracks[0]));
+    producer->start();
+    EXPECT(pump_until(loop, [&] { return producer->peek().status == Media::PipelineStatus::HaveData; }));
+
+    producer->set_reports_debug_info(true);
+    auto info = producer->debug_info();
+    EXPECT(info.decoding.decoder_name.has_value());
+    EXPECT(info.decoding.codec.has_value());
+    EXPECT(info.decoded_sample_specification.has_value());
+}

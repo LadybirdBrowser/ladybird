@@ -20,11 +20,13 @@
 #include <LibMedia/Export.h>
 #include <LibMedia/Forward.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Producers/VideoProducer.h>
 #include <LibMedia/SeekMode.h>
 #include <LibMedia/SynchronizedWakeHandler.h>
 #include <LibMedia/TimeRanges.h>
 #include <LibMedia/Track.h>
+#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/NonReferenceFrameDetector.h>
@@ -70,6 +72,13 @@ public:
     AK::Duration select_fast_seek_target(AK::Duration timestamp, SeekMode);
     virtual void seek(AK::Duration timestamp, InvalidateHeldData = InvalidateHeldData::No) override;
 
+    // While the producer reports debug info, it reads the parameters of the codec from each coded frame's headers, and
+    // describes each frame it decodes and the decoder that decoded it. Starting to report goes back to the last keyframe
+    // to read what came before.
+    void set_reports_debug_info(bool);
+    // Callable from any thread.
+    VideoTrackDebugInfo debug_info() const;
+
 private:
     class ThreadData final : public AtomicRefCounted<ThreadData> {
     public:
@@ -84,7 +93,13 @@ private:
         void replace_decoder_once_drained(CodedFrame const&, DecodeIntent, Optional<CreatedVideoDecoder> replacement = {});
         DecoderErrorOr<void> receive_into_decoder(CodedFrame const&, DecodeIntent);
         DecoderErrorOr<CreatedVideoDecoder> create_decoder_for_frame(CodedFrame const&, VideoDecoderSelection after = {}) const;
-        void install_decoder(CreatedVideoDecoder, CodecID);
+        void install_decoder(CreatedVideoDecoder, CodedFrame const&);
+        void update_decoder_name_in_debug_info();
+        void set_reports_debug_info(bool);
+        void update_codec_in_debug_info(CodedFrame const&);
+        void record_decoder_fallback(DecoderError const&);
+        void record_decoder_fallback_while_locked(DecoderError const&);
+        VideoTrackDebugInfo debug_info() const;
         DecoderErrorOr<void> receive_coded_frame(CodedFrame const&, DecodeIntent);
         DecoderErrorOr<bool> replace_drained_decoder();
         bool check_if_seek_is_needed_or_allow_demuxer_reads(u32 seek_id);
@@ -165,12 +180,21 @@ private:
         NonnullRefPtr<Demuxer> m_demuxer;
         Track m_track;
         CodecID m_decoder_codec_id { CodecID::Unknown };
+        // As described by the latest frame received that carries a codec configuration.
+        ParsedCodec m_codec { CodecID::Unknown };
         VideoDecoderSelection m_decoder_selection;
         VideoDecoderSelection m_decoder_that_failed_due_to_missing_features;
         Optional<CodedFrame> m_frame_awaiting_decoder_replacement;
         DecodeIntent m_intent_awaiting_decoder_replacement { DecodeIntent::Output };
         // Created ahead of the drain, when the frame awaiting it is already known to suit another decoder.
         Optional<CreatedVideoDecoder> m_replacement_decoder;
+        Atomic<bool> m_reports_debug_info { false };
+        // Only the decode thread uses this, and only while reporting.
+        OwnPtr<Codecs::StreamFormatTracker> m_format_tracker;
+        // Guarded by the lock.
+        bool m_codec_configuration_needed_for_debug_info { false };
+        TrackDecodingDebugInfo m_decoding_debug_info;
+        Optional<VideoFrameDebugInfo> m_last_frame_debug_info;
         OwnPtr<VideoDecoder> m_decoder;
         NonReferenceFrameDetector m_non_reference_frame_detector;
         bool m_decoder_needs_keyframe_next_seek { false };

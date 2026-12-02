@@ -112,6 +112,12 @@ DecoderErrorOr<void> PlaybackManager::prepare_playback_from_demuxer(WeakPlayback
         auto first_new_audio_index = self->m_audio_tracks.size();
 
         self->m_video_tracks.extend(move(video_tracks));
+        if (self->m_debug_info_reporter) {
+            for (auto const& track_data : video_track_datas)
+                track_data.producer->set_reports_debug_info(true);
+            for (auto const& track_data : audio_track_datas)
+                track_data.producer->set_reports_debug_info(true);
+        }
         self->m_video_track_datas.extend(move(video_track_datas));
         self->m_audio_tracks.extend(move(audio_tracks));
         self->m_audio_track_datas.extend(move(audio_track_datas));
@@ -163,6 +169,7 @@ DecoderErrorOr<void> PlaybackManager::prepare_playback_from_demuxer(WeakPlayback
                 if (!self)
                     return;
                 dbgln("Audio output initialization failed with error: {}", error);
+                self->m_audio_disabled_reason = MUST(String::formatted("{}", error));
                 self->disable_audio();
             };
             if (self->m_started)
@@ -576,6 +583,53 @@ void PlaybackManager::set_clock(NonnullRefPtr<MediaClock> const& clock)
     clock->set_playback_rate(m_playback_rate);
     if (is_playing())
         clock->resume();
+}
+
+void PlaybackManager::set_debug_info_reporter(DebugInfoReporter reporter)
+{
+    m_debug_info_reporter = move(reporter);
+    auto reports = static_cast<bool>(m_debug_info_reporter);
+    for (auto const& track_data : m_video_track_datas)
+        track_data.producer->set_reports_debug_info(reports);
+    for (auto const& track_data : m_audio_track_datas)
+        track_data.producer->set_reports_debug_info(reports);
+
+    if (!reports) {
+        m_debug_info_timer = nullptr;
+        return;
+    }
+    if (m_debug_info_timer)
+        return;
+    static constexpr auto debug_info_interval = AK::Duration::from_milliseconds(500);
+    m_debug_info_timer = Core::Timer::create_repeating(debug_info_interval, [self = weak()] {
+        if (self && self->m_debug_info_reporter)
+            self->m_debug_info_reporter(self->debug_info());
+    });
+    m_debug_info_timer->start();
+    m_debug_info_reporter(debug_info());
+}
+
+PlaybackDebugInfo PlaybackManager::debug_info() const
+{
+    PlaybackDebugInfo info;
+    Vector<Demuxer const*> demuxers_of_info;
+    auto info_of_demuxer = [&](Demuxer const& demuxer) -> DemuxerDebugInfo& {
+        if (auto index = demuxers_of_info.find_first_index(&demuxer); index.has_value())
+            return info.demuxers[*index];
+        demuxers_of_info.append(&demuxer);
+        info.demuxers.append({ demuxer.name(), demuxer.scan_state(), {}, {} });
+        return info.demuxers.last();
+    };
+    for (auto const& track_data : m_video_track_datas)
+        info_of_demuxer(track_data.demuxer).video_tracks.append(track_data.producer->debug_info());
+    for (auto const& track_data : m_audio_track_datas)
+        info_of_demuxer(track_data.demuxer).audio_tracks.append(track_data.producer->debug_info());
+
+    if (m_audio_sink != nullptr)
+        info.audio_output = m_audio_sink->debug_info();
+    else if (m_audio_disabled_reason.has_value() && !m_audio_track_datas.is_empty())
+        info.audio_output = AudioOutputDebugInfo { {}, {}, m_audio_disabled_reason };
+    return info;
 }
 
 void PlaybackManager::disable_audio()

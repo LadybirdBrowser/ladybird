@@ -18,6 +18,7 @@
 #include <LibMedia/MediaClock.h>
 #include <LibMedia/MediaTime.h>
 #include <LibMedia/PipelineStatus.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Producers/AudioProducer.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibMedia/Sinks/AudioSink.h>
@@ -51,6 +52,9 @@ public:
     virtual void set_playback_rate(float) override;
 
     void set_volume(double);
+
+    // Describes the stream that the output plays through, once it has been opened.
+    AudioOutputDebugInfo debug_info() const;
 
     Function<void(Error&&)> on_audio_output_error;
 

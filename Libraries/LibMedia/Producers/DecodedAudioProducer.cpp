@@ -95,6 +95,16 @@ void DecodedAudioProducer::start()
     m_thread_data->start();
 }
 
+void DecodedAudioProducer::set_reports_debug_info(bool reports)
+{
+    m_thread_data->set_reports_debug_info(reports);
+}
+
+AudioTrackDebugInfo DecodedAudioProducer::debug_info() const
+{
+    return m_thread_data->debug_info();
+}
+
 void DecodedAudioProducer::seek(AK::Duration timestamp)
 {
     m_thread_data->seek(timestamp);
@@ -218,6 +228,7 @@ DecoderErrorOr<void> DecodedAudioProducer::ThreadData::receive_into_decoder(Code
     auto receive_result = m_decoder->receive_coded_data(frame);
 
     if (receive_result.is_error() && receive_result.error().category() == DecoderErrorCategory::NotImplemented) {
+        record_decoder_fallback(receive_result.error());
         m_decoder_that_failed_due_to_missing_features = m_decoder_selection;
         replace_decoder_once_drained(frame);
         return {};
@@ -236,22 +247,62 @@ DecoderErrorOr<CreatedAudioDecoder> DecodedAudioProducer::ThreadData::create_dec
     auto codec_initialization_data = frame.new_codec_configuration();
     if (!codec_initialization_data.has_value())
         return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
-    return create_audio_decoder(parsed_codec_for_coded_frame(frame, m_track.parsed_codec()), m_track.audio_data().sample_specification, *codec_initialization_data, after);
+    return create_audio_decoder(m_codec, m_track.audio_data().sample_specification, *codec_initialization_data, after);
 }
 
-void DecodedAudioProducer::ThreadData::install_decoder(CreatedAudioDecoder created_decoder, CodecID codec_id)
+void DecodedAudioProducer::ThreadData::install_decoder(CreatedAudioDecoder created_decoder, CodedFrame const& frame)
 {
     m_decoder = move(created_decoder.decoder);
     m_decoder_selection = created_decoder.selection;
-    m_decoder_codec_id = codec_id;
+    m_decoder_codec_id = frame.codec_id();
+    // Reporting starts without going back for anything, so the decoder is named even while it isn't reported on.
+    update_decoder_name_in_debug_info();
+}
+
+void DecodedAudioProducer::ThreadData::update_decoder_name_in_debug_info()
+{
+    auto decoder_name = m_decoder->name();
+    auto locker = take_lock();
+    m_decoding_debug_info.decoder_name = move(decoder_name);
+}
+
+void DecodedAudioProducer::ThreadData::record_decoder_fallback(DecoderError const& error)
+{
+    auto locker = take_lock();
+    record_decoder_fallback_while_locked(error);
+}
+
+void DecodedAudioProducer::ThreadData::record_decoder_fallback_while_locked(DecoderError const& error)
+{
+    m_decoding_debug_info.record_fallback(m_decoder->name(), error);
+}
+
+void DecodedAudioProducer::ThreadData::note_decoded_sample_specification(Audio::SampleSpecification sample_specification)
+{
+    if (m_last_decoded_sample_specification == sample_specification)
+        return;
+    m_last_decoded_sample_specification = sample_specification;
+    auto locker = take_lock();
+    m_decoded_sample_specification_for_debug_info = sample_specification;
+}
+
+AudioTrackDebugInfo DecodedAudioProducer::ThreadData::debug_info() const
+{
+    auto locker = take_lock();
+    return { m_track, m_decoding_debug_info, m_decoded_sample_specification_for_debug_info };
 }
 
 DecoderErrorOr<void> DecodedAudioProducer::ThreadData::receive_coded_frame(CodedFrame const& frame)
 {
     VERIFY(!m_frame_awaiting_decoder_replacement.has_value());
+    if (frame.new_codec_configuration().has_value()) {
+        m_codec = parsed_codec_for_coded_frame(frame, m_track.parsed_codec());
+        auto locker = take_lock();
+        m_decoding_debug_info.codec = m_codec;
+    }
     if (m_decoder == nullptr) [[unlikely]] {
         // A decoder that could not decode the stream is passed over for the next one.
-        install_decoder(TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {}))), frame.codec_id());
+        install_decoder(TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {}))), frame);
         return receive_into_decoder(frame);
     }
 
@@ -288,7 +339,7 @@ DecoderErrorOr<bool> DecodedAudioProducer::ThreadData::replace_drained_decoder()
             return DecoderError::with_description(DecoderErrorCategory::NeedsResubmission, "The frame awaiting a new decoder carries no codec configuration"sv);
         replacement = TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {})));
     }
-    install_decoder(replacement.release_value(), frame.codec_id());
+    install_decoder(replacement.release_value(), frame);
     TRY(receive_into_decoder(frame));
     return true;
 }
@@ -427,6 +478,10 @@ bool DecodedAudioProducer::ThreadData::handle_auto_suspension()
     m_decoder.clear();
     m_frame_awaiting_decoder_replacement.clear();
     m_replacement_decoder.clear();
+    m_decoding_debug_info = {};
+    m_decoding_debug_info.is_suspended = true;
+    m_last_decoded_sample_specification.clear();
+    m_decoded_sample_specification_for_debug_info.clear();
     m_auto_suspend_requested = false;
     m_current_halting_status = PipelineStatus::Suspended;
     // The consumer's last peek predates the suspension, so wake it regardless of what it saw.
@@ -441,6 +496,7 @@ bool DecodedAudioProducer::ThreadData::handle_auto_suspension()
         m_wait_condition.wait();
     }
     m_current_halting_status = PipelineStatus::Pending;
+    m_decoding_debug_info.is_suspended = false;
 
     return true;
 }
@@ -502,6 +558,9 @@ DecoderErrorOr<void> DecodedAudioProducer::ThreadData::retrieve_next_block(Audio
             continue;
         }
 
+        note_decoded_sample_specification(block.sample_specification());
+        if (m_reports_debug_info.load(MemoryOrder::memory_order_relaxed))
+            update_decoder_name_in_debug_info();
         auto push_result = m_converter->push_block(block);
         if (push_result.is_error())
             return DecoderError::format(DecoderErrorCategory::NotImplemented, "Sample specification conversion failed: {}", push_result.error().string_literal());
@@ -529,6 +588,7 @@ bool DecodedAudioProducer::ThreadData::seek_to_replace_decoder_if_it_cannot_deco
         return false;
 
     auto locker = take_lock();
+    record_decoder_fallback_while_locked(error);
     m_decoder_that_failed_due_to_missing_features = m_decoder_selection;
     m_decoder.clear();
     seek_to_resubmit_while_locked();

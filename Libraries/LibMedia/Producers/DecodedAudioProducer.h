@@ -19,6 +19,7 @@
 #include <LibMedia/Export.h>
 #include <LibMedia/Forward.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Producers/AudioProducer.h>
 #include <LibMedia/SynchronizedWakeHandler.h>
 #include <LibMedia/TimeRanges.h>
@@ -68,6 +69,11 @@ public:
 
     virtual void seek(AK::Duration timestamp) override;
 
+    // While the producer reports debug info, it describes the decoder that decodes each block.
+    void set_reports_debug_info(bool);
+    // Callable from any thread.
+    AudioTrackDebugInfo debug_info() const;
+
 private:
     class ThreadData final : public AtomicRefCounted<ThreadData> {
     public:
@@ -80,7 +86,13 @@ private:
 
         void start();
         DecoderErrorOr<CreatedAudioDecoder> create_decoder_for_frame(CodedFrame const&, AudioDecoderSelection after = {}) const;
-        void install_decoder(CreatedAudioDecoder, CodecID);
+        void install_decoder(CreatedAudioDecoder, CodedFrame const&);
+        void update_decoder_name_in_debug_info();
+        void set_reports_debug_info(bool reports) { m_reports_debug_info.store(reports, MemoryOrder::memory_order_relaxed); }
+        void record_decoder_fallback(DecoderError const&);
+        void record_decoder_fallback_while_locked(DecoderError const&);
+        void note_decoded_sample_specification(Audio::SampleSpecification);
+        AudioTrackDebugInfo debug_info() const;
         void replace_decoder_once_drained(CodedFrame const&, Optional<CreatedAudioDecoder> replacement = {});
         DecoderErrorOr<void> receive_into_decoder(CodedFrame const&);
         DecoderErrorOr<void> receive_coded_frame(CodedFrame const&);
@@ -150,11 +162,19 @@ private:
         NonnullRefPtr<Demuxer> m_demuxer;
         Track m_track;
         CodecID m_decoder_codec_id { CodecID::Unknown };
+        // As described by the latest frame received that carries a codec configuration.
+        ParsedCodec m_codec { CodecID::Unknown };
         AudioDecoderSelection m_decoder_selection;
         AudioDecoderSelection m_decoder_that_failed_due_to_missing_features;
         Optional<CodedFrame> m_frame_awaiting_decoder_replacement;
         // Created ahead of the drain, when the frame awaiting it is already known to suit another decoder.
         Optional<CreatedAudioDecoder> m_replacement_decoder;
+        // Only the decode thread uses these, the first to update the guarded copy below only when the format changes.
+        Optional<Audio::SampleSpecification> m_last_decoded_sample_specification;
+        Atomic<bool> m_reports_debug_info { false };
+        // Guarded by the lock.
+        TrackDecodingDebugInfo m_decoding_debug_info;
+        Optional<Audio::SampleSpecification> m_decoded_sample_specification_for_debug_info;
         bool m_decoder_is_draining_before_unavailable_data { false };
         OwnPtr<AudioDecoder> m_decoder;
         NonnullOwnPtr<Audio::AudioConverter> m_converter;
