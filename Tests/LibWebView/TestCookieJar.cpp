@@ -8,6 +8,7 @@
 #include <AK/QuickSort.h>
 #include <LibDatabase/Database.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CookieJar.h>
@@ -50,6 +51,30 @@ TEST_CASE(cookies_round_trip_on_fresh_database)
     EXPECT_EQ(cookies.size(), 1uz);
     EXPECT_EQ(cookies[0].name, "foo"_string);
     EXPECT_EQ(cookies[0].value, "bar"_string);
+}
+
+TEST_CASE(synchronizing_with_a_locked_database_keeps_the_jar_running)
+{
+    Test::TemporaryDirectory directory { "TestCookieJarLockedDatabase"sv };
+    auto database = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+    EXPECT_EQ(TRY_OR_FAIL(WebView::CookieJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    // Another connection holds the database's write lock while the jar synchronizes, as it does when it's destroyed.
+    auto other_connection = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+    TRY_OR_FAIL(other_connection->execute_raw("BEGIN IMMEDIATE;"));
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+
+        HTTP::Cookie::ParsedCookie cookie {
+            .name = "foo"_string,
+            .value = "bar"_string,
+            .expiry_time_from_expires_attribute = UnixDateTime::now() + AK::Duration::from_seconds(3600),
+        };
+        jar->set_cookie(parse_url("https://example.com/"sv), cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        jar->set_cookie(parse_url("https://example.org/"sv), cookie, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+    }
+    TRY_OR_FAIL(other_connection->execute_raw("ROLLBACK;"));
 }
 
 TEST_CASE(same_site_cookie_storage_and_retrieval)

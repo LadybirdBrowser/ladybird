@@ -171,11 +171,26 @@ CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_
     m_persisted_storage->synchronization_timer = Core::Timer::create_repeating(
         DATABASE_SYNCHRONIZATION_TIMER,
         [this]() {
-            for (auto const& it : m_transient_storage.take_dirty_cookies())
-                m_persisted_storage->insert_cookie(it.value);
+            // A write that fails, e.g. while another process holds the database's lock, leaves its cookie and the ones
+            // not yet written dirty, and the expired cookies in the database, for the next synchronization to try
+            // again. Each write would wait out the busy timeout, so this one stops at the first failure.
+            bool write_failed = false;
+            for (auto& [key, cookie] : m_transient_storage.take_dirty_cookies()) {
+                if (!write_failed) {
+                    auto result = m_persisted_storage->insert_cookie(cookie);
+                    if (!result.is_error())
+                        continue;
+                    dbgln("Failed to save cookies: {}", result.error());
+                    write_failed = true;
+                }
+                m_transient_storage.restore_dirty_cookie(move(key), move(cookie));
+            }
 
             auto now = m_transient_storage.purge_expired_cookies();
-            m_persisted_storage->database->execute_statement(m_persisted_storage->statements.expire_cookie, {}, now);
+            if (write_failed)
+                return;
+            if (auto result = m_persisted_storage->database->try_execute_statement(m_persisted_storage->statements.expire_cookie, {}, now); result.is_error())
+                dbgln("Failed to delete expired cookies: {}", result.error());
         });
     m_persisted_storage->synchronization_timer->start();
 }
@@ -758,6 +773,12 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
         send_cookie_changed_notifications({ { CookieEntry { {}, move(cookie_for_notification) } } }, cookie_value_changed);
 }
 
+void CookieJar::TransientStorage::restore_dirty_cookie(CookieStorageKey key, HTTP::Cookie::Cookie cookie)
+{
+    // A cookie that changed again since it was taken is dirty already, and in its newer state.
+    m_dirty_cookies.ensure(move(key), [&] { return move(cookie); });
+}
+
 Optional<HTTP::Cookie::Cookie const&> CookieJar::TransientStorage::get_cookie(CookieStorageKey const& key)
 {
     return m_cookies.get(key);
@@ -846,9 +867,9 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
     });
 }
 
-void CookieJar::PersistedStorage::insert_cookie(HTTP::Cookie::Cookie const& cookie)
+ErrorOr<void> CookieJar::PersistedStorage::insert_cookie(HTTP::Cookie::Cookie const& cookie)
 {
-    database->execute_statement(
+    return database->try_execute_statement(
         statements.insert_cookie,
         {},
         cookie.name,
