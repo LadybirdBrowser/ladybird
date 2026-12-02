@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/resizer-above-positioned-descendants-dynamic-ref.html" />
+<script src="../../Text/input/include.js"></script>
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    .resizable {
+        display: inline-block;
+        width: 100px;
+        height: 100px;
+        overflow: auto;
+    }
+    .list-item {
+        display: list-item;
+        list-style: none;
+    }
+    .not-clipping {
+        overflow: visible;
+    }
+    .resize {
+        resize: both;
+    }
+    .animated {
+        animation: become-resizable 100s step-start forwards;
+    }
+    @keyframes become-resizable {
+        to {
+            resize: both;
+        }
+    }
+    .content {
+        position: relative;
+        z-index: 1;
+        height: 100px;
+        background: green;
+    }
+</style>
+<p>Each green box should show a resize handle.</p>
+<div class="resizable" id="becomes-resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable resize" id="stays-resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable list-item" id="list-item-becomes-resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable resize not-clipping" id="starts-clipping">
+    <div class="content"></div>
+</div>
+<div class="resizable" id="animates-resizable">
+    <div class="content"></div>
+</div>
+<script>
+    (async () => {
+        await animationFrame();
+        await animationFrame();
+        document.getElementById("becomes-resizable").classList.add("resize");
+        document.getElementById("list-item-becomes-resizable").classList.add("resize");
+        document.getElementById("starts-clipping").classList.remove("not-clipping");
+        document.getElementById("animates-resizable").classList.add("animated");
+        await animationFrame();
+        await animationFrame();
+        takeScreenshot();
+    })();
+</script>

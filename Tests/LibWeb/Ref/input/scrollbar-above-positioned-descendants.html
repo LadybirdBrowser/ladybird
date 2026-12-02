@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/scrollbar-above-positioned-descendants-ref.html" />
+<style>
+    .scroller {
+        display: inline-block;
+        width: 100px;
+        height: 100px;
+        overflow-y: scroll;
+    }
+    .row {
+        position: relative;
+        height: 100px;
+        background: green;
+    }
+</style>
+<p>Each green box should show a scrollbar.</p>
+<div class="scroller">
+    <div class="row"></div>
+    <div class="row"></div>
+</div>
+<div class="scroller">
+    <div class="row" style="z-index: 1"></div>
+    <div class="row" style="z-index: 1"></div>
+</div>

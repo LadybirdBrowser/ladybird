@@ -153,6 +153,9 @@ impl CaptureLog {
                     PaintScopeKind::Descendants(phase) => {
                         format!("{}/descendants({})", name(scope.owner), phase_name(phase))
                     }
+                    PaintScopeKind::OverlayAfterHoistedBoxes => {
+                        format!("{}/overlay-after-hoisted-boxes", name(scope.owner))
+                    }
                 },
                 Operation::Producer(owner, kind) => format!("{}/{}", name(owner), producer_name(kind)),
                 Operation::Named(owner, label) => {

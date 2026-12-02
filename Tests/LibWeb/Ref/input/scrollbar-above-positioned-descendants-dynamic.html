@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/scrollbar-above-positioned-descendants-dynamic-ref.html" />
+<script src="../../Text/input/include.js"></script>
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    .scroller {
+        display: inline-block;
+        width: 100px;
+        height: 100px;
+        overflow-y: scroll;
+    }
+    .not-scrolling {
+        overflow-y: visible;
+    }
+    .row {
+        height: 100px;
+        background: green;
+    }
+    .positioned .row {
+        position: relative;
+        z-index: 1;
+    }
+</style>
+<p>Each green box should show a scrollbar.</p>
+<div class="scroller" id="becomes-positioned">
+    <div class="row"></div>
+    <div class="row"></div>
+</div>
+<div class="scroller positioned" id="stops-being-positioned">
+    <div class="row"></div>
+    <div class="row"></div>
+</div>
+<div class="scroller not-scrolling positioned" id="starts-scrolling">
+    <div class="row"></div>
+    <div class="row"></div>
+</div>
+<script>
+    (async () => {
+        await animationFrame();
+        await animationFrame();
+        document.getElementById("becomes-positioned").classList.add("positioned");
+        document.getElementById("stops-being-positioned").classList.remove("positioned");
+        document.getElementById("starts-scrolling").classList.remove("not-scrolling");
+        await animationFrame();
+        await animationFrame();
+        takeScreenshot();
+    })();
+</script>

@@ -19,6 +19,8 @@ pub enum PaintableFlag {
     HasLaterBoxFragments = 1 << 4,
     /// An SVG mask or clip path of the box covers no area, which leaves nothing of the box.
     HiddenByEmptySvgMaskOrClip = 1 << 5,
+    ScrollContainer = 1 << 6,
+    OverlayPaintedAfterHoistedBoxes = 1 << 7,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
