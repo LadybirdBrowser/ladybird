@@ -3344,6 +3344,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/trace.rs"),
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),
+            manifest_dir.join("src/dom/xpath.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),
             manifest_dir.join("src/html/all_collection.rs"),
             manifest_dir.join("src/html/location.rs"),

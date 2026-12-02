@@ -1237,12 +1237,3 @@ class TrustedTypePolicy;
 class TrustedTypePolicyFactory;
 
 }
-
-namespace Web::XPath {
-
-class XPathEvaluator;
-class XPathExpression;
-class XPathNSResolver;
-class XPathResult;
-
-}

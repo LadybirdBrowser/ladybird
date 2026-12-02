@@ -289,7 +289,7 @@ fn core_of(attr: &NodeRef) -> &AttrCore {
 
 /// The Attr node that `element`'s NamedNodeMap holds for the attribute at `index` of `element`'s attribute list, which
 /// it makes first where it holds none.
-fn ensure_attribute_node_at(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) -> NodeRef {
+pub(super) fn ensure_attribute_node_at(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) -> NodeRef {
     let core = element.element_core().expect("only an element has attributes");
     let name = attributes::hold_qualified_name(core.attributes()[index].name().parts());
     let nodes = &element

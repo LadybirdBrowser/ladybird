@@ -424,6 +424,10 @@ pub unsafe extern "C" fn rust_dom_elements_with_id(
     let mut result = unsafe { RootedNodes::from_core(result) };
     // SAFETY: The code units live for the call.
     let units = unsafe { units_of_view(latin1, utf16, length) };
+    if !in_tree_order {
+        for_each_element_with_id(root, units, |element| result.push(element));
+        return;
+    }
     let Some(entry) = id_map_of(&root)
         .map()
         .and_then(|map| map.find(units_hash(&units), copy_units(&units)))
@@ -431,7 +435,7 @@ pub unsafe extern "C" fn rust_dom_elements_with_id(
         return;
     };
     let count = entry.elements.iter().filter(|weak| weak.get().is_some()).count();
-    if in_tree_order && count > 1 {
+    if count > 1 {
         // NB: Several elements with the ID are found in tree order by walking the tree, up to the last of them, which
         //     sorting them by comparing their tree positions can take quadratic time for, as for siblings.
         let mut remaining = count;
@@ -450,6 +454,22 @@ pub unsafe extern "C" fn rust_dom_elements_with_id(
     for weak in &entry.elements {
         if let Some(element) = weak.get() {
             result.push(element);
+        }
+    }
+}
+
+/// Calls `callback` with each element of the connected tree whose root is `root`, a document or shadow root, whose ID
+/// has the code units `id`, in no particular order.
+pub(super) fn for_each_element_with_id(root: NodeRef, id: Utf16StringUnits<'_>, mut callback: impl FnMut(NodeRef)) {
+    let Some(entry) = id_map_of(&root)
+        .map()
+        .and_then(|map| map.find(units_hash(&id), copy_units(&id)))
+    else {
+        return;
+    };
+    for weak in &entry.elements {
+        if let Some(element) = weak.get() {
+            callback(element);
         }
     }
 }

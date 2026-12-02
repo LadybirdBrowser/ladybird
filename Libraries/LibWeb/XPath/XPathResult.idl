@@ -1,5 +1,5 @@
 // https://dom.spec.whatwg.org/#interface-xpathresult
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface XPathResult {
     const unsigned short ANY_TYPE = 0;
     const unsigned short NUMBER_TYPE = 1;

@@ -400,6 +400,8 @@ pub struct DomHooks {
     ),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: unsafe extern "C" fn(element: RawNodeRef),
+    /// Makes the element's NamedNodeMap, where it has none. Allocates, but runs no script.
+    pub ensure_attribute_map: unsafe extern "C" fn(element: RawNodeRef),
     /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of the element, given the string
     /// whose raw word is `value`, into `verified_value`, as a reference that passes to the caller. Answers false where
     /// it threw, whose exception `exception` then holds. Can run script.
@@ -3792,6 +3794,13 @@ pub(crate) fn attribute_changed(
 pub(crate) fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).synchronize_style_attribute)(element) }
+}
+
+/// Makes `element`'s NamedNodeMap, which holds the Attr nodes of its attributes, where it has none.
+#[inline]
+pub(crate) fn ensure_attribute_map(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).ensure_attribute_map)(element) }
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation

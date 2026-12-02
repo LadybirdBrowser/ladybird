@@ -110,6 +110,14 @@ pub(crate) fn dom_tree_version(node: NodeRef) -> u64 {
     version
 }
 
+/// The character data version of the tree `node` is in, which is 0 for a tree whose root cannot have children.
+#[inline(always)]
+pub(crate) fn character_data_version(node: NodeRef) -> u64 {
+    let mut version = 0;
+    with_tree_version_holder(node, |core| version = core.character_data_version());
+    version
+}
+
 /// Moves the node tree version of `parent`'s node document, and its element tree version if `elements_changed`, as a
 /// node joins or leaves `parent`'s children.
 #[inline(always)]

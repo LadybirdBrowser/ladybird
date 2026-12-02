@@ -28,14 +28,7 @@ include = [
     "XmlRowKindBits",
     "XmlAttributeFlag",
     "XmlValueFlag",
-    "XPathKind",
-    "XPathAxis",
-    "XPathNodeTest",
-    "XPathFunction",
 ]
-
-[export.rename]
-"Step" = "XPathStep"
 
 [export.mangle]
 rename_types = "PascalCase"
