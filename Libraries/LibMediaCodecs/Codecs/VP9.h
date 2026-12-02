@@ -44,7 +44,8 @@ public:
 
     struct Parameters {
         u8 profile { 0 };
-        u8 level { 0 };
+        // The bitstream has no level, so only a configuration record or a codecs parameter gives one.
+        Optional<u8> level;
         u8 bit_depth { 0 };
         ColorParameters color_parameters;
 
@@ -58,6 +59,8 @@ public:
         u8 bit_depth { 8 };
         Gfx::IntSize size;
         ColorParameters color_parameters;
+
+        Parameters parameters() const { return { .profile = profile, .level = {}, .bit_depth = bit_depth, .color_parameters = color_parameters }; }
 
         bool operator==(FrameHeader const&) const = default;
     };

@@ -257,10 +257,9 @@ Optional<H264::SequenceParameterSet> H264::parse_sequence_parameter_set(Readonly
         return {};
     Codecs::RBSPBitReader reader { nal_unit.slice(NAL_UNIT_HEADER_SIZE) };
     auto profile_idc = reader.read_bits<u8>(8);
-    reader.skip_bits(3); // constraint_set0_flag through constraint_set2_flag
-    auto constraint_set3_flag = reader.read_bit();
-    reader.skip_bits(2); // constraint_set4_flag through constraint_set5_flag
-    reader.skip_bits(2); // reserved_zero_2bits
+    // constraint_set0_flag through constraint_set5_flag, then reserved_zero_2bits, as a configuration record stores them.
+    auto constraint_set_flags = reader.read_bits<u8>(8);
+    auto constraint_set3_flag = (constraint_set_flags & 0x10) != 0;
     auto level_idc = reader.read_bits<u8>(8);
     auto seq_parameter_set_id = reader.read_unsigned_exp_golomb();
     // ITU-T H.264 (08/2024), 7.4.2.1.1: seq_parameter_set_id is in the range 0 to 31.
@@ -355,6 +354,8 @@ Optional<H264::SequenceParameterSet> H264::parse_sequence_parameter_set(Readonly
         .seq_parameter_set_id = static_cast<u8>(seq_parameter_set_id),
         .max_num_reorder_frames = 0,
         .profile_idc = profile_idc,
+        .constraint_set_flags = constraint_set_flags,
+        .level_idc = level_idc,
         .chroma_format_idc = static_cast<u8>(chroma_format_idc),
         .bit_depth_luma = static_cast<u8>(bit_depth_luma_minus8 + 8),
         .cicp = video_usability_information.cicp,
