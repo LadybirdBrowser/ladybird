@@ -877,6 +877,16 @@
                 text-align: center;
             }
 
+            .save-failed-note {
+                position: sticky;
+                top: 0;
+                z-index: 1;
+                margin: 0 0 16px;
+                padding: 8px 0;
+                background-color: var(--page);
+                color: var(--error);
+            }
+
             .card-title {
                 margin: 24px 0 2px;
                 font-size: 13px;
@@ -977,6 +987,9 @@
         </nav>
 
         <main class="settings-content">
+            <p id="save-failed-note" class="save-failed-note" role="alert" hidden>
+                Ladybird couldn’t save your settings, so changes last only until you quit.
+            </p>
             <p id="search-empty" class="search-empty" hidden>No settings match this search.</p>
             <div class="tab-panel active" id="tab-appearance" data-title="Appearance">
                 <div class="card">
@@ -2022,6 +2035,13 @@
 
                 event.preventDefault();
                 field.blur();
+            });
+
+            const saveFailedNote = document.querySelector("#save-failed-note");
+            document.addEventListener("WebUIMessage", event => {
+                if (event.detail.name === "loadSettings" && Object.hasOwn(event.detail.data, "saveFailed")) {
+                    saveFailedNote.hidden = !event.detail.data.saveFailed;
+                }
             });
 
             document.addEventListener("WebUILoaded", () => {
