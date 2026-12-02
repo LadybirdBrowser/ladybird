@@ -212,8 +212,6 @@ public:
     void form_owner_changed();
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
-    virtual Optional<ARIA::Role> default_role() const override;
-
     GC::Ptr<Element> placeholder_element() { return m_placeholder_element; }
     GC::Ptr<Element const> placeholder_element() const { return m_placeholder_element; }
 
