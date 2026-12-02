@@ -50,8 +50,6 @@ class Internals;
 
 namespace Web::HTML {
 
-class SourceElementSelector;
-
 using MediaProvider = Variant<Empty, GC::Ref<MediaCapture::MediaStream>, GC::Ref<MediaSourceExtensions::MediaSource>, GC::Ref<FileAPI::Blob>>;
 
 class HTMLMediaElement : public HTMLElement {
@@ -69,6 +67,10 @@ class HTMLMediaElement : public HTMLElement {
         .playback_rate = 1.0,
         .volume = 1.0,
         .flags = DOM::RustFFI::MEDIA_INITIAL_FLAGS,
+        .source_selection_wait_count = 0,
+        .source_candidate = {},
+        .node_before_pointer = {},
+        .source_selection = 0,
         .network_state = DOM::RustFFI::NETWORK_EMPTY,
         .ready_state = DOM::RustFFI::HAVE_NOTHING,
         .error_code = DOM::RustFFI::MEDIA_ERROR_NONE,
@@ -77,7 +79,7 @@ class HTMLMediaElement : public HTMLElement {
 public:
     static bool rust_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
     static double rust_media_position(DOM::Node*, DOM::RustFFI::MediaPosition);
-    static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask);
+    static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
 
     // NB: A move runs no children changed steps, so the move algorithm reports these instead.
     void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
@@ -105,7 +107,6 @@ public:
     void set_decoder_error(Utf16String error_message);
 
     Utf16String const& current_src() const { return m_media_core.current_src; }
-    void select_resource();
 
     MediaProvider src_object() const;
     WebIDL::ExceptionOr<void> set_src_object(MediaProvider);
@@ -287,7 +288,6 @@ private:
     }
     void set_error(GC::Ptr<MediaError>);
 
-    friend SourceElementSelector;
     friend class Web::Internals::Internals;
 
     class ActiveVideoSink;
@@ -300,7 +300,10 @@ private:
     using ByteRange = Variant<EntireResource, UntilEnd>;
 
     WebIDL::ExceptionOr<void> load_element();
-    void select_resource_for_current_load();
+    void load_assigned_media_provider_object();
+    void load_src_attribute();
+    bool fetch_source_candidate();
+    void end_source_selection();
     void promote_current_resource_selection_to_explicit();
 
     void load_url_resource(URL::URL const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
@@ -475,10 +478,9 @@ private:
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 
-    GC::Ptr<SourceElementSelector> m_source_element_selector;
-
     OwnPtr<RemoteFetchData> m_remote_fetch_data;
     u32 m_current_fetch_generation { 0 };
+    mutable bool m_video_frame_was_recently_captured { false };
 
     OwnPtr<MediaClient::RemotePlaybackManager> m_playback_manager;
     OwnPtr<MediaStreamPlayback> m_media_stream_playback;
@@ -489,7 +491,6 @@ private:
     OwnPtr<ActiveVideoSink> m_active_video_sink;
     VideoFrameCounts m_frame_counts_of_released_video_sinks;
     VideoFrameCounts m_video_frame_counts_at_last_load;
-    mutable bool m_video_frame_was_recently_captured { false };
     mutable RefPtr<Core::Timer> m_video_frame_capture_keepalive_timer;
     Optional<ScreenWakeLockHandle> m_screen_wake_lock;
 

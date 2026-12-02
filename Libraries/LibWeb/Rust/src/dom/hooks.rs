@@ -646,7 +646,7 @@ pub struct ElementStepHooks {
     /// See [`media_position`].
     pub media_position: unsafe extern "C" fn(element: RawNodeRef, position: MediaPosition) -> f64,
     /// See [`queue_media_element_task`].
-    pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask),
+    pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1689,8 +1689,6 @@ pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, st
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceStep {
-    /// Invokes the resource selection algorithm of the element, a media element.
-    InvokeResourceSelectionAlgorithm,
     /// Counts a relevant mutation for the element, an img element.
     /// https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
     CountRelevantMutationForImage,
@@ -1754,8 +1752,20 @@ pub enum MediaStep {
     /// Goes on with fetching the media resource of the element, where the resource fetch algorithm waits for an
     /// implementation-defined event.
     ContinueFetchingTheResourceAfterAnImplementationDefinedEvent,
-    /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-    SelectResource,
+    /// Whether the element has an assigned media provider object.
+    /// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
+    HasAssignedMediaProviderObject,
+    /// Runs the steps of the resource selection algorithm of the element for its object mode.
+    LoadAssignedMediaProviderObject,
+    /// Runs the steps of the resource selection algorithm of the element for its attribute mode.
+    LoadSrcAttribute,
+    /// Whether the node document of the element is fully active.
+    NodeDocumentIsFullyActive,
+    /// Runs the steps of the resource selection algorithm of the element from encoding-parsing the src attribute of
+    /// its candidate through the resource fetch algorithm, and answers false where they fail before the fetch.
+    FetchSourceCandidate,
+    /// Fires an event named error at the candidate of the resource selection algorithm of the element. Runs script.
+    FireErrorAtSourceCandidate,
     /// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
     TimeMarchesOn,
     /// The time marches on steps, for a time that was not reached through the usual monotonic increase of the
@@ -1844,6 +1854,7 @@ pub enum MediaTask {
     FireEnded,
     FireLoadeddata,
     FireLoadedmetadata,
+    FireLoadstart,
     FirePlay,
     FireRatechange,
     FireSeeked,
@@ -1869,16 +1880,37 @@ pub enum MediaTask {
     PauseIfEndedPlayback,
     /// The steps that the text track mode change notification queues, which rust_html_media_element_task_ran() runs.
     NotifyAboutTextTrackChange,
+    /// The steps of the resource selection algorithm in its first synchronous section, which
+    /// rust_html_media_element_task_ran() runs.
+    SelectResourceInStableState,
+    /// The steps that the failed with elements step of the resource selection algorithm queues, for the run of the
+    /// algorithm that the argument names, which rust_html_media_element_task_ran() runs.
+    FailedWithElements,
+    /// The steps of the resource selection algorithm after its failed with elements step, for the run of the algorithm
+    /// that the argument names, which rust_html_media_element_task_ran() runs.
+    ContinueAfterFailure,
+    /// Stops delaying the load event where the resource selection algorithm still waits in the wait that the argument
+    /// names, which rust_html_media_element_task_ran() runs.
+    StopDelayingTheLoadEventForWait,
+    /// Resumes the resource selection algorithm, which the argument names, where it still waits, which
+    /// rust_html_media_element_task_ran() runs.
+    ResumeWaitingSourceSelection,
 }
 
-/// Queues a media element task given `element`, a media element, to run the steps of `task`.
+/// Queues a media element task given `element`, a media element, to run the steps of `task`, with `argument` for steps
+/// that rust_html_media_element_task_ran() runs.
 /// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn queue_media_element_task(main_thread: &mut MainThread<'_>, element: NodeRef, task: MediaTask) {
+pub(crate) fn queue_media_element_task(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    task: MediaTask,
+    argument: u64,
+) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task) }
+    unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task, argument) }
 }
 
 /// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step
