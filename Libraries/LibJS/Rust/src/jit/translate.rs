@@ -617,6 +617,15 @@ fn write_frame_state(
     }
 }
 
+/// Makes the `this` value of a frame of an inlined call the one its frame state wrote into its register, which its code
+/// reads, and which a construct call returns.
+fn sync_this_value(frame: &ExecutionContext) {
+    let this_value = frame.register(register::THIS_VALUE).get();
+    if this_value != Value::EMPTY {
+        frame.this_value.set(this_value);
+    }
+}
+
 /// Whether the slots, in slot order, contain `slot`, skipping those below it. Called with ascending slots.
 fn sorted_slots_contain(slots: &mut core::iter::Peekable<impl Iterator<Item = u32>>, slot: u32) -> bool {
     while slots.next_if(|listed| *listed < slot).is_some() {}
@@ -673,10 +682,7 @@ fn push_site_frames(
             frame_ref.program_counter.set(frame_state.pc());
         }
         if !is_root {
-            let this_value = frame_ref.register(register::THIS_VALUE).get();
-            if this_value != Value::EMPTY {
-                frame_ref.this_value.set(this_value);
-            }
+            sync_this_value(frame_ref);
         }
         if index != 0 {
             linkage = Some(call_linkage(&executable_of(frame_ref), frame_state));
@@ -840,6 +846,7 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
         // NB: The slow path ran in the innermost frame, whose outputs its frame state lists as in the frame.
         let frame = frames[frames.len() - 1 - index];
         write(frame_of(frame), site.frame(frame_count - 2 - index));
+        sync_this_value(frame_of(frame));
     }
     code.forget_materialized_objects(root.as_ptr());
 
