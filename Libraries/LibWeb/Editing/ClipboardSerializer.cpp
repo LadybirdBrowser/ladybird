@@ -283,7 +283,13 @@ private:
         if (layout_node && is<Layout::NodeWithStyle>(*layout_node)) {
             auto const& styled_node = as<Layout::NodeWithStyle>(*layout_node);
             auto display = styled_node.display();
-            if (display.is_block_outside() || display.is_table_caption()
+            // A floated or absolutely positioned box is blockified, but sits beside the text around it rather than
+            // starting a line of its own, so it breaks no line in the copied text. A flex or grid item doesn't float.
+            auto const* parent = styled_node.parent();
+            auto floats = CSS::float_from_reset_bits(styled_node.reset_bits()) != CSS::Float::None
+                && !(parent && (parent->display().is_flex_inside() || parent->display().is_grid_inside()));
+            auto is_out_of_flow = floats || first_is_one_of(styled_node.position(), CSS::Positioning::Absolute, CSS::Positioning::Fixed);
+            if ((display.is_block_outside() && !is_out_of_flow) || display.is_table_caption()
                 || (m_destination == TextDestination::Selection && is<SVG::SVGTextElement>(node))) {
                 auto const* element = as_if<HTML::HTMLElement>(node);
                 block_line_breaks = element && element->local_name() == HTML::TagNames::p ? 2 : 1;

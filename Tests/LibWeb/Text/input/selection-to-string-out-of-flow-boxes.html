@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="absolute-spans" style="position: relative; height: 60px"><span style="position: absolute; top: 0">one</span><span style="position: absolute; top: 30px">two</span></div>
+<div id="absolute-spans-with-breaks" style="position: relative; height: 60px"><span style="position: absolute; top: 0">one</span><br><span style="position: absolute; top: 30px">two</span><br></div>
+<div id="fixed-span"><span>one</span><span style="position: fixed; top: 0">two</span><span>three</span></div>
+<div id="float-and-absolute-block" style="position: relative; height: 90px"><span style="position: absolute; top: 0; display: inline-block">one</span><span style="float: left">two</span><div style="position: absolute; top: 60px">three</div>four</div>
+<div id="floated-flex-items" style="display: flex; flex-direction: column"><div style="float: left">one</div><div style="float: left">two</div></div>
+<div id="floated-grid-items" style="display: grid"><div style="float: left">one</div><div style="float: left">two</div></div>
+<div id="in-flow-blocks"><div>one</div><div style="position: relative">two</div><div>three</div></div>
+<script>
+    test(() => {
+        for (const id of ["absolute-spans", "absolute-spans-with-breaks", "fixed-span", "float-and-absolute-block", "floated-flex-items", "floated-grid-items", "in-flow-blocks"]) {
+            const range = document.createRange();
+            range.selectNodeContents(document.getElementById(id));
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+            println(`${id}: ${JSON.stringify(getSelection().toString())}`);
+        }
+    });
+</script>
