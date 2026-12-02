@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/Atomic.h>
 #include <AK/ConditionVariable.h>
 #include <AK/Mutex.h>
@@ -12,6 +13,7 @@
 #include <LibCore/System.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/Producers/DecodedVideoProducer.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 #include <LibThreading/Thread.h>
 #include <Tests/LibMedia/TestMediaCommon.h>
@@ -388,9 +390,124 @@ private:
     RefPtr<Threading::Thread> m_thread;
 };
 
+Atomic<u32> s_counted_decoders_created { 0 };
+Atomic<u32> s_counted_decoders_used { 0 };
+Atomic<u32> s_streams_refused { 0 };
+
+// Decodes through FFmpeg, counting the decoders created and those that were given any frame.
+class CountingVideoDecoder final : public Media::VideoDecoder {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
+    {
+        auto inner = TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency));
+        s_counted_decoders_created++;
+        return NonnullOwnPtr<Media::VideoDecoder> { adopt_own(*new CountingVideoDecoder(move(inner))) };
+    }
+
+    virtual void set_storage_freed_callback(Function<void()> callback) override { m_inner->set_storage_freed_callback(move(callback)); }
+    virtual void set_decode_completed_callback(Function<void(Media::DecodeCompletion)> callback) override { m_inner->set_decode_completed_callback(move(callback)); }
+    virtual bool has_any_decode_in_progress() const override { return m_inner->has_any_decode_in_progress(); }
+    virtual Media::DecoderErrorOr<void> receive_coded_data(Media::CodedFrame const& frame, Media::DecodeIntent intent) override
+    {
+        if (!exchange(m_was_used, true))
+            s_counted_decoders_used++;
+        return m_inner->receive_coded_data(frame, intent);
+    }
+    virtual void signal_end_of_stream() override { m_inner->signal_end_of_stream(); }
+    virtual Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> take_next_output(Media::ColorMetadata const& container_color_metadata, Optional<AK::Duration> target) override
+    {
+        return m_inner->take_next_output(container_color_metadata, target);
+    }
+    virtual void flush() override { m_inner->flush(); }
+
+private:
+    explicit CountingVideoDecoder(NonnullOwnPtr<Media::VideoDecoder> inner)
+        : m_inner(move(inner))
+    {
+    }
+
+    NonnullOwnPtr<Media::VideoDecoder> m_inner;
+    bool m_was_used { false };
+};
+
+// Refuses the first frame of every stream, as a hardware decoder refuses a stream it finds it cannot decode only once
+// it sees the frame.
+class RefusingVideoDecoder final : public Media::VideoDecoder {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+    {
+        return NonnullOwnPtr<Media::VideoDecoder> { adopt_own(*new RefusingVideoDecoder) };
+    }
+
+    virtual void set_storage_freed_callback(Function<void()>) override { }
+    virtual void set_decode_completed_callback(Function<void(Media::DecodeCompletion)>) override { }
+    virtual bool has_any_decode_in_progress() const override { return false; }
+    virtual Media::DecoderErrorOr<void> receive_coded_data(Media::CodedFrame const&, Media::DecodeIntent) override
+    {
+        s_streams_refused++;
+        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "The decoder refuses every stream"sv);
+    }
+    virtual void signal_end_of_stream() override { }
+    virtual Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> take_next_output(Media::ColorMetadata const&, Optional<AK::Duration>) override
+    {
+        return Media::DecoderError::with_description(Media::DecoderErrorCategory::EndOfStream, "The decoder refuses every stream"sv);
+    }
+    virtual void flush() override { }
+};
+
+struct DecodedFrameCounts {
+    size_t decoded { 0 };
+    size_t demuxed { 0 };
+};
+
+// Decodes VP9, then a second VP9 stream whose first frame carries a configuration of its own.
+DecodedFrameCounts decode_two_vp9_streams_in_sequence()
+{
+    auto& loop = never_destroyed_event_loop();
+    auto [first_demuxer, first_track] = demuxer_and_video_track_for("./vp9_in_webm.webm"sv);
+    auto [second_demuxer, second_track] = demuxer_and_video_track_for("./vp9_in_webm.webm"sv);
+    auto switching_demuxer = SwitchingDemuxer::create(first_demuxer, first_track, second_demuxer, second_track);
+    auto producer = MUST(Media::DecodedVideoProducer::try_create(loop, switching_demuxer, first_track));
+    producer->set_error_handler([&](Media::DecoderError&& error) {
+        FAIL(ByteString::formatted("An error occurred while decoding: {}", error.description()));
+    });
+    producer->start();
+
+    DecodedFrameCounts counts;
+    auto reached_the_end = false;
+    auto deadline = MonotonicTime::now_coarse() + AK::Duration::from_seconds(10);
+    while (MonotonicTime::now_coarse() < deadline) {
+        auto output = producer->peek();
+        if (output.status == Media::PipelineStatus::HaveData) {
+            counts.decoded++;
+            producer->consume();
+        } else if (output.status == Media::PipelineStatus::EndOfStream) {
+            reached_the_end = true;
+            break;
+        } else if (output.status == Media::PipelineStatus::Error) {
+            FAIL("Decoding the streams failed");
+            return counts;
+        }
+        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    }
+    if (!reached_the_end)
+        FAIL("Timed out before both streams were decoded");
+    counts.demuxed = switching_demuxer->first_frame_count() + switching_demuxer->second_frame_count();
+    return counts;
+}
+
+void restore_test_video_decoders()
+{
+    Media::install_video_decoders({ WithholdingVideoDecoder::registrations(), Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() });
+}
+
 bool has_h264_decoder()
 {
-    if (Media::select_video_decoder(Media::ParsedCodec { Media::CodecID::H264 }).has_value())
+    if (Media::video_decoder_capabilities(Media::ParsedCodec { Media::CodecID::H264 }).has_value())
         return true;
     warnln("No decoder for H.264, skipping");
     return false;
@@ -657,6 +774,43 @@ TEST_CASE(a_decoder_that_cannot_decode_a_later_format_is_replaced)
         }
         frame_count++;
     }
+}
+
+TEST_CASE(a_new_configuration_that_creates_the_same_decoder_keeps_the_current_one)
+{
+    static Array const counting_decoders {
+        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, CountingVideoDecoder::create },
+    };
+    Media::install_video_decoders({ counting_decoders.span() });
+    ScopeGuard restore_decoders = [] { restore_test_video_decoders(); };
+    auto created_before = s_counted_decoders_created.load();
+    auto used_before = s_counted_decoders_used.load();
+
+    auto counts = decode_two_vp9_streams_in_sequence();
+    EXPECT_EQ(counts.decoded, counts.demuxed);
+
+    // The second stream's configuration creates a decoder to compare with, which is the same one and is discarded.
+    EXPECT_EQ(s_counted_decoders_created.load() - created_before, 2u);
+    EXPECT_EQ(s_counted_decoders_used.load() - used_before, 1u);
+}
+
+TEST_CASE(a_decoder_that_refused_the_stream_is_tried_again_for_a_new_configuration)
+{
+    static Array const refusing_then_counting_decoders {
+        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, RefusingVideoDecoder::create },
+        Media::VideoDecoderRegistration { Media::FFmpeg::FFmpegVideoDecoder::capabilities, CountingVideoDecoder::create },
+    };
+    Media::install_video_decoders({ refusing_then_counting_decoders.span() });
+    ScopeGuard restore_decoders = [] { restore_test_video_decoders(); };
+    auto refused_before = s_streams_refused.load();
+    auto used_before = s_counted_decoders_used.load();
+
+    auto counts = decode_two_vp9_streams_in_sequence();
+    EXPECT_EQ(counts.decoded, counts.demuxed);
+
+    // Each stream is refused once, and the decoder after the refusing one decodes it.
+    EXPECT_EQ(s_streams_refused.load() - refused_before, 2u);
+    EXPECT_EQ(s_counted_decoders_used.load() - used_before, 2u);
 }
 
 // A decoder that finishes its output on threads of its own can do so while the decode thread waits for the demuxer,

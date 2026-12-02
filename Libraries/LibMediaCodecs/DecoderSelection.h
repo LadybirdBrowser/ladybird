@@ -12,26 +12,29 @@
 
 namespace Media {
 
-// Indicates which decoder was selected for a codec, so that the selection can be compared upon a config change before
-// tearing down an existing decoder. Each kind of track indexes its own registry, so their selections are distinct
+// Identifies a decoder by the set of decoders it was installed in and its index within the set, so that creating
+// another one can continue after it. Each kind of track indexes its own registry, so their selections are distinct
 // types and cannot be exchanged.
 template<TrackType track_type>
 class DecoderSelection {
 public:
     DecoderSelection() = default;
-    explicit DecoderSelection(i32 registration_index)
-        : m_registration_index(registration_index)
+    DecoderSelection(i32 set_index, u32 decoder_index)
+        : m_set_index(set_index)
+        , m_decoder_index(decoder_index)
     {
-        VERIFY(registration_index >= 0);
+        VERIFY(set_index >= 0);
     }
 
-    bool has_value() const { return m_registration_index >= 0; }
-    i32 registration_index() const { return m_registration_index; }
+    bool has_value() const { return m_set_index >= 0; }
+    i32 set_index() const { return m_set_index; }
+    u32 decoder_index() const { return m_decoder_index; }
 
     bool operator==(DecoderSelection const&) const = default;
 
 private:
-    i32 m_registration_index { -1 };
+    i32 m_set_index { -1 };
+    u32 m_decoder_index { 0 };
 };
 
 using AudioDecoderSelection = DecoderSelection<TrackType::Audio>;

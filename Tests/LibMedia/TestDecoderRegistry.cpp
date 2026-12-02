@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
+#include <AK/ScopeGuard.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
@@ -61,52 +63,97 @@ TEST_CASE(an_unknown_codec_has_no_capabilities)
 
 TEST_CASE(decoder_creation)
 {
-    auto audio_selection = Media::select_audio_decoder(Media::ParsedCodec { Media::CodecID::S16LE });
-    EXPECT(audio_selection.has_value());
-    auto audio_decoder = Media::create_audio_decoder(audio_selection, Media::CodecID::S16LE, Audio::SampleSpecification { 8'000, Audio::ChannelMap::mono() }, {});
+    auto audio_decoder = Media::create_audio_decoder(Media::ParsedCodec { Media::CodecID::S16LE }, Audio::SampleSpecification { 8'000, Audio::ChannelMap::mono() }, {});
     EXPECT(!audio_decoder.is_error());
 
-    auto video_selection = Media::select_video_decoder(Media::ParsedCodec { Media::CodecID::VP9 });
-    EXPECT(video_selection.has_value());
-    auto video_decoder = Media::create_video_decoder(video_selection, Media::CodecID::VP9, {});
+    auto video_decoder = Media::create_video_decoder(Media::ParsedCodec { Media::CodecID::VP9 }, {});
     EXPECT(!video_decoder.is_error());
 }
 
-TEST_CASE(selecting_past_the_last_decoder_finds_nothing)
+TEST_CASE(creating_past_the_last_decoder_finds_nothing)
 {
     auto codec = Media::ParsedCodec { Media::CodecID::VP9 };
 
-    auto selection = Media::select_video_decoder(codec);
-    EXPECT(selection.has_value());
+    auto created = Media::create_video_decoder(codec, {});
+    EXPECT(!created.is_error());
 
-    // Every decoder below the last one that claimed the stream has been exhausted.
-    auto last = selection;
-    while (last.has_value())
-        last = Media::select_video_decoder(codec, last);
-    EXPECT(!last.has_value());
+    // Every decoder below the last one that was created for the stream has been exhausted.
+    while (!created.is_error())
+        created = Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, created.value().selection);
+    EXPECT_EQ(created.error().category(), Media::DecoderErrorCategory::NotImplemented);
 }
 
-TEST_CASE(an_audio_codec_selects_no_video_decoder)
+TEST_CASE(an_audio_codec_creates_no_video_decoder)
 {
-    EXPECT(!Media::select_video_decoder(Media::ParsedCodec { Media::CodecID::Vorbis }).has_value());
+    auto created = Media::create_video_decoder(Media::ParsedCodec { Media::CodecID::Vorbis }, {});
+    EXPECT(created.is_error());
 }
 
-TEST_CASE(selecting_past_the_last_audio_decoder_finds_nothing)
+TEST_CASE(creating_past_the_last_audio_decoder_finds_nothing)
 {
-    auto codec = Media::ParsedCodec { Media::CodecID::Vorbis };
+    auto codec = Media::ParsedCodec { Media::CodecID::S16LE };
+    auto sample_specification = Audio::SampleSpecification { 8'000, Audio::ChannelMap::mono() };
 
-    auto selection = Media::select_audio_decoder(codec);
-    EXPECT(selection.has_value());
+    auto created = Media::create_audio_decoder(codec, sample_specification, {});
+    EXPECT(!created.is_error());
 
-    auto last = selection;
-    while (last.has_value())
-        last = Media::select_audio_decoder(codec, last);
-    EXPECT(!last.has_value());
+    while (!created.is_error())
+        created = Media::create_audio_decoder(codec, sample_specification, {}, created.value().selection);
+    EXPECT_EQ(created.error().category(), Media::DecoderErrorCategory::NotImplemented);
 }
 
-TEST_CASE(a_video_codec_selects_no_audio_decoder)
+TEST_CASE(a_video_codec_creates_no_audio_decoder)
 {
-    EXPECT(!Media::select_audio_decoder(Media::ParsedCodec { Media::CodecID::VP9 }).has_value());
+    auto created = Media::create_audio_decoder(Media::ParsedCodec { Media::CodecID::VP9 }, Audio::SampleSpecification { 48'000, Audio::ChannelMap::stereo() }, {});
+    EXPECT(created.is_error());
+}
+
+namespace {
+
+Optional<Media::DecoderCapabilities> capable(Media::ParsedCodec const&)
+{
+    return Media::DecoderCapabilities { .smooth = true, .power_efficient = false };
+}
+
+Optional<Media::DecoderCapabilities> incapable(Media::ParsedCodec const&)
+{
+    return {};
+}
+
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> refuse_to_create(Media::CodecID, ReadonlyBytes, Media::DecoderLatency)
+{
+    return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "This decoder is never created"sv);
+}
+
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_ffmpeg_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data, Media::DecoderLatency latency)
+{
+    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::FFmpeg::FFmpegVideoDecoder::try_create(codec_id, codec_initialization_data, latency)) };
+}
+
+}
+
+TEST_CASE(creation_passes_over_decoders_that_cannot_decode_the_codec_and_continues_into_later_sets)
+{
+    static constexpr Array first_set {
+        Media::VideoDecoderRegistration { capable, refuse_to_create },
+        Media::VideoDecoderRegistration { incapable, create_ffmpeg_decoder },
+        Media::VideoDecoderRegistration { capable, create_ffmpeg_decoder },
+    };
+    static constexpr Array second_set {
+        Media::VideoDecoderRegistration { capable, create_ffmpeg_decoder },
+    };
+    Media::install_video_decoders({ first_set.span(), second_set.span() });
+    ScopeGuard restore_decoders = [] { Media::install_video_decoders({ Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() }); };
+
+    auto codec = Media::ParsedCodec { Media::CodecID::VP9 };
+    auto first = TRY_OR_FAIL(Media::create_video_decoder(codec, {}));
+    EXPECT_EQ(first.selection, Media::VideoDecoderSelection(0, 2));
+
+    auto second = TRY_OR_FAIL(Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, first.selection));
+    EXPECT_EQ(second.selection, Media::VideoDecoderSelection(1, 0));
+
+    auto past_the_last = Media::create_video_decoder(codec, {}, Media::DecoderLatency::Default, second.selection);
+    EXPECT(past_the_last.is_error());
 }
 
 #ifdef AK_OS_MACOS
@@ -130,9 +177,7 @@ TEST_CASE(audiotoolbox_decoder_capabilities)
 
 TEST_CASE(aac_selects_the_audiotoolbox_decoder_first)
 {
-    auto selection = Media::select_audio_decoder(Media::ParsedCodec { Media::CodecID::AAC });
-    EXPECT(selection.has_value());
-    auto decoder = TRY_OR_FAIL(Media::create_audio_decoder(selection, Media::CodecID::AAC, Audio::SampleSpecification { 48'000, Audio::ChannelMap::stereo() }, {}));
-    EXPECT(is<Media::AudioToolbox::AudioToolboxAudioDecoder>(*decoder));
+    auto created = TRY_OR_FAIL(Media::create_audio_decoder(Media::ParsedCodec { Media::CodecID::AAC }, Audio::SampleSpecification { 48'000, Audio::ChannelMap::stereo() }, {}));
+    EXPECT(is<Media::AudioToolbox::AudioToolboxAudioDecoder>(*created.decoder));
 }
 #endif

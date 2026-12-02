@@ -79,9 +79,9 @@ private:
         void set_wake_handler(PipelineWakeHandler);
 
         void start();
-        DecoderErrorOr<void> create_decoder_for_frame(CodedFrame const&);
-        AudioDecoderSelection select_decoder_for_frame(CodedFrame const&, AudioDecoderSelection after = {}) const;
-        void replace_decoder_once_drained(CodedFrame const&);
+        DecoderErrorOr<CreatedAudioDecoder> create_decoder_for_frame(CodedFrame const&, AudioDecoderSelection after = {}) const;
+        void install_decoder(CreatedAudioDecoder, CodecID);
+        void replace_decoder_once_drained(CodedFrame const&, Optional<CreatedAudioDecoder> replacement = {});
         DecoderErrorOr<void> receive_into_decoder(CodedFrame const&);
         DecoderErrorOr<void> receive_coded_frame(CodedFrame const&);
         DecoderErrorOr<bool> replace_drained_decoder();
@@ -153,6 +153,8 @@ private:
         AudioDecoderSelection m_decoder_selection;
         AudioDecoderSelection m_decoder_that_failed_due_to_missing_features;
         Optional<CodedFrame> m_frame_awaiting_decoder_replacement;
+        // Created ahead of the drain, when the frame awaiting it is already known to suit another decoder.
+        Optional<CreatedAudioDecoder> m_replacement_decoder;
         bool m_decoder_is_draining_before_unavailable_data { false };
         OwnPtr<AudioDecoder> m_decoder;
         NonnullOwnPtr<Audio::AudioConverter> m_converter;

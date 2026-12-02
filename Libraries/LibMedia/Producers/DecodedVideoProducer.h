@@ -81,10 +81,10 @@ private:
 
         void start();
         void suspend();
-        VideoDecoderSelection select_decoder_for_frame(CodedFrame const&, VideoDecoderSelection after = {}) const;
-        void replace_decoder_once_drained(CodedFrame const&, DecodeIntent);
+        void replace_decoder_once_drained(CodedFrame const&, DecodeIntent, Optional<CreatedVideoDecoder> replacement = {});
         DecoderErrorOr<void> receive_into_decoder(CodedFrame const&, DecodeIntent);
-        DecoderErrorOr<void> create_decoder_for_frame(CodedFrame const&);
+        DecoderErrorOr<CreatedVideoDecoder> create_decoder_for_frame(CodedFrame const&, VideoDecoderSelection after = {}) const;
+        void install_decoder(CreatedVideoDecoder, CodecID);
         DecoderErrorOr<void> receive_coded_frame(CodedFrame const&, DecodeIntent);
         DecoderErrorOr<bool> replace_drained_decoder();
         bool check_if_seek_is_needed_or_allow_demuxer_reads(u32 seek_id);
@@ -169,6 +169,8 @@ private:
         VideoDecoderSelection m_decoder_that_failed_due_to_missing_features;
         Optional<CodedFrame> m_frame_awaiting_decoder_replacement;
         DecodeIntent m_intent_awaiting_decoder_replacement { DecodeIntent::Output };
+        // Created ahead of the drain, when the frame awaiting it is already known to suit another decoder.
+        Optional<CreatedVideoDecoder> m_replacement_decoder;
         OwnPtr<VideoDecoder> m_decoder;
         NonReferenceFrameDetector m_non_reference_frame_detector;
         bool m_decoder_needs_keyframe_next_seek { false };
