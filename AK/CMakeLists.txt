@@ -103,12 +103,7 @@ if (WIN32)
     # FIXME: Windows on ARM
     target_link_libraries(AK PRIVATE clang_rt.builtins-x86_64.lib)
     target_link_libraries(AK PRIVATE Bcrypt.lib)
-    target_link_libraries(AK PRIVATE delayimp.lib)
-    set(DELAYLOAD_DBGHLP_VISIBILITY PRIVATE)
-    if (NOT BUILD_SHARED_LIBS)
-        set(DELAYLOAD_DBGHLP_VISIBILITY INTERFACE)
-    endif()
-    target_link_options(AK ${DELAYLOAD_DBGHLP_VISIBILITY} /DELAYLOAD:dbghelp.dll)
+    ladybird_delay_load(AK dbghelp.dll)
     # FIXME: Add support for building LibUnicode in sanitize
     #   lld-link: error: /failifmismatch: mismatch detected for 'annotate_string':
     #   >>> lagom-ak.lib(Utf16View.cpp.obj) has value 1
