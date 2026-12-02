@@ -489,11 +489,10 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //         with it.
     GC::Ref browsing_context = *navigation_params.browsing_context;
 
-    // 4. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
-    //    navigable's container, navigationParams's origin, and navigationParams's response.
-    // NB: The UI process creates it for navigation params it handled, from the documents and headers it holds. Only a
-    //     document that this process creates alone, such as from a javascript: URL or for inline content, creates it
-    //     here.
+    // 4. Let permissionsPolicy be the result of creating a permissions policy from a response given navigable's
+    //    container, navigationParams's origin, and navigationParams's response.
+    // NB: The Hub provides the permissions policy for the documents it places. A javascript: navigation can
+    //     initialize its document with params created in this process.
     auto permissions_policy = navigation_params.permissions_policy;
     if (!permissions_policy.has_value())
         permissions_policy = navigation_params.navigable->create_a_permissions_policy_from_a_response(navigation_params.origin, navigation_params.response->header_list());
@@ -507,11 +506,9 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     }
 
     // 7. Let fetchTimingInfo be null.
-    RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
-
     // 8. If navigationParams's fetch controller is not null, then set fetchTimingInfo to the result of extracting the
     //    full timing info from navigationParams's fetch controller.
-    fetch_timing_info = navigation_params.fetch_timing_info;
+    // NB: navigationParams carries the extracted timing info.
 
     // 9. Let window be null.
     GC::Ptr<HTML::Window> window;
@@ -601,7 +598,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //     policy container: navigationParams's policy container
     //     permissions policy: permissionsPolicy
     //     active sandboxing flag set: navigationParams's final sandboxing flag set
-    //     FIXME: opener policy: navigationParams's opener policy
+    //     opener policy: navigationParams's cross-origin opener policy
     //     load timing info: loadTimingInfo
     //     was created via cross-origin redirects: true if navigationParams's response's redirect taint is not
     //     "same-origin"; otherwise false
@@ -677,7 +674,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // 19. Run CSP initialization for a Document given document.
     document->run_csp_initialization();
 
-    // 20. If navigationParams's request is non-null, then:
+    // 20. If navigationParams's request is non-null:
     if (navigation_params.request) {
         // 1. Set document's referrer to the empty string.
         document->m_referrer = {};
@@ -765,7 +762,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     //         which is not in its fetch group.
     document->m_ongoing_navigation_fetch = inline_content_body_delivery ? move(inline_content_body_delivery) : navigation_params.body_delivery();
 
-    // 23. If navigationParams's response has a `Refresh` header, then:
+    // 23. If navigationParams's response has a `Refresh` header:
     if (auto maybe_refresh = navigation_params.response->header_list()->get("Refresh"sv); maybe_refresh.has_value()) {
         // 1. Let value be the isomorphic decoding of the value of the header.
         auto value = TextCodec::isomorphic_decode_to_utf16(maybe_refresh.value());
@@ -780,8 +777,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // 25. Process link headers given document, navigationParams's response, and "pre-media".
     HTML::HTMLLinkElement::process_link_headers(*document, navigation_params.response->header_list(), *creation_url, HTML::HTMLLinkElement::LinkHeaderPhase::PreMedia);
 
-    // FIXME: 26. If navigationParams's navigable is a top-level traversable, then process the `Speculation-Rules`
-    //        header given document and navigationParams's response .
+    // FIXME: 26. If navigable is a top-level traversable, then process the `Speculation-Rules` header given document
+    //        and navigationParams's response.
 
     // FIXME: 27. Potentially free deferred fetch quota for document.
 

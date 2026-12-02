@@ -31,11 +31,6 @@ struct CanonicalNestedHistory {
     Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> entries;
 };
 
-struct PopulatedDocument {
-    NonnullRefPtr<CanonicalDocument> document;
-    bool save_extra_document_state { true };
-};
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-2
 class WEBVIEW_API CanonicalDocumentState final : public RefCounted<CanonicalDocumentState> {
 public:
@@ -46,7 +41,6 @@ public:
     ~CanonicalDocumentState();
 
     Web::HTML::SessionHistoryDocumentStateDescriptor descriptor() const;
-    void save_the_state_of_the_populated_document();
 
     // NB: The identity the processes hosting the document state's documents give it.
     Web::HTML::CrossProcessId id;
@@ -57,7 +51,7 @@ public:
     // AD-HOC: The document populated for the document state becomes its document when its entry is activated. A reload
     //         populates the document state of the active session history entry, whose document stays the navigable's
     //         active document until then.
-    Optional<PopulatedDocument> populated_document;
+    RefPtr<CanonicalDocument> populated_document;
 
     Variant<Web::HTML::SerializedPolicyContainer, Web::HTML::DocumentStateClient> history_policy_container { Web::HTML::DocumentStateClient::Tag };
     Web::Fetch::Infrastructure::RequestReferrerType request_referrer { Web::Fetch::Infrastructure::RequestReferrer::Client };

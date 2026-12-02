@@ -94,7 +94,7 @@ public:
     Utf16String const& target_name() const;
 
     RefPtr<CanonicalDocument> document_with_id(Web::HTML::CrossProcessId) const;
-    void populate_document(NonnullRefPtr<CanonicalDocumentState>, NonnullRefPtr<CanonicalDocument>, bool save_extra_document_state = true, Optional<URL::Origin const&> resource_origin = {});
+    void populate_document(NonnullRefPtr<CanonicalDocumentState>, NonnullRefPtr<CanonicalDocument>, Optional<URL::Origin const&> resource_origin = {});
     // Populates nothing for a document that would hold access the active document lacks.
     void populate_document_for_javascript_url(CanonicalNavigation&, NonnullRefPtr<CanonicalSessionHistoryEntry>, NonnullRefPtr<CanonicalDocument>);
     void abandon_populated_document(NonnullRefPtr<CanonicalDocumentState>, CanonicalDocument const&);
@@ -106,7 +106,7 @@ public:
     void for_each_populated_document_state(Callback callback) const
     {
         for (auto const& navigation : m_navigations) {
-            if (navigation->history_entry && navigation->history_entry->document_state->populated_document.has_value())
+            if (navigation->history_entry && navigation->history_entry->document_state->populated_document)
                 callback(*navigation->history_entry->document_state);
         }
         if (m_document_state_populated_by_history_job)
@@ -178,7 +178,7 @@ public:
     void for_each_pending_host(Callback callback) const
     {
         for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
-            if (auto const& host = document_state.populated_document->document->host(); host && host != active_document().host())
+            if (auto const& host = document_state.populated_document->host(); host && host != active_document().host())
                 callback(*host);
         });
     }

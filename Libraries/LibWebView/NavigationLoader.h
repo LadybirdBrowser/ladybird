@@ -83,7 +83,7 @@ public:
         Optional<Web::PermissionsPolicy::PermissionsPolicy> permissions_policy {};
         bool requests_oac { false };
     };
-    Optional<ResponseDocument> response_document() const;
+    Optional<ResponseDocument> response_document();
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
@@ -146,6 +146,7 @@ private:
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
     bool response_uses_the_pdf_viewer() const;
+    Web::HTML::NavigationParamsDescriptor create_navigation_params_for_inline_content(URL::URL const&, Web::HTML::SandboxingFlagSet) const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter(bool designated);
@@ -163,6 +164,7 @@ private:
     Web::HTML::NavigationPopulationRequest m_request;
     Optional<Web::HTML::NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
+    Optional<Web::HTML::NavigationParamsDescriptor> m_inline_document_params;
     Web::HTML::CrossProcessId m_document_id;
     bool m_replace_fragment_directive { false };
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
