@@ -314,6 +314,21 @@ static Optional<EventResult> dispatch_event_to_nested_navigable(EventHandler& pa
     return {};
 }
 
+template<typename Callback>
+Optional<EventResult> EventHandler::dispatch_mouse_event_to_captured_child(Layout::BegunRead const& read, CSSPixelPoint position, Callback&& dispatch)
+{
+    auto* container = as_if<HTML::NavigableContainer>(m_mouse_pointer.nested_target.ptr().ptr());
+    if (!container)
+        return {};
+    auto* child = as_if<HTML::LocalNavigable>(container->content_navigable().ptr());
+    if (!child || !child->event_handler().has_pointer_capture_in_subtree(UIEvents::mouse_pointer_id))
+        return {};
+    auto* layout_node = container->layout_node(read);
+    if (!layout_node)
+        return {};
+    return dispatch_event_to_nested_navigable(*this, *layout_node, container, position, nullptr, forward<Callback>(dispatch));
+}
+
 // The same-process nested navigable whose content `layout_node`, a hit of `node`, shows, if it is one.
 static GC::Ptr<HTML::LocalNavigable> local_nested_navigable_at(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node)
 {
@@ -416,6 +431,8 @@ void EventHandler::PointerState::start_slider_drag_for_press(DOM::Node& pressed_
         if (auto* input = as_if<HTML::HTMLInputElement>(*ancestor)) {
             if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range && input->is_mutable()) {
                 slider_drag = SliderDrag { *input, input->value() };
+                if (properties.pointer_type == PointerType::Mouse && !pending_capture_target)
+                    pending_capture_target = input;
                 input->set_slider_value_from_position(viewport_position);
             }
             return;
@@ -434,7 +451,7 @@ void EventHandler::PointerState::handle_slider_mouse_event(Utf16FlyString const&
     }
     if (name == UIEvents::EventNames::mousemove)
         input->set_slider_value_from_position(viewport_position);
-    else if (name == UIEvents::EventNames::mouseup && button == UIEvents::MouseButton::Primary)
+    else if (name == UIEvents::EventNames::mouseup && (properties.pointer_type == PointerType::Mouse || button == UIEvents::MouseButton::Primary))
         input->finish_slider_drag(slider_drag.release_value().initial_value);
 }
 
@@ -501,6 +518,7 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
 
     if (button == UIEvents::MouseButton::Primary) {
         clear_mousedown_tracking();
+        m_mouse_pointer.nested_target = press_goes_to_nested_navigable ? node : nullptr;
         m_navigable->page().set_mouse_event_tracking_navigable({}, *m_navigable);
     }
 
@@ -656,6 +674,12 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
 
     if (!has_committed_root_box())
         return EventResult::Dropped;
+
+    if (auto result = dispatch_mouse_event_to_captured_child(read, visual_viewport_position, [&](EventHandler& child, CSSPixelPoint position) {
+            return child.handle_mousemove(position, screen_position, buttons, modifiers, remote_target);
+        });
+        result.has_value())
+        return *result;
 
     ArmedScopeGuard update_caret_hit_test_debug_overlay = [&] {
         if (!m_navigable->should_show_caret_hit_test_debug_overlay())
@@ -925,6 +949,12 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
 
     if (!has_committed_root_box())
         return EventResult::Dropped;
+
+    if (auto result = dispatch_mouse_event_to_captured_child(read, visual_viewport_position, [&](EventHandler& child, CSSPixelPoint position) {
+            return child.handle_mouseup(position, screen_position, button, buttons, modifiers, remote_target);
+        });
+        result.has_value())
+        return *result;
 
     Optional<Target> target;
     RefPtr<Painting::ChromeWidget> chrome_widget;
@@ -5793,6 +5823,8 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
 
 void EventHandler::reset_mouse_input_tracking(Badge<Page>)
 {
+    m_mouse_pointer.slider_drag.clear();
+    m_mouse_pointer.nested_target = nullptr;
     clear_mousedown_tracking();
     stop_updating_selection();
     m_wheel_event_target_latch.clear();

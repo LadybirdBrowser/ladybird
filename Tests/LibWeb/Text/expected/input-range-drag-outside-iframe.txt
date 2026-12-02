@@ -1,0 +1,7 @@
+input=8
+input=10
+change=10
+After release: 10
+input=8
+change=8
+After releasing both buttons: 8

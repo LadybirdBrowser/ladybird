@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<iframe style="position: absolute; left: 30px; top: 20px; width: 240px; height: 90px; border: 0"
+    srcdoc='<input id="slider" type="range" max="10" value="5" style="position: absolute; left: 0; top: 0; width: 200px; height: 30px; margin: 0">'></iframe>
+<script>
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            const slider = document.querySelector("iframe").contentDocument.getElementById("slider");
+            for (const type of ["input", "change"])
+                slider.addEventListener(type, () => println(type + "=" + slider.value));
+            internals.mouseDown(130, 35);
+            internals.mouseMove(190, 35, 0, 1);
+            internals.mouseMove(340, 150, 0, 1);
+            internals.mouseUp(340, 150);
+            internals.mouseMove(60, 35);
+            println("After release: " + slider.value);
+            slider.value = "5";
+            internals.mouseDown(130, 35);
+            internals.mouseMove(190, 35, 0, 1);
+            internals.mouseDown(190, 35, 1, internals.BUTTON_MIDDLE, 0, 5);
+            internals.mouseUp(190, 35, internals.BUTTON_MIDDLE, 0, 1);
+            internals.mouseMove(340, 150, 0, 1);
+            internals.mouseUp(340, 150);
+            internals.mouseMove(60, 35);
+            println("After releasing both buttons: " + slider.value);
+            done();
+        });
+    });
+</script>
