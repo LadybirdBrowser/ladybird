@@ -90,8 +90,6 @@ struct NavigationPopulationResult {
     // The origin the UI process gives a document created for inline content in place of the response.
     Optional<URL::Origin> inline_content_origin {};
     Optional<EnvironmentId> inline_content_environment_id {};
-    // The origin the UI process gives the PDF viewer, if the process creating the document shows the response in it.
-    Optional<URL::Origin> pdf_viewer_origin {};
     Optional<CrossProcessId> document_id {};
     NavigationResponseHandling response_handling {};
 };

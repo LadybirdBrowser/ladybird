@@ -508,6 +508,56 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
     EXPECT(handed_over.reserved_environment->id == reserved_environment_id);
 }
 
+TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response)
+{
+    Test::HeadlessTestEnvironment environment { "TestPDFNavigationParams"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("https://a.test/"sv));
+
+    auto request = population_request(traversable, "https://b.test/file.pdf"sv);
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto creation = fetch_navigation_params(traversable, "https://b.test/file.pdf"sv, clients, results);
+    auto& request_server = clients.wait_for_request_server(0);
+    request_server.send_headers(request_server.wait_for_request("GET"sv), 200, {
+                                                                                   { "Content-Type"sv, "application/pdf"sv },
+                                                                                   { "Content-Security-Policy"sv, "sandbox"sv },
+                                                                                   { "Cross-Origin-Opener-Policy"sv, "same-origin"sv },
+                                                                                   { "Origin-Agent-Cluster"sv, "?1"sv },
+                                                                               });
+    spin_until([&] { return results.size() == 1; });
+
+    auto const& fetched = results[0].navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    VERIFY(fetched.reserved_environment.has_value());
+    auto reserved_environment_id = fetched.reserved_environment->id;
+    VERIFY(!fetched.policy_container.csp_list.is_empty());
+    VERIFY(fetched.opener_policy.value == Web::HTML::OpenerPolicyValue::SameOrigin);
+
+    auto loader = WebView::NavigationLoader::create(request);
+    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string };
+    loader->did_finish_navigation_params_creation(move(results[0]), {});
+    auto response_document = loader->response_document();
+    VERIFY(response_document.has_value());
+    auto document = traversable.create_and_initialize_a_document(*response_document);
+    loader->set_document(*document, traversable);
+
+    EXPECT(document->origin().is_opaque());
+    EXPECT(document->active_sandboxing_flag_set() == Web::HTML::SandboxingFlagSet {});
+    EXPECT_EQ(&document->browsing_context(), &traversable.active_browsing_context());
+    EXPECT(document->opener_policy().value == Web::HTML::OpenerPolicyValue::UnsafeNone);
+    auto const& handed_over = loader->result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    EXPECT(handed_over.origin.is_same_origin(document->origin()));
+    EXPECT(handed_over.final_sandboxing_flag_set == document->active_sandboxing_flag_set());
+    EXPECT(handed_over.policy_container.csp_list.is_empty());
+    EXPECT(!handed_over.reserved_environment.has_value());
+    EXPECT(handed_over.environment_id == document->relevant_global_object().relevant_settings_object().id());
+    EXPECT(handed_over.environment_id != reserved_environment_id);
+    EXPECT(handed_over.response.body.has<Web::HTML::NavigationResponseBodyHandle>());
+    EXPECT_EQ(handed_over.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
+}
+
 TEST_CASE(a_blocked_request_gets_no_client)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationFetchBlocked"sv };

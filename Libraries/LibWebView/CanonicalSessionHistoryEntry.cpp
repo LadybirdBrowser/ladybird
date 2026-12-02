@@ -40,7 +40,7 @@ void CanonicalDocumentState::save_the_state_of_the_populated_document()
 
     // 2. If saveExtraDocumentState is true:
     // NB: It is false for a document created for inline content in place of the response.
-    if (populated_document->inline_content_origin.has_value() && document.origin().is_same_origin(*populated_document->inline_content_origin))
+    if (!populated_document->save_extra_document_state)
         return;
 
     // 1. Set entry's document state's origin to document's origin.

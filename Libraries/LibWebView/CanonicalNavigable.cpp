@@ -1118,13 +1118,19 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
     NonnullRefPtr document_state = entry.document_state;
     response_document->document_id = Application::the().allocate_ui_process_cross_process_id();
     auto document = create_and_initialize_a_document(*response_document);
+    auto is_navigation_error = response_document->kind == NavigationLoader::ResponseDocument::Kind::NavigationError;
+    auto is_pdf_viewer = response_document->kind == NavigationLoader::ResponseDocument::Kind::PDFViewer;
+    auto const* fetched_params = loader.result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    // A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
+    auto resource_origin = fetched_params ? fetched_params->origin : document->origin();
     loader.set_document(*document, *this);
-    populate_document(document_state, document, loader.result().inline_content_origin, loader.result().pdf_viewer_origin);
+    populate_document(document_state, document, !is_navigation_error, resource_origin);
 
-    // The population page hosts a child navigable's document for inline content.
+    // The population page hosts a child navigable's error document.
     NonnullRefPtr<WebContentPage> host = population_page;
-    if (!response_document->is_inline_content || is_top_level_traversable()) {
-        auto host_or_error = obtain_page_to_host(*document, document_state->initiator_origin);
+    if (!is_navigation_error || is_top_level_traversable()) {
+        // The viewer receives fetched content, so its placement is independent of the initiator's agent.
+        auto host_or_error = obtain_page_to_host(*document, is_pdf_viewer ? Optional<URL::Origin> {} : document_state->initiator_origin);
         if (host_or_error.is_error()) {
             abandon_populated_document(document_state, *document);
             return host_or_error.release_error();
@@ -1154,9 +1160,9 @@ RefPtr<CanonicalDocument> CanonicalNavigable::document_with_id(Web::HTML::CrossP
 }
 
 // A document state that is not a navigation's is a history job's, which the navigable holds while the job runs.
-void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document, Optional<URL::Origin> inline_content_origin, Optional<URL::Origin> pdf_viewer_origin)
+void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document, bool save_extra_document_state, Optional<URL::Origin const&> resource_origin)
 {
-    document->determine_whether_it_is_local_file_content(blob_url_store());
+    document->determine_whether_it_is_local_file_content(blob_url_store(), resource_origin.value_or(document->origin()));
     if (document->is_local_file_content())
         document_state->held_local_file_content = true;
     abandon_populated_document(document_state);
@@ -1168,7 +1174,7 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
             abandon_populated_document(m_document_state_populated_by_history_job.release_nonnull());
         m_document_state_populated_by_history_job = document_state;
     }
-    document_state->populated_document = PopulatedDocument { move(document), move(inline_content_origin), move(pdf_viewer_origin) };
+    document_state->populated_document = PopulatedDocument { move(document), save_extra_document_state };
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
@@ -1177,63 +1183,13 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
 //     come from that process.
 void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigation& navigation, NonnullRefPtr<CanonicalSessionHistoryEntry> history_entry, NonnullRefPtr<CanonicalDocument> document)
 {
-    document->determine_whether_it_is_local_file_content(blob_url_store());
+    document->determine_whether_it_is_local_file_content(blob_url_store(), document->origin());
     if (document->is_local_file_content() && !active_document().is_local_file_content())
         return;
     if (document->web_ui_host().has_value() && document->web_ui_host() != active_document().web_ui_host())
         return;
     navigation.history_entry = move(history_entry);
     populate_document(navigation.history_entry->document_state, move(document));
-}
-
-// The process hosting a document populated for the navigable created it with an origin other than its navigation
-// params': a document for inline content in place of a response it found blocked, or the PDF viewer.
-void CanonicalNavigable::did_create_populated_document_with_an_origin_of_its_own(WebContentPage const& host, Web::HTML::CrossProcessId document_id, Web::HTML::PopulatedDocumentOrigin populated_document_origin, Web::HTML::EnvironmentId const& environment_id)
-{
-    Optional<PopulatedDocument&> populated_document;
-    for_each_populated_document_state([&](CanonicalDocumentState& document_state) {
-        if (document_state.populated_document->document->id() == document_id)
-            populated_document = *document_state.populated_document;
-    });
-    if (!populated_document.has_value() || populated_document->document->host() != &host)
-        return;
-
-    auto is_inline_content = populated_document_origin == Web::HTML::PopulatedDocumentOrigin::InlineContent;
-    // AD-HOC: The PDF viewer runs with an opaque origin of its own, which the UI process gave only to a response it may
-    //         show.
-    auto const& given_origin = is_inline_content ? populated_document->inline_content_origin : populated_document->pdf_viewer_origin;
-    // NB: The process reports each document it creates once. A later report for the same document is refused.
-    if (!given_origin.has_value() || populated_document->reported_an_origin_of_its_own)
-        return;
-    populated_document->reported_an_origin_of_its_own = true;
-    auto origin = *given_origin;
-
-    auto url = is_inline_content ? URL::about_error() : populated_document->document->creation_url();
-
-    // The PDF viewer keeps only the sandboxing flags that don't come from the CSP of the PDF response.
-    auto sandboxing_flags = populated_document->document->active_sandboxing_flag_set();
-    if (!is_inline_content)
-        sandboxing_flags &= snapshot_target_snapshot_params().sandboxing_flags;
-
-    NavigationLoader::ResponseDocument response_document {
-        .is_inline_content = is_inline_content,
-        .coop_enforcement_result = { .url = url, .origin = origin, .opener_policy = {} },
-        .response_url = url,
-        .request_current_url = {},
-        .origin = origin,
-        .opener_policy = {},
-        .embedder_policy = {},
-        .final_sandboxing_flag_set = sandboxing_flags,
-        // NB: A document for inline content is created with the empty string as its iframe element referrer policy. The
-        //     PDF viewer keeps the one of the navigation params.
-        .iframe_element_referrer_policy = is_inline_content ? Web::ReferrerPolicy::ReferrerPolicy::EmptyString : populated_document->document->iframe_referrer_policy(),
-        .environment_id = environment_id,
-        .document_id = document_id,
-    };
-    auto document = create_and_initialize_a_document(response_document);
-    document->set_host(populated_document->document->host());
-    top_level_traversable().replace_populated_document_of_history_jobs(*this, *populated_document->document, document);
-    populated_document->document = move(document);
 }
 
 void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocumentState> document_state, CanonicalDocument const& document)

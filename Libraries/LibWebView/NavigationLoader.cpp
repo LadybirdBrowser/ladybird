@@ -54,12 +54,11 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     //    1. Set entry's document state's document to the result of creating a document for inline content that
     //       doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement. The inline content
     //       should indicate to the user the sort of error that occurred.
-    // NB: That document is created with the new opaque origin the result carries to the process creating it, a new
-    //     opener policy enforcement result, and about:error as its URL.
+    // NB: The document has a new opaque origin, a fresh opener policy, and about:error as its URL.
     if (navigation_params.has<Web::HTML::NavigationParamsNullOrError>()) {
-        auto origin = *result().inline_content_origin;
+        auto origin = URL::Origin::create_opaque();
         return ResponseDocument {
-            .is_inline_content = true,
+            .kind = ResponseDocument::Kind::NavigationError,
             .coop_enforcement_result = { .url = URL::about_error(), .origin = origin, .opener_policy = {} },
             .response_url = URL::about_error(),
             .request_current_url = {},
@@ -73,7 +72,6 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     }
 
     auto const& fetched_navigation_params = navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    auto header_list = HTTP::HeaderList::create(fetched_navigation_params.response.headers);
 
     // 5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
     //    disposition type: [...]
@@ -86,6 +84,32 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     if (result().response_handling.has<Empty>())
         return {};
 
+    // Placement uses the response's final URL, including any redirects.
+    auto response_url = fetched_navigation_params.response.url_list.is_empty() ? m_request.history_entry.url : fetched_navigation_params.response.url_list.last();
+    auto request_current_url = fetched_navigation_params.request.has_value() && !fetched_navigation_params.request->url_list.is_empty()
+        ? Optional<URL::URL> { fetched_navigation_params.request->url_list.last() }
+        : Optional<URL::URL> {};
+
+    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
+    // AD-HOC: The viewer displays the PDF's URL and keeps the target's sandbox flags.
+    if (response_uses_the_pdf_viewer()) {
+        auto origin = URL::Origin::create_opaque();
+        return ResponseDocument {
+            .kind = ResponseDocument::Kind::PDFViewer,
+            .coop_enforcement_result = { .url = response_url, .origin = origin, .opener_policy = {} },
+            .response_url = move(response_url),
+            .request_current_url = move(request_current_url),
+            .origin = move(origin),
+            .opener_policy = {},
+            .embedder_policy = {},
+            .final_sandboxing_flag_set = fetched_navigation_params.final_sandboxing_flag_set & m_request.target_snapshot_params.sandboxing_flags,
+            .iframe_element_referrer_policy = fetched_navigation_params.iframe_element_referrer_policy,
+            .environment_id = {},
+            .document_id = {},
+        };
+    }
+
+    auto header_list = HTTP::HeaderList::create(fetched_navigation_params.response.headers);
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 7.1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
     //      from navigationParams's response's header list.
@@ -95,14 +119,9 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     auto requests_oac = oac_header.has_value() && oac_header->bare_item.has<bool>() && oac_header->bare_item.get<bool>();
 
     return ResponseDocument {
-        .is_inline_content = false,
         .coop_enforcement_result = fetched_navigation_params.coop_enforcement_result,
-        // The COOP enforcement result still describes the source document until an opener policy is enforced.
-        // Placement uses the response's final URL, including any redirects.
-        .response_url = fetched_navigation_params.response.url_list.is_empty() ? m_request.history_entry.url : fetched_navigation_params.response.url_list.last(),
-        .request_current_url = fetched_navigation_params.request.has_value() && !fetched_navigation_params.request->url_list.is_empty()
-            ? Optional<URL::URL> { fetched_navigation_params.request->url_list.last() }
-            : Optional<URL::URL> {},
+        .response_url = move(response_url),
+        .request_current_url = move(request_current_url),
         .origin = fetched_navigation_params.origin,
         .opener_policy = fetched_navigation_params.opener_policy,
         .embedder_policy = fetched_navigation_params.policy_container.embedder_policy,
@@ -115,8 +134,7 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
     };
 }
 
-// NB: The process creating the document shows the response in the PDF viewer if its computed type is a PDF MIME type.
-bool NavigationLoader::response_may_be_shown_in_the_pdf_viewer() const
+bool NavigationLoader::response_uses_the_pdf_viewer() const
 {
     auto const* handling = result().response_handling.get_pointer<Web::HTML::NavigationResponseLoadsADocument>();
     return handling && handling->algorithm == Web::HTML::DocumentLoadingAlgorithm::PDF;
@@ -211,7 +229,6 @@ void NavigationLoader::did_finish_navigation_params_creation(Web::HTML::Navigati
 
     Web::HTML::apply_navigation_population_result(m_request, result);
     m_result = move(result);
-    m_result->inline_content_origin = URL::Origin::create_opaque();
 
     auto const* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (navigation_params && webdriver_bidi_context.has_value() && navigation_params->response.webdriver_bidi_network_response.is_object())
@@ -278,7 +295,6 @@ void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulat
         complete_population(nullptr);
         return;
     }
-    create_the_permissions_policy(navigable);
     check_whether_the_response_creates_its_document(navigable, navigation_response_violation_reporter(navigable));
 
     decide_response_handling();
@@ -415,6 +431,8 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
             return;
     }
 
+    if (m_result->response_handling.has<Web::HTML::NavigationResponseLoadsADocument>() && !response_uses_the_pdf_viewer())
+        create_the_permissions_policy(navigable);
     m_document_state = m_entry->document_state;
     auto page_or_error = navigable.obtain_page_to_populate_document(*m_entry, *this, population_page);
     if (!page_or_error.is_error())
@@ -785,17 +803,28 @@ void NavigationLoader::set_document(CanonicalDocument const& document, Canonical
 {
     VERIFY(m_result.has_value());
     m_result->document_id = document.id();
-    // NB: The process that created the navigation params has no say in the PDF viewer's origin.
-    m_result->pdf_viewer_origin = response_may_be_shown_in_the_pdf_viewer() ? URL::Origin::create_opaque() : Optional<URL::Origin> {};
     if (auto top_level_origin = document.top_level_origin(); top_level_origin.has_value())
         m_top_level_site = URL::Site::serialize_for_partitioning(*top_level_origin);
 
     auto const& window = document.relevant_global_object();
     auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
     if (!navigation_params) {
+        m_result->inline_content_origin = document.origin();
         m_result->inline_content_environment_id = window.relevant_settings_object().id();
         return;
     }
+
+    if (response_uses_the_pdf_viewer()) {
+        // The unmodified response is still available to the viewer. The viewer itself starts with fresh policies.
+        navigation_params->origin = document.origin();
+        navigation_params->coop_enforcement_result = { .url = document.creation_url(), .origin = document.origin(), .opener_policy = {} };
+        navigation_params->opener_policy = document.opener_policy();
+        navigation_params->policy_container = {};
+        navigation_params->permissions_policy = document.permissions_policy();
+        navigation_params->final_sandboxing_flag_set = document.active_sandboxing_flag_set();
+        navigation_params->reserved_environment.clear();
+    }
+
     if (navigation_params->reserved_environment.has_value())
         navigation_params->reserved_environment->id = window.relevant_settings_object().id();
     else
