@@ -18,6 +18,8 @@
             ["hidden overflow", "width: 40px; height: 12px; overflow: hidden"],
             ["scrollable overflow", "width: 40px; height: 12px; overflow: scroll"],
             ["size containment", "contain: size; contain-intrinsic-size: 25px 30px"],
+            ["stretch minimum", "width: 40px; height: 10px; min-height: stretch"],
+            ["calc-size height", "width: 40px; height: calc-size(auto, size + 20px)"],
         ];
         for (const [name, declarations] of cases) {
             const make = () => {

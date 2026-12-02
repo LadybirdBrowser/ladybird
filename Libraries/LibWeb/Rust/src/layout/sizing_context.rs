@@ -324,6 +324,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         NodeFacts::new(&self.pass, node)
     }
 
+    #[inline]
     pub(super) fn style(&self, node: Node) -> StyleValues<'pass> {
         let style = StyleValues::for_node(&self.pass, node);
         if !style.is_absolutely_positioned() {
