@@ -1,0 +1,10 @@
+Ladybird exposes the Table interface for ARIA grids. Chromium
+149.0.7827.0 and Firefox 151.0 both reported one row, one column, and
+the expected cell for a one-cell grid. Chromium uses GetNRows and
+GetNColumns in its Linux accessibility bridge. Gecko uses getRowCountCB
+and getColumnCountCB.
+
+WebKit forwards AccessibilityObjectAtspi::rowCount and columnCount to
+its core accessibility object. The WebKitGTK 2.53.3 probe exposed only
+MiniBrowser controls, so the comparison with WebKit comes from source
+inspection.
