@@ -300,7 +300,7 @@ endif()
 create_ladybird_bundle(ladybird)
 
 if (WIN32)
-    ladybird_windows_bin(ladybird CONSOLE)
+    ladybird_windows_bin(ladybird)
     qt_generate_deploy_script(
         TARGET ladybird
         OUTPUT_SCRIPT ladybird_deploy_script

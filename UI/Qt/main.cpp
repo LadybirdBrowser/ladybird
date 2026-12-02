@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/BrowserVersion.h>
+#include <LibCore/Environment.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
@@ -33,9 +34,47 @@
 #    include <UI/Qt/MacWindow.h>
 #endif
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+
+static bool standard_stream_is_open(DWORD standard_handle)
+{
+    auto* handle = GetStdHandle(standard_handle);
+    return handle && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN;
+}
+
+static void open_console_as(FILE* stream, DWORD standard_handle)
+{
+    static constexpr auto write_mode_that_also_lets_the_console_mode_be_queried = "w+";
+    if (freopen("CONOUT$", write_mode_that_also_lets_the_console_mode_be_queried, stream))
+        SetStdHandle(standard_handle, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stream))));
+}
+
+static void print_to_console_of_parent_process_if_asked_to()
+{
+    if (!Core::Environment::has("LADYBIRD_ATTACH_CONSOLE"sv))
+        return;
+
+    auto output_is_open = standard_stream_is_open(STD_OUTPUT_HANDLE);
+    auto error_is_open = standard_stream_is_open(STD_ERROR_HANDLE);
+    if (output_is_open && error_is_open)
+        return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS))
+        return;
+
+    if (!output_is_open)
+        open_console_as(stdout, STD_OUTPUT_HANDLE);
+    if (!error_is_open)
+        open_console_as(stderr, STD_ERROR_HANDLE);
+    use_utf8_console_output();
+}
+#endif
+
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    print_to_console_of_parent_process_if_asked_to();
+#else
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));
 #endif
 

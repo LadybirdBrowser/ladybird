@@ -228,8 +228,13 @@ function(set_helper_process_properties)
     endif()
 endfunction()
 
+set(run_environment "LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}")
+if (WIN32)
+    list(APPEND run_environment "LADYBIRD_ATTACH_CONSOLE=1")
+endif()
+
 add_custom_target(run
-    COMMAND "${CMAKE_COMMAND}" -E env "LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}" "$<TARGET_FILE:ladybird>" $ENV{LAGOM_ARGS}
+    COMMAND "${CMAKE_COMMAND}" -E env ${run_environment} "$<TARGET_FILE:ladybird>" $ENV{LAGOM_ARGS}
     USES_TERMINAL
     VERBATIM
 )
