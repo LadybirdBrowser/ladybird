@@ -224,7 +224,7 @@ TEST_CASE(renderer_cookie_access)
     navigation_view->traversable().set_ongoing_navigation({
         .url = victim_url,
         .navigation_id = "navigation"_utf16,
-        .state = WebView::CanonicalNavigation::CreatingNavigationParams { loader },
+        .state = WebView::CanonicalNavigation::Populating { loader },
         .page = &navigation_view->page(),
     });
     expect_rejected("using another renderer's navigation to create a RequestServer client"sv, [&](auto& stub, auto) {

@@ -86,18 +86,10 @@ struct WEBVIEW_API ChangingNavigable {
 
     // Step 8 of the job, populating targetEntry's document, as its parts run across processes.
     struct AwaitingPopulation { };
-    struct CreatingNavigationParams {
-        NonnullRefPtr<NavigationLoader> loader;
-        // The creation of the navigation params, once it has started.
-        RefPtr<NavigationParamsCreation> creation {};
-    };
-    struct AcquiringResponseBody {
-        NonnullRefPtr<NavigationLoader> loader;
-    };
     struct Populating {
         NonnullRefPtr<NavigationLoader> loader;
     };
-    Variant<Empty, AwaitingPopulation, CreatingNavigationParams, AcquiringResponseBody, Populating> population;
+    Variant<Empty, AwaitingPopulation, Populating> population;
     RefPtr<NavigationLoader> population_loader() const;
     RefPtr<CanonicalDocument> populated_document;
 

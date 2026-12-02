@@ -204,8 +204,10 @@ void ApplyHistoryStep::end_changing_navigable_job(ChangingNavigable& changing_na
 {
     auto& navigable = changing_navigable.navigable();
     changing_navigable.job_ended = true;
-    if (auto population_loader = changing_navigable.population_loader())
+    if (auto population_loader = changing_navigable.population_loader()) {
+        population_loader->cancel();
         population_loader->reclaim_response_body_after_failed_handoff();
+    }
     changing_navigable.population = Empty {};
     if (auto document = move(changing_navigable.populated_document))
         navigable.abandon_populated_document(changing_navigable.target_entry->document_state, *document);
@@ -458,10 +460,9 @@ RefPtr<CanonicalDocument> ChangingNavigable::target_document(WebContentPage cons
 
 RefPtr<NavigationLoader> ChangingNavigable::population_loader() const
 {
-    return population.visit(
-        [](Empty) -> RefPtr<NavigationLoader> { return {}; },
-        [](AwaitingPopulation) -> RefPtr<NavigationLoader> { return {}; },
-        [](auto const& state) -> RefPtr<NavigationLoader> { return state.loader; });
+    if (auto const* populating = population.get_pointer<Populating>())
+        return populating->loader;
+    return {};
 }
 
 Web::HTML::SessionHistoryEntryDescriptor ChangingNavigable::target_entry_descriptor() const

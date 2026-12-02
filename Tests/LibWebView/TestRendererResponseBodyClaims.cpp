@@ -245,7 +245,7 @@ public:
         view.traversable().set_ongoing_navigation({
             .url = m_url,
             .navigation_id = m_navigation_id,
-            .state = WebView::CanonicalNavigation::CreatingNavigationParams { *m_loader },
+            .state = WebView::CanonicalNavigation::Populating { *m_loader },
             .page = &view.page(),
         });
     }
@@ -303,7 +303,7 @@ public:
 
     void hand_response_body_to(WebView::HeadlessWebView& host_view)
     {
-        m_view.traversable().navigation_with_id(m_navigation_id)->page = &host_view.page();
+        m_loader->choose_page_to_populate(host_view.page());
 
         Optional<bool> may_adopt;
         m_loader->let_host_adopt_response_body(host_view.page(), [&](bool designated) { may_adopt = designated; });
@@ -515,6 +515,7 @@ TEST_CASE(download_of_response_body_with_no_client_recorded_is_refused)
     // The UI process has handed the response body to no process.
     TestPopulation population_before_handing_over { *view, server.unique_url() };
     population_before_handing_over.fetch_response_through(*fetching_client);
+    population_before_handing_over.loader().choose_page_to_populate(view->page());
     expect_refused(population_before_handing_over);
 
     // The host has no client that may adopt the response body.

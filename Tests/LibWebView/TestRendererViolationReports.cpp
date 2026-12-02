@@ -311,7 +311,8 @@ TEST_CASE(renderer_violation_reports)
     RefPtr<WebView::CanonicalNavigation> held_navigation;
     expect(spin_until_or_timeout([&] {
         held_navigation = target.uncommitted_navigation();
-        return held_navigation && held_navigation->state.has<WebView::CanonicalNavigation::CreatingNavigationParams>();
+        auto const* populating = held_navigation ? held_navigation->state.get_pointer<WebView::CanonicalNavigation::Populating>() : nullptr;
+        return populating && populating->loader->navigation_params_creation();
     },
                10'000),
         "the frame's navigation is fetching"sv);

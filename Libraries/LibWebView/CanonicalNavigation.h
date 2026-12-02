@@ -50,20 +50,7 @@ public:
         // The source document that the start request's fetch client names, if it names one.
         Optional<WebContentPage::SourceOfNavigation> source;
     };
-    // Attempt to populate the history entry's document, steps 1 to 4.
-    struct CreatingNavigationParams {
-        static constexpr auto runs_in = RunsIn::Worker;
-        NonnullRefPtr<NavigationLoader> loader;
-        // The creation of the navigation params, once it has started.
-        RefPtr<NavigationParamsCreation> creation {};
-    };
-    struct AcquiringResponseBody {
-        static constexpr auto runs_in = RunsIn::Worker;
-        NonnullRefPtr<NavigationLoader> loader;
-    };
-    // Attempt to populate the history entry's document, step 5 on.
     struct Populating {
-        static constexpr auto runs_in = RunsIn::Host;
         NonnullRefPtr<NavigationLoader> loader;
     };
     // The completion steps appended finalizing the navigation to the traversal queue.
@@ -71,7 +58,7 @@ public:
         static constexpr auto runs_in = RunsIn::Host;
         RefPtr<NavigationLoader> loader;
     };
-    using State = Variant<EvaluatingJavaScriptURL, CheckingIfUnloadingIsCanceled, CreatingNavigationParams, AcquiringResponseBody, Populating, Finalizing>;
+    using State = Variant<EvaluatingJavaScriptURL, CheckingIfUnloadingIsCanceled, Populating, Finalizing>;
 
     struct Start {
         URL::URL url;
@@ -104,6 +91,7 @@ public:
     RefPtr<WebContentPage> worker() const;
     RefPtr<WebContentPage> host() const;
     RefPtr<NavigationLoader> loader() const;
+    URL::URL const& current_url() const;
     bool is_finalizing() const { return state.has<Finalizing>(); }
     // AD-HOC: A later navigation doesn't end a javascript: URL's evaluation, only stopping or a form submission does
     //         (whatwg/html#12120).
