@@ -3323,6 +3323,15 @@ impl<'pass> FlexFormattingContext<'pass> {
             sizing: RootSizingDirectives::default(),
             participation: ParticipationInParentFormattingContext::Item,
         };
+        // A grid sizes its tracks against the block size it was flexed to, even when that size isn't definite for the
+        // percentages of its content: https://github.com/w3c/csswg-drafts/issues/4852
+        if !self.main_axis_is_parallel_to_inline_axis_of_item(index)
+            && self.flex_items[index].main_size.is_some()
+            && input.available_space.block_size == AvailableSize::Indefinite
+            && self.style(self.flex_items[index].box_).display().is_grid_inside()
+        {
+            input.available_space.block_size = AvailableSize::definite(cells.content_block_size());
+        }
         // https://drafts.csswg.org/css-flexbox-1/#flex-items
         // In the case of flex items with display: table, the table wrapper box becomes the flex item,
         // so the align-self property applies to it.
