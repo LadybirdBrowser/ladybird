@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/box-shadow-spread-past-an-empty-shape-paints-nothing-ref.html">
+<style>
+    body {
+        margin: 0;
+        background: white;
+    }
+
+    div {
+        position: absolute;
+        left: 20px;
+        width: 300px;
+        height: 0;
+        box-shadow: black 0 0 20px -10px;
+    }
+
+    #shrunk-past-nothing {
+        top: 100px;
+        height: 10px;
+        box-shadow: black 0 40px 0 -10px;
+    }
+
+    #no-width {
+        top: 200px;
+        width: 0;
+        height: 100px;
+    }
+
+    #fixed {
+        position: fixed;
+        top: 350px;
+        transform: translateX(0);
+    }
+</style>
+<div id="no-height" style="top: 40px"></div>
+<div id="shrunk-past-nothing"></div>
+<div id="no-width"></div>
+<div id="fixed"></div>
