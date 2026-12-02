@@ -91,7 +91,7 @@ static bool application_is_on_a_remote_drive()
 }
 
 // What the system is told to hold the helper to from its first instruction.
-static u64 mitigations_at_creation()
+static u64 mitigations_at_creation(Policy const& policy)
 {
     // Nothing loads itself into the helper that the helper did not ask for: no library that the system is configured
     // to load into every process, no hook that another program set, no input method and no Winsock provider.
@@ -104,6 +104,9 @@ static u64 mitigations_at_creation()
     // NB: The helper's own libraries are on another machine if the application is run from a share.
     if (!application_is_on_a_remote_drive())
         mitigations |= PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON;
+
+    if (may_be_kept_from_the_window_system(policy))
+        mitigations |= PROCESS_CREATION_MITIGATION_POLICY_WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON;
 
     return mitigations;
 }
@@ -226,7 +229,7 @@ ErrorOr<NonnullRefPtr<WindowsLaunchSandbox>> WindowsLaunchSandbox::create(Policy
     if (sandbox->m_confinement != Confinement::Lockdown)
         TRY(mark_paths_for_helper(policy, sandbox->m_tokens));
     keep_helpers_from_this_process();
-    sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation();
+    sandbox->m_attributes.mitigation_policy[0] = mitigations_at_creation(policy);
     sandbox->m_attributes.forbids_child_processes = policy.child_executables.is_empty();
     return sandbox;
 }
