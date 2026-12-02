@@ -61,6 +61,7 @@ private:
         void remove_policies_observed_since(UnixDateTime since);
 
         auto take_dirty_policies() { return move(m_dirty_policies); }
+        void restore_dirty_policy(String const& domain, StoredPolicy const& policy);
 
     private:
         Policies m_policies;
@@ -68,7 +69,7 @@ private:
     };
 
     struct WEBVIEW_API PersistedStorage {
-        void insert_policy(String const& domain, StoredPolicy const& policy);
+        ErrorOr<void> insert_policy(String const& domain, StoredPolicy const& policy);
         TransientStorage::Policies select_all_policies();
 
         NonnullRefPtr<Database::Database> database;
