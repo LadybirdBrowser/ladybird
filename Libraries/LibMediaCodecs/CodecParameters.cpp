@@ -6,6 +6,7 @@
 
 #include <AK/GenericLexer.h>
 #include <AK/GenericShorthands.h>
+#include <AK/StringBuilder.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibMediaCodecs/CodecParameters.h>
@@ -89,6 +90,120 @@ Optional<ParsedCodec> parse_codec_parameters_string(StringView string)
     }
 
     return {};
+}
+
+static StringView simple_codec_string(CodecID codec_id)
+{
+    switch (codec_id) {
+    case CodecID::VP8:
+        return "vp8"sv;
+    case CodecID::VP9:
+        return "vp9"sv;
+    case CodecID::AV1:
+        return "av01"sv;
+    case CodecID::H264:
+        return "avc1"sv;
+    case CodecID::H265:
+        return "hvc1"sv;
+    case CodecID::MP3:
+        return "mp3"sv;
+    case CodecID::AAC:
+        return "mp4a"sv;
+    case CodecID::Theora:
+        return "theora"sv;
+    case CodecID::Vorbis:
+        return "vorbis"sv;
+    case CodecID::Opus:
+        return "opus"sv;
+    case CodecID::FLAC:
+        return "flac"sv;
+    case CodecID::U8:
+        return "pcm-u8"sv;
+    case CodecID::S16LE:
+        return "pcm-s16"sv;
+    case CodecID::S24LE:
+        return "pcm-s24"sv;
+    case CodecID::S32LE:
+        return "pcm-s32"sv;
+    case CodecID::F32LE:
+        return "pcm-f32"sv;
+    case CodecID::ALaw:
+        return "alaw"sv;
+    case CodecID::MuLaw:
+        return "ulaw"sv;
+    default:
+        return "unknown"sv;
+    }
+}
+
+static u8 cicp_code(auto value) { return static_cast<u8>(to_underlying(value)); }
+
+String codec_parameters_string(ParsedCodec const& codec)
+{
+    if (!codec.has_parameters())
+        return MUST(String::from_utf8(simple_codec_string(codec.codec_id())));
+
+    StringBuilder builder;
+    switch (codec.codec_id()) {
+    case CodecID::VP9: {
+        auto const& parameters = codec.vp9_parameters().value();
+        builder.appendff("vp09.{:02}.{:02}.{:02}", parameters.profile, parameters.level, parameters.bit_depth);
+        // The color fields are left out together when they are all their defaults.
+        auto const& color = parameters.color_parameters;
+        if (color == Codecs::VP9::ColorParameters {})
+            break;
+        auto chroma_subsampling = Codecs::VP9::chroma_subsampling_of(color.subsampling);
+        if (!chroma_subsampling.has_value())
+            break;
+        builder.appendff(".{:02}.{:02}.{:02}.{:02}.{:02}", to_underlying(chroma_subsampling.value()),
+            cicp_code(color.cicp.color_primaries()), cicp_code(color.cicp.transfer_characteristics()), cicp_code(color.cicp.matrix_coefficients()),
+            color.cicp.video_full_range_flag() == VideoFullRangeFlag::Full ? 1 : 0);
+        break;
+    }
+    case CodecID::AV1: {
+        auto const& parameters = codec.av1_parameters().value();
+        builder.appendff("av01.{}.{:02}{}.{:02}", parameters.profile, parameters.level, parameters.tier == Codecs::AV1::Tier::High ? 'H' : 'M', parameters.bit_depth);
+        // The optional fields are left out together when they are all their defaults.
+        auto const& fields = parameters.optional_fields;
+        if (fields == Codecs::AV1::OptionalFields {})
+            break;
+        builder.appendff(".{}.{}{}{}.{:02}.{:02}.{:02}.{}", fields.monochrome ? 1 : 0, fields.subsampling.x() ? 1 : 0, fields.subsampling.y() ? 1 : 0, fields.chroma_sample_position,
+            cicp_code(fields.cicp.color_primaries()), cicp_code(fields.cicp.transfer_characteristics()), cicp_code(fields.cicp.matrix_coefficients()),
+            fields.cicp.video_full_range_flag() == VideoFullRangeFlag::Full ? 1 : 0);
+        break;
+    }
+    case CodecID::H264: {
+        auto const& parameters = codec.h264_parameters().value();
+        builder.appendff("avc1.{:02x}{:02x}{:02x}", parameters.profile_idc, parameters.constraint_set_flags, parameters.level_idc);
+        break;
+    }
+    case CodecID::H265: {
+        auto const& parameters = codec.h265_parameters().value();
+        builder.append("hvc1."sv);
+        if (parameters.profile_space != 0)
+            builder.append(static_cast<char>('A' + parameters.profile_space - 1));
+        builder.appendff("{}.{:X}.{}{}", parameters.profile_idc, parameters.profile_compatibility_flags, parameters.tier_flag ? 'H' : 'L', parameters.level_idc);
+        // Trailing bytes of zero are left out.
+        auto const& flags = parameters.constraint_indicator_flags;
+        auto flag_count = flags.size();
+        while (flag_count > 0 && flags[flag_count - 1] == 0)
+            flag_count--;
+        for (size_t index = 0; index < flag_count; index++)
+            builder.appendff(".{:X}", flags[index]);
+        break;
+    }
+    case CodecID::AAC: {
+        auto const& parameters = codec.aac_parameters().value();
+        builder.appendff("mp4a.{:02x}", parameters.object_type_indication);
+        if (parameters.audio_object_type.has_value())
+            builder.appendff(".{}", *parameters.audio_object_type);
+        break;
+    }
+    default:
+        builder.append(simple_codec_string(codec.codec_id()));
+        break;
+    }
+    return builder.to_string_without_validation();
 }
 
 Optional<ParsedCodec> parse_configuration_record(CodecID codec_id, ReadonlyBytes configuration_record)
@@ -287,6 +402,8 @@ ErrorOr<Media::ParsedCodec> decode(Decoder& decoder)
             flags = TRY(decoder.decode<u8>());
         parameters.profile_compatibility_flags = TRY(decoder.decode<u32>());
         parameters.profile_space = TRY(decoder.decode<u8>());
+        if (parameters.profile_space > 3)
+            return Error::from_string_literal("Invalid H.265 profile space");
         parameters.profile_idc = TRY(decoder.decode<u8>());
         parameters.level_idc = TRY(decoder.decode<u8>());
         parameters.tier_flag = TRY(decoder.decode<bool>());

@@ -9,6 +9,7 @@
 #include <AK/HashFunctions.h>
 #include <AK/Optional.h>
 #include <AK/StdLibExtras.h>
+#include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Traits.h>
 #include <LibIPC/Forward.h>
@@ -254,6 +255,8 @@ private:
 static_assert(IsTriviallyCopyable<ParsedCodec>);
 
 MEDIACODECS_API Optional<ParsedCodec> parse_codec_parameters_string(StringView);
+// Writes the codec back as a codecs parameter, in full where the parameters are known.
+MEDIACODECS_API String codec_parameters_string(ParsedCodec const&);
 MEDIACODECS_API Optional<ParsedCodec> parse_configuration_record(CodecID, ReadonlyBytes);
 
 MEDIACODECS_API ParsedCodec parsed_codec_for_coded_frame(CodedFrame const&, ParsedCodec const& container_codec);
