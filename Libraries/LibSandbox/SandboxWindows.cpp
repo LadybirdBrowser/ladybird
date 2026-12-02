@@ -15,6 +15,37 @@
 
 namespace Sandbox {
 
+static HANDLE take_hold_of_token_of_this_thread()
+{
+    HANDLE token = nullptr;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_IMPERSONATE, FALSE, &token))
+        return nullptr;
+    return token;
+}
+
+static HANDLE s_token_that_the_first_thread_started_on = take_hold_of_token_of_this_thread();
+
+static ErrorOr<bool> this_thread_runs_on_a_token()
+{
+    HANDLE token = nullptr;
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE, &token)) {
+        CloseHandle(token);
+        return true;
+    }
+    if (GetLastError() == ERROR_NO_TOKEN)
+        return false;
+    return Error::from_windows_error();
+}
+
+static ErrorOr<void> put_back_token_that_a_library_took_off_this_thread(HANDLE token)
+{
+    if (!SetThreadToken(nullptr, token))
+        return Error::from_windows_error();
+    if (!TRY(this_thread_runs_on_a_token()))
+        return Error::from_string_literal("The system did not let this process take back the token that it started on");
+    return {};
+}
+
 static void attach_to_the_window_system()
 {
     (void)LoadLibraryW(L"user32.dll");
@@ -24,13 +55,13 @@ ErrorOr<void> enter(Policy const& policy)
 {
     // The process runs on the token that it is confined by, which is too little to start a process on. So its launcher
     // has its first thread start on another, which is allowed what the Browser is. That thread is this one.
-    HANDLE token_of_this_thread = nullptr;
-    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE, &token_of_this_thread)) {
-        if (GetLastError() == ERROR_NO_TOKEN)
+    OwnedHandle token_that_this_thread_started_on { exchange(s_token_that_the_first_thread_started_on, nullptr) };
+    if (!TRY(this_thread_runs_on_a_token())) {
+        if (!token_that_this_thread_started_on)
             return Error::from_string_literal("This process was not launched in a sandbox, and Windows has no way for a process to enter one by itself");
-        return Error::from_windows_error();
+        TRY(put_back_token_that_a_library_took_off_this_thread(token_that_this_thread_started_on.get()));
     }
-    CloseHandle(token_of_this_thread);
+    token_that_this_thread_started_on.close();
 
     // What says where a helper crashed loads the library that walks the stack when it first needs it, which would be
     // too late for a helper that may not open a file anymore. A crash would then end in a second one.
