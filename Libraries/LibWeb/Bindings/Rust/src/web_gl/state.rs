@@ -180,7 +180,8 @@ pub(crate) struct ContextState {
     pub(crate) enabled_empty_extensions: RefCell<Vec<EnabledEmptyExtension>>,
 
     pub(crate) array_buffer_binding: Binding<WebGLBuffer>,
-    pub(crate) element_array_buffer_binding: Binding<WebGLBuffer>,
+    /// NB: ELEMENT_ARRAY_BUFFER_BINDING is state of the bound vertex array object, so this is that of the default one.
+    default_vertex_array_element_array_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) current_program: Binding<WebGLProgram>,
     // NB: FRAMEBUFFER_BINDING and DRAW_FRAMEBUFFER_BINDING are the same enum, and WebGL 1 has only that binding.
     pub(crate) draw_framebuffer_binding: Binding<WebGLFramebuffer>,
@@ -247,7 +248,7 @@ impl ContextState {
             enabled_extensions: GcRefCell::new(Vec::new()),
             enabled_empty_extensions: RefCell::new(Vec::new()),
             array_buffer_binding: Cell::new(None),
-            element_array_buffer_binding: Cell::new(None),
+            default_vertex_array_element_array_buffer_binding: Cell::new(None),
             current_program: Cell::new(None),
             draw_framebuffer_binding: Cell::new(None),
             renderbuffer_binding: Cell::new(None),
@@ -540,6 +541,22 @@ impl ContextState {
         handle
     }
 
+    pub(crate) fn element_array_buffer_binding(&self) -> Option<Ref<WebGLBuffer>> {
+        match self.current_vertex_array.get() {
+            Some(VertexArrayBinding::WebGL2(array)) => array.element_array_buffer_binding.get(),
+            Some(VertexArrayBinding::Oes(array)) => array.element_array_buffer_binding.get(),
+            None => self.default_vertex_array_element_array_buffer_binding.get(),
+        }
+    }
+
+    pub(crate) fn set_element_array_buffer_binding(&self, buffer: Option<Ref<WebGLBuffer>>) {
+        match self.current_vertex_array.get() {
+            Some(VertexArrayBinding::WebGL2(array)) => array.element_array_buffer_binding.set(buffer),
+            Some(VertexArrayBinding::Oes(array)) => array.element_array_buffer_binding.set(buffer),
+            None => self.default_vertex_array_element_array_buffer_binding.set(buffer),
+        }
+    }
+
     pub(crate) fn did_update_canvas_content(&self) {
         self.canvas.did_change_content();
     }
@@ -582,7 +599,7 @@ impl ContextState {
 
     fn reset_client_side_state(&self) {
         self.array_buffer_binding.set(None);
-        self.element_array_buffer_binding.set(None);
+        self.default_vertex_array_element_array_buffer_binding.set(None);
         self.current_program.set(None);
         self.draw_framebuffer_binding.set(None);
         self.renderbuffer_binding.set(None);

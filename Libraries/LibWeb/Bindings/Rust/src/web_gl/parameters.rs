@@ -350,7 +350,7 @@ fn parameter_of_either_version(context: &ContextState, cx: &CallContext, pname: 
 
         GL_ARRAY_BUFFER_BINDING => object_or_null(cx, context.array_buffer_binding.get()),
         GL_CURRENT_PROGRAM => object_or_null(cx, context.current_program.get()),
-        GL_ELEMENT_ARRAY_BUFFER_BINDING => object_or_null(cx, context.element_array_buffer_binding.get()),
+        GL_ELEMENT_ARRAY_BUFFER_BINDING => object_or_null(cx, context.element_array_buffer_binding()),
         GL_FRAMEBUFFER_BINDING => object_or_null(cx, context.draw_framebuffer_binding.get()),
         GL_RENDERBUFFER_BINDING => object_or_null(cx, context.renderbuffer_binding.get()),
         GL_TEXTURE_BINDING_2D => object_or_null(cx, context.texture_binding_2d.get()),
