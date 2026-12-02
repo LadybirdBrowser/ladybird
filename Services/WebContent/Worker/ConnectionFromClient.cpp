@@ -469,10 +469,9 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
     auto& realm = Web::HTML::relevant_realm(*m_worker_host->global_scope());
     Web::HTML::TemporaryExecutionContext context(realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
-    auto& world = Web::Bindings::host_defined_wrapper_world(realm);
     JS::Value wrapped_frame;
     if (encoded_frame.video.has_value()) {
-        wrapped_frame = Web::Bindings::wrap(world, realm, Web::WebRTC::RTCEncodedVideoFrame::create_from_encoded_frame(realm, move(encoded_frame)));
+        wrapped_frame = Web::WebRTC::RTCEncodedVideoFrame::create_from_encoded_frame(realm, move(encoded_frame));
     } else {
         wrapped_frame = Web::WebRTC::RTCEncodedAudioFrame::create_from_encoded_frame(realm, move(encoded_frame));
     }

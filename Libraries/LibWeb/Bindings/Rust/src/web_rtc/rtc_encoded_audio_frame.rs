@@ -11,12 +11,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, Gc, Object, Trace, Value, clone_array_buffer};
+use libjs_rust::api::{ArrayBuffer, Gc, Object, Trace, Value};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_arguments, wrap};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
-use crate::web_rtc::rtc_encoded_video_frame::RTCEncodedFrameMetadata;
+use crate::web_rtc::rtc_encoded_video_frame::{RTCEncodedFrameMetadata, clone_frame_data, override_present_field};
 
 // https://w3c.github.io/webrtc-encoded-transform/#dictdef-rtcencodedaudioframemetadata
 #[derive(Clone, Default)]
@@ -47,13 +47,6 @@ fn data_clone_error(message: &[u8]) -> Exception {
     Exception::Dom("DataCloneError", Utf16String::from_ascii(message))
 }
 
-/// Overrides each field of the metadata that the source has.
-fn override_present_fields<T: Clone>(field: &mut Option<T>, source: Option<&T>) {
-    if let Some(source) = source {
-        *field = Some(source.clone());
-    }
-}
-
 impl RTCEncodedAudioFrame {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcencodedaudioframe-rtcencodedaudioframe
     pub(crate) fn construct(
@@ -63,40 +56,16 @@ impl RTCEncodedAudioFrame {
     ) -> WebIdlResult<Self> {
         // 1. Let this.[[data]] be the result of CloneArrayBuffer(originalFrame.[[data]], 0,
         //    originalFrame.[[data]].[[ArrayBufferByteLength]]).
-        let original_data = original_frame.data.get();
-        // AD-HOC: CloneArrayBuffer is given a buffer that isn't detached, which script can do to a frame's data.
-        if original_data.is_detached() {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"The frame's data is detached",
-            )));
-        }
-        let data = clone_array_buffer(cx.vm(), original_data, 0, original_data.byte_length())?;
+        let data = clone_frame_data(cx, original_frame.data.get())?;
 
         // 2. Let [[metadata]] represent the metadata associated with this newly constructed frame.
         //    2.1. Copy each field of originalFrame's [[metadata]] into this.[[metadata]].
         let mut metadata = original_frame.metadata.clone();
         //    2.2. For each field present in options.metadata, override this.[[metadata]] with a deep copy.
         if let Some(source) = &options.metadata {
-            let (fields, source_fields) = (&mut metadata.parent, &source.parent);
-            override_present_fields(
-                &mut fields.synchronization_source,
-                source_fields.synchronization_source.as_ref(),
-            );
-            override_present_fields(&mut fields.payload_type, source_fields.payload_type.as_ref());
-            override_present_fields(
-                &mut fields.contributing_sources,
-                source_fields.contributing_sources.as_ref(),
-            );
-            override_present_fields(&mut fields.rtp_timestamp, source_fields.rtp_timestamp.as_ref());
-            override_present_fields(&mut fields.receive_time, source_fields.receive_time.as_ref());
-            override_present_fields(&mut fields.capture_time, source_fields.capture_time.as_ref());
-            override_present_fields(
-                &mut fields.sender_capture_time_offset,
-                source_fields.sender_capture_time_offset.as_ref(),
-            );
-            override_present_fields(&mut fields.mime_type, source_fields.mime_type.as_ref());
-            override_present_fields(&mut metadata.sequence_number, source.sequence_number.as_ref());
-            override_present_fields(&mut metadata.audio_level, source.audio_level.as_ref());
+            metadata.parent.override_present_fields(&source.parent);
+            override_present_field(&mut metadata.sequence_number, source.sequence_number.as_ref());
+            override_present_field(&mut metadata.audio_level, source.audio_level.as_ref());
         }
 
         Ok(Self {
