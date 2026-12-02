@@ -40,6 +40,7 @@ set(TEST_SOURCES
     TestParseMatroska.cpp
     TestPipelineNodes.cpp
     TestPlaybackManager.cpp
+    TestRawYUV.cpp
     TestRemoteVideoDecoder.cpp
     TestRemoteVideoNode.cpp
     TestSourceBufferDemuxer.cpp
