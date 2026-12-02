@@ -1,0 +1,17 @@
+Ladybird reports the focused text control’s selection focus as a Unicode
+code-point offset. Chromium 149.0.7827.0, Firefox 151.0 and WebKitGTK
+2.53.3 all reported offset 10 for a collapsed selection in the ASCII
+input.
+
+Chromium’s AXPlatformNodeAuraLinux::GetCaretOffset() converts the UTF-16
+selection offset to Unicode. Gecko obtains the caret in
+getCaretOffsetCB. WebKitGTK’s CaretOffset getter returns the end from
+AccessibilityObjectAtspi::selectionBounds(). For a backward selection
+after a supplementary character, Chromium reported the focus at 3.
+Firefox reported 4 in text that included an additional U+FEFF, and
+WebKitGTK reported the opposite end at 5.
+
+A caret move in the same focused control sends an AT-SPI text-caret-
+moved event when the page view has keyboard focus. Qt reads the code-
+point offset through cursorPosition() when it sends that event, just as
+it does for the CaretOffset property.
