@@ -13,15 +13,25 @@
 #include <LibTest/TestCase.h>
 #include <signal.h>
 
+enum class Failure {
+    Signal,
+    Assertion,
+};
+
+// The functions that script and WebAssembly code call take no captures, so they read how to fail from here.
+static Failure s_failure;
+
 // A report names a frame of this executable from its dynamic symbol table, which only has functions that other images
 // can link to. So the functions that a report is searched for are not static. Each of them ends with a call of
 // `_exit`, which keeps the call before it from being a tail call that would leave no frame.
-void fail_below_generated_code();
-void enter_javascript(StringView jit_options);
-void enter_webassembly(StringView jit_options);
+void fail_below_generated_code(Failure);
+void enter_javascript(Failure, StringView jit_options);
+void enter_webassembly(Failure, StringView jit_options);
 
-[[gnu::noinline]] void fail_below_generated_code()
+[[gnu::noinline]] void fail_below_generated_code(Failure failure)
 {
+    if (failure == Failure::Assertion)
+        VERIFY_NOT_REACHED();
     raise(SIGSEGV);
     _exit(0);
 }
@@ -29,13 +39,14 @@ void enter_webassembly(StringView jit_options);
 static JS::ThrowCompletionOr<JS::Value> fail_on_the_last_call(JS::VM& vm)
 {
     if (vm.argument(0).is_boolean() && vm.argument(0).as_bool())
-        fail_below_generated_code();
+        fail_below_generated_code(s_failure);
     return JS::js_undefined();
 }
 
-[[gnu::noinline]] void enter_javascript(StringView jit_options)
+[[gnu::noinline]] void enter_javascript(Failure failure, StringView jit_options)
 {
     MUST(Core::Environment::set("LIBJS_JIT"sv, jit_options, Core::Environment::Overwrite::Yes));
+    s_failure = failure;
 
     auto vm = JS::VM::create();
     auto root_execution_context = JS::create_simple_execution_context<JS::GlobalObject>(*vm);
@@ -72,12 +83,13 @@ static constexpr size_t FRAMES_OF_COMPILED_WEBASSEMBLY = 6;
 // report is searched for.
 static void fail_in_callback()
 {
-    fail_below_generated_code();
+    fail_below_generated_code(s_failure);
 }
 
-[[gnu::noinline]] void enter_webassembly(StringView jit_options)
+[[gnu::noinline]] void enter_webassembly(Failure failure, StringView jit_options)
 {
     MUST(Core::Environment::set("LIBWASM_JIT"sv, jit_options, Core::Environment::Overwrite::Yes));
+    s_failure = failure;
 
     wasm_callback_test_run(fail_in_callback);
     _exit(0);
@@ -113,24 +125,51 @@ static void expect_frames_beyond_generated_code(StringView stack, StringView ent
 
 TEST_CASE(signal_below_the_javascript_interpreter)
 {
-    auto stack = stack_of_crash([] { enter_javascript("off"sv); });
+    auto stack = stack_of_crash([] { enter_javascript(Failure::Signal, "off"sv); });
     expect_frames_beyond_generated_code(stack, "enter_javascript"sv, 0);
 }
 
 TEST_CASE(signal_below_compiled_javascript)
 {
-    auto stack = stack_of_crash([] { enter_javascript("sync,inline-depth=0"sv); });
+    auto stack = stack_of_crash([] { enter_javascript(Failure::Signal, "sync,inline-depth=0"sv); });
     expect_frames_beyond_generated_code(stack, "enter_javascript"sv, FRAMES_OF_COMPILED_JAVASCRIPT);
 }
 
 TEST_CASE(signal_below_the_webassembly_interpreter)
 {
-    auto stack = stack_of_crash([] { enter_webassembly("off"sv); });
+    auto stack = stack_of_crash([] { enter_webassembly(Failure::Signal, "off"sv); });
     expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, 0);
 }
 
 TEST_CASE(signal_below_compiled_webassembly)
 {
-    auto stack = stack_of_crash([] { enter_webassembly("forced"sv); });
+    auto stack = stack_of_crash([] { enter_webassembly(Failure::Signal, "forced"sv); });
     expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, FRAMES_OF_COMPILED_WEBASSEMBLY);
 }
+
+#if defined(TEST_HAS_CPPTRACE)
+// Without cpptrace, a failed assertion has no backtrace for a report to continue.
+TEST_CASE(assertion_below_the_javascript_interpreter)
+{
+    auto stack = stack_of_crash([] { enter_javascript(Failure::Assertion, "off"sv); });
+    expect_frames_beyond_generated_code(stack, "enter_javascript"sv, 0);
+}
+
+TEST_CASE(assertion_below_compiled_javascript)
+{
+    auto stack = stack_of_crash([] { enter_javascript(Failure::Assertion, "sync,inline-depth=0"sv); });
+    expect_frames_beyond_generated_code(stack, "enter_javascript"sv, FRAMES_OF_COMPILED_JAVASCRIPT);
+}
+
+TEST_CASE(assertion_below_the_webassembly_interpreter)
+{
+    auto stack = stack_of_crash([] { enter_webassembly(Failure::Assertion, "off"sv); });
+    expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, 0);
+}
+
+TEST_CASE(assertion_below_compiled_webassembly)
+{
+    auto stack = stack_of_crash([] { enter_webassembly(Failure::Assertion, "forced"sv); });
+    expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, FRAMES_OF_COMPILED_WEBASSEMBLY);
+}
+#endif

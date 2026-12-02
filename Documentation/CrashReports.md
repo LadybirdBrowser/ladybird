@@ -113,6 +113,11 @@ fallback for code without frame pointers. The handler does not allocate, format
 strings, acquire application locks, or symbolize the stack. Signal termination
 is preserved so the operating system can still handle the crash normally.
 
+In builds with cpptrace, the stack of a failed assertion or a Rust panic is the
+backtrace that the process prints to its terminal. Where that backtrace stops at
+JIT code, or takes the wrong caller for a WebAssembly frame, the frame-pointer
+walk continues it.
+
 After process exit, the browser reads a bounded number of records and formats
 the report. It never copies arbitrary child-process text into the report. Clean
 exits, SIGTERM and SIGKILL do not produce reports. Other abnormal exits still

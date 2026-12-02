@@ -135,12 +135,15 @@ TEST_CASE(walk_asks_the_walkers_before_it_reads_a_frame_record)
     put_frame_record(stack, 0x9000, 0xa000, 0x3004);
 
     AK::StackFrameWalk walk { generated_code + 4, 0x8000, read_stack, &stack };
+    EXPECT(!walk.left_frame_of_walker());
     EXPECT(walk.move_to_caller());
     EXPECT_EQ(walk.program_counter(), native_code + 3);
     EXPECT_EQ(walk.frame_pointer(), 0x9000u);
+    EXPECT(walk.left_frame_of_walker());
     EXPECT(walk.move_to_caller());
     EXPECT_EQ(walk.program_counter(), 0x3003u);
     EXPECT_EQ(walk.frame_pointer(), 0xa000u);
+    EXPECT(!walk.left_frame_of_walker());
 
     // No frame record can be read at the last frame.
     EXPECT(!walk.move_to_caller());

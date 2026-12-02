@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/AssertionFailure.h>
 #include <LibCore/CrashReportData.h>
 
 namespace Core::CrashHandler {
@@ -13,6 +14,9 @@ namespace Core::CrashHandler {
 bool write_record(void const* data, size_t size, u64 offset);
 CrashReportData::ReportFrame frame_for_address(FlatPtr address);
 u32 capture_native_stack(void* context);
+#if !defined(AK_OS_WINDOWS)
+size_t continue_backtrace_past_generated_code(ReadonlySpan<AK::AssertionBacktraceFrame>);
+#endif
 
 void set_executable(CrashReportData::BinaryID const&);
 void install_assertion_callbacks();

@@ -87,6 +87,7 @@ bool StackFrameWalk::move_to_caller()
     if (!shares_frame_pointer_with_caller && !caller_is_outermost && (caller.previous_frame_pointer <= m_frame_pointer || step > maximum_frame_size))
         return false;
 
+    m_left_frame_of_walker = walker_knows_frame;
     m_shares_frame_pointer_with_callee = shares_frame_pointer_with_caller;
     m_frame_pointer = caller.previous_frame_pointer;
     // The caller is in the call that it made, just before the address that the call returns to, which is past the end
