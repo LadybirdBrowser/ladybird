@@ -1,0 +1,4 @@
+a: justify-content normal -> grid 400px, columns 133 133 133
+b: justify-content space-between -> grid 400px, columns 133 133 133
+c: justify-content space-around -> grid 400px, columns 133 133 133
+d: justify-content space-evenly -> grid 400px, columns 133 133 133
