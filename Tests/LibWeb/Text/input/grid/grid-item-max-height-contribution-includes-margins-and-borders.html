@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta charset="utf-8">
+<style>
+body { font: 16px/24px sans-serif; }
+.g { display: grid; grid-template-columns: 100%; outline: 1px solid red; margin-bottom: 20px; }
+.line { height: 5px; margin: 3px 0 37px; border-top: 1px dashed orange; }
+#b .line { max-height: 5px; }
+#c .line { max-height: 5px; box-sizing: border-box; }
+#d .line { max-height: 50px; }
+#e .line { min-height: 5px; }
+</style>
+<div class="g" id="a"><div class="line"></div></div>
+<div class="g" id="b"><div class="line"></div></div>
+<div class="g" id="c"><div class="line"></div></div>
+<div class="g" id="d"><div class="line"></div></div>
+<div class="g" id="e"><div class="line"></div></div>
+<pre id="out"></pre>
+<script>
+out.textContent = [..."abcde"].map(id => id + ": grid height " + Math.round(document.getElementById(id).getBoundingClientRect().height)).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>
