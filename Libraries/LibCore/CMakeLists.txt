@@ -88,11 +88,13 @@ else ()
     list(APPEND SOURCES Platform/MemoryPressureUnimplemented.cpp)
 endif()
 
-# FIXME: Implement ProcessStatistics for Windows and *BSD
+# FIXME: Implement ProcessStatistics for *BSD
 if (LINUX)
     list(APPEND SOURCES Platform/ProcessStatisticsLinux.cpp)
 elseif (APPLE AND NOT IOS)
     list(APPEND SOURCES Platform/ProcessStatisticsMach.cpp)
+elseif (WIN32)
+    list(APPEND SOURCES Platform/ProcessStatisticsWindows.cpp)
 else ()
     list(APPEND SOURCES Platform/ProcessStatisticsUnimplemented.cpp)
 endif()
