@@ -138,7 +138,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     auto const& source_snapshot_params = population_request.source_snapshot_params;
     auto const& fetch_client = source_snapshot_params.fetch_client;
     auto const& hosted_state = navigable.hosted_state();
-    auto navigation_id = population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { population_request.navigation_id };
+    auto const& navigation_id = population_request.navigation_id;
     if (fetch_client.has_value() && !source_client_context)
         return Error::from_string_literal("The UI process has no record of the fetch client");
 

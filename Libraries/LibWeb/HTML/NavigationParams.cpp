@@ -11,6 +11,7 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 
@@ -24,7 +25,8 @@ void NavigationParams::visit_edges(Visitor& visitor)
     visitor.visit(navigable);
     visitor.visit(response);
     visitor.visit(commit_early_hints);
-    visitor.visit(reserved_environment);
+    visitor.visit(window_to_reuse);
+    visitor.visit(reserved_environment_target_browsing_context);
     visitor.visit(browsing_context);
 }
 

@@ -3557,7 +3557,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         return;
     auto header_list = HTTP::HeaderList::create(response.headers);
 
-    auto response_url = response.url_list.is_empty() ? loader.request().history_entry.url : response.url_list.last();
+    auto response_url = response.url().value();
     auto* bidi = WebDriverBiDi::the();
     auto report_download_finished = [weak_bidi = bidi ? bidi->make_weak_ptr() : WeakPtr<WebDriverBiDi> {}, response_end = loader.take_webdriver_bidi_response_end()](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
         if (weak_bidi && response_end.has_value())

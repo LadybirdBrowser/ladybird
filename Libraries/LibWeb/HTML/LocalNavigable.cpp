@@ -491,8 +491,9 @@ void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntr
 //         algorithm's queued-global-task boundary instead of restarting the algorithm in this process.
 void LocalNavigable::continue_navigation_at_population(NavigationPopulation population)
 {
+    auto navigation_id = population.navigation_id.value();
     if (!active_document() || !active_window()) {
-        page().client().navigation_population_failed(population.navigable_id, population.navigation_id);
+        page().client().navigation_population_failed(population.navigable_id, navigation_id);
         return;
     }
     auto navigable = GC::Ref { *this };
@@ -508,10 +509,10 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     //         superseded, as it does one superseded after this point.
     auto ongoing_navigation = navigable->ongoing_navigation();
     auto const* ongoing_navigation_id = ongoing_navigation.get_pointer<Utf16String>();
-    auto is_superseded_by_newer_navigation = ongoing_navigation_id && *ongoing_navigation_id != population.navigation_id
+    auto is_superseded_by_newer_navigation = ongoing_navigation_id && *ongoing_navigation_id != navigation_id
         && (navigable->has_navigation_parked_for_population(*ongoing_navigation_id) || navigable->m_queued_javascript_url_navigations.contains_slow(*ongoing_navigation_id));
     if (!is_superseded_by_newer_navigation)
-        navigable->set_ongoing_navigation(population.navigation_id);
+        navigable->set_ongoing_navigation(navigation_id);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // 15. If navigable's parent is non-null, then set navigable's is delaying load events to true.
@@ -524,7 +525,6 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run
     //    these steps:
-    auto navigation_id = population.navigation_id;
     auto completion_steps = GC::create_function(navigable->heap(), GC::captures(navigable, history_entry, population.history_handling, navigation_id, population.user_involvement), [](auto& navigable, auto& history_entry, auto& history_handling, auto& navigation_id, auto& user_involvement, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
         // AD-HOC: This check is not in the spec but we should not continue navigation if ongoing navigation id has changed.
         if (navigable->ongoing_navigation() != navigation_id) {
@@ -1626,7 +1626,6 @@ DocumentToCreate::DocumentToCreate(GC::Ref<NavigationParams> navigation_params, 
     : m_navigation_params(navigation_params)
     , m_load_steps(load_steps)
     , m_response_to_load(response_to_load)
-    , m_environment_id(navigation_params->reserved_environment ? navigation_params->reserved_environment->id : *navigation_params->environment_id)
 {
 }
 
@@ -1640,21 +1639,12 @@ void DocumentToCreate::visit_edges(Cell::Visitor& visitor)
 
 URL::Origin DocumentToCreate::origin() const
 {
-    return m_navigation_params->origin;
-}
-
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-URL::URL DocumentToCreate::url() const
-{
-    // 3. Let creationURL be navigationParams's response's URL.
-    // 4. If navigationParams's request is non-null, then set creationURL to navigationParams's request's
-    //    current URL.
-    return m_navigation_params->request ? m_navigation_params->request->current_url() : m_navigation_params->response->url().value();
+    return m_navigation_params->initialization.origin;
 }
 
 CrossProcessId DocumentToCreate::id() const
 {
-    return *m_navigation_params->document_id;
+    return m_navigation_params->initialization.document_id;
 }
 
 ReferrerPolicy::ReferrerPolicy DocumentToCreate::iframe_element_referrer_policy() const
@@ -1662,24 +1652,14 @@ ReferrerPolicy::ReferrerPolicy DocumentToCreate::iframe_element_referrer_policy(
     return m_navigation_params->iframe_element_referrer_policy;
 }
 
-// AD-HOC: The UI process learns the id before the document is created. A window reused from the initial about:blank
-//         keeps its environment settings object.
 EnvironmentId const& DocumentToCreate::environment_id() const
 {
-    if (auto const* document = m_navigation_params->browsing_context->active_document(); document && takes_over_window_of(*document))
-        return document->relevant_settings_object().id;
-    return m_environment_id;
+    return m_navigation_params->initialization.environment_id;
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
 bool DocumentToCreate::takes_over_window_of(DOM::Document const& document) const
 {
-    if (m_navigation_params->browsing_context != document.browsing_context())
-        return false;
-
-    // 6. If browsingContext's active document's is initial about:blank is true, and browsingContext's active document's
-    //    origin is same origin-domain with navigationParams's origin, then set window to browsingContext's active window.
-    return document.is_initial_about_blank() && document.origin().is_same_origin_domain(m_navigation_params->origin);
+    return m_navigation_params->initialization.reused_window_document_id == document.id();
 }
 
 GC::Ref<DOM::Document> DocumentToCreate::create_document()
@@ -1712,12 +1692,12 @@ static GC::Ref<HTML::BrowsingContext> obtain_a_browsing_context_to_use_for_a_nav
     auto browsing_context = navigable.active_browsing_context();
 
     // NB: Steps 2 to 9 decide whether to switch browsing context groups, and return browsingContext otherwise.
-    if (!navigation_params.new_browsing_context_group_id.has_value())
+    if (!navigation_params.initialization.new_browsing_context_group_id.has_value())
         return *browsing_context;
 
     // 10. Let newBrowsingContext be the first return value of creating a new top-level browsing context and document.
     auto new_browsing_context = HTML::BrowsingContext::create_a_new_browsing_context_and_document(navigable.page(), nullptr, nullptr).browsing_context;
-    new_browsing_context->set_browsing_context_group_id(*navigation_params.new_browsing_context_group_id);
+    new_browsing_context->set_browsing_context_group_id(*navigation_params.initialization.new_browsing_context_group_id);
 
     // 15. Return newBrowsingContext.
     return new_browsing_context;
@@ -1732,11 +1712,6 @@ GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> nav
     navigation_params->browsing_context = obtain_a_browsing_context_to_use_for_a_navigation_response(*navigation_params);
     navigation_params->unsafe_navigation_start_time = HighResolutionTime::unsafe_shared_current_time();
 
-    // AD-HOC: The UI process learns the id of the new Window's environment before the document is created.
-    if (!navigation_params->reserved_environment && !navigation_params->environment_id.has_value())
-        navigation_params->environment_id = EnvironmentId::generate();
-    if (!navigation_params->document_id.has_value())
-        navigation_params->document_id = navigation_params->navigable->page().client().allocate_cross_process_id();
     return GC::Heap::the().allocate<DocumentToCreate>(navigation_params, load_steps, response_to_load ? GC::Ref { *response_to_load } : GC::Ref { *navigation_params->response });
 }
 
@@ -1854,13 +1829,15 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     auto& realm = active_window()->principal_realm();
     TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
 
+    auto navigation_id = move(population.navigation_id);
+    auto navigation_timing_type = population.navigation_timing_type;
+
     GC::Ptr<NavigationParams> params;
     GC::Ptr<Fetch::Infrastructure::ResponseView> pdf_response;
     Optional<NavigationErrorPage> error_page;
     Optional<NavigationResponseLoadsADocument> document_type;
     if (auto& document = population.document; document.has_value()) {
-        params = TRY(create_navigation_params_from_descriptor(realm, *this, move(document->params)));
-        params->document_id = document->document_id;
+        params = TRY(create_navigation_params_from_document(realm, *this, navigation_timing_type, *document));
         if (auto* viewer = document->content.get_pointer<NavigationPDFViewer>())
             pdf_response = TRY(create_pdf_navigation_response_from_descriptor(realm, *this, move(viewer->response), move(viewer->fetch_timing_info)));
         else if (auto* error = document->content.get_pointer<NavigationErrorPage>())
@@ -1878,9 +1855,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     output->replace_fragment_directive = population.replace_fragment_directive;
     output->update_classic_history_api_state = population.update_classic_history_api_state;
     output->resource_cleared = population.resource_cleared;
-
-    auto navigation_id = population.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { move(population.navigation_id) };
-    auto navigation_timing_type = population.navigation_timing_type;
 
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window.
     queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, navigation_id, navigation_timing_type, params, response_to_load, pdf_response, error_page, document_type, output, completion_steps), [](LocalNavigable& self, auto& navigation_id, auto& navigation_timing_type, auto& params, auto& response_to_load, auto& pdf_response, auto& error_page, auto& document_type, auto& output, auto& completion_steps) {
@@ -2510,7 +2484,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-GC::Ptr<DocumentToCreate> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, UserNavigationInvolvement user_involvement, Utf16String navigation_id)
+GC::Ptr<DocumentToCreate> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
 {
     auto& vm = this->vm();
     VERIFY(active_window());
@@ -2582,11 +2556,7 @@ GC::Ptr<DocumentToCreate> LocalNavigable::evaluate_javascript_url(URL::URL const
     //     url: url
     //     origin: newDocumentOrigin
     //     opener policy: coop
-    OpenerPolicyEnforcementResult coop_enforcement_result {
-        .url = url,
-        .origin = new_document_origin,
-        .opener_policy = coop,
-    };
+    // NB: This navigation stays in the active browsing context. The Hub records the result for its canonical document.
 
     // 16. Let navigationParams be a new navigation params, with
     //     id: navigationId
@@ -2605,29 +2575,45 @@ GC::Ptr<DocumentToCreate> LocalNavigable::evaluate_javascript_url(URL::URL const
     //     navigation timing type: "navigate"
     //     about base URL: targetNavigable's active document's about base URL
     //     user involvement: userInvolvement
+    // NB: Prepare the document initialization values locally because the response came from a script in this agent.
+    auto displayed_document = active_document();
+    auto const& window_settings = as<WindowEnvironmentSettingsObject>(displayed_document->relevant_settings_object());
+    auto reuse_window = displayed_document->is_initial_about_blank() && displayed_document->origin().is_same_origin_domain(new_document_origin);
+    auto top_level_creation_url = displayed_document->url();
+    auto top_level_origin = new_document_origin;
+    if (auto parent_navigable = parent()) {
+        top_level_creation_url = parent_navigable->active_document_top_level_creation_url().value();
+        top_level_origin = parent_navigable->active_document_top_level_origin().value();
+    }
+    DocumentInitialization initialization {
+        .document_id = page().client().allocate_cross_process_id(),
+        .creation_url = displayed_document->url(),
+        .origin = new_document_origin,
+        .sandboxing_flags = final_sandbox_flags,
+        .opener_policy = coop,
+        .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
+        .reused_window_document_id = reuse_window ? Optional<CrossProcessId> { displayed_document->id() } : Optional<CrossProcessId> {},
+        .environment_id = reuse_window ? window_settings.id : EnvironmentId::generate(),
+        .top_level_creation_url = move(top_level_creation_url),
+        .top_level_origin = move(top_level_origin),
+        .agent_cluster_id = window_settings.agent_cluster_id(),
+        .agent_cluster_is_origin_keyed = window_settings.agent_cluster_is_origin_keyed() || new_document_origin.is_opaque() || window_settings.agent_cluster_cross_origin_isolation_mode() != CrossOriginIsolationMode::None,
+        .cross_origin_isolation_mode = window_settings.agent_cluster_cross_origin_isolation_mode(),
+        .new_browsing_context_group_id = {},
+        .referrer = {},
+        .navigation_cache_mode = {},
+    };
     auto navigation_params = vm.heap().allocate<NavigationParams>(
         navigation_id,
         this,
-        nullptr,
+        move(initialization),
         Fetch::Infrastructure::ResponseView::create(realm, response),
-        nullptr,
-        move(coop_enforcement_result),
-        nullptr,
-        new_document_origin,
         policy_container,
-        final_sandbox_flags,
         target_snapshot_params.iframe_element_referrer_policy,
-        coop,
         Bindings::NavigationTimingType::Navigate,
-        active_document()->about_base_url(),
-        user_involvement);
-
-    // NB: newDocumentOrigin is same origin-domain with the active document's origin, so the agent the UI process
-    //     obtains for it is the active document's: the origins are the same, or share the site that keys the agent
-    //     cluster, since an origin-keyed window cannot set document.domain.
-    navigation_params->agent_cluster_id = active_document()->relevant_settings_object().agent_cluster_id();
-    navigation_params->agent_cluster_is_origin_keyed = as<WindowEnvironmentSettingsObject>(active_document()->relevant_settings_object()).agent_cluster_is_origin_keyed();
-    navigation_params->agent_cluster_cross_origin_isolation_mode = active_document()->relevant_settings_object().agent_cluster_cross_origin_isolation_mode();
+        displayed_document->about_base_url());
+    if (reuse_window)
+        navigation_params->window_to_reuse = active_window();
 
     // 17. Return the result of loading an HTML document given navigationParams.
     return load_document(navigation_params, DocumentLoadingAlgorithm::HTML, MimeSniff::MimeType::create("text"_string, "html"_string));
@@ -2676,7 +2662,7 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     }
 
     // 6. Let newDocument be the result of evaluating a javascript: URL given targetNavigable, request's URL, initiatorOrigin, userInvolvement, and navigationId.
-    auto new_document = evaluate_javascript_url(request->url(), initiator_origin, user_involvement, navigation_id);
+    auto new_document = evaluate_javascript_url(request->url(), initiator_origin, navigation_id);
 
     // 7. If newDocument is null:
     if (!new_document) {

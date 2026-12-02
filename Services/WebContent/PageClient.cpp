@@ -422,7 +422,7 @@ void PageClient::populate_navigation(Web::HTML::NavigationPopulation population)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(population.navigable_id).ptr());
     if (!navigable) {
-        navigation_population_failed(population.navigable_id, population.navigation_id);
+        navigation_population_failed(population.navigable_id, population.navigation_id.value());
         return;
     }
     navigable->continue_navigation_at_population(move(population));

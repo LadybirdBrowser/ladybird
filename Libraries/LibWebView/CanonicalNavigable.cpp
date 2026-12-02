@@ -14,7 +14,6 @@
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
-#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
@@ -30,8 +29,9 @@
 
 namespace WebView {
 
-CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id)
+CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document)
     : m_id(id)
+    , m_container_document(move(container_document))
 {
 }
 
@@ -365,7 +365,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
 // https://html.spec.whatwg.org/multipage/browsers.html#obtain-browsing-context-navigation
 // NB: The browsing context is returned with its active document, which nothing else holds for a new one.
-CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationLoader::ResponseDocument const& navigation_params)
+CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_a_browsing_context_to_use_for_a_navigation_response(Web::HTML::NavigationParamsDescriptor const& navigation_params)
 {
     // 1. Let browsingContext be navigationParams's navigable's active browsing context.
     CanonicalBrowsingContext::BrowsingContextAndDocument browsing_context { active_browsing_context(), active_document() };
@@ -414,7 +414,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_document(NavigationLoader::ResponseDocument const& navigation_params)
+CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initialize_a_document(Web::HTML::NavigationParamsDescriptor const& navigation_params, Web::HTML::CrossProcessId document_id, ReuseInitialWindow reuse_initial_window, Optional<Web::HTML::EnvironmentId> existing_environment_id)
 {
     // 1. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given navigationParams.
     auto browsing_context_and_document = obtain_a_browsing_context_to_use_for_a_navigation_response(navigation_params);
@@ -422,73 +422,113 @@ NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_doc
 
     // 2. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
     //    navigable's container, navigationParams's origin, and navigationParams's response.
-    // NB: Navigation params the UI process handled carry the one it created from the response's headers. Any other
-    //     response, such as a javascript: URL's or inline content's, has no Permissions-Policy header.
-    auto permissions_policy = navigation_params.permissions_policy;
-    if (!permissions_policy.has_value())
-        permissions_policy = create_a_permissions_policy_from_a_response(navigation_params.origin, HTTP::HeaderList::create());
+    auto header_list = HTTP::HeaderList::create(navigation_params.response.headers);
+    auto permissions_policy = create_a_permissions_policy_from_a_response(navigation_params.origin, *header_list);
 
     // 3. Let creationURL be navigationParams's response's URL.
-    auto creation_url = navigation_params.response_url;
+    auto creation_url = navigation_params.response.url();
 
     // 4. If navigationParams's request is non-null, then set creationURL to navigationParams's request's current URL.
-    if (navigation_params.request_current_url.has_value())
-        creation_url = *navigation_params.request_current_url;
+    if (navigation_params.request.has_value())
+        creation_url = navigation_params.request->current_url;
+    VERIFY(creation_url.has_value());
 
     // 5. Let window be null.
     RefPtr<CanonicalWindow> window;
+    Optional<Web::HTML::CrossProcessId> reused_window_document_id;
 
     // 6. If browsingContext's active document's is initial about:blank is true, and browsingContext's active document's
     //    origin is same origin-domain with navigationParams's origin, then set window to browsingContext's active window.
-    if (browsing_context->active_document()->is_initial_about_blank()
-        && browsing_context->active_document()->origin().is_same_origin_domain(navigation_params.origin)) {
+    // AD-HOC: The window must still exist in the process that will create the document.
+    auto active_document = browsing_context->active_document();
+    if (reuse_initial_window == ReuseInitialWindow::Yes && active_document->is_initial_about_blank()
+        && active_document->origin().is_same_origin_domain(navigation_params.origin)) {
         window = browsing_context->active_window();
+        reused_window_document_id = active_document->id();
     }
+
+    auto top_level_creation_url = *creation_url;
+    auto top_level_origin = navigation_params.origin;
+
     // 7. Otherwise:
-    else {
-        // NB: NavigationLoader parsed the response's Origin-Agent-Cluster field for steps 1 and 2.
-        auto requests_oac = navigation_params.requests_oac;
+    if (!window) {
+        // 1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
+        //    from navigationParams's response's header list.
+        auto oac_header = header_list->get_structured_field_value<HTTP::StructuredFields::Item>("Origin-Agent-Cluster"sv);
+
+        // 2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
+        auto requests_oac = oac_header.has_value() && oac_header->bare_item.has<bool>() && oac_header->bare_item.get<bool>();
 
         // 3. If navigationParams's reserved environment is a non-secure context, then set requestsOAC to false.
-        auto reserved_top_level_creation_url = m_parent ? m_parent->active_document().relevant_global_object().relevant_settings_object().top_level_creation_url().value() : creation_url;
-        if (reserved_top_level_creation_url.scheme() == "data"sv
-            || Web::SecureContexts::is_url_potentially_trustworthy(reserved_top_level_creation_url) == Web::SecureContexts::Trustworthiness::NotTrustworthy)
+        if (navigation_params.reserved_environment.has_value() && !navigation_params.reserved_environment->is_secure_context)
             requests_oac = false;
 
         // 4. Let agent be the result of obtaining a similar-origin window agent given navigationParams's origin,
         //    browsingContext's group, and requestsOAC.
-        // AD-HOC: Only a top-level browsing context has a group. A child browsing context's is its top-level browsing
-        //         context's.
         auto agent = browsing_context->top_level_browsing_context().group()->obtain_similar_origin_window_agent(navigation_params.origin, requests_oac);
 
         // 5. Let realmExecutionContext be the result of creating a new realm given agent and the following customizations:
         //    - For the global object, create a new Window object.
         //    - For the global this binding, use browsingContext's WindowProxy object.
         // 6. Set window to the global object of realmExecutionContext's Realm component.
-        // NB: The realm is in the process hosting agent.
+        // NB: The realm is in the process hosting agent. The Hub holds the canonical Window.
         window = CanonicalWindow::create(agent);
 
         // 7. Let topLevelCreationURL be creationURL.
-        auto top_level_creation_url = creation_url;
-
         // 8. Let topLevelOrigin be navigationParams's origin.
-        // NB: The UI process derives the top-level origin from the window's associated document.
-
+        // NB: Initialized above. A reused window keeps its existing settings.
         // 9. If navigable's container is not null, then:
-        if (m_parent) {
+        if (auto const* container = container_document()) {
             // 1. Let parentEnvironment be navigable's container's relevant settings object.
-            auto const& parent_environment = m_parent->active_document().relevant_global_object().relevant_settings_object();
+            auto const& parent_environment = container->relevant_global_object().relevant_settings_object();
 
             // 2. Set topLevelCreationURL to parentEnvironment's top-level creation URL.
             top_level_creation_url = parent_environment.top_level_creation_url().value();
 
             // 3. Set topLevelOrigin to parentEnvironment's top-level origin.
+            top_level_origin = parent_environment.top_level_origin().value();
         }
 
-        // 10. Set up a window environment settings object with creationURL, realmExecutionContext, navigationParams's
-        //     reserved environment, topLevelCreationURL, and topLevelOrigin.
-        window->set_up_a_window_environment_settings_object(navigation_params.environment_id, move(top_level_creation_url));
+        // 10. Set up a window environment settings object with creationURL, realmExecutionContext,
+        //     navigationParams's reserved environment, topLevelCreationURL, and topLevelOrigin.
+        if (navigation_params.reserved_environment.has_value())
+            existing_environment_id = navigation_params.reserved_environment->id;
+        window->set_up_a_window_environment_settings_object(move(existing_environment_id), top_level_creation_url);
     }
+
+    auto const& agent = window->agent();
+    auto const* request = navigation_params.request.has_value() ? &*navigation_params.request : nullptr;
+    auto const* referrer = request ? request->referrer.get_pointer<URL::URL>() : nullptr;
+    Optional<HTTP::CacheMode> navigation_cache_mode;
+    if (request) {
+        navigation_cache_mode = HTTP::CacheMode::Default;
+        if (request->cache_mode == HTTP::CacheMode::Reload || request->cache_mode == HTTP::CacheMode::ForceCache)
+            navigation_cache_mode = request->cache_mode;
+    }
+    Web::HTML::DocumentInitialization initialization {
+        .document_id = document_id,
+        .creation_url = *creation_url,
+        .origin = navigation_params.origin,
+        .sandboxing_flags = navigation_params.final_sandboxing_flag_set,
+        .opener_policy = navigation_params.opener_policy,
+        .permissions_policy = move(permissions_policy),
+        .reused_window_document_id = reused_window_document_id,
+        .environment_id = window->relevant_settings_object().id(),
+        .has_reserved_environment = !reused_window_document_id.has_value() && navigation_params.reserved_environment.has_value(),
+        .top_level_creation_url = move(top_level_creation_url),
+        .top_level_origin = move(top_level_origin),
+        .agent_cluster_id = agent.agent_cluster_id(),
+        .agent_cluster_is_origin_keyed = agent.agent_cluster_is_origin_keyed() || navigation_params.origin.is_opaque() || agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None,
+        .cross_origin_isolation_mode = agent.agent_cluster_cross_origin_isolation_mode(),
+        .new_browsing_context_group_id = {},
+        .referrer = referrer ? Optional<URL::URL> { *referrer } : Optional<URL::URL> {},
+        .navigation_cache_mode = navigation_cache_mode,
+        .text_directive_user_activation = request && request->text_directive_user_activation,
+        .browsing_context_group_has_multiple_contexts = request && request->browsing_context_group_has_multiple_contexts,
+        .redirect_count = request ? request->redirect_count : u16 { 0 },
+    };
+    if (browsing_context.ptr() != &active_browsing_context())
+        initialization.new_browsing_context_group_id = browsing_context->group()->id();
 
     // 9. Let document be a new Document, with
     //    origin: navigationParams's origin
@@ -498,12 +538,11 @@ NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_doc
     //    active sandboxing flag set: navigationParams's final sandboxing flag set
     //    opener policy: navigationParams's cross-origin opener policy
     //    URL: creationURL
-    // NB: The process hosting window's agent creates the document, with its other fields, and runs the remaining steps.
-    //     The UI process holds the embedder policy of the document's policy container.
-    auto document = CanonicalDocument::create(navigation_params.document_id, move(creation_url), navigation_params.origin, browsing_context, window.release_nonnull(), navigation_params.final_sandboxing_flag_set, CanonicalDocument::IsInitialAboutBlank::No);
-    document->set_opener_policy(navigation_params.opener_policy);
-    document->set_embedder_policy(navigation_params.embedder_policy);
-    document->set_permissions_policy(permissions_policy.release_value());
+    // NB: The Hub holds the policy container's embedder policy. The document's agent initializes the remaining fields.
+    auto document = CanonicalDocument::create(initialization.document_id, initialization.creation_url, initialization.origin, browsing_context, window.release_nonnull(), initialization.sandboxing_flags, CanonicalDocument::IsInitialAboutBlank::No);
+    document->set_opener_policy(initialization.opener_policy);
+    document->set_embedder_policy(navigation_params.policy_container.embedder_policy);
+    document->set_permissions_policy(initialization.permissions_policy);
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and navigationParams's iframe element referrer policy.
@@ -511,7 +550,7 @@ NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_doc
     document->set_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
 
     // 22. Return document.
-    return document;
+    return { move(document), move(initialization) };
 }
 
 CanonicalNavigable::~CanonicalNavigable()
@@ -545,11 +584,6 @@ CanonicalTraversable& CanonicalNavigable::top_level_traversable()
 CanonicalTraversable const& CanonicalNavigable::top_level_traversable() const
 {
     return const_cast<CanonicalNavigable&>(*this).top_level_traversable();
-}
-
-void CanonicalNavigable::set_container_document(Badge<CanonicalTraversable>, CanonicalDocument& document)
-{
-    m_container_document = document;
 }
 
 CanonicalNavigable& CanonicalNavigable::append_child(NonnullOwnPtr<CanonicalNavigable> child)
@@ -1111,26 +1145,38 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
 
 ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_page_to_populate_document(CanonicalSessionHistoryEntry& entry, NavigationLoader& loader, WebContentPage& population_page)
 {
-    auto response_document = loader.response_document();
-    if (!response_document.has_value())
+    auto const* navigation_params = loader.document_navigation_params();
+    if (!navigation_params)
         return PageToPopulateDocument { population_page, nullptr };
 
     NonnullRefPtr document_state = entry.document_state;
-    response_document->document_id = Application::the().allocate_ui_process_cross_process_id();
-    auto document = create_and_initialize_a_document(*response_document);
-    auto is_navigation_error = response_document->kind == NavigationLoader::ResponseDocument::Kind::NavigationError;
-    auto is_pdf_viewer = response_document->kind == NavigationLoader::ResponseDocument::Kind::PDFViewer;
+    auto document_id = Application::the().allocate_ui_process_cross_process_id();
     auto const* fetched_params = loader.result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    bool is_navigation_error = loader.response_creates_navigation_error_document();
+    bool is_pdf_viewer = loader.response_uses_the_pdf_viewer();
+
     // A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
-    auto resource_origin = fetched_params ? fetched_params->origin : document->origin();
-    loader.set_document(*document, *this);
+    auto const& resource_origin = is_pdf_viewer ? fetched_params->origin : navigation_params->origin;
+    auto initiator_origin = is_pdf_viewer ? Optional<URL::Origin> {} : document_state->initiator_origin;
+    auto active_host = active_document().host();
+    auto initialized = create_and_initialize_a_document(*navigation_params, document_id,
+        active_host && active_host->is_open() ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
+
+    // A new process cannot reuse the displayed window, even if the documents' origins permit it.
+    if (initialized.initialization.reused_window_document_id.has_value()) {
+        initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), resource_origin);
+        if (process_to_host(*initialized.document, initiator_origin) != &active_host->client())
+            initialized = create_and_initialize_a_document(*navigation_params, document_id, ReuseInitialWindow::No);
+    }
+
+    auto document = move(initialized.document);
+    loader.set_document(*document, move(initialized.initialization));
     populate_document(document_state, document, resource_origin);
 
     // The population page hosts a child navigable's error document.
     NonnullRefPtr<WebContentPage> host = population_page;
     if (!is_navigation_error || is_top_level_traversable()) {
-        // The viewer receives fetched content, so its placement is independent of the initiator's agent.
-        auto host_or_error = obtain_page_to_host(*document, is_pdf_viewer ? Optional<URL::Origin> {} : document_state->initiator_origin);
+        auto host_or_error = obtain_page_to_host(*document, initiator_origin);
         if (host_or_error.is_error()) {
             abandon_populated_document(document_state, *document);
             return host_or_error.release_error();
@@ -1178,9 +1224,8 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-// NB: newDocument's URL is the active document's, as the process hosting both reports it. Whatever URL it reports,
-//     newDocument holds no local file content and displays no WebUI unless the active document does, as its contents
-//     come from that process.
+// NB: newDocument's URL is the active document's. The checks below keep its local file and WebUI capabilities
+//     within those of the active document, whose process supplies the new document's contents.
 void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigation& navigation, NonnullRefPtr<CanonicalSessionHistoryEntry> history_entry, NonnullRefPtr<CanonicalDocument> document)
 {
     document->determine_whether_it_is_local_file_content(blob_url_store(), document->origin());

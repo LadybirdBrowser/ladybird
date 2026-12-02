@@ -58,7 +58,7 @@ struct NavigationPopulationRequest {
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
     Bindings::NavigationHistoryBehavior history_handling;
     UserNavigationInvolvement user_involvement;
-    Utf16String navigation_id;
+    Optional<Utf16String> navigation_id;
     // navTimingType: "navigate" for a navigation, and what step 12.8.1 of apply the history step chose for a traversal.
     Bindings::NavigationTimingType navigation_timing_type;
 };
@@ -100,8 +100,13 @@ struct NavigationPDFViewer {
 using NavigationDocumentContent = Variant<NavigationResponseLoadsADocument, NavigationErrorPage, NavigationPDFViewer>;
 
 struct NavigationDocument {
-    NavigationParamsDescriptor params;
-    CrossProcessId document_id;
+    Optional<Utf16String> navigation_id;
+    DocumentInitialization initialization;
+    NavigationResponseDescriptor response;
+    Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
+    SerializedPolicyContainer policy_container;
+    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy;
+    Optional<URL::URL> about_base_url;
     NavigationDocumentContent content;
 };
 
@@ -109,7 +114,7 @@ struct NavigationDocument {
 // A history job may have an entry to update even if the response created no document.
 struct NavigationPopulation {
     CrossProcessId navigable_id;
-    Utf16String navigation_id;
+    Optional<Utf16String> navigation_id;
     Bindings::NavigationTimingType navigation_timing_type;
     Bindings::NavigationHistoryBehavior history_handling;
     UserNavigationInvolvement user_involvement;

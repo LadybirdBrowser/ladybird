@@ -143,7 +143,7 @@ TEST_CASE(target_snapshot_params_take_the_popup_or_container_sandboxing_flags)
         .iframe_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::NoReferrer,
     };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(top_level.document.ptr(), embedder, *top_level.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, top_level.document));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
     frame.set_hosted_state({
         .active_document_is_fully_active = true,
@@ -186,21 +186,26 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
     auto* initial_context = &traversable.active_browsing_context();
     auto initial_group = initial_context->group();
     auto destination_url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
+    Web::HTML::NavigationResponseDescriptor response {};
+    response.url_list.append(destination_url);
     auto destination_document = traversable.create_and_initialize_a_document({
-        .coop_enforcement_result = {
-            .needs_a_browsing_context_group_switch = true,
-            .url = destination_url,
-            .origin = destination_url.origin(),
-            .opener_policy = {},
-        },
-        .response_url = destination_url,
-        .request_current_url = {},
-        .origin = destination_url.origin(),
-        .opener_policy = {},
-        .embedder_policy = {},
-        .environment_id = {},
-        .document_id = {},
-    });
+                                                                                 .request = {},
+                                                                                 .response = move(response),
+                                                                                 .fetch_timing_info = {},
+                                                                                 .coop_enforcement_result = {
+                                                                                     .needs_a_browsing_context_group_switch = true,
+                                                                                     .url = destination_url,
+                                                                                     .origin = destination_url.origin(),
+                                                                                     .opener_policy = {},
+                                                                                 },
+                                                                                 .reserved_environment = {},
+                                                                                 .origin = destination_url.origin(),
+                                                                                 .policy_container = {},
+                                                                                 .opener_policy = {},
+                                                                                 .about_base_url = {},
+                                                                             },
+                                               {})
+                                    .document;
     auto* destination_context = &destination_document->browsing_context();
     auto navigation_id = Utf16String::from_utf8("navigation"sv);
     auto abandoned_document_state = WebView::CanonicalDocumentState::create({});
@@ -239,21 +244,26 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
     auto displayed_group = traversable.active_browsing_context().group();
 
     auto destination_url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
+    Web::HTML::NavigationResponseDescriptor response {};
+    response.url_list.append(destination_url);
     auto destination_document = traversable.create_and_initialize_a_document({
-        .coop_enforcement_result = {
-            .needs_a_browsing_context_group_switch = true,
-            .url = destination_url,
-            .origin = destination_url.origin(),
-            .opener_policy = {},
-        },
-        .response_url = destination_url,
-        .request_current_url = {},
-        .origin = destination_url.origin(),
-        .opener_policy = {},
-        .embedder_policy = {},
-        .environment_id = {},
-        .document_id = {},
-    });
+                                                                                 .request = {},
+                                                                                 .response = move(response),
+                                                                                 .fetch_timing_info = {},
+                                                                                 .coop_enforcement_result = {
+                                                                                     .needs_a_browsing_context_group_switch = true,
+                                                                                     .url = destination_url,
+                                                                                     .origin = destination_url.origin(),
+                                                                                     .opener_policy = {},
+                                                                                 },
+                                                                                 .reserved_environment = {},
+                                                                                 .origin = destination_url.origin(),
+                                                                                 .policy_container = {},
+                                                                                 .opener_policy = {},
+                                                                                 .about_base_url = {},
+                                                                             },
+                                               {})
+                                    .document;
     auto destination_group = destination_document->browsing_context().group();
     VERIFY(destination_group && destination_group != displayed_group);
 
@@ -273,25 +283,30 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
 
     Web::HTML::ReplicatedContainerState embedder {};
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(destination_document.ptr(), embedder, *destination_group, {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, destination_document));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
 
     auto frame_url = URL::Parser::basic_parse("https://example.org/"sv).release_value();
+    Web::HTML::NavigationResponseDescriptor frame_response {};
+    frame_response.url_list.append(frame_url);
     auto document = frame.create_and_initialize_a_document({
-        .coop_enforcement_result = {
-            .needs_a_browsing_context_group_switch = false,
-            .url = frame_url,
-            .origin = frame_url.origin(),
-            .opener_policy = {},
-        },
-        .response_url = frame_url,
-        .request_current_url = {},
-        .origin = frame_url.origin(),
-        .opener_policy = {},
-        .embedder_policy = {},
-        .environment_id = {},
-        .document_id = {},
-    });
+                                                               .request = {},
+                                                               .response = move(frame_response),
+                                                               .fetch_timing_info = {},
+                                                               .coop_enforcement_result = {
+                                                                   .needs_a_browsing_context_group_switch = false,
+                                                                   .url = frame_url,
+                                                                   .origin = frame_url.origin(),
+                                                                   .opener_policy = {},
+                                                               },
+                                                               .reserved_environment = {},
+                                                               .origin = frame_url.origin(),
+                                                               .policy_container = {},
+                                                               .opener_policy = {},
+                                                               .about_base_url = {},
+                                                           },
+                             {})
+                        .document;
 
     EXPECT_EQ(&document->relevant_global_object().agent(), destination_group->obtain_similar_origin_window_agent(frame_url.origin(), false).ptr());
 }
@@ -450,21 +465,26 @@ static NonnullRefPtr<WebView::CanonicalDocument> navigate_to_a_new_group(WebView
     auto destination_url = URL::Parser::basic_parse("https://a.ladybird.org/"sv).release_value();
     Web::HTML::OpenerPolicy opener_policy;
     opener_policy.value = coop_value;
+    Web::HTML::NavigationResponseDescriptor response {};
+    response.url_list.append(destination_url);
     auto document = traversable.create_and_initialize_a_document({
-        .coop_enforcement_result = {
-            .needs_a_browsing_context_group_switch = true,
-            .url = destination_url,
-            .origin = destination_url.origin(),
-            .opener_policy = opener_policy,
-        },
-        .response_url = destination_url,
-        .request_current_url = {},
-        .origin = destination_url.origin(),
-        .opener_policy = opener_policy,
-        .embedder_policy = {},
-        .environment_id = {},
-        .document_id = {},
-    });
+                                                                     .request = {},
+                                                                     .response = move(response),
+                                                                     .fetch_timing_info = {},
+                                                                     .coop_enforcement_result = {
+                                                                         .needs_a_browsing_context_group_switch = true,
+                                                                         .url = destination_url,
+                                                                         .origin = destination_url.origin(),
+                                                                         .opener_policy = opener_policy,
+                                                                     },
+                                                                     .reserved_environment = {},
+                                                                     .origin = destination_url.origin(),
+                                                                     .policy_container = {},
+                                                                     .opener_policy = opener_policy,
+                                                                     .about_base_url = {},
+                                                                 },
+                                   {})
+                        .document;
     return document;
 }
 

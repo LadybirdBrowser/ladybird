@@ -670,7 +670,7 @@ void ConnectionFromClient::populate_navigation(Web::PageId page_id, Web::HTML::N
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_fail_navigation_population(page_id, population.navigable_id, move(population.navigation_id));
+        async_did_fail_navigation_population(page_id, population.navigable_id, population.navigation_id.release_value());
         return;
     }
 

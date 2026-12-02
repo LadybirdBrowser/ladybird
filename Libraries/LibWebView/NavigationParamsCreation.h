@@ -65,14 +65,6 @@ public:
 
     ~NavigationParamsCreation();
 
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#non-fetch-scheme-navigation-params
-    // The other inputs are in the population request and the navigable.
-    struct NonFetchSchemeNavigationParams {
-        URL::URL url;
-        URL::Origin initiator_origin;
-    };
-    Optional<NonFetchSchemeNavigationParams> const& non_fetch_scheme_navigation_params() const { return m_non_fetch_scheme_navigation_params; }
-
     // The client of the latest request, which holds the response body once the navigation params name one.
     RefPtr<NavigationRequestServerClient> response_body_client() const { return m_network_loader->client(); }
     // The RequestServer request the response body arrives through, once the navigation params name one.
@@ -124,7 +116,6 @@ private:
     ErrorOr<Optional<URL::URL>> m_location_url { OptionalNone {} };
     URL::URL m_current_url;
     Web::HTML::NavigationPopulationResult m_result;
-    Optional<NonFetchSchemeNavigationParams> m_non_fetch_scheme_navigation_params;
     // The ids DevTools knows the navigation's RequestServer requests by.
     HashMap<Web::Fetch::Engine::TransportId, u64> m_devtools_request_ids;
     bool m_cancelled { false };

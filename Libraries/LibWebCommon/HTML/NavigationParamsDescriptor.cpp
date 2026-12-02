@@ -33,64 +33,6 @@ ErrorOr<Web::HTML::OpenerPolicy> decode(Decoder& decoder)
 }
 
 template<>
-ErrorOr<void> encode(Encoder& encoder, Web::HTML::OpenerPolicyEnforcementResult const& result)
-{
-    TRY(encoder.encode(result.needs_a_browsing_context_group_switch));
-    TRY(encoder.encode(result.would_need_a_browsing_context_group_switch_due_to_report_only));
-    TRY(encoder.encode(result.url));
-    TRY(encoder.encode(result.origin));
-    TRY(encoder.encode(result.opener_policy));
-    TRY(encoder.encode(result.current_context_is_navigation_source));
-    return {};
-}
-
-template<>
-ErrorOr<Web::HTML::OpenerPolicyEnforcementResult> decode(Decoder& decoder)
-{
-    return Web::HTML::OpenerPolicyEnforcementResult {
-        .needs_a_browsing_context_group_switch = TRY(decoder.decode<bool>()),
-        .would_need_a_browsing_context_group_switch_due_to_report_only = TRY(decoder.decode<bool>()),
-        .url = TRY(decoder.decode<URL::URL>()),
-        .origin = TRY(decoder.decode<URL::Origin>()),
-        .opener_policy = TRY(decoder.decode<Web::HTML::OpenerPolicy>()),
-        .current_context_is_navigation_source = TRY(decoder.decode<bool>()),
-    };
-}
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationRequestDescriptor const& request)
-{
-    TRY(encoder.encode(request.url_list));
-    TRY(encoder.encode(request.method));
-    TRY(encoder.encode(request.client_is_null));
-    TRY(encoder.encode(request.referrer));
-    TRY(encoder.encode(request.referrer_policy));
-    TRY(encoder.encode(request.policy_container));
-    TRY(encoder.encode(request.redirect_count));
-    TRY(encoder.encode(request.text_directive_user_activation));
-    TRY(encoder.encode(request.browsing_context_group_has_multiple_contexts));
-    TRY(encoder.encode(request.cache_mode));
-    return {};
-}
-
-template<>
-ErrorOr<Web::HTML::NavigationRequestDescriptor> decode(Decoder& decoder)
-{
-    return Web::HTML::NavigationRequestDescriptor {
-        .url_list = TRY(decoder.decode<Vector<URL::URL>>()),
-        .method = TRY(decoder.decode<ByteString>()),
-        .client_is_null = TRY(decoder.decode<bool>()),
-        .referrer = TRY(decoder.decode<Web::Fetch::Infrastructure::RequestReferrerType>()),
-        .referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
-        .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
-        .redirect_count = TRY(decoder.decode<u8>()),
-        .text_directive_user_activation = TRY(decoder.decode<bool>()),
-        .browsing_context_group_has_multiple_contexts = TRY(decoder.decode<bool>()),
-        .cache_mode = TRY(decoder.decode<HTTP::CacheMode>()),
-    };
-}
-
-template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationResponseBodyHandle const& handle)
 {
     TRY(encoder.encode(handle.request_server_client_id));
@@ -108,27 +50,6 @@ ErrorOr<Web::HTML::NavigationResponseBodyHandle> decode(Decoder& decoder)
         .request_server_request_id = TRY(decoder.decode<u64>()),
         .request_server_top_level_site = TRY(decoder.decode<Optional<Utf16String>>()),
         .devtools_request_id = TRY(decoder.decode<Optional<u64>>()),
-    };
-}
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationEnvironmentDescriptor const& environment)
-{
-    TRY(encoder.encode(environment.id));
-    TRY(encoder.encode(environment.creation_url));
-    TRY(encoder.encode(environment.top_level_creation_url));
-    TRY(encoder.encode(environment.top_level_origin));
-    return {};
-}
-
-template<>
-ErrorOr<Web::HTML::NavigationEnvironmentDescriptor> decode(Decoder& decoder)
-{
-    return Web::HTML::NavigationEnvironmentDescriptor {
-        .id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
-        .creation_url = TRY(decoder.decode<URL::URL>()),
-        .top_level_creation_url = TRY(decoder.decode<Optional<URL::URL>>()),
-        .top_level_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
     };
 }
 
@@ -195,57 +116,54 @@ ErrorOr<Web::HTML::NavigationFetchTimingInfoDescriptor> decode(Decoder& decoder)
 }
 
 template<>
-ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationParamsDescriptor const& params)
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& initialization)
 {
-    TRY(encoder.encode(params.id));
-    TRY(encoder.encode(params.navigable_id));
-    TRY(encoder.encode(params.request));
-    TRY(encoder.encode(params.response));
-    TRY(encoder.encode(params.fetch_timing_info));
-    TRY(encoder.encode(params.coop_enforcement_result));
-    TRY(encoder.encode(params.reserved_environment));
-    TRY(encoder.encode(params.environment_id));
-    TRY(encoder.encode(params.origin));
-    TRY(encoder.encode(params.policy_container));
-    TRY(encoder.encode(params.final_sandboxing_flag_set));
-    TRY(encoder.encode(params.iframe_element_referrer_policy));
-    TRY(encoder.encode(params.opener_policy));
-    TRY(encoder.encode(params.navigation_timing_type));
-    TRY(encoder.encode(params.about_base_url));
-    TRY(encoder.encode(params.user_involvement));
-    TRY(encoder.encode(params.agent_cluster_id));
-    TRY(encoder.encode(params.agent_cluster_is_origin_keyed));
-    TRY(encoder.encode(params.agent_cluster_cross_origin_isolation_mode));
-    TRY(encoder.encode(params.new_browsing_context_group_id));
-    TRY(encoder.encode(params.permissions_policy));
-    return {};
+    TRY(encoder.encode(initialization.document_id));
+    TRY(encoder.encode(initialization.creation_url));
+    TRY(encoder.encode(initialization.origin));
+    TRY(encoder.encode(initialization.sandboxing_flags));
+    TRY(encoder.encode(initialization.opener_policy));
+    TRY(encoder.encode(initialization.permissions_policy));
+    TRY(encoder.encode(initialization.reused_window_document_id));
+    TRY(encoder.encode(initialization.environment_id));
+    TRY(encoder.encode(initialization.has_reserved_environment));
+    TRY(encoder.encode(initialization.top_level_creation_url));
+    TRY(encoder.encode(initialization.top_level_origin));
+    TRY(encoder.encode(initialization.agent_cluster_id));
+    TRY(encoder.encode(initialization.agent_cluster_is_origin_keyed));
+    TRY(encoder.encode(initialization.cross_origin_isolation_mode));
+    TRY(encoder.encode(initialization.new_browsing_context_group_id));
+    TRY(encoder.encode(initialization.referrer));
+    TRY(encoder.encode(initialization.navigation_cache_mode));
+    TRY(encoder.encode(initialization.text_directive_user_activation));
+    TRY(encoder.encode(initialization.browsing_context_group_has_multiple_contexts));
+    return encoder.encode(initialization.redirect_count);
 }
 
 template<>
-ErrorOr<Web::HTML::NavigationParamsDescriptor> decode(Decoder& decoder)
+ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
 {
-    return Web::HTML::NavigationParamsDescriptor {
-        .id = TRY(decoder.decode<Optional<Utf16String>>()),
-        .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
-        .request = TRY(decoder.decode<Optional<Web::HTML::NavigationRequestDescriptor>>()),
-        .response = TRY(decoder.decode<Web::HTML::NavigationResponseDescriptor>()),
-        .fetch_timing_info = TRY(decoder.decode<Optional<Web::HTML::NavigationFetchTimingInfoDescriptor>>()),
-        .coop_enforcement_result = TRY(decoder.decode<Web::HTML::OpenerPolicyEnforcementResult>()),
-        .reserved_environment = TRY(decoder.decode<Optional<Web::HTML::NavigationEnvironmentDescriptor>>()),
-        .environment_id = TRY(decoder.decode<Optional<Web::HTML::EnvironmentId>>()),
+    return Web::HTML::DocumentInitialization {
+        .document_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
+        .creation_url = TRY(decoder.decode<URL::URL>()),
         .origin = TRY(decoder.decode<URL::Origin>()),
-        .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
-        .final_sandboxing_flag_set = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
-        .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
+        .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
         .opener_policy = TRY(decoder.decode<Web::HTML::OpenerPolicy>()),
-        .navigation_timing_type = TRY(decoder.decode<Web::Bindings::NavigationTimingType>()),
-        .about_base_url = TRY(decoder.decode<Optional<URL::URL>>()),
-        .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
+        .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
+        .reused_window_document_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
+        .environment_id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
+        .has_reserved_environment = TRY(decoder.decode<bool>()),
+        .top_level_creation_url = TRY(decoder.decode<URL::URL>()),
+        .top_level_origin = TRY(decoder.decode<URL::Origin>()),
         .agent_cluster_id = TRY(decoder.decode<Optional<u64>>()),
         .agent_cluster_is_origin_keyed = TRY(decoder.decode<bool>()),
-        .agent_cluster_cross_origin_isolation_mode = TRY(decoder.decode<Web::HTML::CrossOriginIsolationMode>()),
+        .cross_origin_isolation_mode = TRY(decoder.decode<Web::HTML::CrossOriginIsolationMode>()),
         .new_browsing_context_group_id = TRY(decoder.decode<Optional<u64>>()),
-        .permissions_policy = TRY(decoder.decode<Optional<Web::PermissionsPolicy::PermissionsPolicy>>()),
+        .referrer = TRY(decoder.decode<Optional<URL::URL>>()),
+        .navigation_cache_mode = TRY(decoder.decode<Optional<HTTP::CacheMode>>()),
+        .text_directive_user_activation = TRY(decoder.decode<bool>()),
+        .browsing_context_group_has_multiple_contexts = TRY(decoder.decode<bool>()),
+        .redirect_count = TRY(decoder.decode<u16>()),
     };
 }
 

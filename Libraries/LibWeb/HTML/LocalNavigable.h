@@ -212,7 +212,7 @@ public:
     // for the request. Runs no completion steps if this process cannot take the navigation params.
     ErrorOr<void> queue_navigation_and_traversal_task_for_session_history_entry_population(NavigationPopulation, GC::Ref<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps);
 
-    GC::Ptr<DocumentToCreate> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, UserNavigationInvolvement, Utf16String navigation_id);
+    GC::Ptr<DocumentToCreate> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
 
     void reload(Optional<StorageSerializationRecord> navigation_api_state = {}, UserNavigationInvolvement = UserNavigationInvolvement::None, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = {});
 
@@ -795,7 +795,6 @@ public:
     static GC::Ref<DocumentToCreate> create(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>, GC::Ptr<Fetch::Infrastructure::ResponseView> response_to_load = {});
 
     URL::Origin origin() const;
-    URL::URL url() const;
     CrossProcessId id() const;
     EnvironmentId const& environment_id() const;
     ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy() const;
@@ -814,8 +813,6 @@ private:
     GC::Ptr<NavigationParams> m_navigation_params;
     GC::Ptr<LoadSteps> m_load_steps;
     GC::Ptr<Fetch::Infrastructure::ResponseView> m_response_to_load;
-    // Creating the document moves the id out of the reserved environment.
-    EnvironmentId m_environment_id;
 };
 
 struct PopulateSessionHistoryEntryDocumentOutput final : public JS::Cell {

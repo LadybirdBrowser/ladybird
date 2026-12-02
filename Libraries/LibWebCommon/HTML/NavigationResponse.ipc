@@ -10,7 +10,6 @@ struct Web::HTML::NavigationResponseDescriptor {
     Vector<HTTP::Header> headers;
     bool timing_allow_passed;
     Optional<Web::Fetch::Infrastructure::ResponseCacheState> cache_state;
-    Vector<Vector<String>> navigation_timing_allow_values_list;
     Web::Fetch::Infrastructure::RedirectTaint redirect_taint;
     Web::HTML::NavigationResponseBody body;
     u64 encoded_body_size;
