@@ -266,9 +266,24 @@ const _: () = assert!(size_of::<Dependency>() == 8);
 pub(super) struct HeldDependency {
     pub(super) dependency: Dependency,
     pub(super) ancestor_hashes: super::bloom::AncestorHashes,
+    /// The dispatch bloom bits of the ids and classes the compound tests, stored as two words to
+    /// keep 4-byte alignment.
+    compound_bloom: [u32; 2],
 }
 
-const _: () = assert!(size_of::<HeldDependency>() == 20);
+impl HeldDependency {
+    #[inline(always)]
+    pub(super) fn compound_bloom(&self) -> u64 {
+        u64::from(self.compound_bloom[0]) | (u64::from(self.compound_bloom[1]) << 32)
+    }
+
+    #[inline(always)]
+    fn pack_bloom(bloom: u64) -> [u32; 2] {
+        [bloom as u32, (bloom >> 32) as u32]
+    }
+}
+
+const _: () = assert!(size_of::<HeldDependency>() == 28);
 
 /// The combinator left of a compound of an entry's selector, as the components say, which a walk
 /// follows from an element matching the compound left of it to test what it reaches against the
@@ -778,6 +793,8 @@ struct Collecting {
     dependency: Dependency,
     /// The keys some ancestor of an element matching the compound, with what is left of it, carries.
     ancestor_hashes: super::bloom::AncestorHashes,
+    /// The dispatch bloom bits of the ids and classes the compound tests.
+    compound_bloom: [u32; 2],
     /// Whether the combinator right of the compound is a sibling combinator's.
     follows_siblings: bool,
     /// What every element matching the compound carries, for the positions it reads.
@@ -1221,6 +1238,61 @@ impl InvalidationMap {
         self.held_effects(trigger).map(|held| held.dependency)
     }
 
+    /// Calls `visit` with each rebased `Dependency` testing `trigger` whose bloom and ancestor
+    /// hashes match `missing_bloom` and `ancestors`, avoiding rebasing and iterator overhead for
+    /// rejected entries.
+    #[inline]
+    pub(super) fn for_each_matching_effect(
+        &self,
+        trigger: &Trigger,
+        missing_bloom: u64,
+        ancestors: &super::bloom::AncestorFilter,
+        mut visit: impl FnMut(Dependency),
+    ) {
+        let trigger = *trigger;
+        for (part, map, first_entry) in self.parts() {
+            let Some(local) = local_trigger(trigger, part) else {
+                continue;
+            };
+            for held in map.by_trigger.values(&local) {
+                if held.compound_bloom() & missing_bloom != 0 {
+                    continue;
+                }
+                if !ancestors.might_contain_all(&held.ancestor_hashes) {
+                    continue;
+                }
+                visit(rebased(&held.dependency, part, first_entry));
+            }
+        }
+    }
+
+    /// Calls `visit` with each rebased `HeldDependency` testing `trigger` whose combinator right
+    /// of it is a sibling combinator's and whose bloom matches `missing_bloom`.
+    #[inline]
+    pub(super) fn for_each_matching_sibling_effect(
+        &self,
+        trigger: &Trigger,
+        missing_bloom: u64,
+        mut visit: impl FnMut(HeldDependency),
+    ) {
+        let trigger = *trigger;
+        for (part, map, first_entry) in self.parts() {
+            let Some(local) = local_trigger(trigger, part) else {
+                continue;
+            };
+            for held in map.sibling_by_trigger.values(&local) {
+                if held.compound_bloom() & missing_bloom != 0 {
+                    continue;
+                }
+                visit(HeldDependency {
+                    dependency: rebased(&held.dependency, part, first_entry),
+                    ancestor_hashes: held.ancestor_hashes,
+                    compound_bloom: held.compound_bloom,
+                });
+            }
+        }
+    }
+
     /// The compounds testing `trigger`, with the keys some ancestor of an element matching each carries.
     pub(super) fn held_effects(&self, trigger: &Trigger) -> impl Iterator<Item = HeldDependency> + Clone + '_ {
         let trigger = *trigger;
@@ -1231,6 +1303,7 @@ impl InvalidationMap {
                 .map(move |held| HeldDependency {
                     dependency: rebased(&held.dependency, part, first_entry),
                     ancestor_hashes: held.ancestor_hashes,
+                    compound_bloom: held.compound_bloom,
                 })
         })
     }
@@ -1256,21 +1329,6 @@ impl InvalidationMap {
     /// test it.
     fn segment_buckets_test(&self, trigger: &Trigger) -> bool {
         name_key_of(*trigger).is_some_and(|key| self.segments.iter().any(|part| part.segment.buckets_hold(key)))
-    }
-
-    /// The dependencies of `trigger` whose combinator right of them is a sibling combinator's, with
-    /// the ancestor keys each holds.
-    pub(super) fn held_sibling_effects(&self, trigger: &Trigger) -> impl Iterator<Item = HeldDependency> + Clone + '_ {
-        let trigger = *trigger;
-        self.parts().flat_map(move |(part, map, first_entry)| {
-            local_trigger(trigger, part)
-                .into_iter()
-                .flat_map(move |local| map.sibling_by_trigger.values(&local))
-                .map(move |held| HeldDependency {
-                    dependency: rebased(&held.dependency, part, first_entry),
-                    ancestor_hashes: held.ancestor_hashes,
-                })
-        })
     }
 
     /// Whether a compound tests `trigger`.
@@ -2082,6 +2140,7 @@ impl<'a> PartBuilder<'a> {
         let held = HeldDependency {
             dependency: collecting.dependency,
             ancestor_hashes: collecting.ancestor_hashes,
+            compound_bloom: collecting.compound_bloom,
         };
         if collecting.follows_siblings {
             self.part.sibling_by_trigger.push(trigger, held);
@@ -2222,6 +2281,7 @@ impl<'a> PartBuilder<'a> {
                         compound: self.intern(compound.offset()),
                     },
                     ancestor_hashes: super::bloom::AncestorHashes::required_left_of(compound),
+                    compound_bloom: HeldDependency::pack_bloom(compound.required_dispatch_bloom()),
                     follows_siblings,
                     position_key: match required_key(&first) {
                         Some(DispatchKey::Class(class)) => PositionKey::Class(class),
