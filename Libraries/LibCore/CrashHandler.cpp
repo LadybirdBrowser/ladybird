@@ -22,6 +22,7 @@ static thread_local bool s_owns_assertion;
 static thread_local u32 s_captured_backtrace_generation;
 static thread_local bool s_writing_backtrace;
 static ReportHeader s_crash_header;
+static constexpr int provisional_header_state = 3;
 
 void set_executable(BinaryID const& executable)
 {
@@ -33,8 +34,11 @@ static void capture_assertion(AK::AssertionFailureKind kind, char const* message
     s_owns_assertion = false;
     // Keep the first fatal assertion, including when reporting recursively fails.
     int expected = 0;
-    if (!__atomic_compare_exchange_n(&s_assertion_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-        return;
+    while (!__atomic_compare_exchange_n(&s_assertion_state, &expected, 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+        if (expected != provisional_header_state)
+            return;
+        expected = 0;
+    }
 
     s_owns_assertion = true;
     s_assertion = sanitize_assertion(kind, message);
@@ -47,6 +51,32 @@ static void capture_assertion(AK::AssertionFailureKind kind, char const* message
     write_record(&header, sizeof(header), 0);
     __atomic_store_n(&s_assertion_state, 2, __ATOMIC_RELEASE);
 }
+
+#if defined(AK_OS_WINDOWS)
+static thread_local bool s_writing_provisional_header;
+
+static void write_provisional_rust_panic_header(char const* message, u32 frame_count)
+{
+    int expected = 0;
+    if (!__atomic_compare_exchange_n(&s_assertion_state, &expected, provisional_header_state, false, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED))
+        return;
+    s_writing_provisional_header = true;
+    if (!crash_has_begun()) {
+        ReportHeader header;
+        header.executable = s_executable;
+        header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
+        header.frame_count = frame_count;
+        write_record(&header, sizeof(header), 0);
+    }
+    s_writing_provisional_header = false;
+    __atomic_store_n(&s_assertion_state, 0, __ATOMIC_RELEASE);
+}
+
+static void capture_rust_panic(char const* message)
+{
+    write_provisional_rust_panic_header(message, 0);
+}
+#endif
 
 static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame> frames)
 {
@@ -76,6 +106,9 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
     s_backtrace_frame_count = count;
     if (provisional) {
         s_captured_backtrace_generation = __atomic_add_fetch(&s_backtrace_generation, 1, __ATOMIC_RELAXED);
+#if defined(AK_OS_WINDOWS)
+        write_provisional_rust_panic_header(AK::current_rust_panic_message(), s_backtrace_frame_count);
+#endif
         __atomic_store_n(&s_backtrace_state, 3, __ATOMIC_RELEASE);
         s_writing_backtrace = false;
         return;
@@ -90,20 +123,27 @@ void install_assertion_callbacks()
 {
     AK::set_assertion_failure_callback(capture_assertion);
     AK::set_assertion_backtrace_callback(capture_assertion_backtrace);
+#if defined(AK_OS_WINDOWS)
+    AK::set_rust_panic_callback(capture_rust_panic);
+#endif
 }
 
 bool begin_crash()
 {
-    return !__atomic_exchange_n(&s_crashing, 1, __ATOMIC_RELAXED);
+    return !__atomic_exchange_n(&s_crashing, 1, __ATOMIC_SEQ_CST);
 }
 
 bool crash_has_begun()
 {
-    return __atomic_load_n(&s_crashing, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&s_crashing, __ATOMIC_SEQ_CST);
 }
 
 void record_crash(i32 signal, i32 code, void* context, char const* sandbox_violation)
 {
+#if defined(AK_OS_WINDOWS)
+    while (!s_writing_provisional_header && __atomic_load_n(&s_assertion_state, __ATOMIC_SEQ_CST) == provisional_header_state) {
+    }
+#endif
     auto& header = s_crash_header;
     header.signal = signal;
     header.code = code;

@@ -44,6 +44,7 @@
 
 static AK::AssertionFailureCallback s_assertion_failure_callback;
 static AK::AssertionBacktraceCallback s_assertion_backtrace_callback;
+static AK::RustPanicCallback s_rust_panic_callback;
 
 static thread_local Array<char, 8193> s_rust_panic_message;
 static thread_local bool (*s_rust_is_panicking)();
@@ -84,6 +85,8 @@ void ladybird_rust_panic(u8 const* message, size_t message_length, u8 const* fil
     // Resolve the Rust panic-counter read before the signal handler can need it.
     (void)is_panicking();
     __atomic_store_n(&s_rust_is_panicking, is_panicking, __ATOMIC_RELEASE);
+    if (auto callback = __atomic_load_n(&s_rust_panic_callback, __ATOMIC_ACQUIRE))
+        callback(s_rust_panic_message.data());
 }
 
 char const* AK::current_rust_panic_message()
@@ -133,6 +136,11 @@ void AK::set_assertion_failure_callback(AssertionFailureCallback callback)
 void AK::set_assertion_backtrace_callback(AssertionBacktraceCallback callback)
 {
     __atomic_store_n(&s_assertion_backtrace_callback, callback, __ATOMIC_RELEASE);
+}
+
+void AK::set_rust_panic_callback(RustPanicCallback callback)
+{
+    __atomic_store_n(&s_rust_panic_callback, callback, __ATOMIC_RELEASE);
 }
 
 #if defined(AK_HAS_CPPTRACE) && defined(AK_OS_WINDOWS) && ARCH(X86_64)

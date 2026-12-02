@@ -13,6 +13,10 @@
 
 #include <AK/Windows.h>
 
+#if defined(TEST_RUST_PANIC)
+extern "C" void test_rust_panic(u8);
+#endif
+
 NEVER_INLINE static void trap()
 {
     __builtin_trap();
@@ -58,5 +62,13 @@ int main(int argc, char** argv)
     } else if (mode == "exit"sv) {
         return 0;
     }
+#if defined(TEST_RUST_PANIC)
+    if (mode == "rust-panic"sv)
+        test_rust_panic(0);
+    else if (mode == "rust-worker-panic"sv)
+        test_rust_panic(5);
+    else if (mode == "rust-cannot-unwind"sv)
+        test_rust_panic(7);
+#endif
     return 1;
 }
