@@ -357,6 +357,33 @@ fn a_slide_within_a_rounded_clip_is_composited_within_it() {
 }
 
 #[test]
+fn a_fixed_slide_under_a_clip_of_the_scrolled_document_stays_in_the_tiles_of_the_viewport() {
+    let (mut tree, viewport, document) = tree_with_document_scroll();
+    let clipped = clipped_context(
+        &mut tree,
+        document,
+        IntRect::new(0, 0, 150, 150),
+        libgfx_rust::CornerRadii::uniform(0),
+    );
+    let fixed_slider = ContextRef {
+        clip: clipped.clip,
+        ..transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 100.0, 100.0))
+    };
+    tree.set_visual_animations(vec![sliding(fixed_slider.spatial)]);
+    let planned = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
+        .with(fill(IntRect::new(0, 0, 100, 100), GREEN), fixed_slider)
+        .planned(&tree, &[]);
+    assert_eq!(
+        layer_lines_without_window_server(&planned),
+        [
+            "[L1] base space=document",
+            "[L2] painted space=viewport above band 0 of document"
+        ]
+    );
+}
+
+#[test]
 fn a_skew_or_an_overshooting_slide_stays_in_the_tiles_around_it() {
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);

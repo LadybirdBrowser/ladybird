@@ -276,7 +276,8 @@ impl PlacementTables {
 
     /// The clips left for the compositor to apply when `context` is rastered in `space`, in clip-chain order, or
     /// `None` if `context` cannot be rastered in `space` (because its spatial node or an ancestor effect does not move
-    /// with `space`, or a clip that does not move with `space` cannot be applied as a whole-pixel composite clip).
+    /// with `space`, or a clip that does not move with `space` cannot be applied as a whole-pixel composite clip, or is
+    /// in a space that `space` isn't inside, where no compositing of `space` happens).
     /// Effects marked in `effect_holds_content_of_several_spaces` do not keep a context out of `space` (an empty slice
     /// marks none).
     pub fn composite_clips_in(
@@ -312,6 +313,11 @@ impl PlacementTables {
                 continue;
             }
             let composite_clip = self.composite_form_of_clips[clip.0 as usize]?;
+            if composite_clip.raster_space_index == space
+                || !space_is_ancestor_or_self(self.spaces(), composite_clip.raster_space_index, space)
+            {
+                return None;
+            }
             if composite_clips.contains(&composite_clip) {
                 continue;
             }
