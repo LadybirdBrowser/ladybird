@@ -3287,6 +3287,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/element_core.rs"),
             manifest_dir.join("src/dom/element_objects.rs"),
             manifest_dir.join("src/dom/element_interface.rs"),
+            manifest_dir.join("src/dom/html_serialization.rs"),
             manifest_dir.join("src/dom/element_kind_facts.rs"),
             manifest_dir.join("src/dom/element_steps.rs"),
             manifest_dir.join("src/dom/attr.rs"),

@@ -27,6 +27,7 @@ pub mod event_listeners;
 pub mod event_target;
 pub mod fullscreen;
 pub mod hooks;
+pub mod html_serialization;
 pub mod id_map;
 pub mod insert;
 pub mod links;

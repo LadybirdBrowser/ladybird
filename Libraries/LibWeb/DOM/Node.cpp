@@ -3624,6 +3624,42 @@ public:
         node_document.report_container_state_of_child_navigables();
     }
 
+    static bool html_serialization_step(Node* node, RustFFI::HtmlSerializationStep step, size_t* string)
+    {
+        switch (step) {
+        case RustFFI::HtmlSerializationStep::IsValue: {
+            auto const& is_value = as<Element>(*node).is_value();
+            if (!is_value.has_value())
+                return false;
+            *string = is_value->raw_identity();
+            return true;
+        }
+        case RustFFI::HtmlSerializationStep::ScriptingIsDisabled:
+            return node->is_scripting_disabled();
+        case RustFFI::HtmlSerializationStep::ShouldAppendRegistryAttribute: {
+            auto& shadow = as<ShadowRoot>(*node);
+            // 1. Let documentRegistry be shadow's node document's custom element registry.
+            auto document_registry = shadow.document().custom_element_registry();
+
+            // 2. Let shadowRegistry be shadow's custom element registry.
+            auto shadow_registry = shadow.custom_element_registry();
+
+            // 3. If documentRegistry is null and shadowRegistry is null, then return false.
+            if (!document_registry && !shadow_registry)
+                return false;
+
+            // 4. If documentRegistry is a global custom element registry and shadowRegistry is a global custom
+            //    element registry, then return false.
+            if (HTML::is_a_global_custom_element_registry(document_registry) && HTML::is_a_global_custom_element_registry(shadow_registry))
+                return false;
+
+            // 5. Return true.
+            return true;
+        }
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static void run_shared_declarative_refresh_steps(Node* meta_element, size_t raw_input)
     {
         auto input = Utf16String::from_raw(raw_input);
@@ -4680,6 +4716,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
         .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
+        .html_serialization_step = RustDOMHooks::html_serialization_step,
     },
 };
 
