@@ -41,6 +41,7 @@ use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::traversal::NodeFilterCall;
 use crate::html::close_watcher::CloseWatcherManagerField;
+use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
 
@@ -649,6 +650,10 @@ pub struct ElementStepHooks {
     pub media_position: unsafe extern "C" fn(element: RawNodeRef, position: MediaPosition) -> f64,
     /// See [`queue_media_element_task`].
     pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
+    /// See [`media_buffered_ahead`].
+    pub media_buffered_ahead: unsafe extern "C" fn(element: RawNodeRef) -> MediaBufferedAhead,
+    /// See [`set_media_error`].
+    pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     /// See [`image_step`].
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, other: RawNullableNodeRef) -> f64,
@@ -1793,9 +1798,6 @@ pub enum MediaStep {
     InvalidateStyleAfterReadyStateChange,
     /// Keeps fetching the media resource of the element once it has its first frame.
     StopSuspendingTheDownloadAfterFirstFrame,
-    /// Goes on with fetching the media resource of the element, where the resource fetch algorithm waits for an
-    /// implementation-defined event.
-    ContinueFetchingTheResourceAfterAnImplementationDefinedEvent,
     /// Whether the element has an assigned media provider object.
     /// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
     HasAssignedMediaProviderObject,
@@ -1855,6 +1857,54 @@ pub enum MediaStep {
     ClearError,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
     FireChangeAtTextTracks,
+    /// Fires the event of the MediaTask that the argument names, one that fires an event, at the element. Runs script.
+    FireEvent,
+    /// Whether the element fetches a remote media resource that is not complete yet, and that it may suspend the
+    /// download of: one that it did not play, seek or change the tracks of since it fetched the first frame.
+    RemoteFetchMaySuspend,
+    /// Whether the fetch of the remote media resource of the element that the argument names is its current one.
+    IsCurrentFetchGeneration,
+    /// Whether the node document of the element has completely loaded: its readiness is "complete".
+    NodeDocumentIsCompletelyLoaded,
+    /// Fetches the entire remote media resource of the element in a new fetch.
+    FetchTheEntireRemoteResource,
+    /// Whether the element fetches a remote media resource.
+    HasRemoteFetch,
+    /// Whether 350ms passed since the element last queued a task to fire an event named progress, or it did not yet.
+    ProgressEventIsDue,
+    /// Whether the download of the remote media resource of the element, where it has one, is suspended.
+    DownloadIsSuspended,
+    /// Notes that the element now queues a task to fire an event named progress.
+    RecordProgressEventTime,
+    /// Closes the stream of the remote media resource of the element.
+    CloseRemoteStream,
+    /// Whether the playback manager of the element, which it must have, is beginning a seek.
+    PlaybackManagerIsBeginningSeek,
+    /// Sets the timeline offset of the element to the time and date that its playback manager reports for the zero
+    /// time on the media timeline.
+    /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
+    UpdateTimelineOffsetFromMediaData,
+    /// Sets the duration of the element whenever its playback manager reports a new duration.
+    FollowDurationChangesOfPlaybackManager,
+    /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, where it has
+    /// one.
+    SetVideoDimensionsFromSelectedVideoTrack,
+    /// Enables the first audio track of the element, where none of its audio tracks is enabled. Runs script.
+    EnableAnAudioTrackIfNoneIsEnabled,
+    /// Selects the first video track of the element, where none of its video tracks is selected. Runs script.
+    SelectAVideoTrackIfNoneIsSelected,
+    /// Starts the playback manager of the element, which it must have.
+    StartPlaybackManager,
+    /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
+    NodeDocumentIsFullyActiveForItsObservers,
+    /// Whether the element delays the load event of its node document.
+    /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
+    IsDelayingTheLoadEvent,
+    /// Whether a MediaSource is attached to the element.
+    HasAttachedMediaSource,
+    /// Whether the element has a playback manager whose playback state may still change from the media data it was
+    /// given.
+    PlaybackStateIsUnsettled,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or
@@ -1875,6 +1925,10 @@ pub enum MediaPosition {
     CurrentPlaybackPosition,
     /// https://html.spec.whatwg.org/multipage/media.html#earliest-possible-position
     EarliestPossiblePosition,
+    /// The earliest possible position that the playback manager of the element, which it must have, reports.
+    PlaybackManagerEarliestPossiblePosition,
+    /// The duration that the playback manager of the element, which it must have, reports.
+    PlaybackManagerDuration,
 }
 
 /// The position `position` of `element`, a media element, in seconds.
@@ -1905,6 +1959,9 @@ pub enum MediaTask {
     FireSeeking,
     FireVolumechange,
     FireWaiting,
+    FireError,
+    FireProgress,
+    FireSuspend,
     /// Fires an event named timeupdate at the element.
     TimeUpdate,
     /// Takes the pending play promises of the element as the task is queued, and resolves them.
@@ -1939,6 +1996,17 @@ pub enum MediaTask {
     /// Resumes the resource selection algorithm, which the argument names, where it still waits, which
     /// rust_html_media_element_task_ran() runs.
     ResumeWaitingSourceSelection,
+    /// Sets the networkState of the element to NETWORK_LOADING as new media data arrived, unless an error was set or
+    /// the download was suspended since, which rust_html_media_element_task_ran() runs.
+    SetNetworkStateToLoadingForMediaData,
+    /// Fires an event named suspend at the element where its resource fetch algorithm still waits for an
+    /// implementation-defined event in the fetch that the argument names, which rust_html_media_element_task_ran()
+    /// runs.
+    FireSuspendWhileWaitingForAnImplementationDefinedEvent,
+    /// Stops delaying the load event where the resource fetch algorithm of the element still waits for an
+    /// implementation-defined event in the fetch that the argument names, which rust_html_media_element_task_ran()
+    /// runs.
+    StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent,
 }
 
 /// Queues a media element task given `element`, a media element, to run the steps of `task`, with `argument` for steps
@@ -1955,6 +2023,27 @@ pub(crate) fn queue_media_element_task(
 ) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task, argument) }
+}
+
+/// What the playback manager of `element`, a media element that has one, has buffered at and after the current
+/// playback position.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn media_buffered_ahead(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaBufferedAhead {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.media_buffered_ahead)(element) }
+}
+
+/// Sets the error attribute of `element`, a media element, to the result of creating a MediaError with `code` and
+/// `message`, a borrowed string.
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
+    // SAFETY: The callback is called on the main thread with a live element, and the caller keeps the string alive.
+    unsafe { (hooks(main_thread).element_steps.set_media_error)(element, code, message) }
 }
 
 /// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step
