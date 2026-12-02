@@ -88,6 +88,7 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MathML/MathMLElement.h>
@@ -969,6 +970,21 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
         return {};
     VERIFY(current_time->type == Animations::RustFFI::TimeValueType::Milliseconds);
 
+    // AD-HOC: The document timeline's current time only advances in a rendering update, so a style change that script
+    //         makes the page process between them, with a synchronous style read, happens now instead. After an idle
+    //         stretch, the last rendering update is long past, and taking its time would start a transition with its
+    //         delay already elapsed.
+    auto style_change_event_time = current_time->value;
+    auto const& event_loop = HTML::main_thread_event_loop();
+    if (!event_loop.running_rendering_task() && !event_loop.has_rendering_update_in_flight_of(document())) {
+        auto generation = document().transition_generation();
+        if (!m_style_change_event_time_outside_rendering.has_value() || m_style_change_event_time_generation != generation) {
+            m_style_change_event_time_outside_rendering = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*m_document));
+            m_style_change_event_time_generation = generation;
+        }
+        style_change_event_time = max(style_change_event_time, *m_style_change_event_time_outside_rendering);
+    }
+
     Optional<Utf16FlyString> pseudo_element_serialization;
     if (pseudo_element.has_value())
         pseudo_element_serialization = Utf16FlyString { Selector::PseudoElementSelector { *pseudo_element }.serialize() };
@@ -983,7 +999,7 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
         .has_slot = slot.has_value(),
         .slot = slot.value_or(Animations::RustFFI::AnimationOwnerSlot { 0 }),
         .has_last_animation_frame_timestamp = m_document->last_animation_frame_timestamp().has_value(),
-        .style_change_event_time = current_time->value,
+        .style_change_event_time = style_change_event_time,
         .generation = document().transition_generation(),
         .overlay_store = overlay ? overlay->rust_store() : nullptr,
         .host = m_style_engine.host(),

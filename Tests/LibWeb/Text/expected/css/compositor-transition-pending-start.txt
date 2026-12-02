@@ -15,7 +15,7 @@ transition remains on compositor:
 compositor updates resolving the start: []
 pending current-time seek re-anchors compositor: true, [compositor animation timing anchor updated]
 pending start-time change re-anchors compositor: true, [compositor animation timing anchor updated]
-pending transition retarget replaces descriptor: true, [compositor animations updated]
+pending transition retarget replaces descriptor: true, [compositor animations updated, compositor animation timing anchor updated]
 compositor animations after the retarget:
   opacity div#retarget.target.first.second
   wakeup timer armed
