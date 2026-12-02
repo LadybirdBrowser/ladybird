@@ -14,7 +14,7 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, AdoptNodeError, CreateCDATASectionError, CreateProcessingInstructionError,
+    self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateProcessingInstructionError,
 };
 use libweb_rust::web_animations::TimelineRecordRef;
 
@@ -26,8 +26,9 @@ use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception, validate_and_extract_exception};
+use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validate_and_extract_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigable::CppNavigable;
@@ -304,6 +305,60 @@ pub(crate) fn set_dir(this: &DomNode, _: &mut CallContext, value: Utf16String) -
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_dir(this.cell(), value) };
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-images
+pub(crate) fn images(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The images attribute must return an HTMLCollection rooted at the Document node, whose filter matches only img
+    // elements.
+    Ok(kept_collection(this, cx, CollectionFilter::ImageElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-embeds
+pub(crate) fn embeds(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The embeds attribute must return an HTMLCollection rooted at the Document node, whose filter matches only embed
+    // elements.
+    Ok(kept_collection(this, cx, CollectionFilter::EmbedElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-plugins
+pub(crate) fn plugins(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The plugins attribute must return the same object as that returned by the embeds attribute.
+    embeds(this, cx)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-links
+pub(crate) fn links(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The links attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
+    // elements with href attributes and area elements with href attributes.
+    Ok(kept_collection(this, cx, CollectionFilter::LinkElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-forms
+pub(crate) fn forms(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The forms attribute must return an HTMLCollection rooted at the Document node, whose filter matches only form
+    // elements.
+    Ok(kept_collection(this, cx, CollectionFilter::FormElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-scripts
+pub(crate) fn scripts(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The scripts attribute must return an HTMLCollection rooted at the Document node, whose filter matches only script
+    // elements.
+    Ok(kept_collection(this, cx, CollectionFilter::ScriptElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-anchors
+pub(crate) fn anchors(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The anchors attribute must return an HTMLCollection rooted at the Document node, whose filter matches only a
+    // elements with name attributes.
+    Ok(kept_collection(this, cx, CollectionFilter::NamedAnchorElements))
+}
+
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-applets
+pub(crate) fn applets(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The applets attribute must return an HTMLCollection rooted at the Document node, whose filter matches nothing.
+    Ok(kept_collection(this, cx, CollectionFilter::NoElements))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment

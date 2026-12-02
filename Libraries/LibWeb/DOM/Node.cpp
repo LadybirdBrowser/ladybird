@@ -2889,7 +2889,18 @@ public:
 
     static Bindings::GCAllocatedWrappable* create_collection(Node* root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter)
     {
-        auto attribute_invalidation_type = filter == RustFFI::CollectionFilter::ListedElements ? HTMLCollection::AttributeInvalidationType::FormControls : HTMLCollection::AttributeInvalidationType::None;
+        auto attribute_invalidation_type = [&] {
+            switch (filter) {
+            case RustFFI::CollectionFilter::ListedElements:
+                return HTMLCollection::AttributeInvalidationType::FormControls;
+            case RustFFI::CollectionFilter::NamedAnchorElements:
+                return HTMLCollection::AttributeInvalidationType::Name;
+            case RustFFI::CollectionFilter::LinkElements:
+                return HTMLCollection::AttributeInvalidationType::Href;
+            default:
+                return HTMLCollection::AttributeInvalidationType::None;
+            }
+        }();
         if (filter == RustFFI::CollectionFilter::SelectOptions)
             return HTML::HTMLOptionsCollection::create(as<HTML::HTMLSelectElement>(*root)).ptr();
         auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter }, attribute_invalidation_type);
