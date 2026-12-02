@@ -1793,8 +1793,7 @@ void ViewImplementation::handle_external_url(URL::URL url, URL::Origin initiator
         if (!handler) {
             // This is step 4 of this algorithm:
             // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-create-a-non-fetch-scheme-document
-            // As noted in attempt_to_create_a_non_fetch_scheme_document() in LocalNavigable.cpp, it can't happen there
-            // because resolving the external url handler is asynchronous.
+            // Handler resolution is asynchronous, so population has already finished without a document.
             //
             // 4. Handle url by displaying some sort of inline content, e.g., an error message because the specified
             //    scheme is not one of the supported protocols, or an inline prompt to allow the user to select a

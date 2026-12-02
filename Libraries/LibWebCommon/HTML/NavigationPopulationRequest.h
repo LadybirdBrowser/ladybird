@@ -71,9 +71,11 @@ struct NavigationResponseLoadsADocument {
 
 struct NavigationResponseHandledAsADownload { };
 
+struct NavigationHandedOffToExternalSoftware { };
+
 struct NavigationResponseCreatesAnHTTPErrorPage { };
 
-using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationResponseCreatesAnHTTPErrorPage>;
+using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationHandedOffToExternalSoftware, NavigationResponseCreatesAnHTTPErrorPage>;
 
 // The result of running population through step 4. The UI process applies the redirect
 // mutations to its pending entry before selecting the process that will run step 5.
@@ -128,6 +130,12 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseHandle
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseHandledAsADownload> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationHandedOffToExternalSoftware const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationHandedOffToExternalSoftware> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseCreatesAnHTTPErrorPage const&);

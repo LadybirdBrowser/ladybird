@@ -1154,11 +1154,6 @@ void PageClient::page_did_middle_click_link(Web::HTML::PreparedNavigationDescrip
     client().async_did_middle_click_link(m_id, move(navigation), target, modifiers);
 }
 
-void PageClient::page_did_request_external_url(URL::URL const& url, URL::Origin const& initiator_origin, bool has_transient_activation)
-{
-    client().async_did_request_external_url(m_id, url, initiator_origin, has_transient_activation);
-}
-
 void PageClient::page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document& document)
 {
     clear_pending_dom_mutations();

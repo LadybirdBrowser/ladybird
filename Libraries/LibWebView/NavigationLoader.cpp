@@ -47,13 +47,6 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
 {
     auto const& navigation_params = result().navigation_params;
 
-    // 3. If navigationParams is a non-fetch scheme navigation params:
-    //    1. Set entry's document state's document to the result of running attempt to create a non-fetch scheme
-    //       document given navigationParams.
-    // NB: That hands the URL off to external software, which creates no document.
-    if (navigation_params.has<Web::HTML::NonFetchSchemeNavigationParamsDescriptor>())
-        return {};
-
     // 4. Otherwise, if any of the following are true:
     //    - navigationParams is null;
     //    [...]
@@ -244,6 +237,8 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
     m_entry = entry;
     m_navigable = navigable.make_weak_ptr();
     m_population_page = population_page;
+    if (source.has_value() && m_request.source_snapshot_params.has_transient_activation && source->page->is_open() && source->page->has_traversable() && source->page->has_transient_user_activation())
+        m_source_page = source->page;
     // NB: The source document can be gone by now, which leaves the navigation's initiator origin.
     if (source.has_value())
         m_source_origin = source->client_context->origin;
@@ -274,6 +269,11 @@ void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulat
     if (m_redirects_update_entry == RedirectsUpdateEntry::Yes)
         MUST(m_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(m_request.history_entry, 0)));
 
+    if (auto const& params = creation->non_fetch_scheme_navigation_params(); params.has_value()) {
+        attempt_to_create_a_non_fetch_scheme_document(params->url, params->initiator_origin);
+        return;
+    }
+
     if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context())) {
         complete_population(nullptr);
         return;
@@ -282,6 +282,43 @@ void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulat
     check_whether_the_response_creates_its_document(navigable, navigation_response_violation_reporter(navigable));
 
     decide_response_handling();
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-create-a-non-fetch-scheme-document
+void NavigationLoader::attempt_to_create_a_non_fetch_scheme_document(URL::URL const& url, URL::Origin const& initiator_origin)
+{
+    auto& navigable = *m_navigable;
+    auto& population_page = *m_population_page;
+    auto const& ongoing_navigation = navigable.ongoing_navigation();
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
+    // NB: The reload job keeps its traversal marker while it populates the entry.
+    auto is_reload_traversal = m_request.navigation_timing_type == Web::Bindings::NavigationTimingType::Reload
+        && ongoing_navigation.has<CanonicalNavigable::Traversal>();
+    if (!population_page.is_open()
+        || (!m_request.navigation_id.is_empty() && navigable.ongoing_navigation_id() != m_request.navigation_id && !is_reload_traversal)) {
+        complete_population(nullptr);
+        return;
+    }
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#hand-off-to-external-software
+    auto const sandboxing_flags = m_request.target_snapshot_params.sandboxing_flags;
+    auto has_transient_activation = m_source_page && m_source_page->is_open() && m_source_page->has_traversable() && m_source_page->has_transient_user_activation();
+    auto blocked_by_sandbox = !navigable.is_top_level_traversable()
+        && has_flag(sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedCustomProtocols)
+        && (has_flag(sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedTopLevelNavigationWithUserActivation) || !has_transient_activation);
+    if (!blocked_by_sandbox)
+        population_page.handle_external_url_from_navigation(url, initiator_origin, has_transient_activation);
+
+    // Resolving an external handler cannot populate a document. Finish the navigation while the view works on it.
+    if (!m_population_completion_steps || !m_navigable)
+        return;
+    m_result->response_handling = Web::HTML::NavigationHandedOffToExternalSoftware {};
+    if (auto* bidi = WebDriverBiDi::the()) {
+        auto id = m_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_request.navigation_id };
+        bidi->navigation_failed(*m_navigable, { .id = move(id), .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = m_request.history_entry.url });
+    }
+    complete_population(population_page);
 }
 
 void NavigationLoader::decide_response_handling()

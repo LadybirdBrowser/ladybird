@@ -84,15 +84,9 @@ ErrorOr<void> NavigationParamsCreation::create_the_navigation_params(RefPtr<Web:
     //    navigation timing type: navTimingType
     //    user involvement: userInvolvement
     // NB: Only a traversable's first entry has no initiator origin, and an opaque one stands in for it.
-    m_result.navigation_params = Web::HTML::NonFetchSchemeNavigationParamsDescriptor {
-        .id = m_population_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_population_request.navigation_id },
-        .navigable_id = m_navigable.id(),
+    m_non_fetch_scheme_navigation_params = NonFetchSchemeNavigationParams {
         .url = entry.url,
-        .target_snapshot_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags,
-        .source_snapshot_has_transient_activation = m_population_request.source_snapshot_params.has_transient_activation,
         .initiator_origin = entry.document_state.initiator_origin.value_or_lazy_evaluated([] { return URL::Origin::create_opaque(); }),
-        .navigation_timing_type = m_population_request.navigation_timing_type,
-        .user_involvement = m_population_request.user_involvement,
     };
     return {};
 }
@@ -753,15 +747,9 @@ void NavigationParamsCreation::finish()
     //     navigation timing type: navTimingType
     //     user involvement: userInvolvement
     if (!m_location_url.is_error() && m_location_url.value().has_value() && !Web::Fetch::Infrastructure::is_fetch_scheme(m_location_url.value()->scheme())) {
-        m_result.navigation_params = Web::HTML::NonFetchSchemeNavigationParamsDescriptor {
-            .id = navigation_id,
-            .navigable_id = m_navigable.id(),
-            .url = m_location_url.value().value(),
-            .target_snapshot_sandboxing_flags = m_population_request.target_snapshot_params.sandboxing_flags,
-            .source_snapshot_has_transient_activation = m_population_request.source_snapshot_params.has_transient_activation,
+        m_non_fetch_scheme_navigation_params = NonFetchSchemeNavigationParams {
+            .url = *m_location_url.value(),
             .initiator_origin = *m_response_origin,
-            .navigation_timing_type = m_population_request.navigation_timing_type,
-            .user_involvement = m_population_request.user_involvement,
         };
         complete();
         return;

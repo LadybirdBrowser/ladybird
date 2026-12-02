@@ -156,20 +156,8 @@ struct NavigationParamsDescriptor {
     Optional<PermissionsPolicy::PermissionsPolicy> permissions_policy {};
 };
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#non-fetch-scheme-navigation-params
-struct NonFetchSchemeNavigationParamsDescriptor {
-    Optional<Utf16String> id;
-    CrossProcessId navigable_id;
-    URL::URL url;
-    SandboxingFlagSet target_snapshot_sandboxing_flags {};
-    bool source_snapshot_has_transient_activation { false };
-    URL::Origin initiator_origin;
-    Bindings::NavigationTimingType navigation_timing_type { Bindings::NavigationTimingType::Navigate };
-    UserNavigationInvolvement user_involvement { UserNavigationInvolvement::None };
-};
-
 using NavigationParamsNullOrError = Optional<Utf16String>;
-using NavigationParamsVariantDescriptor = Variant<NavigationParamsNullOrError, NavigationParamsDescriptor, NonFetchSchemeNavigationParamsDescriptor>;
+using NavigationParamsVariantDescriptor = Variant<NavigationParamsNullOrError, NavigationParamsDescriptor>;
 
 }
 
@@ -222,12 +210,6 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationEnvironmentDes
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationEnvironmentDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NonFetchSchemeNavigationParamsDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NonFetchSchemeNavigationParamsDescriptor> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationParamsDescriptor const&);
