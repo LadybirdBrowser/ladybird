@@ -3683,23 +3683,47 @@ static CSSPixelPoint determine_the_scroll_into_view_position(Layout::BegunRead c
     }
 
     // NB: The block flow and inline base directions of the scrolling box decide which physical axis each runs along and
-    //     which way. The edges below are positions along those directions, which increase from their beginning edge
-    //     towards their ending edge.
+    //     which way.
     auto writing_mode = scrolling_box_layout_node ? scrolling_box_layout_node->writing_mode() : CSS::WritingMode::HorizontalTb;
     auto direction = scrolling_box_layout_node ? scrolling_box_layout_node->direction() : CSS::Direction::Ltr;
-    bool block_axis_is_horizontal = writing_mode != CSS::WritingMode::HorizontalTb;
-    bool block_axis_is_reversed = writing_mode == CSS::WritingMode::VerticalRl || writing_mode == CSS::WritingMode::SidewaysRl;
-    bool inline_axis_is_reversed = (direction == CSS::Direction::Rtl) != (writing_mode == CSS::WritingMode::SidewaysLr);
-    auto start_edge = [](CSSPixelRect const& rect, bool horizontal, bool reversed) {
-        if (horizontal)
-            return reversed ? -rect.right() : rect.left();
-        return reversed ? -rect.bottom() : rect.top();
+
+    auto to_ffi = [](CSSPixelRect const& rect) {
+        return RustFFI::ScrollIntoViewRect { rect.x().raw_value(), rect.y().raw_value(), rect.width().raw_value(), rect.height().raw_value() };
     };
-    auto end_edge = [](CSSPixelRect const& rect, bool horizontal, bool reversed) {
-        if (horizontal)
-            return reversed ? -rect.left() : rect.right();
-        return reversed ? -rect.top() : rect.bottom();
+    auto alignment = [](Element::ScrollLogicalPosition position) {
+        switch (position) {
+        case Element::ScrollLogicalPosition::Start:
+            return RustFFI::ScrollIntoViewAlignment::Start;
+        case Element::ScrollLogicalPosition::Center:
+            return RustFFI::ScrollIntoViewAlignment::Center;
+        case Element::ScrollLogicalPosition::End:
+            return RustFFI::ScrollIntoViewAlignment::End;
+        case Element::ScrollLogicalPosition::Nearest:
+            return RustFFI::ScrollIntoViewAlignment::Nearest;
+        }
+        VERIFY_NOT_REACHED();
     };
+
+    RustFFI::ScrollIntoViewGeometry geometry {
+        .target_bounding_border_box = to_ffi(target_bounding_border_box),
+        .scrolling_box_rect = to_ffi(scrolling_box_rect),
+        .visible_scrollport_rect = to_ffi(visible_scrollport_rect),
+        .current_scroll_x = current_scroll_position.x().raw_value(),
+        .current_scroll_y = current_scroll_position.y().raw_value(),
+        .scroll_margin = {},
+        .has_scroll_margin = target.has<Element*>(),
+        .block_axis_is_horizontal = writing_mode != CSS::WritingMode::HorizontalTb,
+        .block_axis_is_reversed = writing_mode == CSS::WritingMode::VerticalRl || writing_mode == CSS::WritingMode::SidewaysRl,
+        .inline_axis_is_reversed = (direction == CSS::Direction::Rtl) != (writing_mode == CSS::WritingMode::SidewaysLr),
+        .scroll_only_if_needed = scroll_mode == ScrollIntoViewMode::IfNeeded,
+    };
+    if (target.has<Element*>()) {
+        auto scroll_margin = target.get<Element*>()->computed_style()->scroll_margin();
+        geometry.scroll_margin[0] = scroll_margin.top().to_px_or_zero(CSSPixels { 0 }).raw_value();
+        geometry.scroll_margin[1] = scroll_margin.right().to_px_or_zero(CSSPixels { 0 }).raw_value();
+        geometry.scroll_margin[2] = scroll_margin.bottom().to_px_or_zero(CSSPixels { 0 }).raw_value();
+        geometry.scroll_margin[3] = scroll_margin.left().to_px_or_zero(CSSPixels { 0 }).raw_value();
+    }
 
     // 1. Let target bounding border box be the box represented by the return value of invoking Element’s
     //    getBoundingClientRect(), if target is an Element, or Range’s getBoundingClientRect(),
@@ -3707,157 +3731,11 @@ static CSSPixelPoint determine_the_scroll_into_view_position(Layout::BegunRead c
     // AD-HOC: The caller performs this step once and passes the result in, moving it outward as each scrolling box is
     //         scrolled, so that an outer scrolling box sees where the target is going to be.
 
-    // AD-HOC: focus() requires centered alignment, but for interoperability, leave each axis unchanged if the target is
-    //         fully visible or covers the scrollport. Compare the border box without scroll-margin or scroll-padding.
-    bool preserve_x = scroll_mode == ScrollIntoViewMode::IfNeeded
-        && ((target_bounding_border_box.left() >= visible_scrollport_rect.left()
-                && target_bounding_border_box.right() <= visible_scrollport_rect.right())
-            || (target_bounding_border_box.left() <= visible_scrollport_rect.left()
-                && target_bounding_border_box.right() >= visible_scrollport_rect.right()));
-    bool preserve_y = scroll_mode == ScrollIntoViewMode::IfNeeded
-        && ((target_bounding_border_box.top() >= visible_scrollport_rect.top()
-                && target_bounding_border_box.bottom() <= visible_scrollport_rect.bottom())
-            || (target_bounding_border_box.top() <= visible_scrollport_rect.top()
-                && target_bounding_border_box.bottom() >= visible_scrollport_rect.bottom()));
-
-    // AD-HOC: The spec doesn't specify when to do this, but we need to apply scroll-margin and scroll-margin to target
-    //         bounding border box (https://drafts.csswg.org/cssom-view-1/#example-51af1565).
-    if (target.has<Element*>()) {
-        auto scroll_margin = target.get<Element*>()->computed_style()->scroll_margin();
-        auto scroll_margin_top = scroll_margin.top().to_px_or_zero(CSSPixels { 0 });
-        auto scroll_margin_right = scroll_margin.right().to_px_or_zero(CSSPixels { 0 });
-        auto scroll_margin_bottom = scroll_margin.bottom().to_px_or_zero(CSSPixels { 0 });
-        auto scroll_margin_left = scroll_margin.left().to_px_or_zero(CSSPixels { 0 });
-
-        target_bounding_border_box.set_top(target_bounding_border_box.top() - scroll_margin_top);
-        target_bounding_border_box.set_right(target_bounding_border_box.right() + scroll_margin_left + scroll_margin_right);
-        target_bounding_border_box.set_bottom(target_bounding_border_box.bottom() + scroll_margin_top + scroll_margin_bottom);
-        target_bounding_border_box.set_left(target_bounding_border_box.left() - scroll_margin_left);
-    }
-
-    // 2. Let scrolling box edge A be the beginning edge in the block flow direction of scrolling box, and
-    //    let element edge A be target bounding border box’s edge on the same physical side as that of
-    //    scrolling box edge A.
-    CSSPixels element_edge_a = start_edge(target_bounding_border_box, block_axis_is_horizontal, block_axis_is_reversed);
-    CSSPixels scrolling_box_edge_a = start_edge(scrolling_box_rect, block_axis_is_horizontal, block_axis_is_reversed);
-
-    // 3. Let scrolling box edge B be the ending edge in the block flow direction of scrolling box, and let
-    //    element edge B be target bounding border box’s edge on the same physical side as that of scrolling
-    //    box edge B.
-    CSSPixels element_edge_b = end_edge(target_bounding_border_box, block_axis_is_horizontal, block_axis_is_reversed);
-    CSSPixels scrolling_box_edge_b = end_edge(scrolling_box_rect, block_axis_is_horizontal, block_axis_is_reversed);
-
-    // 4. Let scrolling box edge C be the beginning edge in the inline base direction of scrolling box, and
-    //    let element edge C be target bounding border box’s edge on the same physical side as that of scrolling
-    //    box edge C.
-    CSSPixels element_edge_c = start_edge(target_bounding_border_box, !block_axis_is_horizontal, inline_axis_is_reversed);
-    CSSPixels scrolling_box_edge_c = start_edge(scrolling_box_rect, !block_axis_is_horizontal, inline_axis_is_reversed);
-
-    // 5. Let scrolling box edge D be the ending edge in the inline base direction of scrolling box, and let element
-    //    edge D be target bounding border box’s edge on the same physical side as that of scrolling box edge D.
-    CSSPixels element_edge_d = end_edge(target_bounding_border_box, !block_axis_is_horizontal, inline_axis_is_reversed);
-    CSSPixels scrolling_box_edge_d = end_edge(scrolling_box_rect, !block_axis_is_horizontal, inline_axis_is_reversed);
-
-    // 6. Let element height be the distance between element edge A and element edge B.
-    CSSPixels element_height = element_edge_b - element_edge_a;
-
-    // 7. Let scrolling box height be the distance between scrolling box edge A and scrolling box edge B.
-    CSSPixels scrolling_box_height = scrolling_box_edge_b - scrolling_box_edge_a;
-
-    // 8. Let element width be the distance between element edge C and element edge D.
-    CSSPixels element_width = element_edge_d - element_edge_c;
-
-    // 9. Let scrolling box width be the distance between scrolling box edge C and scrolling box edge D.
-    CSSPixels scrolling_box_width = scrolling_box_edge_d - scrolling_box_edge_c;
-
-    // 10. Let position be the scroll position scrolling box would have by following these steps:
-    auto position = [&]() -> CSSPixelPoint {
-        // NB: These are distances to scroll along the block flow and inline base directions.
-        CSSPixels block_delta = 0;
-        CSSPixels inline_delta = 0;
-
-        // 1. If block is "start", then align element edge A with scrolling box edge A.
-        if (block == Element::ScrollLogicalPosition::Start) {
-            block_delta += element_edge_a - scrolling_box_edge_a;
-        }
-        // 2. Otherwise, if block is "end", then align element edge B with scrolling box edge B.
-        else if (block == Element::ScrollLogicalPosition::End) {
-            block_delta += element_edge_b - scrolling_box_edge_b;
-        }
-        // 3. Otherwise, if block is "center", then align the center of target bounding border box with the center of
-        //    scrolling box in scrolling box’s block flow direction.
-        else if (block == Element::ScrollLogicalPosition::Center) {
-            block_delta += (element_edge_a + element_height / 2) - (scrolling_box_edge_a + scrolling_box_height / 2);
-        }
-        // 4. Otherwise, block is "nearest":
-        else {
-            // If element edge A and element edge B are both outside scrolling box edge A and scrolling box edge B
-            if (element_edge_a <= scrolling_box_edge_a && element_edge_b >= scrolling_box_edge_b) {
-                // Do nothing.
-            }
-            // If element edge A is outside scrolling box edge A and element height is less than scrolling box height
-            // If element edge B is outside scrolling box edge B and element height is greater than scrolling box height
-            else if ((element_edge_a <= scrolling_box_edge_a && element_height < scrolling_box_height) || (element_edge_b >= scrolling_box_edge_b && element_height > scrolling_box_height)) {
-                // Align element edge A with scrolling box edge A.
-                block_delta += element_edge_a - scrolling_box_edge_a;
-            }
-            // If element edge A is outside scrolling box edge A and element height is greater than scrolling box height
-            // If element edge B is outside scrolling box edge B and element height is less than scrolling box height
-            else if ((element_edge_b >= scrolling_box_edge_b && element_height < scrolling_box_height) || (element_edge_a <= scrolling_box_edge_a && element_height > scrolling_box_height)) {
-                // Align element edge B with scrolling box edge B.
-                block_delta += element_edge_b - scrolling_box_edge_b;
-            }
-        }
-
-        // 5. If inline is "start", then align element edge C with scrolling box edge C.
-        if (inline_ == Element::ScrollLogicalPosition::Start) {
-            inline_delta += element_edge_c - scrolling_box_edge_c;
-        }
-        // 6. Otherwise, if inline is "end", then align element edge D with scrolling box edge D.
-        else if (inline_ == Element::ScrollLogicalPosition::End) {
-            inline_delta += element_edge_d - scrolling_box_edge_d;
-        }
-        // 7. Otherwise, if inline is "center", then align the center of target bounding border box with the center of
-        //    scrolling box in scrolling box’s inline base direction.
-        else if (inline_ == Element::ScrollLogicalPosition::Center) {
-            inline_delta += (element_edge_c + element_width / 2) - (scrolling_box_edge_c + scrolling_box_width / 2);
-        }
-        // 8. Otherwise, inline is "nearest":
-        else {
-            // If element edge C and element edge D are both outside scrolling box edge C and scrolling box edge D
-            if (element_edge_c <= scrolling_box_edge_c && element_edge_d >= scrolling_box_edge_d) {
-                // Do nothing.
-            }
-            // If element edge C is outside scrolling box edge C and element width is less than scrolling box width
-            // If element edge D is outside scrolling box edge D and element width is greater than scrolling box width
-            else if ((element_edge_c <= scrolling_box_edge_c && element_width < scrolling_box_width) || (element_edge_d >= scrolling_box_edge_d && element_width > scrolling_box_width)) {
-                // Align element edge C with scrolling box edge C.
-                inline_delta += element_edge_c - scrolling_box_edge_c;
-            }
-            // If element edge C is outside scrolling box edge C and element width is greater than scrolling box width
-            // If element edge D is outside scrolling box edge D and element width is less than scrolling box width
-            else if ((element_edge_d >= scrolling_box_edge_d && element_width < scrolling_box_width) || (element_edge_c <= scrolling_box_edge_c && element_width > scrolling_box_width)) {
-                // Align element edge D with scrolling box edge D.
-                inline_delta += element_edge_d - scrolling_box_edge_d;
-            }
-        }
-
-        // FIXME: 9. If target is an Element, and the target element defines some scroll snap positions, then the user
-        //           agent must scroll snap the resulting position to one of that element’s scroll snap positions if its
-        //           nearest scroll container is a scroll snap container. The user agent may also do this even when the
-        //           scroll container has scroll-snap-type: none.
-
-        if (block_axis_is_reversed)
-            block_delta = -block_delta;
-        if (inline_axis_is_reversed)
-            inline_delta = -inline_delta;
-        auto x = current_scroll_position.x() + (block_axis_is_horizontal ? block_delta : inline_delta);
-        auto y = current_scroll_position.y() + (block_axis_is_horizontal ? inline_delta : block_delta);
-        return CSSPixelPoint { preserve_x ? current_scroll_position.x() : x, preserve_y ? current_scroll_position.y() : y };
-    }();
-
-    // 11. Return position.
-    return position;
+    // NB: libweb_rust runs the remaining steps, see Rust/src/html/scroll_into_view.rs.
+    i32 x = 0;
+    i32 y = 0;
+    RustFFI::rust_html_determine_the_scroll_into_view_position(&geometry, alignment(block), alignment(inline_), &x, &y);
+    return { CSSPixels::from_raw(x), CSSPixels::from_raw(y) };
 }
 
 // https://drafts.csswg.org/cssom-view-1/#scroll-a-target-into-view
