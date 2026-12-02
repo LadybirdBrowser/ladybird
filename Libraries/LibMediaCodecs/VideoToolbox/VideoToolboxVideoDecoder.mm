@@ -13,6 +13,7 @@
 #include <LibMediaCodecs/Codecs/H265.h>
 #include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
+#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/Limits.h>
@@ -303,14 +304,18 @@ bool session_uses_hardware_decoder(VTDecompressionSessionRef session)
 }
 
 struct FormatState {
-    explicit FormatState(CodecID codec_id)
-        : high_dynamic_range_metadata_tracker(codec_id, {})
-    {
-    }
     virtual ~FormatState() = default;
 
+    virtual Codecs::StreamFormatTracker& format_tracker() = 0;
+
     // Takes whatever the frame says about the stream's format.
-    virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const&) = 0;
+    virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const& coded_frame)
+    {
+        if (TRY(format_tracker().apply_coded_frame(coded_frame)))
+            dirty = true;
+        return {};
+    }
+
     virtual Optional<DecoderFormat> decoder_format() const = 0;
 
     // Set while the tracked format may differ from the one the current session was built for.
@@ -321,68 +326,20 @@ struct FormatState {
     bool access_unit_begins_open_gop { false };
     // Whether the last frame's picture is such a leading picture.
     bool access_unit_is_open_gop_leading_picture { false };
-    Codecs::HighDynamicRangeMetadataTracker high_dynamic_range_metadata_tracker;
 };
 
 struct H264State final : FormatState {
     AK_ALLOC_WITH_KMALLOC;
 
     H264State()
-        : FormatState(CodecID::H264)
+        : tracker(ParsedCodec { CodecID::H264 })
     {
+        tracker.follow_high_dynamic_range_metadata();
     }
 
-    Codecs::H264::ParameterSetStore parameter_sets;
-    u8 nal_unit_length_size { 4 };
+    Codecs::H264StreamFormatTracker tracker;
 
-    DecoderErrorOr<void> apply_nal_unit(ReadonlyBytes nal_unit)
-    {
-        auto result = parameter_sets.apply_nal_unit(nal_unit);
-        if (result.is_error()) {
-            auto error = result.release_error();
-            if (error.is_errno() && error.code() == ENOMEM)
-                return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to store H.264 parameter set"sv);
-            return DecoderError::corrupted(error.string_literal());
-        }
-        dirty |= result.release_value();
-        return {};
-    }
-
-    virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const& coded_frame) override
-    {
-        if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
-            TRY(apply_configuration(*configuration));
-
-        high_dynamic_range_metadata_tracker.begin_frame(coded_frame);
-        Codecs::NALUnitIterator iterator { coded_frame.data(), nal_unit_length_size };
-        for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next()) {
-            TRY(apply_nal_unit(*nal_unit));
-            high_dynamic_range_metadata_tracker.apply_nal_unit(*nal_unit);
-        }
-        if (iterator.has_error())
-            return DecoderError::corrupted("Invalid H.264 NAL unit length"sv);
-        return {};
-    }
-
-    DecoderErrorOr<void> apply_configuration(ReadonlyBytes configuration)
-    {
-        if (configuration.is_empty())
-            return {};
-        auto sets = Codecs::H264::parse_parameter_sets_from_configuration_record(configuration);
-        if (!sets.has_value())
-            return DecoderError::corrupted("Invalid H.264 configuration record"sv);
-
-        parameter_sets = {};
-        nal_unit_length_size = sets->nal_unit_length_size;
-        high_dynamic_range_metadata_tracker.forget_stream();
-        dirty = true;
-
-        for (auto nal_unit : sets->sequence)
-            TRY(apply_nal_unit(nal_unit));
-        for (auto nal_unit : sets->picture)
-            TRY(apply_nal_unit(nal_unit));
-        return {};
-    }
+    virtual Codecs::StreamFormatTracker& format_tracker() override { return tracker; }
 
     virtual Optional<DecoderFormat> decoder_format() const override
     {
@@ -395,6 +352,7 @@ struct H264State final : FormatState {
         Optional<Subsampling> subsampling;
         CodingIndependentCodePoints sequence_cicp;
         auto requires_hardware_decoder = false;
+        auto const& parameter_sets = tracker.parameter_sets();
         for (auto const& set : parameter_sets.sequence_parameter_sets()) {
             set_pointers.append(set.nal_unit.data());
             set_sizes.append(set.nal_unit.size());
@@ -421,7 +379,7 @@ struct H264State final : FormatState {
             return {};
 
         CMVideoFormatDescriptionRef description = nullptr;
-        if (CMVideoFormatDescriptionCreateFromH264ParameterSets(kCFAllocatorDefault, set_pointers.size(), set_pointers.data(), set_sizes.data(), nal_unit_length_size, &description) != noErr)
+        if (CMVideoFormatDescriptionCreateFromH264ParameterSets(kCFAllocatorDefault, set_pointers.size(), set_pointers.data(), set_sizes.data(), tracker.nal_unit_length_size(), &description) != noErr)
             return {};
 
         auto cicp = cicp_of_parameter_sets(description, sequence_cicp);
@@ -433,76 +391,22 @@ struct H265State final : FormatState {
     AK_ALLOC_WITH_KMALLOC;
 
     H265State()
-        : FormatState(CodecID::H265)
+        : tracker(ParsedCodec { CodecID::H265 })
     {
+        tracker.follow_high_dynamic_range_metadata();
     }
 
-    Codecs::H265::ParameterSetStore parameter_sets;
-    u8 nal_unit_length_size { 4 };
+    Codecs::H265StreamFormatTracker tracker;
 
-    DecoderErrorOr<void> apply_nal_unit(ReadonlyBytes nal_unit)
-    {
-        auto result = parameter_sets.apply_nal_unit(nal_unit);
-        if (result.is_error()) {
-            auto error = result.release_error();
-            if (error.is_errno() && error.code() == ENOMEM)
-                return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to store H.265 parameter set"sv);
-            return DecoderError::corrupted(error.string_literal());
-        }
-        dirty |= result.release_value();
-        return {};
-    }
+    virtual Codecs::StreamFormatTracker& format_tracker() override { return tracker; }
 
     virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const& coded_frame) override
     {
-        if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
-            TRY(apply_configuration(*configuration));
-
-        auto saw_random_access_point = false;
-        auto saw_open_gop_start = false;
-        auto saw_open_gop_leading_picture = false;
-        high_dynamic_range_metadata_tracker.begin_frame(coded_frame);
-        Codecs::NALUnitIterator iterator { coded_frame.data(), nal_unit_length_size };
-        for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next()) {
-            TRY(apply_nal_unit(*nal_unit));
-            high_dynamic_range_metadata_tracker.apply_nal_unit(*nal_unit);
-            auto header = Codecs::H265::parse_nal_unit_header(*nal_unit);
-            if (!header.has_value() || !Codecs::H265::is_coded_slice(*header))
-                continue;
-            if (Codecs::H265::is_random_access_point(*header))
-                saw_random_access_point = true;
-            if (Codecs::H265::has_random_access_skipped_leading_pictures(*header))
-                saw_open_gop_start = true;
-            if (Codecs::H265::is_random_access_skipped_leading(*header))
-                saw_open_gop_leading_picture = true;
-        }
-        if (iterator.has_error())
-            return DecoderError::corrupted("Invalid H.265 NAL unit length"sv);
-        access_unit_is_random_access_point = saw_random_access_point;
-        access_unit_begins_open_gop = saw_open_gop_start;
-        access_unit_is_open_gop_leading_picture = saw_open_gop_leading_picture;
-        return {};
-    }
-
-    DecoderErrorOr<void> apply_configuration(ReadonlyBytes configuration)
-    {
-        if (configuration.is_empty())
-            return {};
-        auto sets = Codecs::H265::parse_parameter_sets_from_configuration_record(configuration);
-        if (!sets.has_value())
-            return DecoderError::corrupted("Invalid H.265 configuration record"sv);
-
-        parameter_sets = {};
-        nal_unit_length_size = sets->nal_unit_length_size;
-        high_dynamic_range_metadata_tracker.forget_stream();
-        dirty = true;
-
-        for (auto nal_unit : sets->video)
-            TRY(apply_nal_unit(nal_unit));
-        for (auto nal_unit : sets->sequence)
-            TRY(apply_nal_unit(nal_unit));
-        for (auto nal_unit : sets->picture)
-            TRY(apply_nal_unit(nal_unit));
+        TRY(FormatState::apply_coded_frame(coded_frame));
+        auto const& access_unit = tracker.access_unit();
+        access_unit_is_random_access_point = access_unit.is_random_access_point;
+        access_unit_begins_open_gop = access_unit.begins_open_gop;
+        access_unit_is_open_gop_leading_picture = access_unit.is_open_gop_leading_picture;
         return {};
     }
 
@@ -523,6 +427,7 @@ struct H265State final : FormatState {
         // Only one sequence parameter set can describe the layout that frames are asked for in, so the first one does.
         Optional<Subsampling> subsampling;
         CodingIndependentCodePoints sequence_cicp;
+        auto const& parameter_sets = tracker.parameter_sets();
         for (auto const& set : parameter_sets.video_parameter_sets()) {
             auto is_referenced = false;
             for (auto const& sequence_set : parameter_sets.sequence_parameter_sets())
@@ -561,7 +466,7 @@ struct H265State final : FormatState {
             return {};
 
         CMVideoFormatDescriptionRef description = nullptr;
-        if (CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault, set_pointers.size(), set_pointers.data(), set_sizes.data(), nal_unit_length_size, nullptr, &description) != noErr)
+        if (CMVideoFormatDescriptionCreateFromHEVCParameterSets(kCFAllocatorDefault, set_pointers.size(), set_pointers.data(), set_sizes.data(), tracker.nal_unit_length_size(), nullptr, &description) != noErr)
             return {};
 
         auto cicp = cicp_of_parameter_sets(description, sequence_cicp);
@@ -569,99 +474,93 @@ struct H265State final : FormatState {
     }
 };
 
+static Optional<DecoderFormat> vp9_decoder_format(Codecs::VP9::FrameHeader const& header)
+{
+    auto configuration_record = vp9_configuration_record(header.profile, header.bit_depth, header.color_parameters);
+    RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
+    RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
+    CFDictionarySetValue(atoms.ref(), CFSTR("vpcC"), configuration_data.ref());
+
+    RetainedRef<CFMutableDictionaryRef> extensions { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
+    CFDictionarySetValue(extensions.ref(), kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms.ref());
+
+    CMVideoFormatDescriptionRef description = nullptr;
+    if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, header.size.width(), header.size.height(), extensions.ref(), &description) != noErr)
+        return {};
+
+    return DecoderFormat {
+        .description = RetainedRef<CMVideoFormatDescriptionRef> { description },
+        .destination_attributes = destination_attributes(header.bit_depth, Subsampling::yuv420(), header.color_parameters.cicp),
+        .cicp = header.color_parameters.cicp,
+        .requires_hardware_decoder = true,
+    };
+}
+
 struct VP9State final : FormatState {
     AK_ALLOC_WITH_KMALLOC;
 
     VP9State()
-        : FormatState(CodecID::VP9)
+        : tracker(ParsedCodec { CodecID::VP9 })
     {
+        tracker.follow_high_dynamic_range_metadata();
     }
 
-    Optional<Codecs::VP9::FrameHeader> header;
+    Codecs::VP9StreamFormatTracker tracker;
 
-    virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const& coded_frame) override
-    {
-        auto frame_header = Codecs::VP9::parse_frame_header(coded_frame.data());
-        if (frame_header.has_value() && frame_header != header) {
-            header = frame_header;
-            dirty = true;
-        }
-        high_dynamic_range_metadata_tracker.apply_coded_frame(coded_frame);
-        return {};
-    }
+    virtual Codecs::StreamFormatTracker& format_tracker() override { return tracker; }
 
     virtual Optional<DecoderFormat> decoder_format() const override
     {
+        auto const& header = tracker.frame_header();
         if (!header.has_value())
             return {};
-
-        auto configuration_record = vp9_configuration_record(header->profile, header->bit_depth, header->color_parameters);
-        RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
-        RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
-        CFDictionarySetValue(atoms.ref(), CFSTR("vpcC"), configuration_data.ref());
-
-        RetainedRef<CFMutableDictionaryRef> extensions { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
-        CFDictionarySetValue(extensions.ref(), kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms.ref());
-
-        CMVideoFormatDescriptionRef description = nullptr;
-        if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, header->size.width(), header->size.height(), extensions.ref(), &description) != noErr)
-            return {};
-
-        return DecoderFormat {
-            .description = RetainedRef<CMVideoFormatDescriptionRef> { description },
-            .destination_attributes = destination_attributes(header->bit_depth, Subsampling::yuv420(), header->color_parameters.cicp),
-            .cicp = header->color_parameters.cicp,
-            .requires_hardware_decoder = true,
-        };
+        return vp9_decoder_format(*header);
     }
 };
+
+static Optional<DecoderFormat> av1_decoder_format(Codecs::AV1::SequenceHeader const& sequence_header)
+{
+    auto const& parameters = sequence_header.parameters;
+    auto configuration_record = av1_configuration_record(parameters);
+    RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
+    RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
+    CFDictionarySetValue(atoms.ref(), CFSTR("av1C"), configuration_data.ref());
+
+    RetainedRef<CFMutableDictionaryRef> extensions { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
+    CFDictionarySetValue(extensions.ref(), kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms.ref());
+
+    auto size = sequence_header.max_frame_size;
+    CMVideoFormatDescriptionRef description = nullptr;
+    if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_AV1, size.width(), size.height(), extensions.ref(), &description) != noErr)
+        return {};
+
+    return DecoderFormat {
+        .description = RetainedRef<CMVideoFormatDescriptionRef> { description },
+        .destination_attributes = destination_attributes(parameters.bit_depth, Subsampling::yuv420(), parameters.optional_fields.cicp),
+        .cicp = parameters.optional_fields.cicp,
+        .requires_hardware_decoder = true,
+    };
+}
 
 struct AV1State final : FormatState {
     AK_ALLOC_WITH_KMALLOC;
 
     AV1State()
-        : FormatState(CodecID::AV1)
+        : tracker(ParsedCodec { CodecID::AV1 })
     {
+        tracker.follow_high_dynamic_range_metadata();
     }
 
-    Optional<Codecs::AV1::SequenceHeader> sequence_header;
+    Codecs::AV1StreamFormatTracker tracker;
 
-    virtual DecoderErrorOr<void> apply_coded_frame(CodedFrame const& coded_frame) override
-    {
-        auto frame_sequence_header = Codecs::AV1::parse_sequence_header(coded_frame.data());
-        if (frame_sequence_header.has_value() && frame_sequence_header != sequence_header) {
-            sequence_header = frame_sequence_header;
-            dirty = true;
-        }
-        high_dynamic_range_metadata_tracker.apply_coded_frame(coded_frame);
-        return {};
-    }
+    virtual Codecs::StreamFormatTracker& format_tracker() override { return tracker; }
 
     virtual Optional<DecoderFormat> decoder_format() const override
     {
+        auto const& sequence_header = tracker.sequence_header();
         if (!sequence_header.has_value())
             return {};
-
-        auto const& parameters = sequence_header->parameters;
-        auto configuration_record = av1_configuration_record(parameters);
-        RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
-        RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
-        CFDictionarySetValue(atoms.ref(), CFSTR("av1C"), configuration_data.ref());
-
-        RetainedRef<CFMutableDictionaryRef> extensions { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
-        CFDictionarySetValue(extensions.ref(), kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms.ref());
-
-        auto size = sequence_header->max_frame_size;
-        CMVideoFormatDescriptionRef description = nullptr;
-        if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_AV1, size.width(), size.height(), extensions.ref(), &description) != noErr)
-            return {};
-
-        return DecoderFormat {
-            .description = RetainedRef<CMVideoFormatDescriptionRef> { description },
-            .destination_attributes = destination_attributes(parameters.bit_depth, Subsampling::yuv420(), parameters.optional_fields.cicp),
-            .cicp = parameters.optional_fields.cicp,
-            .requires_hardware_decoder = true,
-        };
+        return av1_decoder_format(*sequence_header);
     }
 };
 
@@ -670,12 +569,12 @@ static DecoderErrorOr<NonnullOwnPtr<FormatState>> create_format_state(CodecID co
     switch (codec_id) {
     case CodecID::H264: {
         auto state = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) H264State));
-        TRY(state->apply_configuration(codec_initialization_data));
+        TRY(state->tracker.apply_configuration(codec_initialization_data));
         return state;
     }
     case CodecID::H265: {
         auto state = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) H265State));
-        TRY(state->apply_configuration(codec_initialization_data));
+        TRY(state->tracker.apply_configuration(codec_initialization_data));
         return state;
     }
     case CodecID::VP9:
@@ -696,17 +595,13 @@ static Optional<DecoderFormat> decoder_format_for_parsed_codec(ParsedCodec const
         auto parameters = codec.vp9_parameters();
         if (!parameters.has_value())
             return {};
-        VP9State state;
-        state.header = Codecs::VP9::FrameHeader { parameters->profile, parameters->bit_depth, GENERALLY_SUPPORTED_SIZE, parameters->color_parameters };
-        return state.decoder_format();
+        return vp9_decoder_format({ parameters->profile, parameters->bit_depth, GENERALLY_SUPPORTED_SIZE, parameters->color_parameters });
     }
     case CodecID::AV1: {
         auto parameters = codec.av1_parameters();
         if (!parameters.has_value())
             return {};
-        AV1State state;
-        state.sequence_header = Codecs::AV1::SequenceHeader { *parameters, GENERALLY_SUPPORTED_SIZE };
-        return state.decoder_format();
+        return av1_decoder_format({ *parameters, GENERALLY_SUPPORTED_SIZE });
     }
     case CodecID::H264: {
         auto parameters = codec.h264_parameters();
@@ -717,7 +612,7 @@ static Optional<DecoderFormat> decoder_format_for_parsed_codec(ParsedCodec const
             return {};
         auto record = Codecs::H264::representative_configuration_record_for_profile(*profile);
         H264State state;
-        if (state.apply_configuration(record).is_error())
+        if (state.tracker.apply_configuration(record).is_error())
             return {};
         return state.decoder_format();
     }
@@ -730,7 +625,7 @@ static Optional<DecoderFormat> decoder_format_for_parsed_codec(ParsedCodec const
             return {};
         auto record = Codecs::H265::representative_configuration_record_for_profile(*profile);
         H265State state;
-        if (state.apply_configuration(record).is_error())
+        if (state.tracker.apply_configuration(record).is_error())
             return {};
         return state.decoder_format();
     }
@@ -1003,7 +898,7 @@ DecoderErrorOr<void> VideoToolboxVideoDecoder::receive_coded_data(CodedFrame con
                 m_caller_is_waiting_for_output = false;
             }
             m_frames_in_flight.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
-            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), m_format_state->high_dynamic_range_metadata_tracker.metadata() });
+            m_in_flight_frames.append({ submission_id, coded_frame.presentation_timestamp(), coded_frame.duration(), m_format_state->format_tracker().high_dynamic_range_metadata_tracker().metadata() });
         }
 
         VTDecodeInfoFlags info_flags = 0;
@@ -1096,7 +991,7 @@ void VideoToolboxVideoDecoder::flush()
 {
     m_reached_end_of_stream = false;
     m_awaiting_first_submitted_frame = true;
-    m_format_state->high_dynamic_range_metadata_tracker.forget_stream();
+    m_format_state->format_tracker().high_dynamic_range_metadata_tracker().forget_stream();
 
     MutexLocker locker { m_output_mutex };
     // The media engine still hands back the frames it was decoding, which are discarded once nothing awaits them.

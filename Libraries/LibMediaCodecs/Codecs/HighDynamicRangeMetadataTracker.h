@@ -23,17 +23,19 @@ public:
     // Takes the frame's new configuration if it has one, then gives back the metadata of the frame.
     ColorMetadata const& apply_coded_frame(CodedFrame const&);
 
-    // For a decoder that walks the NAL units of H.264 and H.265 frames itself. A new configuration calls for
-    // forget_stream(), and each frame for begin_frame() before its NAL units are applied. The frame starts from the
-    // scene peak its container gave it, which the bitstream may replace.
     void forget_stream();
-    void begin_frame(CodedFrame const&);
-    void apply_nal_unit(ReadonlyBytes);
 
     ColorMetadata const& metadata() const { return m_metadata; }
 
 private:
+    // A format tracker that follows this metadata feeds it from its own walk of each frame.
+    friend class StreamFormatTracker;
+
     void apply_configuration(ReadonlyBytes);
+    void apply_frame_data(ReadonlyBytes);
+    // The frame starts from the scene peak its container gave it, which the bitstream may replace.
+    void begin_frame(CodedFrame const&);
+    void apply_nal_unit(ReadonlyBytes);
     void take_bitstream_metadata(ColorMetadata const&);
 
     CodecID m_codec_id;

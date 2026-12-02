@@ -44,6 +44,11 @@ StreamFormatTracker::StreamFormatTracker(ParsedCodec const& configured_codec)
 
 StreamFormatTracker::~StreamFormatTracker() = default;
 
+void StreamFormatTracker::follow_high_dynamic_range_metadata()
+{
+    m_high_dynamic_range_metadata_tracker.emplace(codec_id(), ReadonlyBytes {});
+}
+
 DecoderErrorOr<bool> StreamFormatTracker::apply_configuration(ReadonlyBytes configuration)
 {
     TRY(start_configuration(configuration));
@@ -56,6 +61,8 @@ DecoderErrorOr<void> StreamFormatTracker::start_configuration(ReadonlyBytes conf
         return {};
     note_format_change();
     TRY(start_from_configuration(configuration));
+    if (m_high_dynamic_range_metadata_tracker.has_value())
+        m_high_dynamic_range_metadata_tracker->apply_configuration(configuration);
     if (auto codec = parse_configuration_record(codec_id(), configuration); codec.has_value())
         m_configured_codec = codec.release_value();
     update_parsed_codec();
@@ -67,6 +74,8 @@ DecoderErrorOr<bool> StreamFormatTracker::apply_coded_frame(CodedFrame const& co
     VERIFY(coded_frame.codec_id() == codec_id());
     if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
         TRY(start_configuration(*configuration));
+    if (m_high_dynamic_range_metadata_tracker.has_value())
+        m_high_dynamic_range_metadata_tracker->begin_frame(coded_frame);
     TRY(apply_frame_headers(coded_frame.data()));
     return exchange(m_format_changed, false);
 }
@@ -75,6 +84,18 @@ void StreamFormatTracker::set_bitstream_codec(Optional<ParsedCodec> codec)
 {
     m_bitstream_codec = move(codec);
     update_parsed_codec();
+}
+
+void StreamFormatTracker::apply_frame_data_to_metadata(ReadonlyBytes data)
+{
+    if (m_high_dynamic_range_metadata_tracker.has_value())
+        m_high_dynamic_range_metadata_tracker->apply_frame_data(data);
+}
+
+void StreamFormatTracker::apply_nal_unit_to_metadata(ReadonlyBytes nal_unit)
+{
+    if (m_high_dynamic_range_metadata_tracker.has_value())
+        m_high_dynamic_range_metadata_tracker->apply_nal_unit(nal_unit);
 }
 
 void StreamFormatTracker::update_parsed_codec()
@@ -128,7 +149,10 @@ DecoderErrorOr<void> H264StreamFormatTracker::start_from_configuration(ReadonlyB
 
 DecoderErrorOr<void> H264StreamFormatTracker::apply_frame_headers(ReadonlyBytes data)
 {
-    return apply_nal_units(data, m_nal_unit_length_size, "H.264"sv, [this](ReadonlyBytes nal_unit) { return apply_nal_unit(nal_unit); });
+    return apply_nal_units(data, m_nal_unit_length_size, "H.264"sv, [this](ReadonlyBytes nal_unit) {
+        apply_nal_unit_to_metadata(nal_unit);
+        return apply_nal_unit(nal_unit);
+    });
 }
 
 DecoderErrorOr<void> H264StreamFormatTracker::apply_nal_unit(ReadonlyBytes nal_unit)
@@ -166,7 +190,16 @@ DecoderErrorOr<void> H265StreamFormatTracker::start_from_configuration(ReadonlyB
 
 DecoderErrorOr<void> H265StreamFormatTracker::apply_frame_headers(ReadonlyBytes data)
 {
-    return apply_nal_units(data, m_nal_unit_length_size, "H.265"sv, [this](ReadonlyBytes nal_unit) { return apply_nal_unit(nal_unit); });
+    m_access_unit = {};
+    return apply_nal_units(data, m_nal_unit_length_size, "H.265"sv, [this](ReadonlyBytes nal_unit) {
+        apply_nal_unit_to_metadata(nal_unit);
+        if (auto header = H265::parse_nal_unit_header(nal_unit); header.has_value() && H265::is_coded_slice(header.value())) {
+            m_access_unit.is_random_access_point |= H265::is_random_access_point(header.value());
+            m_access_unit.begins_open_gop |= H265::has_random_access_skipped_leading_pictures(header.value());
+            m_access_unit.is_open_gop_leading_picture |= H265::is_random_access_skipped_leading(header.value());
+        }
+        return apply_nal_unit(nal_unit);
+    });
 }
 
 DecoderErrorOr<void> H265StreamFormatTracker::apply_nal_unit(ReadonlyBytes nal_unit)
@@ -222,6 +255,7 @@ DecoderErrorOr<void> AV1StreamFormatTracker::start_from_configuration(ReadonlyBy
 
 DecoderErrorOr<void> AV1StreamFormatTracker::apply_frame_headers(ReadonlyBytes data)
 {
+    apply_frame_data_to_metadata(data);
     apply_sequence_header(data);
     return {};
 }

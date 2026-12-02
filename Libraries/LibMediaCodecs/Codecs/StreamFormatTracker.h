@@ -14,6 +14,7 @@
 #include <LibMediaCodecs/Codecs/AV1.h>
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
+#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
@@ -42,6 +43,10 @@ public:
     CodecID codec_id() const { return m_configured_codec.codec_id(); }
     ParsedCodec const& parsed_codec() const { return m_parsed_codec; }
 
+    // Also follows the HDR metadata of each frame, in the same pass over its data. Call before anything is applied.
+    void follow_high_dynamic_range_metadata();
+    HighDynamicRangeMetadataTracker& high_dynamic_range_metadata_tracker() { return m_high_dynamic_range_metadata_tracker.value(); }
+
 protected:
     virtual DecoderErrorOr<void> start_from_configuration(ReadonlyBytes) { return {}; }
     virtual DecoderErrorOr<void> apply_frame_headers(ReadonlyBytes) { return {}; }
@@ -49,6 +54,9 @@ protected:
     void note_format_change() { m_format_changed = true; }
     void set_bitstream_codec(Optional<ParsedCodec>);
     bool has_bitstream_codec() const { return m_bitstream_codec.has_value(); }
+    // A frame whose headers are not split into NAL units is handed to the metadata tracker whole.
+    void apply_frame_data_to_metadata(ReadonlyBytes);
+    void apply_nal_unit_to_metadata(ReadonlyBytes);
 
 private:
     DecoderErrorOr<void> start_configuration(ReadonlyBytes);
@@ -58,6 +66,7 @@ private:
     Optional<ParsedCodec> m_bitstream_codec;
     ParsedCodec m_parsed_codec;
     bool m_format_changed { false };
+    Optional<HighDynamicRangeMetadataTracker> m_high_dynamic_range_metadata_tracker;
 };
 
 class MEDIACODECS_API H264StreamFormatTracker final : public StreamFormatTracker {
@@ -87,6 +96,15 @@ public:
     H265::ParameterSetStore const& parameter_sets() const { return m_parameter_sets; }
     u8 nal_unit_length_size() const { return m_nal_unit_length_size; }
 
+    // What the coded slices of the last frame applied say about how it relates to random access.
+    struct AccessUnit {
+        bool is_random_access_point { false };
+        // The random access point's leading pictures may reference pictures that precede it.
+        bool begins_open_gop { false };
+        bool is_open_gop_leading_picture { false };
+    };
+    AccessUnit const& access_unit() const { return m_access_unit; }
+
 private:
     virtual DecoderErrorOr<void> start_from_configuration(ReadonlyBytes) override;
     virtual DecoderErrorOr<void> apply_frame_headers(ReadonlyBytes) override;
@@ -94,6 +112,7 @@ private:
 
     H265::ParameterSetStore m_parameter_sets;
     u8 m_nal_unit_length_size { 4 };
+    AccessUnit m_access_unit;
 };
 
 class MEDIACODECS_API VP9StreamFormatTracker final : public StreamFormatTracker {

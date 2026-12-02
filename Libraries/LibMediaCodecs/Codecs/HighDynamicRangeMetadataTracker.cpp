@@ -50,22 +50,26 @@ ColorMetadata const& HighDynamicRangeMetadataTracker::apply_coded_frame(CodedFra
     if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
         apply_configuration(*configuration);
     begin_frame(coded_frame);
+    apply_frame_data(coded_frame.data());
+    return m_metadata;
+}
 
+void HighDynamicRangeMetadataTracker::apply_frame_data(ReadonlyBytes data)
+{
     switch (m_codec_id) {
     case CodecID::H264:
     case CodecID::H265: {
-        NALUnitIterator iterator { coded_frame.data(), m_nal_unit_length_size };
+        NALUnitIterator iterator { data, m_nal_unit_length_size };
         for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next())
             apply_nal_unit(*nal_unit);
         break;
     }
     case CodecID::AV1:
-        take_bitstream_metadata(AV1::high_dynamic_range_metadata_of_obus(coded_frame.data()));
+        take_bitstream_metadata(AV1::high_dynamic_range_metadata_of_obus(data));
         break;
     default:
         break;
     }
-    return m_metadata;
 }
 
 void HighDynamicRangeMetadataTracker::forget_stream()
