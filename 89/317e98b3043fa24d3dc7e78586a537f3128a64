@@ -1,0 +1,7 @@
+Ladybird’s intrinsic width for a grid is now its tracks and gutters
+without content alignment. Chrome 158, Firefox 151 and WebKit 26.5
+shrink the issue’s grid to 400px for every justify-content value (run
+with engine-compare). Blink’s GridLayoutAlgorithm::ComputeMinMaxSizes()
+returns the tracks’ span, Gecko’s ComputeIntrinsicISize() returns
+TotalTrackSizeWithoutAlignment(), and WebKit’s grid intrinsic widths sum
+the tracks and specified gutters.
