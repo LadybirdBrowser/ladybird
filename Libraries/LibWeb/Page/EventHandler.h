@@ -217,6 +217,14 @@ private:
         GC::Weak<DOM::Node> target;
     };
     struct PointerState {
+        struct SliderDrag {
+            GC::Weak<HTML::HTMLInputElement> input;
+            Utf16String initial_value;
+        };
+        Optional<SliderDrag> slider_drag;
+        void start_slider_drag_for_press(DOM::Node&, CSSPixelPoint, u32 button, u32 modifiers);
+        void handle_slider_mouse_event(Utf16FlyString const&, CSSPixelPoint, u32 button);
+
         PointerProperties properties;
         bool active { false };
         bool is_primary { true };
