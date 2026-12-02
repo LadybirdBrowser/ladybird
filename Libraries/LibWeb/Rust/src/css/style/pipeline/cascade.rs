@@ -55,17 +55,12 @@ impl CascadeCounters {
 /// the best declaration of each longhand, which saves sorting them all.
 const ORDERED_BLOCKS: usize = 16;
 
-/// The declarations of one block, with its custom property declarations and their written values.
-type BlockDeclarations<'a> = (
-    &'a [DeclarationEntry],
-    Option<(&'a [CustomDeclaration], &'a [RetainedStyleValueData])>,
-);
-
 /// The best declaration of one longhand so far, in a cascade offered blocks in any order.
 #[derive(Clone, Copy)]
 struct Candidate {
     priority: CascadePriority,
     important: bool,
+    property: u16,
     source: WinnerSource,
     index: usize,
     /// The rule index entry the declaration's block is of, or `u32::MAX` for an element's own.
@@ -98,9 +93,9 @@ struct CustomCandidate {
 
 /// Reusable scratch for cascading one element after another.
 pub(super) struct Cascade {
-    /// Each block with the rule index entry it is of, or `u32::MAX` for an element's own, and the
-    /// tree scope its rule decides from.
-    blocks: Vec<(CascadePriority, WinnerSource, bool, u32, TreeScopeID)>,
+    /// Each block with the rule index entry it is of, or `u32::MAX` for an element's own, the
+    /// tree scope its rule decides from, and whether it may declare custom properties.
+    blocks: Vec<(CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool)>,
     decided: [u64; LONGHAND_WORDS],
     /// The best declaration of each longhand offered, by longhand, where `decided` says one was:
     /// the others are never written, so a cascade touches only the room of the longhands offered.
@@ -287,6 +282,7 @@ impl Cascade {
             // NB: The entry is read in place, from the segment holding it where it is a bound one.
             let entry = index.entries.view(first.entry as usize);
             let placement = index.entries.placement_of(entry);
+            let declares_custom_properties = entry.declares_custom_properties();
             for important in [false, true] {
                 if important && !entry.declares_important() {
                     continue;
@@ -308,41 +304,44 @@ impl Cascade {
                     important,
                     first.entry,
                     first.scope,
+                    declares_custom_properties,
                 ));
             }
         }
         let own = self.declared_only.as_deref();
-        let element_declares_custom_properties = custom_declarations_of(
-            state,
-            index,
-            own,
-            node,
-            WinnerSource::Element(ElementDeclarationKind::InlineStyle),
-            u32::MAX,
-        )
-        .is_some_and(|(declared, _)| !declared.is_empty());
+        let takes_element_own_declarations = pseudo_kind == u8::MAX || self.backed_kind != u8::MAX;
+        let element_declares_custom_properties = takes_element_own_declarations
+            && custom_declarations_of(
+                state,
+                index,
+                own,
+                node,
+                WinnerSource::Element(ElementDeclarationKind::InlineStyle),
+                u32::MAX,
+            )
+            .is_some_and(|(declared, _)| !declared.is_empty());
         // An element's own declarations style the element alone, which is what an element backing
         // its host's pseudo-element is.
-        for kind in ElementDeclarationKind::ALL
-            .into_iter()
-            .filter(|_| pseudo_kind == u8::MAX || self.backed_kind != u8::MAX)
-        {
-            let declares_custom_properties =
-                kind == ElementDeclarationKind::InlineStyle && element_declares_custom_properties;
-            if block_declarations(state, own, node, WinnerSource::Element(kind)).is_empty()
-                && !declares_custom_properties
-            {
-                continue;
-            }
-            for important in [false, true] {
-                let priority = state.element_cascade_priority(node, kind, important);
-                self.blocks.push((
-                    priority,
-                    WinnerSource::Element(kind),
-                    important,
-                    u32::MAX,
-                    TreeScopeID::DOCUMENT,
-                ));
+        if takes_element_own_declarations {
+            for kind in ElementDeclarationKind::ALL {
+                let declares_custom_properties =
+                    kind == ElementDeclarationKind::InlineStyle && element_declares_custom_properties;
+                if block_declarations(state, own, node, WinnerSource::Element(kind)).is_empty()
+                    && !declares_custom_properties
+                {
+                    continue;
+                }
+                for important in [false, true] {
+                    let priority = state.element_cascade_priority(node, kind, important);
+                    self.blocks.push((
+                        priority,
+                        WinnerSource::Element(kind),
+                        important,
+                        u32::MAX,
+                        TreeScopeID::DOCUMENT,
+                        declares_custom_properties,
+                    ));
+                }
             }
         }
         if self.blocks.len() > ORDERED_BLOCKS {
@@ -352,11 +351,12 @@ impl Cascade {
         self.blocks.sort_unstable_by_key(|block| std::cmp::Reverse(block.0));
         let entries = &index.entries;
 
-        for &(priority, source, important, entry, scope) in &self.blocks {
+        for &(priority, source, important, entry, scope, declares_custom_properties) in &self.blocks {
             // https://drafts.csswg.org/css-variables-2/#defining-variables
             // A custom property cascades by its name, the way a longhand does.
-            if let Some((declared, written)) =
-                custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)
+            if declares_custom_properties
+                && let Some((declared, written)) =
+                    custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)
             {
                 for (declaration, written) in declared.iter().zip(written) {
                     if declaration.important() != important
@@ -447,44 +447,56 @@ impl Cascade {
         self.offered.clear();
         self.custom_candidates.clear();
         for block in 0..self.blocks.len() {
-            let (priority, source, important, entry, scope) = self.blocks[block];
-            let (declarations, custom): BlockDeclarations<'_> = (
-                block_declarations(state, self.declared_only.as_deref(), node, source),
-                custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry),
-            );
+            let (priority, source, important, entry, scope, declares_custom_properties) = self.blocks[block];
+            let declarations = block_declarations(state, self.declared_only.as_deref(), node, source);
             for (index, declaration) in declarations.iter().enumerate() {
                 if declaration.important() != important {
                     continue;
                 }
-                if !(FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).contains(&declaration.property())
-                    || !self.takes(source, declaration.property())
+                let property = declaration.property();
+                if !(FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).contains(&property)
+                    || !self.takes(source, property)
                 {
                     continue;
                 }
-                let slot = usize::from(declaration.property() - FIRST_LONGHAND_PROPERTY_ID);
+                let slot = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
                 let (word, bit) = (slot / 64, 1_u64 << (slot % 64));
-                let candidate = Candidate {
-                    priority,
-                    important,
-                    source,
-                    index,
-                    entry,
-                    scope,
-                };
                 if self.decided[word] & bit == 0 {
                     self.decided[word] |= bit;
-                    self.best[slot].write(candidate);
+                    self.best[slot].write(Candidate {
+                        priority,
+                        important,
+                        property,
+                        source,
+                        index,
+                        entry,
+                        scope,
+                    });
                     self.offered.push(slot as u16);
                     continue;
                 }
-                let best = self.best(slot);
+                // SAFETY: The bit in `self.decided` is set, so `self.best[slot]` was initialized above.
+                let best = unsafe { self.best[slot].assume_init_ref() };
                 if priority > best.priority
                     || (priority == best.priority && source == best.source && index > best.index)
                 {
-                    self.best[slot].write(candidate);
+                    self.best[slot].write(Candidate {
+                        priority,
+                        important,
+                        property,
+                        source,
+                        index,
+                        entry,
+                        scope,
+                    });
                 }
             }
-            let Some((declared, written)) = custom else {
+            if !declares_custom_properties {
+                continue;
+            }
+            let Some((declared, written)) =
+                custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)
+            else {
                 continue;
             };
             for (declaration, written) in declared.iter().zip(written) {
@@ -513,45 +525,47 @@ impl Cascade {
 
         // https://drafts.csswg.org/css-variables-2/#defining-variables
         // A custom property cascades by its name, the way a longhand does.
-        self.custom_candidates
-            .sort_unstable_by_key(|candidate| std::cmp::Reverse(candidate.priority));
-        for mut candidate in std::mem::take(&mut self.custom_candidates) {
-            if is_revert(candidate.declaration.operator()) {
-                let mut reverted: SmallVec<[Reverting; 2]> =
-                    smallvec::smallvec![(candidate.priority, candidate.declaration.operator())];
-                match self.custom_property_below(state, index, node, candidate.declaration.name, &mut reverted) {
-                    Some(below) => candidate = below,
-                    // Nothing below declares the name, which then inherits.
-                    None => continue,
+        if !self.custom_candidates.is_empty() {
+            self.custom_candidates
+                .sort_unstable_by_key(|candidate| std::cmp::Reverse(candidate.priority));
+            for mut candidate in std::mem::take(&mut self.custom_candidates) {
+                if is_revert(candidate.declaration.operator()) {
+                    let mut reverted: SmallVec<[Reverting; 2]> =
+                        smallvec::smallvec![(candidate.priority, candidate.declaration.operator())];
+                    match self.custom_property_below(state, index, node, candidate.declaration.name, &mut reverted) {
+                        Some(below) => candidate = below,
+                        // Nothing below declares the name, which then inherits.
+                        None => continue,
+                    }
                 }
-            }
-            let declaration = candidate.declaration;
-            match declaration.operator() {
-                CascadeOperator::Declared => self.custom_winners.push((declaration, candidate.written)),
-                // A registered name's CSS-wide keywords take its registration's initial value, or
-                // the parent's value of one that does not inherit, which the store resolves from
-                // the keyword written.
-                CascadeOperator::Inherit | CascadeOperator::Unset | CascadeOperator::Initial
-                    if state.custom_property_name_is_registered(declaration.name) =>
-                {
-                    self.custom_winners.push((declaration, candidate.written));
-                }
-                // https://drafts.csswg.org/css-variables-2/#defining-variables
-                // Custom properties are inherited, so these keep the inherited value.
-                CascadeOperator::Inherit | CascadeOperator::Unset => {}
-                // The initial value of a custom property is the guaranteed-invalid value.
-                CascadeOperator::Initial => self.custom_winners.push((
-                    declaration,
-                    RetainedStyleValueData::from_owned(crate::css::style_value::StyleValueData::GuaranteedInvalid),
-                )),
-                CascadeOperator::Revert | CascadeOperator::RevertLayer => {
-                    unreachable!("a reverting custom declaration rolls back above")
+                let declaration = candidate.declaration;
+                match declaration.operator() {
+                    CascadeOperator::Declared => self.custom_winners.push((declaration, candidate.written)),
+                    // A registered name's CSS-wide keywords take its registration's initial value, or
+                    // the parent's value of one that does not inherit, which the store resolves from
+                    // the keyword written.
+                    CascadeOperator::Inherit | CascadeOperator::Unset | CascadeOperator::Initial
+                        if state.custom_property_name_is_registered(declaration.name) =>
+                    {
+                        self.custom_winners.push((declaration, candidate.written));
+                    }
+                    // https://drafts.csswg.org/css-variables-2/#defining-variables
+                    // Custom properties are inherited, so these keep the inherited value.
+                    CascadeOperator::Inherit | CascadeOperator::Unset => {}
+                    // The initial value of a custom property is the guaranteed-invalid value.
+                    CascadeOperator::Initial => self.custom_winners.push((
+                        declaration,
+                        RetainedStyleValueData::from_owned(crate::css::style_value::StyleValueData::GuaranteedInvalid),
+                    )),
+                    CascadeOperator::Revert | CascadeOperator::RevertLayer => {
+                        unreachable!("a reverting custom declaration rolls back above")
+                    }
                 }
             }
         }
 
         let animation_name_slot = usize::from(ANIMATION_NAME - FIRST_LONGHAND_PROPERTY_ID);
-        if self.offered.contains(&(animation_name_slot as u16)) {
+        if self.decided[animation_name_slot / 64] & (1_u64 << (animation_name_slot % 64)) != 0 {
             let best = self.best(animation_name_slot);
             self.animation_name_scope = declaration_scope(&index.entries, best.entry, best.scope);
         }
@@ -560,20 +574,11 @@ impl Cascade {
         // Highest priority first, and a block's later declarations before its earlier ones, as the
         // ordered cascade has them.
         winners.sort_unstable_by(|a, b| b.priority.cmp(&a.priority).then(b.index.cmp(&a.index)));
-        self.winners.extend(winners.iter().map(|candidate| {
-            let property = match candidate.source {
-                WinnerSource::Rule(rule) => state.rules.declared_properties_of(rule)[candidate.index].property(),
-                WinnerSource::Element(_) => {
-                    block_declarations(state, self.declared_only.as_deref(), node, candidate.source)[candidate.index]
-                        .property()
-                }
-            };
-            Winner {
-                property,
-                important: candidate.important,
-                source: candidate.source,
-                index: candidate.index,
-            }
+        self.winners.extend(winners.iter().map(|candidate| Winner {
+            property: candidate.property,
+            important: candidate.important,
+            source: candidate.source,
+            index: candidate.index,
         }));
         self.statistics.winners += self.winners.len() as u64;
     }
@@ -592,7 +597,7 @@ impl Cascade {
     ) -> Option<(CascadePriority, Winner)> {
         loop {
             let mut best: Option<(CascadePriority, Winner, CascadeOperator)> = None;
-            for &(priority, source, important, _, _) in &self.blocks {
+            for &(priority, source, important, _, _, _) in &self.blocks {
                 if best.is_some_and(|(best, ..)| best >= priority)
                     || rolled_back(reverted, &priority)
                     || (!self.takes(source, property) && counterpart.is_none_or(|other| !self.takes(source, other)))
@@ -638,8 +643,11 @@ impl Cascade {
     ) -> Option<CustomCandidate> {
         loop {
             let mut best: Option<CustomCandidate> = None;
-            for &(priority, source, important, entry, _) in &self.blocks {
-                if best.as_ref().is_some_and(|best| best.priority >= priority) || rolled_back(reverted, &priority) {
+            for &(priority, source, important, entry, _, declares_custom_properties) in &self.blocks {
+                if !declares_custom_properties
+                    || best.as_ref().is_some_and(|best| best.priority >= priority)
+                    || rolled_back(reverted, &priority)
+                {
                     continue;
                 }
                 let Some((declared, written)) =
