@@ -64,11 +64,11 @@ PRESERVED: display list-item -> inline list-item in -webkit-box | distant siblin
 PRESERVED: display list-item -> inline list-item in -webkit-box | DOM parent
 PRESERVED: display list-item -> inline list-item in -webkit-box | preceding sibling
 PRESERVED: display list-item -> inline list-item in -webkit-box | preceding sibling descendant
-PRESERVED: display list-item -> inline list-item in -webkit-box | target
-PRESERVED: display list-item -> inline list-item in -webkit-box | target descendant
+RECREATED: display list-item -> inline list-item in -webkit-box | target
+RECREATED: display list-item -> inline list-item in -webkit-box | target descendant
 PRESERVED: display list-item -> inline list-item in -webkit-box | following sibling
 PRESERVED: display list-item -> inline list-item in -webkit-box | following sibling descendant
-STATS: display list-item -> inline list-item in -webkit-box | no layout tree build
+STATS: display list-item -> inline list-item in -webkit-box | rebuilt [Box<SECTION>#DOM-parent]
 PASS: display list-item -> inline list-item in -webkit-box | incremental tree matches full rebuild
 PRESERVED: display flex -> -webkit-box in block flow | fixture ancestor
 PRESERVED: display flex -> -webkit-box in block flow | distant sibling
@@ -256,11 +256,11 @@ PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | dist
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | DOM parent
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | preceding sibling
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | preceding sibling descendant
-PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | target
-PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | target descendant
+RECREATED: display inline flow-root -> table-column in -webkit-inline-box | target
+REMOVED: display inline flow-root -> table-column in -webkit-inline-box | target descendant
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | following sibling
 PRESERVED: display inline flow-root -> table-column in -webkit-inline-box | following sibling descendant
-STATS: display inline flow-root -> table-column in -webkit-inline-box | no layout tree build
+STATS: display inline flow-root -> table-column in -webkit-inline-box | rebuilt [Box<SECTION>#DOM-parent]
 PASS: display inline flow-root -> table-column in -webkit-inline-box | incremental tree matches full rebuild
 PRESERVED: display block flex -> inline grid in inline flow | fixture ancestor
 PRESERVED: display block flex -> inline grid in inline flow | distant sibling

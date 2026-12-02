@@ -128,7 +128,7 @@ PRESERVED: ::before change display -webkit-box on -webkit-box in inline grid | t
 PRESERVED: ::before change display -webkit-box on -webkit-box in inline grid | target descendant
 PRESERVED: ::before change display -webkit-box on -webkit-box in inline grid | following sibling
 PRESERVED: ::before change display -webkit-box on -webkit-box in inline grid | following sibling descendant
-STATS: ::before change display -webkit-box on -webkit-box in inline grid | no layout tree build
+STATS: ::before change display -webkit-box on -webkit-box in inline grid | rebuilt [Box<DIV>#scope-pseudo-target]
 PASS: ::before change display -webkit-box on -webkit-box in inline grid | incremental tree matches full rebuild
 PRESERVED: ::after change clear block flow-root on -webkit-inline-box in inline-flex | fixture ancestor
 PRESERVED: ::after change clear block flow-root on -webkit-inline-box in inline-flex | distant sibling
