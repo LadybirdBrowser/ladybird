@@ -337,17 +337,45 @@ void PlaybackManager::set_up_producers()
     };
 
     for (auto const& video_track_data : m_video_track_datas) {
-        video_track_data.producer->set_error_handler([this](DecoderError&& error) {
+        video_track_data.producer->set_error_handler([this, track = video_track_data.track](DecoderError&& error) {
+            if (m_mode == PlaybackMode::Live) {
+                recover_live_track_from_error(track, error);
+                return;
+            }
             dispatch_error(move(error));
         });
         video_track_data.producer->set_read_unblocked_handler(create_read_unblocked_handler());
     }
 
     for (auto const& audio_track_data : m_audio_track_datas) {
-        audio_track_data.producer->set_error_handler([this](DecoderError&& error) {
+        audio_track_data.producer->set_error_handler([this, track = audio_track_data.track](DecoderError&& error) {
+            if (m_mode == PlaybackMode::Live) {
+                recover_live_track_from_error(track, error);
+                return;
+            }
             dispatch_error(move(error));
         });
         audio_track_data.producer->set_read_unblocked_handler(create_read_unblocked_handler());
+    }
+}
+
+// Media that can't be decoded doesn't stop the rest from playing. Live media goes on from its next keyframe: seeking a
+// sink has its track's source asked for one.
+void PlaybackManager::recover_live_track_from_error(Track const& track, DecoderError const& error)
+{
+    VERIFY(m_mode == PlaybackMode::Live);
+    dbgln("PlaybackManager: Unable to decode live track {}: {}", track.identifier(), error.description());
+    if (track.type() == TrackType::Audio) {
+        if (m_audio_sink)
+            m_audio_sink->reseek_input();
+        return;
+    }
+    auto time = current_time();
+    for (auto& track_data : m_video_track_datas) {
+        // What the producer holds can't be decoded from, so the sink can't resolve the seek with frames it has. It shows
+        // the frame it has until the next keyframe replaces it.
+        if (track_data.track == track && track_data.video_sink != nullptr)
+            track_data.video_sink->seek(time, InvalidateHeldData::Yes);
     }
 }
 

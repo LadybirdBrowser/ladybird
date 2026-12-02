@@ -9,12 +9,16 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Timer.h>
+#include <LibIPC/Transport.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMedia/LiveDemuxer.h>
 #include <LibMedia/PlaybackManager.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
+#include <LibMedia/Sinks/DisplayingVideoSink.h>
+#include <LibMedia/VideoPresentation/VideoPresentationClientConnection.h>
+#include <LibMedia/VideoPresentation/VideoPresentationServerConnection.h>
 #include <LibTest/TestCase.h>
 
 #include "TestMediaCommon.h"
@@ -432,6 +436,144 @@ TEST_CASE(playing_a_live_playback_whose_sources_have_ended_ends_it_again)
 
     manager->play();
     EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+}
+
+// A live track whose media can't be decoded doesn't stop the playback, which asks its source for a keyframe to go on
+// from instead.
+TEST_CASE(a_live_track_goes_on_past_media_it_cannot_decode)
+{
+    auto& loop = never_destroyed_event_loop();
+    Media::install_video_decoders({ Media::ffmpeg_video_decoders() });
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto errors = 0;
+    manager->on_error = [&](Media::DecoderError&&) { errors++; };
+
+    auto live_source = Media::LiveDemuxer::create_for_video(1);
+    auto keyframe_requests = 0;
+    live_source->on_keyframe_needed = [&] { keyframe_requests++; };
+    // RFC 6386, 9.1: A VP8 keyframe header for 64x36, followed by data that isn't a VP8 frame.
+    auto push_undecodable_keyframe = [&] {
+        Array<u8, 64> frame {};
+        frame.fill(0xff);
+        Array<u8, 10> header { 0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x40, 0x00, 0x24, 0x00 };
+        header.span().copy_to(frame);
+        live_source->push_video_frame(Media::CodecID::VP8, Media::FrameFlags::Keyframe, MonotonicTime::now(), MUST(FixedArray<u8>::create(frame.span())));
+    };
+    push_undecodable_keyframe();
+
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    if (manager->video_tracks().is_empty()) {
+        FAIL("Expected a video track");
+        return;
+    }
+    auto handle = manager->reserve_video_sink_handle(manager->video_tracks()[0]);
+    Media::PlaybackManager::set_video_sink_ticking(handle, true);
+    auto paired = MUST(IPC::Transport::create_paired());
+    auto server = Media::VideoPresentationServerConnection::construct(move(paired.local));
+    auto client = adopt_ref(*new Media::VideoPresentationClientConnection(MUST(paired.remote_handle.create_transport())));
+    RefPtr<Media::DisplayingVideoSink> sink;
+    MUST(client->create_edge(handle, [&](NonnullRefPtr<Media::DisplayingVideoSink> ready_sink) { sink = move(ready_sink); }));
+    if (!spin_until(loop, [&] { return sink != nullptr; }, AK::Duration::from_seconds(2))) {
+        FAIL("The video edge never became ready");
+        return;
+    }
+    manager->start();
+    manager->play();
+
+    EXPECT(spin_until(loop, [&] { return keyframe_requests > 0; }, AK::Duration::from_seconds(5)));
+    push_undecodable_keyframe();
+    auto requests_after_the_first = keyframe_requests;
+    EXPECT(spin_until(loop, [&] { return keyframe_requests > requests_after_the_first; }, AK::Duration::from_seconds(5)));
+    EXPECT_EQ(errors, 0);
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+
+    server->shutdown();
+    live_source->end();
+}
+
+// A live track that has shown a frame goes on past media it can't decode as well, showing the frame it has until the
+// next keyframe replaces it.
+TEST_CASE(a_live_track_that_has_shown_a_frame_goes_on_past_media_it_cannot_decode)
+{
+    auto& loop = never_destroyed_event_loop();
+    Media::install_video_decoders({ Media::ffmpeg_video_decoders() });
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto errors = 0;
+    manager->on_error = [&](Media::DecoderError&&) { errors++; };
+
+    auto file_demuxer = TRY_OR_FAIL(Media::create_demuxer(Media::IncrementallyPopulatedStream::create_from_buffer(read_fixture("vp9_in_webm.webm"sv))));
+    auto file_track = TRY_OR_FAIL(file_demuxer->get_tracks_for_type(Media::TrackType::Video)).first();
+    TRY_OR_FAIL(file_demuxer->create_context_for_track(file_track));
+    auto keyframe = TRY_OR_FAIL(file_demuxer->get_next_sample_for_track(file_track));
+    EXPECT(keyframe.is_keyframe());
+
+    auto live_source = Media::LiveDemuxer::create_for_video(1);
+    auto keyframe_requests = 0;
+    live_source->on_keyframe_needed = [&] { keyframe_requests++; };
+    auto push_keyframe = [&] {
+        live_source->push_video_frame(Media::CodecID::VP9, Media::FrameFlags::Keyframe, MonotonicTime::now(), MUST(FixedArray<u8>::create(keyframe.data())));
+    };
+    auto push_undecodable_keyframe = [&] {
+        Array<u8, 64> frame {};
+        frame.fill(0xff);
+        live_source->push_video_frame(Media::CodecID::VP9, Media::FrameFlags::Keyframe, MonotonicTime::now(), MUST(FixedArray<u8>::create(frame.span())));
+    };
+    // Like a live source, this gives frames as time goes on.
+    auto feeding = true;
+    auto feed = Core::Timer::create_repeating(AK::Duration::from_milliseconds(50), [&] {
+        if (feeding)
+            push_keyframe();
+    });
+    push_keyframe();
+    feed->start();
+
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    if (manager->video_tracks().is_empty()) {
+        FAIL("Expected a video track");
+        return;
+    }
+    auto handle = manager->reserve_video_sink_handle(manager->video_tracks()[0]);
+    Media::PlaybackManager::set_video_sink_ticking(handle, true);
+    auto paired = MUST(IPC::Transport::create_paired());
+    auto server = Media::VideoPresentationServerConnection::construct(move(paired.local));
+    auto client = adopt_ref(*new Media::VideoPresentationClientConnection(MUST(paired.remote_handle.create_transport())));
+    RefPtr<Media::DisplayingVideoSink> sink;
+    MUST(client->create_edge(handle, [&](NonnullRefPtr<Media::DisplayingVideoSink> ready_sink) { sink = move(ready_sink); }));
+    if (!spin_until(loop, [&] { return sink != nullptr; }, AK::Duration::from_seconds(2))) {
+        FAIL("The video edge never became ready");
+        return;
+    }
+    sink->set_ticking(true);
+    manager->start();
+    manager->play();
+    auto shown_frame = [&] {
+        (void)sink->update(MonotonicTime::now());
+        return sink->current_frame();
+    };
+
+    EXPECT(spin_until(loop, [&] { return shown_frame() != nullptr; }, AK::Duration::from_seconds(5)));
+    feeding = false;
+    auto requests_before = keyframe_requests;
+    push_undecodable_keyframe();
+    EXPECT(spin_until(loop, [&] { return keyframe_requests > requests_before; }, AK::Duration::from_seconds(5)));
+    spin_until(loop, [] { return false; }, AK::Duration::from_milliseconds(300));
+    auto frame_while_waiting = shown_frame();
+    if (!frame_while_waiting) {
+        FAIL("The frame shown was lost while waiting for a keyframe");
+        return;
+    }
+
+    feeding = true;
+    EXPECT(spin_until(loop, [&] { auto frame = shown_frame(); return frame != nullptr && frame->timestamp() > frame_while_waiting->timestamp(); }, AK::Duration::from_seconds(5)));
+    EXPECT_EQ(errors, 0);
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+
+    server->shutdown();
+    live_source->end();
 }
 
 }
