@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "FakeDeviceStream.h"
 #include <AK/Vector.h>
 #include <AudioServer/PlaybackStreamMixer.h>
 #include <LibCore/EventLoop.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibAudio/FakeDeviceStream.h>
 
 static constexpr u32 SAMPLE_RATE = FakeDeviceStream::SAMPLE_RATE;
 static constexpr u32 CHANNEL_COUNT = FakeDeviceStream::CHANNEL_COUNT;

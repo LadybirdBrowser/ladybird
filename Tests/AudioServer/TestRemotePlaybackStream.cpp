@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include "FakeDeviceStream.h"
 #include <AK/AnyOf.h>
 #include <AK/Atomic.h>
 #include <AK/Mutex.h>
@@ -23,6 +22,7 @@
 #include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibMedia/Sinks/AudioPlaybackSink.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibAudio/FakeDeviceStream.h>
 #include <math.h>
 
 static constexpr u32 CHANNEL_COUNT = FakeDeviceStream::CHANNEL_COUNT;
