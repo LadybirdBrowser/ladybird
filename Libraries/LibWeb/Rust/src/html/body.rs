@@ -10,8 +10,12 @@ use ak::Utf16StringUnits;
 
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::parse_legacy_color_value;
+use super::presentational_hints::attribute;
+use super::title::body_element;
+use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::hooks;
 use crate::dom::hooks::LinkColor;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -101,4 +105,69 @@ pub(super) fn changed_attribute_value<R>(
                     == name.namespace().map(|namespace| namespace.raw_identity())
         })
         .map(|attribute| read(attribute.value()))
+}
+
+/// The members of Document that reflect content attributes of its body element.
+/// https://html.spec.whatwg.org/multipage/obsolete.html#Document-partial
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocumentBodyColor {
+    Fg,
+    Link,
+    Vlink,
+    Alink,
+    Bg,
+}
+
+impl DocumentBodyColor {
+    /// The name of the content attribute of the body element that the member reflects, and its raw word.
+    fn content_attribute(self) -> (&'static str, usize) {
+        const fn short_string(name: &str) -> usize {
+            ak::utf16_short_string_raw(name).expect("the names of the color attributes of a body element are short")
+        }
+        const TEXT: usize = short_string("text");
+        const LINK: usize = short_string("link");
+        const VLINK: usize = short_string("vlink");
+        const ALINK: usize = short_string("alink");
+        const BGCOLOR: usize = short_string("bgcolor");
+        match self {
+            Self::Fg => ("text", TEXT),
+            Self::Link => ("link", LINK),
+            Self::Vlink => ("vlink", VLINK),
+            Self::Alink => ("alink", ALINK),
+            Self::Bg => ("bgcolor", BGCOLOR),
+        }
+    }
+}
+
+/// The body element of `document`, where it is a body element rather than a frameset element.
+fn body_element_that_is_no_frameset(document: NodeRef) -> Option<NodeRef> {
+    body_element(document).filter(|body| !body.class_id().is_a(NodeClassId::HTMLFrameSetElement))
+}
+
+/// The getter steps of the member `color` of `document`, which return the value of the content attribute it reflects
+/// of the body element, or the empty string where the body element is null or a frameset element.
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
+pub(crate) fn document_body_color(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    color: DocumentBodyColor,
+) -> ak::Utf16String {
+    body_element_that_is_no_frameset(document)
+        .and_then(|body| body.read(main_thread).as_element())
+        .and_then(|body| attribute(body, color.content_attribute().0))
+        .map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
+}
+
+/// The setter steps of the member `color` of `document`, which set the content attribute it reflects of the body
+/// element, where that is a body element, to `value`.
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
+pub(crate) fn set_document_body_color(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    color: DocumentBodyColor,
+    value: ak::Utf16String,
+) {
+    if let Some(body) = body_element_that_is_no_frameset(document) {
+        set_an_attribute_value(main_thread, body, color.content_attribute().1, value, 0, 0);
+    }
 }

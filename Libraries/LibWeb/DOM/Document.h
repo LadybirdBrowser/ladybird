@@ -438,21 +438,6 @@ public:
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }
     void reset_cookie_version() { m_cookie_version = Core::INVALID_SHARED_VERSION; }
 
-    Utf16String fg_color() const;
-    void set_fg_color(Utf16View);
-
-    Utf16String link_color() const;
-    void set_link_color(Utf16View);
-
-    Utf16String vlink_color() const;
-    void set_vlink_color(Utf16View);
-
-    Utf16String alink_color() const;
-    void set_alink_color(Utf16View);
-
-    Utf16String bg_color() const;
-    void set_bg_color(Utf16View);
-
     Utf16String const& referrer() const { return m_referrer; }
     void set_referrer(Utf16String);
 
@@ -728,10 +713,6 @@ public:
     GC::Ref<CSS::FontFaceSet> fonts();
     GC::Ref<CSS::HighlightRegistry> highlight_registry();
     CSS::HighlightRegistry* highlight_registry_if_exists() const { return m_highlight_registry.ptr(); }
-
-    void clear();
-    void capture_events();
-    void release_events();
 
     // NB: The source is kept as source code, which LibJS compresses while nothing reads it.
     Utf16String source() const { return m_source ? m_source->code() : Utf16String {}; }
