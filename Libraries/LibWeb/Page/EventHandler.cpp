@@ -5672,12 +5672,14 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     // https://w3c.github.io/pointerevents/#mapping-for-devices-that-support-hover
     // pointercancel, then fire a mouseup event at the window.
     if (cancelled && pointer.is_primary && pointer.properties.pointer_type == PointerType::Pen && !pointer.prevent_mouse_event) {
-        pointer.slider_drag.clear();
         auto mouse_event = UIEvents::MouseEvent::create_from_platform_event(HTML::relevant_global_object(*document), m_navigable->active_window_proxy(), UIEvents::EventNames::mouseup,
             screen_position, coordinates.page_offset, coordinates.viewport_position, coordinates.offset, {},
             UIEvents::MouseButton::Primary, 0, pointer.modifiers, 1)
                                .release_value_but_fixme_should_propagate_errors();
         document->window()->dispatch_event(mouse_event);
+        if (m_navigable->active_document() != document)
+            return EventResult::Handled;
+        pointer.handle_slider_mouse_event(UIEvents::EventNames::mouseup, coordinates.viewport_position, UIEvents::MouseButton::Primary);
         if (m_navigable->active_document() != document)
             return EventResult::Handled;
     }
@@ -6146,10 +6148,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
             VERIFY_NOT_REACHED();
         }();
         auto run_default_activation_behavior = mouse_event_target->dispatch_event(UIEvents::MouseEvent::create_from_platform_event(HTML::relevant_global_object(*node), m_navigable->active_window_proxy(), mouse_event_name, screen_position, coordinates.page_offset, coordinates.viewport_position, coordinates.offset, movement, button, buttons, modifiers, click_count).release_value_but_fixme_should_propagate_errors());
-        if (type == PointerEventType::PointerCancel)
-            m_mouse_pointer.slider_drag.clear();
-        else
-            m_mouse_pointer.handle_slider_mouse_event(mouse_event_name, coordinates.viewport_position, button);
+        m_mouse_pointer.handle_slider_mouse_event(mouse_event_name, coordinates.viewport_position, button);
         result = run_default_activation_behavior ? PointerEventDispatchResult::RunDefaultActions : PointerEventDispatchResult::CancelledByPage;
     }
 

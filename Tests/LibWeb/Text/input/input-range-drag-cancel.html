@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<input id="slider" type="range" min="0" max="10" value="5" style="position:fixed; left:0; top:0; width:200px; height:30px; margin:0">
+<script>
+    asyncTest(async done => {
+        const changes = [];
+        slider.addEventListener("change", () => changes.push(slider.value));
+
+        const move = x => ({ type: "pointerMove", x, y: 15 });
+        for (const pointerType of ["mouse", "pen"]) {
+            for (const positions of [[], [160], [160, 100]]) {
+                slider.value = 5;
+                slider.focus();
+                changes.length = 0;
+                if (pointerType === "mouse") {
+                    internals.mouseDown(100, 15);
+                    for (const x of positions)
+                        internals.mouseMove(x, 15, 0, 1);
+                    internals.mouseCancel();
+                } else {
+                    const actions = [move(100), { type: "pointerDown", button: 0 }, ...positions.map(move), { type: "pointerCancel" }];
+                    await internals.performActions(JSON.stringify({
+                        actions: [{ type: "pointer", id: "pen", parameters: { pointerType: "pen" }, actions }],
+                    }));
+                }
+                const onCancel = changes.slice();
+                const x = positions.at(-1) ?? 100;
+                internals.mouseDown(x, 15);
+                internals.mouseUp(x, 15);
+                slider.blur();
+                println(`${pointerType} via [${positions}]: value=${slider.value}, on cancel=[${onCancel}], after click and blur=[${changes}]`);
+            }
+        }
+        done();
+    });
+</script>

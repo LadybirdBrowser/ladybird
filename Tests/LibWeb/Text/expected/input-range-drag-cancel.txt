@@ -1,0 +1,6 @@
+mouse via []: value=5, on cancel=[], after click and blur=[]
+mouse via [160]: value=8, on cancel=[8], after click and blur=[8]
+mouse via [160,100]: value=5, on cancel=[], after click and blur=[]
+pen via []: value=5, on cancel=[], after click and blur=[]
+pen via [160]: value=8, on cancel=[8], after click and blur=[8]
+pen via [160,100]: value=5, on cancel=[], after click and blur=[]
