@@ -15,6 +15,7 @@
 #include <LibGfx/Forward.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/ViewportClient.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -36,6 +37,8 @@ class HTMLImageElement final
 
 public:
     static double rust_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, DOM::Node* other);
+    static size_t rust_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep, void* request, size_t string, double number, DOM::Node* document);
+    static void rust_queue_image_continuation(DOM::Node*, DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const*);
 
     virtual ~HTMLImageElement() override;
 
@@ -82,24 +85,11 @@ public:
 
     virtual Optional<ARIA::Role> default_role() const override;
 
-    // https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
-    void react_to_changes_in_the_environment();
-
     // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
     void update_the_image_data(bool restart_the_animations = false, bool maybe_omit_events = false);
 
-    // https://html.spec.whatwg.org/multipage/images.html#use-srcset-or-picture
-    [[nodiscard]] bool uses_srcset_or_picture() const;
-
     // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     void restart_the_animation();
-
-    struct SelectedImageSource {
-        Utf16String url;
-        double pixel_density { 1.0 };
-    };
-    // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
-    [[nodiscard]] Optional<SelectedImageSource> select_an_image_source();
 
     // NB: The next update of the image data presents this resource instead of fetching the image.
     void set_resource_from_navigation_response(GC::Ref<SharedResourceRequest>);
@@ -146,8 +136,6 @@ private:
 
     explicit HTMLImageElement(DOM::RustMadePrefix);
 
-    void update_the_image_data_impl(bool restart_the_animations, bool maybe_omit_events, u64 update_the_image_data_count);
-
     virtual void initialize_element() override;
     virtual void finalize() override;
 
@@ -163,14 +151,17 @@ private:
 
     virtual void did_set_viewport_rect(CSSPixelRect const&) override;
 
-    void handle_failed_fetch();
     enum class LazyLoadOutcome {
         Resumed,
         Superseded,
     };
     void settle_decodes_waiting_for_lazy_load(LazyLoadOutcome);
     void retire_lazy_load_continuation();
-    void add_callbacks_to_image_request(GC::Ref<ImageRequest>, GC::Ref<DOM::Document> originating_document, bool maybe_omit_events, Utf16View url_string, Utf16View previous_url, SharedResourceRequest::DelaysLoadEvent);
+    bool use_available_image(DOM::RustFFI::ImageRequestStep, Utf16String const& url_string, float pixel_density);
+    GC::Ref<GC::Function<void()>> continuation(DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const&);
+    void await_the_fetch(DOM::RustFFI::ImageContinuationState const&);
+    NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(DOM::RustFFI::ImageContinuation, DOM::RustFFI::ImageContinuationState const&);
+    CORSSettingAttribute cors_setting() const { return static_cast<CORSSettingAttribute>(m_image_core.cors_setting); }
     void stop_delaying_the_load_event_for_aborted_requests();
     void update_image_document_zoom();
 
@@ -187,15 +178,11 @@ private:
 
     GC::Ptr<DOM::DocumentObserver> m_document_observer;
 
-    CORSSettingAttribute m_cors_setting { CORSSettingAttribute::NoCORS };
+    DOM::RustFFI::ImageCore m_image_core {};
 
     // https://html.spec.whatwg.org/multipage/images.html#last-auto-sizes-width
     // NB: Parsing a sizes attribute records this through a const img, so it is mutable.
     mutable Optional<CSSPixels> m_last_auto_sizes_width;
-
-    // https://html.spec.whatwg.org/multipage/images.html#last-selected-source
-    // Each img element has a last selected source, which must initially be null.
-    Optional<Utf16String> m_last_selected_source;
 
     // https://html.spec.whatwg.org/multipage/images.html#current-request
     GC::Ptr<SharedResourceRequest> m_resource_from_navigation_response;
@@ -216,11 +203,6 @@ private:
     // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attribute-source
     // Each img element has a dimension attribute source, which must initially be the img element itself.
     GC::Ptr<DOM::Element const> m_dimension_attribute_source;
-
-    u64 m_update_the_image_data_count { 0 };
-
-    bool m_has_resumed_lazy_loading { false };
-    bool m_is_retiring_lazy_load_continuation { false };
 
     // NB: decode() calls on a deferred lazy image, which wait until its lazy load resumption steps run.
     Vector<GC::Ref<GC::Function<void(LazyLoadOutcome)>>> m_decodes_waiting_for_lazy_load;

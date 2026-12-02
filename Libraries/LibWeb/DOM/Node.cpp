@@ -4630,6 +4630,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .media_position = HTML::HTMLMediaElement::rust_media_position,
         .queue_media_element_task = HTML::HTMLMediaElement::rust_queue_media_element_task,
         .image_step = HTML::HTMLImageElement::rust_image_step,
+        .image_request_step = HTML::HTMLImageElement::rust_image_request_step,
+        .queue_image_continuation = HTML::HTMLImageElement::rust_queue_image_continuation,
     },
 };
 

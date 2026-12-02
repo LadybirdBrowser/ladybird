@@ -28,6 +28,7 @@ pub(crate) mod frameset;
 pub(crate) mod gauges;
 pub(crate) mod html_element;
 pub(crate) mod hyperlink;
+pub(crate) mod image;
 pub(crate) mod inner_text;
 pub(crate) mod input;
 pub(crate) mod input_state;
