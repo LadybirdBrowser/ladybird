@@ -191,8 +191,9 @@ pub(crate) struct ContextState {
     // NB: FRAMEBUFFER_BINDING and DRAW_FRAMEBUFFER_BINDING are the same enum, and WebGL 1 has only that binding.
     pub(crate) draw_framebuffer_binding: Binding<WebGLFramebuffer>,
     pub(crate) renderbuffer_binding: Binding<WebGLRenderbuffer>,
-    pub(crate) texture_binding_2d: Binding<WebGLTexture>,
-    pub(crate) texture_binding_cube_map: Binding<WebGLTexture>,
+    /// NB: Each texture unit has its own texture bindings.
+    pub(crate) texture_2d_units: IndexedBindings<WebGLTexture>,
+    pub(crate) texture_cube_map_units: IndexedBindings<WebGLTexture>,
     // FIXME: The bindings from here on are of WebGL 2 only, but operations that the two kinds share use them.
     pub(crate) uniform_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) read_framebuffer_binding: Binding<WebGLFramebuffer>,
@@ -201,8 +202,8 @@ pub(crate) struct ContextState {
     pub(crate) transform_feedback_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) pixel_pack_buffer_binding: Binding<WebGLBuffer>,
     pub(crate) pixel_unpack_buffer_binding: Binding<WebGLBuffer>,
-    pub(crate) texture_binding_2d_array: Binding<WebGLTexture>,
-    pub(crate) texture_binding_3d: Binding<WebGLTexture>,
+    pub(crate) texture_2d_array_units: IndexedBindings<WebGLTexture>,
+    pub(crate) texture_3d_units: IndexedBindings<WebGLTexture>,
     pub(crate) transform_feedback_binding: Binding<WebGLTransformFeedback>,
     /// NB: The indexed TRANSFORM_FEEDBACK_BUFFER bindings are state of the bound transform feedback object, so these
     ///     are those of the default one.
@@ -272,8 +273,8 @@ impl ContextState {
             current_program: Cell::new(None),
             draw_framebuffer_binding: Cell::new(None),
             renderbuffer_binding: Cell::new(None),
-            texture_binding_2d: Cell::new(None),
-            texture_binding_cube_map: Cell::new(None),
+            texture_2d_units: IndexedBindings::new(defer_gc),
+            texture_cube_map_units: IndexedBindings::new(defer_gc),
             uniform_buffer_binding: Cell::new(None),
             read_framebuffer_binding: Cell::new(None),
             copy_read_buffer_binding: Cell::new(None),
@@ -281,8 +282,8 @@ impl ContextState {
             transform_feedback_buffer_binding: Cell::new(None),
             pixel_pack_buffer_binding: Cell::new(None),
             pixel_unpack_buffer_binding: Cell::new(None),
-            texture_binding_2d_array: Cell::new(None),
-            texture_binding_3d: Cell::new(None),
+            texture_2d_array_units: IndexedBindings::new(defer_gc),
+            texture_3d_units: IndexedBindings::new(defer_gc),
             transform_feedback_binding: Cell::new(None),
             any_samples_passed: Cell::new(None),
             any_samples_passed_conservative: Cell::new(None),
@@ -616,6 +617,11 @@ impl ContextState {
         }
     }
 
+    /// The texture of the active texture unit in texture bindings of a target.
+    pub(crate) fn bound_texture(&self, units: &IndexedBindings<WebGLTexture>) -> Option<Ref<WebGLTexture>> {
+        units.get(self.active_texture_unit.get())
+    }
+
     /// The buffers of the vertex attributes of the bound vertex array object.
     pub(crate) fn attribute_buffer_bindings<R>(&self, f: impl FnOnce(&IndexedBindings<WebGLBuffer>) -> R) -> R {
         match self.current_vertex_array.get() {
@@ -682,8 +688,8 @@ impl ContextState {
         self.current_program.set(None);
         self.draw_framebuffer_binding.set(None);
         self.renderbuffer_binding.set(None);
-        self.texture_binding_2d.set(None);
-        self.texture_binding_cube_map.set(None);
+        self.texture_2d_units.clear();
+        self.texture_cube_map_units.clear();
         self.uniform_buffer_binding.set(None);
         self.read_framebuffer_binding.set(None);
         self.copy_read_buffer_binding.set(None);
@@ -691,8 +697,8 @@ impl ContextState {
         self.transform_feedback_buffer_binding.set(None);
         self.pixel_pack_buffer_binding.set(None);
         self.pixel_unpack_buffer_binding.set(None);
-        self.texture_binding_2d_array.set(None);
-        self.texture_binding_3d.set(None);
+        self.texture_2d_array_units.clear();
+        self.texture_3d_units.clear();
         self.transform_feedback_binding.set(None);
         self.current_vertex_array.set(None);
         self.current_vertex_attrib_value_types.borrow_mut().clear();

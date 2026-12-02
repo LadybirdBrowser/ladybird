@@ -335,7 +335,7 @@ impl<V: Version> RenderingContext<V> {
 
     pub(crate) fn bind_texture(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         texture: Option<Ref<WebGLTexture>>,
     ) -> WebIdlResult<()> {
@@ -347,17 +347,17 @@ impl<V: Version> RenderingContext<V> {
             texture_handle = handle;
         }
 
-        let binding = match target {
-            GL_TEXTURE_2D => &self.texture_binding_2d,
-            GL_TEXTURE_CUBE_MAP => &self.texture_binding_cube_map,
-            GL_TEXTURE_2D_ARRAY if self.is_webgl2() => &self.texture_binding_2d_array,
-            GL_TEXTURE_3D if self.is_webgl2() => &self.texture_binding_3d,
+        let units = match target {
+            GL_TEXTURE_2D => &self.texture_2d_units,
+            GL_TEXTURE_CUBE_MAP => &self.texture_cube_map_units,
+            GL_TEXTURE_2D_ARRAY if self.is_webgl2() => &self.texture_2d_array_units,
+            GL_TEXTURE_3D if self.is_webgl2() => &self.texture_3d_units,
             _ => {
                 self.set_error(GL_INVALID_ENUM);
                 return Ok(());
             }
         };
-        binding.set(texture);
+        units.set(cx.vm(), self.active_texture_unit.get(), texture);
 
         self.proxy.bind_texture(target, texture_handle);
         Ok(())
@@ -637,7 +637,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(())
     }
 
-    pub(crate) fn delete_texture(&self, _: &mut CallContext, texture: Option<Ref<WebGLTexture>>) -> WebIdlResult<()> {
+    pub(crate) fn delete_texture(&self, cx: &mut CallContext, texture: Option<Ref<WebGLTexture>>) -> WebIdlResult<()> {
         let Some(texture) = texture else {
             return Ok(());
         };
@@ -646,15 +646,14 @@ impl<V: Version> RenderingContext<V> {
         };
         self.proxy.delete_textures(1, &[handle]);
 
-        for binding in [
-            &self.texture_binding_2d,
-            &self.texture_binding_cube_map,
-            &self.texture_binding_2d_array,
-            &self.texture_binding_3d,
+        // NB: GL unbinds a deleted texture from every texture unit.
+        for units in [
+            &self.texture_2d_units,
+            &self.texture_cube_map_units,
+            &self.texture_2d_array_units,
+            &self.texture_3d_units,
         ] {
-            if holds_object(binding, texture) {
-                binding.set(None);
-            }
+            units.unbind(cx.vm(), texture);
         }
         Ok(())
     }
