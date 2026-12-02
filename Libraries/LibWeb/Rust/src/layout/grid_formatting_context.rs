@@ -6066,7 +6066,6 @@ impl<'pass> GridFormattingContext<'pass> {
         self.initialize_tracks(grid_style, &columns, &rows);
         if let Some(lanes) = self.lanes {
             self.run_grid_lanes_track_sizing_and_placement(lanes);
-            self.resolve_track_spacing(Axis::Column);
             return self.track_sum(Axis::Column);
         }
         self.resolve_item_metrics(Axis::Column);
@@ -6080,7 +6079,8 @@ impl<'pass> GridFormattingContext<'pass> {
             self.resolve_item_sizes(Axis::Row);
             self.re_resolve_columns_with_row_sizes();
         }
-        self.resolve_track_spacing(Axis::Column);
+        // An intrinsic size is the tracks and the gutters as they were sized, without the space that content alignment
+        // would distribute among them.
         self.track_sum(Axis::Column)
     }
 
