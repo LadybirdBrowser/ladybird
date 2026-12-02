@@ -193,6 +193,8 @@ fn collect_compound_hashes(
 
 /// A counting Bloom filter of the keys of the current element's ancestors.
 pub(super) struct AncestorFilter {
+    /// One bit per slot (512 bytes, 8 cache lines), kept in sync with `counters` so probes stay in L1.
+    bits: [u64; SLOT_COUNT / 64],
     counters: Box<[u8; SLOT_COUNT]>,
 }
 
@@ -204,41 +206,81 @@ impl AncestorFilter {
 
     pub(super) fn new() -> Self {
         Self {
+            bits: [0; SLOT_COUNT / 64],
             counters: Box::new([0; SLOT_COUNT]),
         }
     }
 
+    #[inline(always)]
     fn slots(hash: u32) -> (usize, usize) {
         ((hash & KEY_MASK) as usize, ((hash >> KEY_BITS) & KEY_MASK) as usize)
     }
 
+    #[inline(always)]
+    fn might_contain_hash(&self, hash: u32) -> bool {
+        let (first, second) = Self::slots(hash);
+        (self.bits[first >> 6] & (1_u64 << (first & 63))) != 0
+            && (self.bits[second >> 6] & (1_u64 << (second & 63))) != 0
+    }
+
     /// Hold every key, rejecting nothing.
     pub(super) fn fill(&mut self) {
+        self.bits.fill(u64::MAX);
         self.counters.fill(u8::MAX);
     }
 
+    #[inline]
     pub(super) fn insert(&mut self, hash: u32) {
         let (first, second) = Self::slots(hash);
         self.counters[first] = self.counters[first].saturating_add(1);
+        self.bits[first >> 6] |= 1_u64 << (first & 63);
         self.counters[second] = self.counters[second].saturating_add(1);
+        self.bits[second >> 6] |= 1_u64 << (second & 63);
     }
 
     /// Removes a hash inserted before. A saturated counter stays saturated, which only costs the
     /// filter some rejections.
+    #[inline]
     pub(super) fn remove(&mut self, hash: u32) {
         let (first, second) = Self::slots(hash);
         for slot in [first, second] {
-            if self.counters[slot] != u8::MAX {
-                self.counters[slot] -= 1;
+            let count = self.counters[slot];
+            if count != u8::MAX {
+                let next = count - 1;
+                self.counters[slot] = next;
+                if next == 0 {
+                    self.bits[slot >> 6] &= !(1_u64 << (slot & 63));
+                }
             }
         }
     }
 
+    #[inline(always)]
     pub(super) fn might_contain_all(&self, hashes: &AncestorHashes) -> bool {
-        hashes.hashes().all(|hash| {
-            let (first, second) = Self::slots(hash);
-            self.counters[first] != 0 && self.counters[second] != 0
-        })
+        let [first_word, second_word, third_word] = hashes.packed;
+        let first = first_word & HASH_MASK;
+        if first == 0 {
+            return true;
+        }
+        if !self.might_contain_hash(first) {
+            return false;
+        }
+        let second = second_word & HASH_MASK;
+        if second == 0 {
+            return true;
+        }
+        if !self.might_contain_hash(second) {
+            return false;
+        }
+        let third = third_word & HASH_MASK;
+        if third == 0 {
+            return true;
+        }
+        if !self.might_contain_hash(third) {
+            return false;
+        }
+        let fourth = (first_word >> HASH_BITS) | (second_word >> HASH_BITS) << 8 | (third_word >> HASH_BITS) << 16;
+        fourth == 0 || self.might_contain_hash(fourth)
     }
 }
 
@@ -250,6 +292,7 @@ pub(super) struct SiblingFilter {
 }
 
 impl SiblingFilter {
+    #[inline(always)]
     fn bits_of(hash: u32) -> [(usize, u64); 2] {
         [hash & 0xff, (hash >> 8) & 0xff].map(|bit| ((bit / 64) as usize, 1_u64 << (bit % 64)))
     }
@@ -259,16 +302,17 @@ impl SiblingFilter {
         self.bits = [u64::MAX; 4];
     }
 
+    #[inline]
     pub(super) fn insert(&mut self, hash: u32) {
         for (word, bit) in Self::bits_of(hash) {
             self.bits[word] |= bit;
         }
     }
 
+    #[inline(always)]
     pub(super) fn might_contain(&self, hash: u32) -> bool {
-        Self::bits_of(hash)
-            .iter()
-            .all(|&(word, bit)| self.bits[word] & bit != 0)
+        let [a, b] = Self::bits_of(hash);
+        (self.bits[a.0] & a.1) != 0 && (self.bits[b.0] & b.1) != 0
     }
 }
 
@@ -276,6 +320,7 @@ impl SiblingFilter {
 /// subject is right of `~`: what the filter of an element's earlier siblings rejects the selector on. Only names
 /// written in ASCII lowercase count, which every document carries as written.
 pub(super) fn earlier_sibling_key(selector: crate::css::selector::Selector<'_>) -> Option<u32> {
+    use crate::css::selector::{NamespaceType, SimpleSelector};
     let (combinator, left) = selector.left()?;
     if combinator != crate::css::selector::Combinator::SubsequentSibling || left.is_relative_anchor() {
         return None;
@@ -288,7 +333,28 @@ pub(super) fn earlier_sibling_key(selector: crate::css::selector::Selector<'_>) 
             _ => {}
         }
     }
-    id
+    if id.is_some() {
+        return id;
+    }
+    let mut tag = None;
+    for simple in left.first_compound().simple_selectors.iter() {
+        match &simple {
+            SimpleSelector::Attribute(attribute)
+                if attribute.qualified_name.name_is_ascii_lowercase
+                    && !matches!(
+                        attribute.qualified_name.namespace_type,
+                        NamespaceType::Named | NamespaceType::Any
+                    ) =>
+            {
+                return Some(attribute_hash(attribute.qualified_name.name));
+            }
+            SimpleSelector::TagName(name) if name.name_is_ascii_lowercase => {
+                tag = tag.or(Some(tag_hash(name.name)));
+            }
+            _ => {}
+        }
+    }
+    tag
 }
 
 #[cfg(test)]
