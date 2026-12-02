@@ -577,10 +577,7 @@ set(SOURCES
     Platform/ThreadPoolWork.cpp
     Platform/Timer.cpp
     RequestIdleCallback/IdleDeadline.cpp
-    ResizeObserver/ResizeObservation.cpp
     ResizeObserver/ResizeObserver.cpp
-    ResizeObserver/ResizeObserverEntry.cpp
-    ResizeObserver/ResizeObserverSize.cpp
     ResourceTiming/PerformanceResourceTiming.cpp
     Selection/Selection.cpp
     Selection/CaretNavigation.cpp

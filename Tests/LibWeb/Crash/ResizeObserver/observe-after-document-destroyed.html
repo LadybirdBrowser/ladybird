@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    const observer = new iframe.contentWindow.ResizeObserver(() => {});
+    observer.observe(iframe.contentDocument.documentElement);
+    iframe.remove();
+    observer.observe(document.documentElement);
+</script>

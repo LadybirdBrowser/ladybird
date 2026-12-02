@@ -1,5 +1,5 @@
 // https://drafts.csswg.org/resize-observer-1/#resize-observer-interface
-[Exposed=(Window)]
+[Exposed=(Window), ImplementedIn=Rust]
 interface ResizeObserver {
 
     constructor(ResizeObserverCallback callback);
