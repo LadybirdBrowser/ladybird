@@ -89,6 +89,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
 
 FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID codec_id, ReadonlyBytes codec_initialization_data, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame, NonnullRefPtr<VideoFramePool> frame_pool)
     : m_functions(functions)
+    , m_name(ffmpeg_decoder_name(functions, "Software"sv, codec_id))
     , m_codec_context(codec_context)
     , m_packet(packet)
     , m_frame(frame)

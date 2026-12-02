@@ -39,6 +39,7 @@ public:
     virtual DecoderErrorOr<void> write_next_block(AudioBlock&) override;
 
     virtual void flush() override;
+    virtual String name() const override { return "Media Foundation"_string; }
 
     // Holds everything that names a Media Foundation type, so that the Windows headers stay out of this one.
     struct Transform;

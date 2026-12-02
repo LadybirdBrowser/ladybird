@@ -38,11 +38,13 @@ public:
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
 
     virtual void flush() override;
+    virtual String name() const override { return m_name; }
 
 private:
     DecoderErrorOr<void> copy_pending_frame_into(Gfx::YUVData&);
 
     FFmpegFunctions const& m_functions;
+    String m_name;
     AVCodecContext* m_codec_context;
     AVPacket* m_packet;
     AVFrame* m_frame;

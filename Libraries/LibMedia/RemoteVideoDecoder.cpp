@@ -45,6 +45,7 @@ struct EventLoopThread {
 struct RemoteVideoDecoder::State : public AtomicRefCounted<State> {
     struct Output {
         NonnullRefPtr<VideoFrame> frame;
+        String decoder_name;
     };
 
     // A coded frame the server has yet to answer, whose data occupies its range of the ring until then.
@@ -97,8 +98,9 @@ struct RemoteVideoDecoder::State : public AtomicRefCounted<State> {
     bool server_decoder_has_any_decode_in_progress { false };
     // The server's decoder to start from.
     u32 first_hosted_decoder_index { 0 };
-    // Which of the server's decoders it created, once it has.
+    // Which of the server's decoders it created, once it has, and that decoder's latest name.
     Optional<u32> created_hosted_decoder_index;
+    String decoder_name;
     Optional<DecoderError> failure;
     bool drained { false };
 
@@ -464,7 +466,7 @@ private:
                 return {};
             auto storage_was_freed = state.clear_server_wait_for_storage_while_locked();
             state.note_progress_while_locked();
-            state.outputs.append({ frame.release_nonnull() });
+            state.outputs.append({ frame.release_nonnull(), state.decoder_name });
             return { .has_something_to_take = true, .storage_was_freed = storage_was_freed };
         });
     }
@@ -496,7 +498,7 @@ private:
         });
     }
 
-    virtual void decoder_created(u64 decoder_id, u32 hosted_decoder_index) override
+    virtual void decoder_created(u64 decoder_id, u32 hosted_decoder_index, String name) override
     {
         auto index_is_valid = true;
         with_decoder(decoder_id, [&](RemoteVideoDecoder::State& state) -> CallerWakeup {
@@ -507,10 +509,19 @@ private:
             }
             state.note_progress_while_locked();
             state.created_hosted_decoder_index = hosted_decoder_index;
+            state.decoder_name = move(name);
             return {};
         });
         if (!index_is_valid)
             disconnect_misbehaving_server("decoder creation"sv, Error::from_string_literal("Created a decoder outside the range it was asked for"));
+    }
+
+    virtual void decoder_renamed(u64 decoder_id, String name) override
+    {
+        with_decoder(decoder_id, [&](RemoteVideoDecoder::State& state) -> CallerWakeup {
+            state.decoder_name = move(name);
+            return {};
+        });
     }
 
     virtual void decoder_failed(u64 decoder_id, u32 generation, DecoderError error) override
@@ -684,6 +695,7 @@ DecoderErrorOr<bool> RemoteVideoDecoder::wait_for_server_decoder_creation()
             return false;
         if (m_state->created_hosted_decoder_index.has_value()) {
             m_hosted_decoder_index = *m_state->created_hosted_decoder_index;
+            m_name = m_state->decoder_name;
             return true;
         }
         if (m_state->failure.has_value())
@@ -840,6 +852,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> RemoteVideoDecoder::take_next_output(C
 
             if (!m_state->outputs.is_empty()) {
                 output = m_state->outputs.take_first();
+                m_name = output->decoder_name;
                 break;
             }
             if (m_state->failure.has_value())

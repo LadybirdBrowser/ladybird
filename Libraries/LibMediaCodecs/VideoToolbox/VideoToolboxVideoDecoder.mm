@@ -788,6 +788,7 @@ DecoderErrorOr<NonnullOwnPtr<VideoToolboxVideoDecoder>> VideoToolboxVideoDecoder
 
 VideoToolboxVideoDecoder::VideoToolboxVideoDecoder(CodecID codec_id, NonnullOwnPtr<FormatState> format_state)
     : m_codec_id(codec_id)
+    , m_name(MUST(String::formatted("VideoToolbox {}", codec_id)))
     , m_format_state(move(format_state))
 {
 }
@@ -832,6 +833,8 @@ DecoderErrorOr<void> VideoToolboxVideoDecoder::ensure_session_for_frame(CodedFra
         session.ptr()
     };
     session->session = TRY(create_decompression_session(m_codec_id, *format, &callback));
+    auto kind = session_uses_hardware_decoder(session->session) ? "Hardware"sv : "Software"sv;
+    m_name = MUST(String::formatted("{} (VideoToolbox {})", kind, m_codec_id));
 
     {
         MutexLocker locker { m_output_mutex };

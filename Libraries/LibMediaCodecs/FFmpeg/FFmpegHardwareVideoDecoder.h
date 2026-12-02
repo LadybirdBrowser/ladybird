@@ -62,6 +62,7 @@ public:
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
     virtual void flush() override;
+    virtual String name() const override { return m_name; }
 
 protected:
     struct DecodingFrame {
@@ -132,6 +133,7 @@ private:
     AVHWDeviceType m_device_type;
     AVPixelFormat m_pixel_format;
     CodecID m_codec_id;
+    String m_name;
     // The process keeps the device context alive.
     AVBufferRef* m_device_context { nullptr };
     AVCodecContext* m_codec_context { nullptr };

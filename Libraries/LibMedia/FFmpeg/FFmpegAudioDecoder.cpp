@@ -119,6 +119,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegAudioDecoder>> FFmpegAudioDecoder::try_create
 FFmpegAudioDecoder::FFmpegAudioDecoder(FFmpegFunctions const& functions, CodecID codec_id, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame)
     : m_functions(functions)
     , m_codec_id(codec_id)
+    , m_name(ffmpeg_decoder_name(functions, "Software"sv, codec_id))
     , m_codec_context(codec_context)
     , m_packet(packet)
     , m_frame(frame)
