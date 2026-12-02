@@ -1,0 +1,16 @@
+Ladybird counts exposed rows and uses the cell placements to look up a
+native table cell. Chromium 149.0.7827.0, Firefox 151.0 and WebKitGTK
+2.53.3 all reported two rows and three columns for the captioned table,
+and two rows and two columns when the middle row of a three-row table
+was hidden.
+
+Chromium exposes AtkTable through
+AXPlatformNodeAuraLinux::GetGTypeInterfaceMask and reads the row count
+in GetNRows(). Gecko’s getRowCountCB and refAtCB use the accessible
+table’s dimensions and CellAt(). WebKitGTK exposes the dimensions
+through AccessibilityObjectAtspi::rowCount() and columnCount().
+
+A native HTML table with the grid or treegrid role also exposes its
+dimensions and cell lookup through AT-SPI. Chromium 149.0.7827.0,
+Firefox 151.0 and WebKitGTK 2.53.3 all reported one row and two
+columns for both roles, and returned a cell for the second column.
