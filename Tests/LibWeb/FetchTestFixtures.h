@@ -126,8 +126,7 @@ inline ByteString describe_transport_control(Web::Fetch::Engine::Command::Transp
     using Web::Fetch::Engine::Command::TransportControl;
     auto description = operation.visit(
         [](TransportControl::StopTransport) { return ByteString { "stop transport"sv }; },
-        [](TransportControl::ReleaseNavigationHold) { return ByteString { "release navigation hold"sv }; },
-        [](TransportControl::ReleaseNavigationHoldUpTo const& release) { return ByteString::formatted("release navigation hold up to {}", release.byte_count); });
+        [](TransportControl::ReleaseNavigationHold) { return ByteString { "release navigation hold"sv }; });
     return ByteString::formatted("{} for transport {}", description, transport_id.value());
 }
 

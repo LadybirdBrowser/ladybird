@@ -250,9 +250,8 @@ TEST_CASE(a_transport_control_reaches_only_the_transport_with_its_id)
     records.add_network_transport(*second.handle, *second.delivery_gate);
     records.add_network_transport(*first.handle, *first.delivery_gate);
 
-    records.control_network_transport(control_of(*second.handle, Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = 10 }));
-    EXPECT(second.delivery_gate->did_deliver(10) == FetchBodyDeliveryGate::DeliveryResult::Accepted);
-    EXPECT(second.delivery_gate->did_deliver(1) == FetchBodyDeliveryGate::DeliveryResult::Rejected);
+    records.control_network_transport(control_of(*second.handle, Command::TransportControl::ReleaseNavigationHold {}));
+    EXPECT(second.delivery_gate->did_deliver(100) == FetchBodyDeliveryGate::DeliveryResult::Accepted);
     EXPECT(first.delivery_gate->did_deliver(1) == FetchBodyDeliveryGate::DeliveryResult::Rejected);
 
     records.control_network_transport(control_of(*first.handle, Command::TransportControl::ReleaseNavigationHold {}));

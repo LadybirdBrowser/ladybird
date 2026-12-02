@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <AK/RefCounted.h>
 #include <AK/Utf16String.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
@@ -31,19 +30,6 @@
 
 namespace Web::HTML {
 
-// NB: Reconstructed response callbacks and download adoption share one terminal-event owner.
-struct NavigationResponseNetworkEventState : RefCounted<NavigationResponseNetworkEventState> {
-    AK_ALLOC_WITH_KMALLOC;
-    GC_HOLDS_NO_CELL_EDGES;
-
-    enum class Owner {
-        Renderer,
-        Download,
-        Completed,
-    };
-    Owner owner { Owner::Renderer };
-};
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigation-params
 struct NavigationParams : GC::Cell {
     GC_CELL(NavigationParams, GC::Cell);
@@ -65,11 +51,6 @@ struct NavigationParams : GC::Cell {
     // AD-HOC: The fetch controller stays in the process that ran the navigation fetch. These navigation params carry
     //         its full timing info instead, or null if there was no fetch.
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info { nullptr };
-
-    // AD-HOC: The terminal network event follows the owner of a transferred
-    // response, including a download.
-    JsonValue webdriver_bidi_network_response;
-    RefPtr<NavigationResponseNetworkEventState> webdriver_bidi_network_response_state;
 
     // AD-HOC: The agent cluster of the agent the UI process obtained for the new Document's window, and that agent
     //         cluster's cross-origin isolation mode.

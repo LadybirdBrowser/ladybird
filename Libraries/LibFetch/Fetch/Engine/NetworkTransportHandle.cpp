@@ -30,12 +30,6 @@ NetworkTransportHandle::~NetworkTransportHandle()
     ASSERT(is_on_owner_thread());
 }
 
-bool NetworkTransportHandle::has_file_backed_response_body() const
-{
-    ASSERT(is_on_owner_thread());
-    return m_request->has_file_backed_response_body();
-}
-
 void NetworkTransportHandle::resume_body_delivery_up_to(u64 byte_count)
 {
     ASSERT(is_on_owner_thread());
@@ -90,12 +84,6 @@ void NetworkTransportHandle::post_release_navigation_hold()
 {
     ASSERT(is_on_owner_thread());
     post_transport_control(Command::TransportControl::ReleaseNavigationHold {});
-}
-
-void NetworkTransportHandle::post_release_navigation_hold_up_to(u64 byte_count)
-{
-    ASSERT(is_on_owner_thread());
-    post_transport_control(Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = byte_count });
 }
 
 void NetworkTransportHandle::set_on_stop_requested(Function<void()> on_stop_requested)

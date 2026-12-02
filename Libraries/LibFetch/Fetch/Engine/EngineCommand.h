@@ -65,10 +65,7 @@ struct ResolveNetworkInterception {
 struct TransportControl {
     struct StopTransport { };
     struct ReleaseNavigationHold { };
-    struct ReleaseNavigationHoldUpTo {
-        u64 byte_count { 0 };
-    };
-    using Operation = Variant<StopTransport, ReleaseNavigationHold, ReleaseNavigationHoldUpTo>;
+    using Operation = Variant<StopTransport, ReleaseNavigationHold>;
 
     TransportId transport_id;
     Operation operation;

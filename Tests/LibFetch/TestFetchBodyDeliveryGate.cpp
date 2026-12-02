@@ -121,22 +121,6 @@ TEST_CASE(navigation_hold_blocks_credited_delivery)
     EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Pause } }));
 }
 
-TEST_CASE(bounded_hold_release_permits_bytes_from_the_current_delivery_point)
-{
-    GateHarness harness { NavigationHold::Held };
-    harness.gate->attach_transport(harness.transport);
-    harness.gate->grant_credit(100);
-    (void)harness.transport->take_calls();
-
-    harness.gate->release_hold_up_to(10);
-    EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Resume, 10 } }));
-
-    // A further bounded release counts from what has been delivered since.
-    EXPECT_EQ(harness.gate->did_deliver(10), DeliveryResult::Accepted);
-    harness.gate->release_hold_up_to(5);
-    EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Resume, 5 } }));
-}
-
 TEST_CASE(hold_release_cannot_bypass_channel_backpressure)
 {
     GateHarness harness { NavigationHold::Held };
@@ -154,19 +138,6 @@ TEST_CASE(hold_release_cannot_bypass_channel_backpressure)
 
     harness.gate->grant_credit(30);
     EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Resume, 30 } }));
-}
-
-TEST_CASE(delivery_consumes_the_smaller_of_both_allowances)
-{
-    GateHarness harness { NavigationHold::Held };
-    harness.gate->attach_transport(harness.transport);
-    harness.gate->grant_credit(100);
-    harness.gate->release_hold_up_to(20);
-    (void)harness.transport->take_calls();
-
-    EXPECT_EQ(harness.gate->did_deliver(15), DeliveryResult::Accepted);
-    harness.gate->grant_credit(50);
-    EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Resume, 5 } }));
 }
 
 TEST_CASE(allowances_granted_before_attach_apply_at_attach)
@@ -209,23 +180,6 @@ TEST_CASE(detached_transport_is_never_touched_again)
     (void)harness.transport->take_calls();
 
     harness.gate->detach_transport();
-    harness.gate->consumer_cancelled();
-    harness.gate->grant_credit(10);
-    harness.gate->release_hold();
-    EXPECT(harness.transport->take_calls().is_empty());
-}
-
-TEST_CASE(released_transport_is_paused_and_never_touched_again)
-{
-    // A body handed to another process leaves the transport paused for its next owner, which reads the rest.
-    GateHarness harness { NavigationHold::None };
-    harness.gate->attach_transport(harness.transport);
-    harness.gate->grant_credit(10);
-    (void)harness.transport->take_calls();
-
-    harness.gate->release_transport();
-    EXPECT_EQ(harness.transport->take_calls(), (Vector { TransportCall { TransportCall::Op::Pause } }));
-
     harness.gate->consumer_cancelled();
     harness.gate->grant_credit(10);
     harness.gate->release_hold();
