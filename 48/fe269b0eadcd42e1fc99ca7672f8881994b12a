@@ -1,0 +1,14 @@
+Ladybird uses a valid aria-describedby reference even when the
+reference’s text alternative is empty. An unresolved reference allows
+aria-description to supply the description. Chromium 149.0.7827.0
+returned those results on Linux. Blink’s AXNodeObject::Description()
+accepts a non-null result from TextFromElements(), including an empty
+string.
+
+Firefox 151.0 returned the lower-priority description for an empty
+reference. Gecko’s LocalAccessible::ARIADescription() tests the length
+of the referenced text before checking aria-description. WebKitGTK
+2.53.3 returned an empty description both with an empty reference and
+with aria-description alone. AccessibilityObjectAtspi::description()
+selects a source from accessibilityText(). Ladybird follows the
+first-applicable-source rule in Accname 1.2.
