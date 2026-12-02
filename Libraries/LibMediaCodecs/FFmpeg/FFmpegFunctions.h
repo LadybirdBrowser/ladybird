@@ -126,6 +126,8 @@ struct MEDIACODECS_API FFmpegFunctions {
     CodecIDTable codec_ids;
     AVCodecID ffmpeg_codec_id(CodecID codec_id) const { return codec_ids[to_underlying(codec_id)]; }
 
+    bool is_bundled() const;
+
 #ifdef LADYBIRD_SYSTEM_FFMPEG_NAMESPACE
     // Null if the library lacks any of the functions.
     static FFmpegFunctions const* resolved_from_library(void* library_handle);

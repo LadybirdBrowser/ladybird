@@ -78,6 +78,13 @@ DecoderErrorOr<void> send_coded_frame(FFmpegFunctions const& functions, AVCodecC
     }
 }
 
+String ffmpeg_decoder_name(FFmpegFunctions const& functions, StringView kind, CodecID codec_id)
+{
+    if (functions.is_bundled())
+        return MUST(String::formatted("{} (FFmpeg {}, bundled)", kind, codec_id));
+    return MUST(String::formatted("{} (FFmpeg {}, system libavcodec {})", kind, codec_id, functions.avcodec_version() >> 16));
+}
+
 CodingIndependentCodePoints coding_independent_code_points_of(FFmpegFunctions const& functions, AVCodecContext& codec_context, CodingIndependentCodePoints const& container_cicp)
 {
     auto option = [&](char const* name) {

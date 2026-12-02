@@ -81,6 +81,7 @@ FFmpegHardwareVideoDecoder::FFmpegHardwareVideoDecoder(FFmpegFunctions const& fu
     , m_device_type(device_type)
     , m_pixel_format(pixel_format)
     , m_codec_id(codec_id)
+    , m_name(ffmpeg_decoder_name(functions, acceleration_name, codec_id))
     , m_device_context(device_context)
     , m_frames_awaiting_output(codec_id, codec_configuration.span())
     , m_codec_configuration(move(codec_configuration))

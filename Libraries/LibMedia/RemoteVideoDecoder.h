@@ -63,6 +63,8 @@ public:
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
     virtual void flush() override;
+    // The name of the server's decoder, as of the latest output taken.
+    virtual String name() const override { return m_name; }
 
     struct State;
 
@@ -82,6 +84,7 @@ private:
     // The decoder to start from on the server, which, once the server has created one, is the one it created, so that
     // a replacement server creates the same one again.
     u32 m_hosted_decoder_index { 0 };
+    String m_name;
     NonnullRefPtr<State> m_state;
 
     // Only the caller's thread uses these.

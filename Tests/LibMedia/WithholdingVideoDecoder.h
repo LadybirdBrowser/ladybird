@@ -212,6 +212,7 @@ public:
         return make_ref_counted<Media::VideoFrame>(output.timestamp, output.duration, FRAME_SIZE, 8, Media::Subsampling::yuv420(), container_color_metadata, move(acquired_slot->storage));
     }
 
+    virtual String name() const override { return "Withholding test decoder"_string; }
     virtual void flush() override
     {
         m_reached_end_of_stream = false;

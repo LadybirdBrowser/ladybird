@@ -150,8 +150,9 @@ private:
         }
         auto decoder = decoder_or_error.release_value();
         m_decoder = move(decoder.decoder);
+        m_reported_decoder_name = m_decoder->name();
         m_connection.with_target([&](auto& connection) {
-            connection.async_decoder_created(m_decoder_id, decoder.index);
+            connection.async_decoder_created(m_decoder_id, decoder.index, m_reported_decoder_name);
         });
         m_decoder->set_storage_freed_callback([wait_state = m_wait_state] {
             MutexLocker locker { wait_state->mutex };
@@ -193,6 +194,17 @@ private:
         m_any_decode_was_reported_in_progress = any_decode_is_in_progress;
         m_connection.with_target([&](auto& connection) {
             connection.async_any_decode_in_progress_changed(m_decoder_id, any_decode_is_in_progress);
+        });
+    }
+
+    void report_decoder_name_if_changed()
+    {
+        auto name = m_decoder->name();
+        if (name == m_reported_decoder_name)
+            return;
+        m_reported_decoder_name = move(name);
+        m_connection.with_target([&](auto& connection) {
+            connection.async_decoder_renamed(m_decoder_id, m_reported_decoder_name);
         });
     }
 
@@ -241,6 +253,7 @@ private:
         if (receive_result.is_error()) {
             fail(receive_result.release_error());
         } else {
+            report_decoder_name_if_changed();
             m_output_target = submission.output_target;
             take_outputs();
         }
@@ -361,6 +374,7 @@ private:
 
     // Only the decoder thread uses these.
     OwnPtr<VideoDecoder> m_decoder;
+    String m_reported_decoder_name;
     Optional<DecoderError> m_failure;
     bool m_any_decode_was_reported_in_progress { false };
     u32 m_generation { 0 };

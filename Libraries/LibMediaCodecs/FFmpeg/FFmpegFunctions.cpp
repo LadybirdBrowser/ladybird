@@ -111,4 +111,13 @@ FFmpegFunctions const& FFmpegFunctions::bundled()
 
 #endif
 
+bool FFmpegFunctions::is_bundled() const
+{
+#ifdef LADYBIRD_SYSTEM_FFMPEG_NAMESPACE
+    return false;
+#else
+    return this == s_bundled_functions;
+#endif
+}
+
 }

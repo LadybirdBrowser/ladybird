@@ -46,6 +46,7 @@ public:
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
     virtual void flush() override;
+    virtual String name() const override { return m_name; }
 
 private:
     struct Session;
@@ -87,6 +88,7 @@ private:
     DecoderErrorOr<NonnullRefPtr<VideoFrame>> adopt_output_while_locked(ColorMetadata const& container_color_metadata, size_t index);
 
     CodecID const m_codec_id;
+    String m_name;
     NonnullRefPtr<VideoSurfaceBudget> m_surface_budget { make_ref_counted<VideoSurfaceBudget>() };
     NonnullOwnPtr<FormatState> m_format_state;
     OwnPtr<Session> m_session;

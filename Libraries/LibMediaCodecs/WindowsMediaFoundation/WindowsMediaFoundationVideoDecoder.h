@@ -41,6 +41,7 @@ public:
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
     virtual void flush() override;
+    virtual String name() const override { return "Media Foundation"_string; }
 
 private:
     // These hold everything that names a Media Foundation type, so that the Windows headers stay out of this one.

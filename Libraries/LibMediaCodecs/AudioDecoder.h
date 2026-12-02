@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/NonnullOwnPtr.h>
+#include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibMediaCodecs/AudioBlock.h>
@@ -24,6 +25,9 @@ public:
     virtual DecoderErrorOr<void> write_next_block(AudioBlock&) = 0;
 
     virtual void flush() = 0;
+
+    // Describes the implementation that decodes, for people diagnosing playback.
+    virtual String name() const = 0;
 };
 
 }

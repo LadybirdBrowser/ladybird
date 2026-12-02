@@ -33,6 +33,7 @@ public:
     virtual DecoderErrorOr<void> write_next_block(AudioBlock&) override;
 
     virtual void flush() override;
+    virtual String name() const override { return m_name; }
 
 private:
     DecoderErrorOr<void> receive_next_frame();
@@ -40,6 +41,7 @@ private:
 
     FFmpegFunctions const& m_functions;
     CodecID m_codec_id;
+    String m_name;
     AVCodecContext* m_codec_context;
     AVPacket* m_packet;
     AVFrame* m_frame;

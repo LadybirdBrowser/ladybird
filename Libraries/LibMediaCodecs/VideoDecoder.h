@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/String.h>
 #include <AK/Time.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 
@@ -51,6 +52,9 @@ public:
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) = 0;
 
     virtual void flush() = 0;
+
+    // Describes the implementation that decodes, for people diagnosing playback.
+    virtual String name() const = 0;
 };
 
 }

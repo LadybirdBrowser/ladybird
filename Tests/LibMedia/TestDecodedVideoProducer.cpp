@@ -421,6 +421,7 @@ public:
         return m_inner->take_next_output(container_color_metadata, target);
     }
     virtual void flush() override { m_inner->flush(); }
+    virtual String name() const override { return "Counting test decoder"_string; }
 
 private:
     explicit CountingVideoDecoder(NonnullOwnPtr<Media::VideoDecoder> inner)
@@ -457,6 +458,7 @@ public:
         return Media::DecoderError::with_description(Media::DecoderErrorCategory::EndOfStream, "The decoder refuses every stream"sv);
     }
     virtual void flush() override { }
+    virtual String name() const override { return "Refusing test decoder"_string; }
 };
 
 struct DecodedFrameCounts {

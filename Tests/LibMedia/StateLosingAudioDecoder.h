@@ -107,6 +107,7 @@ public:
     }
 
     virtual void flush() override { m_inner->flush(); }
+    virtual String name() const override { return "State-losing test decoder"_string; }
 
 private:
     static Optional<Media::DecoderCapabilities> capabilities(Media::ParsedCodec const& codec)

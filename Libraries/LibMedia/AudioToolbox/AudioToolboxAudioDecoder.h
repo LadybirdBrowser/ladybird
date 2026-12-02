@@ -35,6 +35,7 @@ public:
     virtual DecoderErrorOr<void> write_next_block(AudioBlock&) override;
 
     virtual void flush() override;
+    virtual String name() const override { return "AudioToolbox"_string; }
 
 private:
     struct Converter;

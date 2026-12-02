@@ -78,6 +78,7 @@ public:
         return Media::DecoderError::with_description(Media::DecoderErrorCategory::NeedsMoreInput, "The decoder refuses every stream"sv);
     }
     virtual void flush() override { }
+    virtual String name() const override { return "Refusing test decoder"_string; }
 };
 
 ReadonlySpan<Media::VideoDecoderRegistration> hosted_decoders()
@@ -712,4 +713,18 @@ TEST_CASE(scene_peaks_from_the_container_reach_the_server_with_their_frames)
     EXPECT(reached_end_of_stream);
     EXPECT_EQ(frame_count, hevc_hdr10_plus_in_sei_scene_peaks.size());
     scene_peaks.expect_every_frame_checked();
+}
+
+TEST_CASE(a_remote_decoder_is_named_after_the_server_decoder_it_decodes_with)
+{
+    auto file = MUST(Core::File::open(test_video_path, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    NonnullRefPtr<Media::Demuxer> demuxer = MUST(Media::Matroska::MatroskaDemuxer::from_stream(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+    auto first_coded_frame = MUST(demuxer->get_next_sample_for_track(track));
+
+    auto created = TRY_OR_FAIL(Media::RemoteVideoDecoder::try_create(Media::ParsedCodec { first_coded_frame.codec_id() }, first_coded_frame.new_codec_configuration().value()));
+    auto local_decoder = TRY_OR_FAIL(Media::FFmpeg::FFmpegVideoDecoder::try_create(first_coded_frame.codec_id(), first_coded_frame.new_codec_configuration().value()));
+    EXPECT_EQ(created.decoder->name(), local_decoder->name());
 }
