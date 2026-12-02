@@ -1,0 +1,15 @@
+Ladybird keeps the value reached before a mouse or pen cancellation and
+finishes the slider drag after the window receives mouseup. Moving the
+thumb away and back leaves no change to commit.
+
+Blink releases capture in SliderThumbElement::StopDragging and calls
+DispatchFormControlChangeEvent. In WebKit the defaultEventHandler of a
+SliderThumbElement dispatches change before calling stopDragging.
+Gecko’s FinishRangeThumbDrag calls FireChangeEventIfNeeded. Its separate
+CancelRangeThumbDrag restores the starting value on user cancellation.
+
+WebKitGTK 2.52.6 kept the value from the pen move and fired change on
+the following mouse click. Its driver delivered no DOM pointercancel.
+Chrome 158.0.8127.89 didn’t move the thumb with the simulated pen, and
+Firefox 161.0 rejected the pen move as unimplemented. These runs don’t
+establish when those engines fire change on a native pen cancellation.
