@@ -303,6 +303,10 @@ class EndTextMarkerOffsetIsInCodePointsTests(AccessibilityBridgeMacTestCase):
         many steps as that leaf has code points: the end marker sits at offset N, each step moves to N-1, and the step
         from offset 0 crosses into the previous leaf. A byte-based end offset takes extra steps for each multi-byte
         character in the leaf."""
+        self.assertTrue(
+            wait_for(lambda: any("🎉" in value for value in _static_text_values(self.web))),
+            "Timed out waiting for the last character of the fixture to appear",
+        )
         end = _ax_attr(self.web, "AXEndTextMarker")
         self.assertIsNotNone(end, "AXWebArea must expose AXEndTextMarker")
         end_leaf = get_parameterized_attribute_value(self.web, "AXUIElementForTextMarker", end)
