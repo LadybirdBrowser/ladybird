@@ -224,7 +224,7 @@ PRESERVED: ::before change position block flow on inline flow in -webkit-inline-
 PRESERVED: ::before change position block flow on inline flow in -webkit-inline-box | target descendant
 PRESERVED: ::before change position block flow on inline flow in -webkit-inline-box | following sibling
 PRESERVED: ::before change position block flow on inline flow in -webkit-inline-box | following sibling descendant
-STATS: ::before change position block flow on inline flow in -webkit-inline-box | rebuilt [BlockContainer<DIV>#scope-pseudo-target]
+STATS: ::before change position block flow on inline flow in -webkit-inline-box | rebuilt [InlineNode<DIV>#scope-pseudo-target]
 PASS: ::before change position block flow on inline flow in -webkit-inline-box | incremental tree matches full rebuild
 PRESERVED: ::after change position none on block flow-root in block flex | fixture ancestor
 PRESERVED: ::after change position none on block flow-root in block flex | distant sibling

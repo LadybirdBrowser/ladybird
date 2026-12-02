@@ -161,7 +161,7 @@ PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-bo
 PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | preceding sibling
 PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | preceding sibling descendant
 PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | target
-PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | target descendant
+ABSENT: overflow-y clip -> visible on table-column-group in -webkit-inline-box | target descendant
 PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | following sibling
 PRESERVED: overflow-y clip -> visible on table-column-group in -webkit-inline-box | following sibling descendant
 STATS: overflow-y clip -> visible on table-column-group in -webkit-inline-box | no layout tree build

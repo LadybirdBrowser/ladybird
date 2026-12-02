@@ -128,7 +128,7 @@ PRESERVED: ::before remove math on -webkit-box in block grid | target
 PRESERVED: ::before remove math on -webkit-box in block grid | target descendant
 PRESERVED: ::before remove math on -webkit-box in block grid | following sibling
 PRESERVED: ::before remove math on -webkit-box in block grid | following sibling descendant
-STATS: ::before remove math on -webkit-box in block grid | rebuilt []
+STATS: ::before remove math on -webkit-box in block grid | rebuilt [Box<DIV>#scope-pseudo-target]
 PASS: ::before remove math on -webkit-box in block grid | incremental tree matches full rebuild
 PRESERVED: ::after change float inline flow on -webkit-inline-box in flex | fixture ancestor
 PRESERVED: ::after change float inline flow on -webkit-inline-box in flex | distant sibling

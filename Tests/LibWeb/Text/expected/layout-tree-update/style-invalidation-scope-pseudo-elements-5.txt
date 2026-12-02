@@ -152,7 +152,7 @@ PRESERVED: ::after change position block table on table-row-group in -webkit-inl
 PRESERVED: ::after change position block table on table-row-group in -webkit-inline-box | target descendant
 PRESERVED: ::after change position block table on table-row-group in -webkit-inline-box | following sibling
 PRESERVED: ::after change position block table on table-row-group in -webkit-inline-box | following sibling descendant
-STATS: ::after change position block table on table-row-group in -webkit-inline-box | rebuilt [BlockContainer<DIV>#scope-pseudo-target]
+STATS: ::after change position block table on table-row-group in -webkit-inline-box | rebuilt [Box<SECTION>#DOM-parent, Box<DIV>#scope-pseudo-target]
 PASS: ::after change position block table on table-row-group in -webkit-inline-box | incremental tree matches full rebuild
 PRESERVED: ::before change clear inline list-item on table-footer-group in inline flow-root | fixture ancestor
 PRESERVED: ::before change clear inline list-item on table-footer-group in inline flow-root | distant sibling
