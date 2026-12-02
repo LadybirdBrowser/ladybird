@@ -99,15 +99,15 @@ static void convert_to_xml_error_document(DOM::Document& document, Utf16String e
 StringView determine_xml_encoding(ReadonlyBytes data, Optional<StringView> content_encoding)
 {
     // NB: A BOM takes precedence over the transport charset, followed by the XML declaration. Return canonical
-    //     encoding labels so that these views do not refer to the temporary sniffing results.
+    //     encoding labels, which outlive this call.
     if (auto bom_encoding = HTML::run_bom_sniff(data); bom_encoding.has_value())
-        return TextCodec::get_standardized_encoding(*bom_encoding).value();
+        return *bom_encoding;
     if (content_encoding.has_value()) {
         if (auto encoding = TextCodec::get_standardized_encoding(*content_encoding); encoding.has_value())
             return *encoding;
     }
     if (auto xml_encoding = HTML::get_an_xml_encoding(data); xml_encoding.has_value())
-        return TextCodec::get_standardized_encoding(*xml_encoding).value();
+        return *xml_encoding;
 
     // https://www.w3.org/TR/xml/#charencoding
     // [...] it is a fatal error [...] for an entity which begins with neither a Byte Order Mark nor an encoding

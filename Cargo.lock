@@ -2248,6 +2248,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "chardetng",
+ "encoding_rs",
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
  "ladybird_allocator",
