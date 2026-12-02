@@ -413,11 +413,18 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     };
 
     on_request_select_dropdown = [this](Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items) {
-        // NB: The view has a native window of its own, which Qt refuses as the transient parent of a popup. The
-        //     dropdown opens from the top-level window instead, which can change when the tab moves to another one.
-        if (m_select_dropdown->parentWidget() != this->window())
-            m_select_dropdown->setParent(this->window(), m_select_dropdown->windowFlags());
-        m_select_dropdown->open(map_point_to_global_position(content_position), minimum_width, items);
+        // NB: Showing the dropdown runs a nested event loop, which may destroy this view along with this callback. So it
+        //     runs with nothing of the request on the stack.
+        QTimer::singleShot(0, m_select_dropdown, [this, content_position, minimum_width, items = AK::move(items), crash_count = m_select_dropdown_crash_count] {
+            // NB: A request from a page that crashed since doesn't open.
+            if (crash_count != m_select_dropdown_crash_count)
+                return;
+            // NB: The view has a native window of its own, which Qt refuses as the transient parent of a popup. The
+            //     dropdown opens from the top-level window instead, which can change when the tab moves to another one.
+            if (m_select_dropdown->parentWidget() != this->window())
+                m_select_dropdown->setParent(this->window(), m_select_dropdown->windowFlags());
+            m_select_dropdown->open(map_point_to_global_position(content_position), minimum_width, items);
+        });
     };
 }
 
@@ -1580,6 +1587,7 @@ private:
 
 void WebContentView::close_select_dropdown_after_crash()
 {
+    ++m_select_dropdown_crash_count;
     m_select_dropdown->close_without_reporting();
 }
 
