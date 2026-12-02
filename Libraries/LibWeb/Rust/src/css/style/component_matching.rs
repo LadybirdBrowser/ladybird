@@ -689,6 +689,10 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         context: MatchContext<'_>,
     ) -> Result<Walk, S::Incomplete> {
         let tree = self.subject.tree();
+        let required = match left_compounds {
+            Some(left) if S::FILTERS_BY_REQUIRED_DISPATCH_BLOOM => required_dispatch_bloom(left, context),
+            _ => 0,
+        };
         let remembered = match S::REMEMBERS_SIBLING_ANSWERS {
             true => self.remembered_walk(left_compounds, leading),
             false => None,
@@ -705,11 +709,13 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 }
                 passed.push(current);
             }
-            match self.walk_left(left_compounds, leading, current, false, context)? {
-                Walk::Matched => break true,
-                // A walk that gave up on the subject says nothing of the siblings left.
-                walk @ (Walk::NotMatchedGlobally | Walk::RestartFromDescendant) => return Ok(walk),
-                Walk::RestartFromLaterSibling => {}
+            if required == 0 || self.subject.may_match_required(required, current) {
+                match self.walk_left(left_compounds, leading, current, required != 0, context)? {
+                    Walk::Matched => break true,
+                    // A walk that gave up on the subject says nothing of the siblings left.
+                    walk @ (Walk::NotMatchedGlobally | Walk::RestartFromDescendant) => return Ok(walk),
+                    Walk::RestartFromLaterSibling => {}
+                }
             }
             sibling = tree.previous_sibling(current);
         };
