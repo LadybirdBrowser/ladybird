@@ -1,0 +1,16 @@
+Ladybird exposes a granted capture device when its own origin first
+enumerates devices. Blink checks microphone and camera permission in
+DoCheckPermissionsOnUIThread(). WebKit chooses between permission
+and prior capture in computeFilteredDeviceList(). In Gecko,
+MediaDevices::FilterExposedDevices() consults per-document capture
+flags and a legacy-mode preference.
+
+Ladybird reports sources from delivered RTP frames. Blink reads its
+RTP source cache in RTCRtpReceiver::getSynchronizationSources().
+WebKit filters GetSources() in LibWebRTCRtpReceiverBackend. Gecko
+filters its conduit’s GetRtpSources() by source type.
+
+Chrome 158.0.8127.38 and WebKit 26.5 accepted UDP, TCP, and SSLTCP
+candidates and rejected unknown transports. Firefox 151 also accepted
+unknown transports. Ladybird recognizes legacy SSLTCP syntax and
+ignores those candidates because its ICE agent cannot use them.
