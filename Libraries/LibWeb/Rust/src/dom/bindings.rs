@@ -4380,3 +4380,33 @@ pub unsafe fn set_document_body(this: &NodeCell, new_body: Option<&NodeCell>) ->
     let (document, new_body) = (reference(this), new_body.map(reference));
     crate::html::title::set_document_body(&mut main_thread, document, new_body)
 }
+
+pub use crate::html::body::DocumentBodyColor;
+
+/// The member `color` of `this`, a document, which reflects a content attribute of its body element.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_body_color(this: &NodeCell, color: DocumentBodyColor) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    crate::html::body::document_body_color(&main_thread, document, color)
+}
+
+/// Sets the member `color` of `this`, a document, which reflects a content attribute of its body element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_document_body_color(this: &NodeCell, color: DocumentBodyColor, value: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    crate::html::body::set_document_body_color(&mut main_thread, document, color, value);
+}

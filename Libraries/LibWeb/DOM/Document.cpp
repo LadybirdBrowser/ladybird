@@ -152,14 +152,12 @@
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
-#include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/HTMLFrameSetElement.h>
 #include <LibWeb/HTML/HTMLHeadElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -3641,24 +3639,6 @@ void Document::set_source(Utf16String source)
     m_source = JS::SourceCode::create({}, move(source));
 }
 
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-clear
-void Document::clear()
-{
-    // Do nothing
-}
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-captureevents
-void Document::capture_events()
-{
-    // Do nothing
-}
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-releaseevents
-void Document::release_events()
-{
-    // Do nothing
-}
-
 Optional<Color> Document::normal_link_color() const
 {
     return m_normal_link_color;
@@ -5109,71 +5089,6 @@ bool Document::is_cookie_averse() const
         return true;
 
     return false;
-}
-
-Utf16String Document::fg_color() const
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        return body_element->get_attribute_value(HTML::AttributeNames::text);
-    return {};
-}
-
-void Document::set_fg_color(Utf16View value)
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        body_element->set_attribute_value(HTML::AttributeNames::text, value);
-}
-
-Utf16String Document::link_color() const
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        return body_element->get_attribute_value(HTML::AttributeNames::link);
-    return {};
-}
-
-void Document::set_link_color(Utf16View value)
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        body_element->set_attribute_value(HTML::AttributeNames::link, value);
-}
-
-Utf16String Document::vlink_color() const
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        return body_element->get_attribute_value(HTML::AttributeNames::vlink);
-    return {};
-}
-
-void Document::set_vlink_color(Utf16View value)
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        body_element->set_attribute_value(HTML::AttributeNames::vlink, value);
-}
-
-Utf16String Document::alink_color() const
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        return body_element->get_attribute_value(HTML::AttributeNames::alink);
-    return {};
-}
-
-void Document::set_alink_color(Utf16View value)
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        body_element->set_attribute_value(HTML::AttributeNames::alink, value);
-}
-
-Utf16String Document::bg_color() const
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        return body_element->get_attribute_value(HTML::AttributeNames::bgcolor);
-    return {};
-}
-
-void Document::set_bg_color(Utf16View value)
-{
-    if (auto* body_element = body(); body_element && !is<HTML::HTMLFrameSetElement>(*body_element))
-        body_element->set_attribute_value(HTML::AttributeNames::bgcolor, value);
 }
 
 Utf16String Document::dump_dom_tree_as_json() const

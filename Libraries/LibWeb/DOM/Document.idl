@@ -119,18 +119,18 @@ typedef (HTMLScriptElement or SVGScriptElement) HTMLOrSVGScriptElement;
 // https://html.spec.whatwg.org/multipage/obsolete.html#Document-partial
 partial interface Document {
     // FIXME: The LegacyNullToEmptyString attribute belongs on the DOMString type.
-    [CEReactions, LegacyNullToEmptyString] attribute DOMString fgColor;
-    [CEReactions, LegacyNullToEmptyString] attribute DOMString linkColor;
-    [CEReactions, LegacyNullToEmptyString] attribute DOMString vlinkColor;
-    [CEReactions, LegacyNullToEmptyString] attribute DOMString alinkColor;
-    [CEReactions, LegacyNullToEmptyString] attribute DOMString bgColor;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString fgColor;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString linkColor;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString vlinkColor;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString alinkColor;
+    [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString bgColor;
 
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection anchors;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection applets;
 
-    undefined clear();
-    undefined captureEvents();
-    undefined releaseEvents();
+    [ImplementedIn=Rust] undefined clear();
+    [ImplementedIn=Rust] undefined captureEvents();
+    [ImplementedIn=Rust] undefined releaseEvents();
 
     [SameObject] readonly attribute HTMLAllCollection all;
 };
