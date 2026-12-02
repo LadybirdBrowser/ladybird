@@ -130,7 +130,8 @@ public:
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
-    void start_slider_drag(CSSPixelPoint viewport_position);
+    void set_slider_value_from_position(CSSPixelPoint viewport_position);
+    void finish_slider_drag(Utf16String const& initial_value);
     void activate_last_date_time_field();
     void update_date_time_fields_for_step();
 
@@ -381,11 +382,8 @@ private:
     GC::Ptr<DOM::Element> m_slider_thumb;
     GC::Ptr<DOM::Element> m_slider_ticks_element;
     Vector<double> m_slider_tick_positions;
-    void set_slider_value_from_position(CSSPixelPoint viewport_position);
     void slider_value_did_change(CommitChange);
-    void end_slider_drag();
-    GC::Ptr<DOM::IDLEventListener> m_slider_drag_mousemove_listener;
-    GC::Ptr<DOM::IDLEventListener> m_slider_drag_mouseup_listener;
+    void commit_slider_change();
 
     GC::Ptr<DecodedImageData> image_data() const;
     GC::Ptr<SharedResourceRequest> m_resource_request;

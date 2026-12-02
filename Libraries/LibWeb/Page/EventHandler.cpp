@@ -407,16 +407,35 @@ static bool press_opens_context_menu(u32 button, [[maybe_unused]] u32 modifiers)
 
 // NB: Pressing a range input with the primary button starts dragging its thumb, unless the press opens the context
 //     menu.
-static void start_slider_drag_for_press(DOM::Node& pressed_node, CSSPixelPoint viewport_position, u32 button, u32 modifiers)
+void EventHandler::PointerState::start_slider_drag_for_press(DOM::Node& pressed_node, CSSPixelPoint viewport_position, u32 button, u32 modifiers)
 {
     if (button != UIEvents::MouseButton::Primary || press_opens_context_menu(button, modifiers))
         return;
+    slider_drag.clear();
     for (auto* ancestor = &pressed_node; ancestor; ancestor = ancestor->parent_or_shadow_host()) {
         if (auto* input = as_if<HTML::HTMLInputElement>(*ancestor)) {
-            input->start_slider_drag(viewport_position);
+            if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range && input->is_mutable()) {
+                slider_drag = SliderDrag { *input, input->value() };
+                input->set_slider_value_from_position(viewport_position);
+            }
             return;
         }
     }
+}
+
+void EventHandler::PointerState::handle_slider_mouse_event(Utf16FlyString const& name, CSSPixelPoint viewport_position, u32 button)
+{
+    if (!slider_drag.has_value())
+        return;
+    auto input = slider_drag->input.ptr();
+    if (!input || !input->is_connected() || !input->document().is_fully_active() || !input->is_mutable() || input->type_state() != HTML::HTMLInputElement::TypeAttributeState::Range) {
+        slider_drag.clear();
+        return;
+    }
+    if (name == UIEvents::EventNames::mousemove)
+        input->set_slider_value_from_position(viewport_position);
+    else if (name == UIEvents::EventNames::mouseup && button == UIEvents::MouseButton::Primary)
+        input->finish_slider_drag(slider_drag.release_value().initial_value);
 }
 
 EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor, Optional<RemoteInputEventTarget>* remote_target)
@@ -600,7 +619,7 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
 
     if (!pressed_on_chrome) {
         auto& pressed_node = dispatched_pointer_down.pointer_capture_target ? *dispatched_pointer_down.pointer_capture_target : *node;
-        start_slider_drag_for_press(pressed_node, coordinates.viewport_position, button, modifiers);
+        m_mouse_pointer.start_slider_drag_for_press(pressed_node, coordinates.viewport_position, button, modifiers);
         if (m_navigable->active_document() != document)
             return EventResult::Accepted;
     }
@@ -5620,6 +5639,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     // https://w3c.github.io/pointerevents/#mapping-for-devices-that-support-hover
     // pointercancel, then fire a mouseup event at the window.
     if (cancelled && pointer.is_primary && pointer.properties.pointer_type == PointerType::Pen && !pointer.prevent_mouse_event) {
+        pointer.slider_drag.clear();
         auto mouse_event = UIEvents::MouseEvent::create_from_platform_event(HTML::relevant_global_object(*document), m_navigable->active_window_proxy(), UIEvents::EventNames::mouseup,
             screen_position, coordinates.page_offset, coordinates.viewport_position, coordinates.offset, {},
             UIEvents::MouseButton::Primary, 0, pointer.modifiers, 1)
@@ -5666,7 +5686,10 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 screen_position, mouse_coordinates.page_offset, mouse_coordinates.viewport_position, mouse_coordinates.offset, {},
                 to_underlying(input.button), buttons, pointer.modifiers, detail)
                                    .release_value_but_fixme_should_propagate_errors();
-            return mouse_target && mouse_target->dispatch_event(mouse_event);
+            auto allowed = mouse_target && mouse_target->dispatch_event(mouse_event);
+            if (mouse_target && m_navigable->active_document() == document)
+                pointer.handle_slider_mouse_event(mouse_name, mouse_coordinates.viewport_position, input.button);
+            return allowed;
         };
         // https://w3c.github.io/touch-events/#mouse-events
         // INTEROP: Defer a touch's compatibility mouse events until touchend, as Blink and Gecko do, so that canceling
@@ -5694,7 +5717,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 if (m_navigable->active_document() != document)
                     return EventResult::Handled;
                 if (allowed) {
-                    start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, UIEvents::MouseButton::Primary, pointer.modifiers);
+                    pointer.start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, UIEvents::MouseButton::Primary, pointer.modifiers);
                     if (m_navigable->active_document() != document)
                         return EventResult::Handled;
                     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
@@ -5713,7 +5736,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
             if (m_navigable->active_document() != document)
                 return EventResult::Handled;
             if (allowed && mouse_name == UIEvents::EventNames::mousedown) {
-                start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, input.button, pointer.modifiers);
+                pointer.start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, input.button, pointer.modifiers);
                 if (m_navigable->active_document() != document)
                     return EventResult::Handled;
                 document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
@@ -6088,6 +6111,10 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
             VERIFY_NOT_REACHED();
         }();
         auto run_default_activation_behavior = mouse_event_target->dispatch_event(UIEvents::MouseEvent::create_from_platform_event(HTML::relevant_global_object(*node), m_navigable->active_window_proxy(), mouse_event_name, screen_position, coordinates.page_offset, coordinates.viewport_position, coordinates.offset, movement, button, buttons, modifiers, click_count).release_value_but_fixme_should_propagate_errors());
+        if (type == PointerEventType::PointerCancel)
+            m_mouse_pointer.slider_drag.clear();
+        else
+            m_mouse_pointer.handle_slider_mouse_event(mouse_event_name, coordinates.viewport_position, button);
         result = run_default_activation_behavior ? PointerEventDispatchResult::RunDefaultActions : PointerEventDispatchResult::CancelledByPage;
     }
 

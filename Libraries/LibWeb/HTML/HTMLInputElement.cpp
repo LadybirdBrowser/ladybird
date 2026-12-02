@@ -164,8 +164,6 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_slider_thumb_container);
     visitor.visit(m_slider_thumb);
     visitor.visit(m_slider_ticks_element);
-    visitor.visit(m_slider_drag_mousemove_listener);
-    visitor.visit(m_slider_drag_mouseup_listener);
     visitor.visit(m_resource_request);
 }
 
@@ -1540,48 +1538,6 @@ bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
     return true;
 }
 
-void HTMLInputElement::start_slider_drag(CSSPixelPoint viewport_position)
-{
-    if (type_state() != TypeAttributeState::Range || !is_mutable())
-        return;
-
-    end_slider_drag();
-    set_slider_value_from_position(viewport_position);
-
-    auto& realm = HTML::relevant_realm(*this);
-    auto mousemove_callback_function = JS::NativeFunction::create(
-        realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(*this), [](HTMLInputElement& self, JS::VM& vm) {
-            auto* event = vm.argument(0).is_object() ? Bindings::impl_from<UIEvents::MouseEvent>(&vm.argument(0).as_object()) : nullptr;
-            if (!event || !event->is_trusted())
-                return JS::js_undefined();
-            if (!self.is_mutable()) {
-                self.end_slider_drag();
-                return JS::js_undefined();
-            }
-            auto x = event->client_x();
-            auto y = event->client_y();
-            if (isfinite(x) && isfinite(y))
-                self.set_slider_value_from_position({ CSSPixels::nearest_value_for(x), CSSPixels::nearest_value_for(y) });
-            return JS::js_undefined();
-        }),
-        0, Utf16FlyString {}, &realm);
-    m_slider_drag_mousemove_listener = DOM::IDLEventListener::create(GC::Heap::the().allocate<WebIDL::CallbackType>(*mousemove_callback_function, realm));
-
-    auto mouseup_callback_function = JS::NativeFunction::create(
-        realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(*this), [](HTMLInputElement& self, JS::VM& vm) {
-            auto* event = vm.argument(0).is_object() ? Bindings::impl_from<DOM::Event>(&vm.argument(0).as_object()) : nullptr;
-            if (event && event->is_trusted())
-                self.end_slider_drag();
-            return JS::js_undefined();
-        }),
-        0, Utf16FlyString {}, &realm);
-    m_slider_drag_mouseup_listener = DOM::IDLEventListener::create(GC::Heap::the().allocate<WebIDL::CallbackType>(*mouseup_callback_function, realm));
-
-    auto& window = relevant_window(*this);
-    window.add_event_listener(UIEvents::EventNames::mousemove, m_slider_drag_mousemove_listener, {});
-    window.add_event_listener(UIEvents::EventNames::mouseup, m_slider_drag_mouseup_listener, {});
-}
-
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
 {
     if (type_state() != TypeAttributeState::Range || !m_slider_runnable_track || !m_slider_thumb)
@@ -1610,19 +1566,23 @@ void HTMLInputElement::set_slider_value_from_user(double number, CommitChange co
 void HTMLInputElement::slider_value_did_change(CommitChange commit)
 {
     user_interaction_did_change_input_value();
-    if (commit == CommitChange::Yes && type_state() == TypeAttributeState::Range && m_has_uncommitted_changes)
-        commit_pending_changes();
+    if (commit == CommitChange::Yes)
+        commit_slider_change();
 }
 
-void HTMLInputElement::end_slider_drag()
+void HTMLInputElement::finish_slider_drag(Utf16String const& initial_value)
 {
-    auto& window = relevant_window(*this);
-    if (m_slider_drag_mousemove_listener)
-        window.remove_event_listener(UIEvents::EventNames::mousemove, m_slider_drag_mousemove_listener, {});
-    if (m_slider_drag_mouseup_listener)
-        window.remove_event_listener(UIEvents::EventNames::mouseup, m_slider_drag_mouseup_listener, {});
-    m_slider_drag_mousemove_listener = nullptr;
-    m_slider_drag_mouseup_listener = nullptr;
+    if (value() == initial_value)
+        m_has_uncommitted_changes = false;
+    commit_slider_change();
+}
+
+void HTMLInputElement::commit_slider_change()
+{
+    if (type_state() != TypeAttributeState::Range || !m_has_uncommitted_changes)
+        return;
+    set_user_validity(true);
+    commit_pending_changes();
 }
 
 void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString const& input_type, Optional<Utf16String> const& data)

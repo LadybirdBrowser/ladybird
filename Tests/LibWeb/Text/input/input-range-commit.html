@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        function check(label, interact) {
+            const slider = document.createElement("input");
+            slider.type = "range";
+            slider.max = 10;
+            slider.value = 5;
+            slider.style = "position: fixed; left: 0; top: 0; width: 200px; height: 30px; margin: 0";
+            document.body.append(slider);
+            slider.focus();
+            slider.setCustomValidity("Invalid");
+            const events = [];
+            for (const type of ["input", "change", "blur"])
+                slider.addEventListener(type, () => events.push(type + "=" + slider.value + (slider.matches(":user-invalid") ? " invalid" : "")));
+
+            interact(slider);
+            events.push("before blur");
+            slider.blur();
+            println(label + ": " + events.join(", "));
+            slider.remove();
+        }
+
+        function drag(points) {
+            internals.mouseDown(100, 15);
+            for (const [x, y] of points)
+                internals.mouseMove(x, y, 0, 1);
+            internals.mouseUp(...(points.at(-1) ?? [100, 15]));
+        }
+
+        check("Press the thumb without moving", () => drag([]));
+        check("Drag away and back", () => drag([[160, 15], [100, 15]]));
+        check("Release outside the slider", () => drag([[160, 60]]));
+        check("Stop mouseup propagation", () => {
+            document.addEventListener("mouseup", event => event.stopPropagation(), { once: true });
+            drag([[160, 15]]);
+        });
+        check("Step with the keyboard", slider => internals.sendKey(slider, "Right"));
+    });
+</script>
