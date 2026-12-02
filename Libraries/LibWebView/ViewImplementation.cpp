@@ -5998,6 +5998,9 @@ void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction act
     case ContextMenuMediaAction::ToggleLoop:
         page.async_toggle_media_loop_state();
         break;
+    case ContextMenuMediaAction::ToggleStatistics:
+        page.async_toggle_media_statistics_state();
+        break;
     case ContextMenuMediaAction::TogglePictureInPicture:
         page.async_toggle_media_picture_in_picture_state();
         break;

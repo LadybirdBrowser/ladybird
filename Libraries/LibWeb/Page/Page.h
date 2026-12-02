@@ -532,6 +532,7 @@ public:
     void toggle_media_play_state();
     void toggle_media_mute_state();
     void toggle_media_loop_state();
+    void toggle_media_statistics_state();
     void toggle_media_fullscreen_state();
     void toggle_media_picture_in_picture_state();
     void toggle_media_controls_state();
