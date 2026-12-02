@@ -163,6 +163,7 @@ public:
     WebIDL::UnsignedLong computed_heading_level() const;
 
     static void rust_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
+    static u8 rust_aria_step(DOM::Node*, DOM::RustFFI::AriaStep);
 
 protected:
     explicit HTMLElement(DOM::VtableProbe);

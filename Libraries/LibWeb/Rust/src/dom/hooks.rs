@@ -666,6 +666,8 @@ pub struct ElementStepHooks {
     /// See [`rendered_text_box`].
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
+    /// See [`aria_step`].
+    pub aria_step: unsafe extern "C" fn(element: RawNodeRef, step: AriaStep) -> u8,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3717,4 +3719,37 @@ pub(crate) fn rendered_text_box(
     // SAFETY: The callback is called on the main thread with a live node and the read that the caller holds.
     unsafe { (hooks(main_thread).element_steps.rendered_text_box)(read, node, &mut rendered_box) };
     rendered_box
+}
+
+/// No ARIA role, where [`aria_step`] answers with one.
+pub const ARIA_ROLE_NONE: u8 = 0xFF;
+/// No role in the internal content attribute map, where [`AriaStep::DefaultSemanticsRole`] answers.
+pub const ARIA_ROLE_NOT_IN_MAP: u8 = 0xFE;
+
+/// What working out the default ARIA role of an HTML element asks C++, see [`aria_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AriaStep {
+    /// The role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
+    /// https://w3c.github.io/core-aam/#roleMappingComputedRole
+    RoleOrDefault,
+    /// Whether the accessible name of the element is the empty string, as 1 or 0.
+    /// https://w3c.github.io/accname/#dfn-accessible-name
+    AccessibleNameIsEmpty,
+    /// Whether the element is custom, as 1 or 0.
+    /// https://dom.spec.whatwg.org/#concept-element-custom
+    IsCustom,
+    /// The role that the "role" entry of the element's internal content attribute map gives, an ARIA::Role or
+    /// ARIA_ROLE_NONE, or ARIA_ROLE_NOT_IN_MAP where the map has no such entry.
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
+    DefaultSemanticsRole,
+    /// Whether the hyperlink href of the element, an a or area element, is the empty string, as 1 or 0.
+    HyperlinkHrefIsEmpty,
+}
+
+/// Asks C++ `step` about `element`. Runs no script.
+#[inline]
+pub(crate) fn aria_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: AriaStep) -> u8 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.aria_step)(element, step) }
 }

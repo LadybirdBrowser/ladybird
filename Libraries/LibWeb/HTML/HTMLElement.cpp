@@ -946,340 +946,46 @@ Optional<GC::RootVector<GC::Ref<DOM::Element>>> HTMLElement::default_aria_state_
     return {};
 }
 
-// The default ARIA role of every element of the class `class_id`, for a class whose elements all have the same one.
-static Optional<ARIA::Role> default_role_of_class(DOM::NodeClassId class_id)
+#define __ENUMERATE_ARIA_ROLE(name, attribute) \
+    static_assert(to_underlying(DOM::RustFFI::AriaRole::name) == to_underlying(ARIA::Role::name));
+ENUMERATE_ARIA_ROLES
+#undef __ENUMERATE_ARIA_ROLE
+
+static u8 raw_aria_role(Optional<ARIA::Role> role)
 {
-    using enum DOM::NodeClassId;
-    switch (class_id) {
-    // https://www.w3.org/TR/html-aria/#el-body
-    case HTMLBodyElement:
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-button
-    case HTMLButtonElement:
-        return ARIA::Role::button;
-    // https://www.w3.org/TR/html-aria/#el-data
-    case HTMLDataElement:
-        return ARIA::Role::generic;
-    case HTMLDataListElement:
-        return ARIA::Role::listbox;
-    // https://www.w3.org/TR/html-aria/#el-details
-    case HTMLDetailsElement:
-        return ARIA::Role::group;
-    // https://www.w3.org/TR/html-aria/#el-dialog
-    case HTMLDialogElement:
-        return ARIA::Role::dialog;
-    // https://www.w3.org/TR/html-aria/#el-div
-    case HTMLDivElement:
-        return ARIA::Role::generic;
-    case HTMLFieldSetElement:
-        return ARIA::Role::group;
-    // https://www.w3.org/TR/html-aria/#el-form
-    case HTMLFormElement:
-        return ARIA::Role::form;
-    // https://www.w3.org/TR/html-aria/#el-h1-h6
-    case HTMLHeadingElement:
-        return ARIA::Role::heading;
-    // https://www.w3.org/TR/html-aria/#el-hr
-    case HTMLHRElement:
-        return ARIA::Role::separator;
-    // https://www.w3.org/TR/html-aria/#el-html
-    case HTMLHtmlElement:
-        return ARIA::Role::document;
-    // https://www.w3.org/TR/html-aria/#el-menu
-    case HTMLMenuElement:
-        return ARIA::Role::list;
-    // https://www.w3.org/TR/html-aria/#el-meter
-    case HTMLMeterElement:
-        return ARIA::Role::meter;
-    // https://www.w3.org/TR/html-aria/#el-ol
-    case HTMLOListElement:
-        return ARIA::Role::list;
-    // https://www.w3.org/TR/html-aria/#el-optgroup
-    case HTMLOptGroupElement:
-        return ARIA::Role::group;
-    // https://www.w3.org/TR/html-aria/#el-option
-    // TODO: Only an option element that is in a list of options or that represents a suggestion in a datalist should
-    //       return option.
-    case HTMLOptionElement:
-        return ARIA::Role::option;
-    // https://www.w3.org/TR/html-aria/#el-output
-    case HTMLOutputElement:
-        return ARIA::Role::status;
-    // https://www.w3.org/TR/html-aria/#el-p
-    case HTMLParagraphElement:
-        return ARIA::Role::paragraph;
-    // https://www.w3.org/TR/html-aria/#el-pre
-    case HTMLPreElement:
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-progress
-    case HTMLProgressElement:
-        return ARIA::Role::progressbar;
-    // https://www.w3.org/TR/html-aria/#el-selectedcontent
-    case HTMLSelectedContentElement:
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-span
-    case HTMLSpanElement:
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-details
-    case HTMLSummaryElement:
-        return ARIA::Role::button;
-    // https://www.w3.org/TR/html-aria/#el-caption
-    case HTMLTableCaptionElement:
-        return ARIA::Role::caption;
-    // https://www.w3.org/TR/html-aria/#el-table
-    case HTMLTableElement:
-        return ARIA::Role::table;
-    // https://www.w3.org/TR/html-aria/#el-tr
-    case HTMLTableRowElement:
-        return ARIA::Role::row;
-    // https://www.w3.org/TR/html-aria/#el-tbody
-    // https://www.w3.org/TR/html-aria/#el-tfoot
-    // https://www.w3.org/TR/html-aria/#el-thead
-    case HTMLTableSectionElement:
-        return ARIA::Role::rowgroup;
-    // https://www.w3.org/TR/html-aria/#el-textarea
-    case HTMLTextAreaElement:
-        return ARIA::Role::textbox;
-    // https://www.w3.org/TR/html-aria/#el-time
-    case HTMLTimeElement:
-        return ARIA::Role::time;
-    // https://www.w3.org/TR/html-aria/#el-ul
-    case HTMLUListElement:
-        return ARIA::Role::list;
-    default:
-        return {};
-    }
+    return role.has_value() ? to_underlying(*role) : DOM::RustFFI::ARIA_ROLE_NONE;
 }
 
+// NB: libweb_rust works out the default ARIA role, see Rust/src/html/aria_role.rs.
 Optional<ARIA::Role> HTMLElement::default_role() const
 {
-    // NB: A class whose elements' default role hangs on nothing but their class has no default_role() of its own. Being
-    //     a customized built-in element changes none of those roles.
-    if (auto role = default_role_of_class(node_class_id()); role.has_value())
-        return role;
-
-    if (is_html_anchor_element() || is_html_area_element()) {
-        // https://www.w3.org/TR/html-aria/#el-a-no-href
-        // https://www.w3.org/TR/html-aria/#el-area-no-href
-        if (!hyperlink_href().is_empty())
-            return ARIA::Role::link;
-        // https://www.w3.org/TR/html-aria/#el-a
-        // https://www.w3.org/TR/html-aria/#el-area
-        return ARIA::Role::generic;
-    }
-
-    // https://www.w3.org/TR/html-aria/#el-li
-    if (is_html_li_element()) {
-        for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-            if (ancestor->role_or_default() == ARIA::Role::list)
-                return ARIA::Role::listitem;
-        }
-        // https://w3c.github.io/core-aam/#roleMappingComputedRole
-        // When an element has a role but is not contained in the required context (for example, an orphaned listitem
-        // without the required accessible parent of role list), User Agents MUST ignore the role token, and return the
-        // computedrole as if the ignored role token had not been included.
-        return ARIA::Role::none;
-    }
-
-    if (node_class_id() == DOM::NodeClassId::HTMLTableCellElement) {
-        // A cell that isn't in a table (one a script inserted into some other element, e.g.) has none of the roles below.
-        auto const* table_element = first_ancestor_of_type<HTMLTableElement>();
-        if (!table_element)
-            return {};
-
-        if (local_name() == TagNames::th) {
-            // https://w3c.github.io/html-aam/#el-th-columnheader
-            // th (is a column header or column group header): columnheader role
-            // https://w3c.github.io/html-aam/#el-th-rowheader
-            // th (is a row header or row group header): rowheader role
-            // Which of those a th is, the HTML table model derives from its scope attribute: A header cell "is said to be a
-            // column header if any of the following are true: the cell's scope attribute is in the Column state; or the
-            // cell's scope attribute is in the Auto state, and there are no data cells in any of the cells covering slots
-            // with y-coordinates y .. y+height-1", and likewise "a row header if any of the following are true: the cell's
-            // scope attribute is in the Row state; or the cell's scope attribute is in the Auto state, the cell is not a
-            // column header, and there are no data cells in any of the cells covering slots with x-coordinates x ..
-            // x+width-1". The colgroup and rowgroup keywords make it a column group header or a row group header. Blink
-            // (AXNodeObject::DetermineTableCellRole), WebKit (AccessibilityNodeObject::isColumnHeader) and Gecko
-            // (HTMLTableHeaderCellAccessible::NativeRole) all map the four keywords this way before any heuristic.
-            // https://html.spec.whatwg.org/multipage/tables.html#column-header
-            auto scope = get_attribute_value(HTML::AttributeNames::scope);
-            if (scope.utf16_view().is_one_of_ignoring_ascii_case("col"sv, "colgroup"sv))
-                return ARIA::Role::columnheader;
-            if (scope.utf16_view().is_one_of_ignoring_ascii_case("row"sv, "rowgroup"sv))
-                return ARIA::Role::rowheader;
-            for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-                // AD-HOC: The ancestor checks here aren’t explicitly defined in the spec, but implicitly follow from what
-                // the spec does state, and from the physical placement/layout of elements. Also, the el-th and el-th-in-row
-                // tests at https://wpt.fyi/results/html-aam/table-roles.html require doing these ancestor checks — and
-                // implementing them causes the behavior to match that of other engines.
-                if (ancestor->local_name() == TagNames::thead)
-                    return ARIA::Role::columnheader;
-                if (ancestor->local_name() == TagNames::tbody)
-                    return ARIA::Role::rowheader;
-            }
-        }
-        // https://w3c.github.io/html-aam/#el-td
-        // https://w3c.github.io/html-aam/#el-th/
-        // (ancestor table element has table role)
-        if (table_element->role_or_default() == ARIA::Role::table)
-            return ARIA::Role::cell;
-        // https://w3c.github.io/html-aam/#el-td-gridcell
-        // https://w3c.github.io/html-aam/#el-th-gridcell
-        // (ancestor table element has grid or treegrid role)
-        if (first_is_one_of(table_element->role_or_default(), ARIA::Role::grid, ARIA::Role::gridcell))
-            return ARIA::Role::gridcell;
+    auto role = DOM::RustFFI::AriaRole::alert;
+    if (!DOM::RustFFI::rust_html_element_default_role(this, &role))
         return {};
-    }
+    return static_cast<ARIA::Role>(role);
+}
 
-    // https://html.spec.whatwg.org/multipage/dom.html#wai-aria
-    // In addition to the rules there, for a custom element element, the default ARIA role semantics are determined as
-    // follows:
-    if (is_custom()) {
-        // 1. Let map be element's internal content attribute map.
-        // 2. If map["role"] exists, then return it.
-        if (auto role = internal_content_attribute(ARIA::AttributeNames::role); role.has_value())
-            return role_from_role_value(role, RoleSource::DefaultSemantics);
-
-        // 3. Return no role.
-        // AD-HOC: A customized built-in element keeps the default role of the element it extends, so we fall
-        //         through to the rules below, which give no role to an autonomous custom element.
+u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
+{
+    auto const& element = as<DOM::Element>(*node);
+    switch (step) {
+    case DOM::RustFFI::AriaStep::RoleOrDefault:
+        return raw_aria_role(element.role_or_default());
+    case DOM::RustFFI::AriaStep::AccessibleNameIsEmpty:
+        return element.accessible_name(element.document()).value().is_empty();
+    case DOM::RustFFI::AriaStep::IsCustom:
+        return element.is_custom();
+    case DOM::RustFFI::AriaStep::DefaultSemanticsRole: {
+        auto const& html_element = as<HTMLElement>(element);
+        auto role = html_element.internal_content_attribute(ARIA::AttributeNames::role);
+        if (!role.has_value())
+            return DOM::RustFFI::ARIA_ROLE_NOT_IN_MAP;
+        return raw_aria_role(html_element.role_from_role_value(role, RoleSource::DefaultSemantics));
     }
-
-    // https://www.w3.org/TR/html-aria/#el-address
-    if (local_name() == TagNames::address)
-        return ARIA::Role::group;
-    // https://www.w3.org/TR/html-aria/#el-article
-    if (local_name() == TagNames::article)
-        return ARIA::Role::article;
-    // https://www.w3.org/TR/html-aria/#el-aside
-    if (local_name() == TagNames::aside) {
-        // https://w3c.github.io/html-aam/#el-aside
-        for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-            if (ancestor->local_name().is_one_of(TagNames::article, TagNames::aside, TagNames::nav, TagNames::section)
-                && accessible_name(document()).value().is_empty())
-                return ARIA::Role::generic;
-        }
-        // https://w3c.github.io/html-aam/#el-aside-ancestorbodymain
-        return ARIA::Role::complementary;
+    case DOM::RustFFI::AriaStep::HyperlinkHrefIsEmpty:
+        return element.hyperlink_href().is_empty();
     }
-    // https://www.w3.org/TR/html-aria/#el-b
-    if (local_name() == TagNames::b)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-bdi
-    if (local_name() == TagNames::bdi)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-bdo
-    if (local_name() == TagNames::bdo)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-blockquote
-    if (local_name() == TagNames::blockquote)
-        return ARIA::Role::blockquote;
-    // https://www.w3.org/TR/html-aria/#el-code
-    if (local_name() == TagNames::code)
-        return ARIA::Role::code;
-    // https://w3c.github.io/html-aam/#el-dd
-    if (local_name() == TagNames::dd)
-        return ARIA::Role::definition;
-    // https://www.w3.org/TR/html-aria/#el-del
-    if (local_name() == TagNames::del)
-        return ARIA::Role::deletion;
-    // https://wpt.fyi/results/html-aam/dir-role.tentative.html
-    if (local_name() == TagNames::dir)
-        return ARIA::Role::list;
-    // https://w3c.github.io/html-aam/#el-dt
-    if (local_name() == TagNames::dt)
-        return ARIA::Role::term;
-    // https://www.w3.org/TR/html-aria/#el-dfn
-    if (local_name() == TagNames::dfn)
-        return ARIA::Role::term;
-    // https://www.w3.org/TR/html-aria/#el-em
-    if (local_name() == TagNames::em)
-        return ARIA::Role::emphasis;
-    // https://www.w3.org/TR/html-aria/#el-figure
-    if (local_name() == TagNames::figure)
-        return ARIA::Role::figure;
-    // https://www.w3.org/TR/html-aria/#el-footer
-    // https://www.w3.org/TR/html-aria/#el-header
-    if (local_name() == TagNames::footer || local_name() == TagNames::header) {
-        // If not a descendant of an article, aside, main, nav or section element, or an element with role=article,
-        // complementary, main, navigation or region then (footer) role=contentinfo (header) role=banner. Otherwise,
-        // role=generic.
-        for (auto ancestor = parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-            if (ancestor->local_name().is_one_of(TagNames::article, TagNames::aside, TagNames::main, TagNames::nav, TagNames::section)) {
-                if (local_name() == TagNames::footer)
-                    return ARIA::Role::sectionfooter;
-                return ARIA::Role::sectionheader;
-            }
-            if (first_is_one_of(ancestor->role_or_default(), ARIA::Role::article, ARIA::Role::complementary, ARIA::Role::main, ARIA::Role::navigation, ARIA::Role::region)) {
-                if (local_name() == TagNames::footer)
-                    return ARIA::Role::sectionfooter;
-                return ARIA::Role::sectionheader;
-            }
-        }
-        // then (footer) role=contentinfo.
-        if (local_name() == TagNames::footer)
-            return ARIA::Role::contentinfo;
-        // (header) role=banner
-        return ARIA::Role::banner;
-    }
-    // https://www.w3.org/TR/html-aria/#el-hgroup
-    if (local_name() == TagNames::hgroup)
-        return ARIA::Role::group;
-    // https://www.w3.org/TR/html-aria/#el-i
-    if (local_name() == TagNames::i)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-ins
-    if (local_name() == TagNames::ins)
-        return ARIA::Role::insertion;
-    // https://www.w3.org/TR/html-aria/#el-main
-    if (local_name() == TagNames::main)
-        return ARIA::Role::main;
-    // https://www.w3.org/TR/html-aria/#el-mark
-    if (local_name() == TagNames::mark)
-        return ARIA::Role::mark;
-    // https://www.w3.org/TR/html-aria/#el-nav
-    if (local_name() == TagNames::nav)
-        return ARIA::Role::navigation;
-    // https://www.w3.org/TR/html-aria/#el-q
-    if (local_name() == TagNames::q)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-s
-    if (local_name() == TagNames::s)
-        return ARIA::Role::deletion;
-    // https://www.w3.org/TR/html-aria/#el-samp
-    if (local_name() == TagNames::samp)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-search
-    if (local_name() == TagNames::search)
-        return ARIA::Role::search;
-    // https://www.w3.org/TR/html-aria/#el-section
-    if (local_name() == TagNames::section) {
-        // role=region if the section element has an accessible name
-        if (!accessible_name(document()).value().is_empty())
-            return ARIA::Role::region;
-        // Otherwise, role=generic
-        return ARIA::Role::generic;
-    }
-    // https://www.w3.org/TR/html-aria/#el-small
-    if (local_name() == TagNames::small)
-        return ARIA::Role::generic;
-    // https://www.w3.org/TR/html-aria/#el-strong
-    if (local_name() == TagNames::strong)
-        return ARIA::Role::strong;
-    // https://www.w3.org/TR/html-aria/#el-sub
-    if (local_name() == TagNames::sub)
-        return ARIA::Role::subscript;
-    // https://www.w3.org/TR/html-aria/#el-summary
-    if (local_name() == TagNames::summary)
-        return ARIA::Role::button;
-    // https://www.w3.org/TR/html-aria/#el-sup
-    if (local_name() == TagNames::sup)
-        return ARIA::Role::superscript;
-    // https://www.w3.org/TR/html-aria/#el-u
-    if (local_name() == TagNames::u)
-        return ARIA::Role::generic;
-
-    return {};
+    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals

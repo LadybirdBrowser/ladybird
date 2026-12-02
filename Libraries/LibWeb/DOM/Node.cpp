@@ -4633,6 +4633,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_request_step = HTML::HTMLImageElement::rust_image_request_step,
         .queue_image_continuation = HTML::HTMLImageElement::rust_queue_image_continuation,
         .rendered_text_box = HTML::HTMLElement::rust_rendered_text_box,
+        .aria_step = HTML::HTMLElement::rust_aria_step,
     },
 };
 
