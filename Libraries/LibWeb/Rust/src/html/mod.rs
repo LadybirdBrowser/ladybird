@@ -6,6 +6,7 @@
 
 //! The steps of HTML elements that Rust runs, see dom/element_steps.rs.
 
+pub(crate) mod accessible_name;
 pub(crate) mod aria_role;
 pub(crate) mod attr_associated;
 pub(crate) mod attribute_change_steps;

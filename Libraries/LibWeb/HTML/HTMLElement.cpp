@@ -920,6 +920,10 @@ u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
     }
     case DOM::RustFFI::AriaStep::HyperlinkHrefIsEmpty:
         return element.hyperlink_href().is_empty();
+    case DOM::RustFFI::AriaStep::RoleFromRoleAttribute:
+        return raw_aria_role(element.role_from_role_attribute_value());
+    case DOM::RustFFI::AriaStep::DefaultRole:
+        return raw_aria_role(element.default_role());
     }
     VERIFY_NOT_REACHED();
 }

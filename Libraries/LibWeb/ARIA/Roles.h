@@ -134,6 +134,4 @@ bool is_abstract_role(Role);
 // status, off for marquee and timer.
 Optional<AriaLive> implicit_aria_live_for_role(Role);
 
-bool allows_name_from_content(Role);
-
 }
