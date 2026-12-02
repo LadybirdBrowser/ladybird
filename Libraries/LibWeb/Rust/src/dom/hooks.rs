@@ -689,6 +689,8 @@ pub struct ElementStepHooks {
         list: *mut c_void,
         append: unsafe extern "C" fn(list: *mut c_void, node: RawNodeRef),
     ),
+    /// See [`directionality_step`].
+    pub directionality_step: unsafe extern "C" fn(node: RawNodeRef, step: DirectionalityStep) -> u8,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3958,4 +3960,39 @@ pub(crate) fn accessible_name_elements(
             append_to_rooted_nodes,
         );
     }
+}
+
+/// The dir attribute states of an element, which C++ keeps, see [`DirectionalityStep::DirAttributeState`].
+/// https://html.spec.whatwg.org/multipage/dom.html#the-dir-attribute
+pub const DIR_STATE_UNDEFINED: u8 = 0;
+pub const DIR_STATE_LTR: u8 = 1;
+pub const DIR_STATE_RTL: u8 = 2;
+pub const DIR_STATE_AUTO: u8 = 3;
+
+/// A directionality, numbered as C++'s DOM::Element::Directionality numbers them, or null.
+/// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+pub const DIRECTIONALITY_LTR: u8 = 0;
+pub const DIRECTIONALITY_RTL: u8 = 1;
+pub const DIRECTIONALITY_NULL: u8 = 2;
+
+/// What finding the directionality of an element asks C++, see [`directionality_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectionalityStep {
+    /// The state of the dir attribute of the element, a DIR_STATE_*.
+    DirAttributeState,
+    /// The auto directionality of the element, an auto-directionality form-associated element, which its value gives,
+    /// a DIRECTIONALITY_*.
+    /// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
+    ValueDirectionality,
+    /// The text node directionality of the node, a Text node, a DIRECTIONALITY_*.
+    /// https://html.spec.whatwg.org/multipage/dom.html#text-node-directionality
+    TextNodeDirectionality,
+}
+
+/// Asks C++ `step` about `node`. Runs no script.
+#[inline]
+pub(crate) fn directionality_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: DirectionalityStep) -> u8 {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.directionality_step)(node, step) }
 }

@@ -18,6 +18,7 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
+#include <LibUnicode/CharacterTypes.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Node.h>
 #include <LibWeb/Bindings/Sanitizer.h>
@@ -3234,6 +3235,53 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    static u8 directionality_step(Node* node, RustFFI::DirectionalityStep step)
+    {
+        auto raw = [](Optional<Element::Directionality> directionality) -> u8 {
+            return directionality.has_value() ? to_underlying(*directionality) : RustFFI::DIRECTIONALITY_NULL;
+        };
+        switch (step) {
+        case RustFFI::DirectionalityStep::DirAttributeState: {
+            auto dir = as<Element>(*node).dir();
+            if (!dir.has_value())
+                return RustFFI::DIR_STATE_UNDEFINED;
+            switch (*dir) {
+            case Element::Dir::Ltr:
+                return RustFFI::DIR_STATE_LTR;
+            case Element::Dir::Rtl:
+                return RustFFI::DIR_STATE_RTL;
+            case Element::Dir::Auto:
+                return RustFFI::DIR_STATE_AUTO;
+            }
+            VERIFY_NOT_REACHED();
+        }
+        case RustFFI::DirectionalityStep::ValueDirectionality: {
+            // https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
+            auto const& value = as<HTML::FormAssociatedElement>(*node).form_value();
+
+            // 1. If element's value contains a character of bidirectional character type AL or R,
+            //    and there is no character of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
+            for (auto code_point : value) {
+                auto bidi_class = Unicode::bidirectional_class(code_point);
+                if (bidi_class == Unicode::BidiClass::LeftToRight)
+                    break;
+                if (bidi_class == Unicode::BidiClass::RightToLeftArabic || bidi_class == Unicode::BidiClass::RightToLeft)
+                    return raw(Element::Directionality::Rtl);
+            }
+
+            // 2. If element's value is not the empty string, then return 'ltr'.
+            if (value.is_empty())
+                return raw(Element::Directionality::Ltr);
+
+            // 3. Return null.
+            return raw({});
+        }
+        case RustFFI::DirectionalityStep::TextNodeDirectionality:
+            return raw(as<Text>(*node).directionality());
+        }
+        VERIFY_NOT_REACHED();
+    }
+
     static bool html_serialization_step(Node* node, RustFFI::HtmlSerializationStep step, size_t* string)
     {
         switch (step) {
@@ -4329,6 +4377,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .html_serialization_step = RustDOMHooks::html_serialization_step,
         .accessible_name_step = RustDOMHooks::accessible_name_step,
         .accessible_name_elements = RustDOMHooks::accessible_name_elements,
+        .directionality_step = RustDOMHooks::directionality_step,
     },
 };
 

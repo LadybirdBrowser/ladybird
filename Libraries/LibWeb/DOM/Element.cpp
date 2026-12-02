@@ -26,7 +26,6 @@
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Object.h>
 #include <LibURL/Parser.h>
-#include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/Sanitizer.h>
@@ -5512,231 +5511,20 @@ bool Element::has_auto_directionality() const
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
+// NB: libweb_rust computes the directionality, see Rust/src/html/directionality.rs.
 Element::Directionality Element::directionality() const
 {
-    if (auto directionality = directionality_unless_from_parent(); directionality.has_value())
-        return *directionality;
-
-    // Otherwise:
-    // Return the parent directionality of element.
-    return parent_directionality();
+    return static_cast<Directionality>(RustFFI::rust_html_directionality(this));
 }
 
 // NB: Every case of the directionality of an element but the last, which reads the parent's. A caller that has the
 //     parent's at hand spares the walk up.
 Optional<Element::Directionality> Element::directionality_unless_from_parent() const
 {
-    // The directionality of an element (any element, not just an HTML element) is either 'ltr' or 'rtl'.
-    // To compute the directionality given an element element, switch on element's dir attribute state:
-    auto maybe_dir = this->dir();
-    if (maybe_dir.has_value()) {
-        auto dir = maybe_dir.release_value();
-        switch (dir) {
-        // -> ltr
-        case Dir::Ltr:
-            // Return 'ltr'.
-            return Directionality::Ltr;
-        // -> rtl
-        case Dir::Rtl:
-            // Return 'rtl'.
-            return Directionality::Rtl;
-        // -> auto
-        case Dir::Auto:
-            // 1. Let result be the auto directionality of element.
-            auto result = auto_directionality();
-
-            // 2. If result is null, then return 'ltr'.
-            if (!result.has_value())
-                return Directionality::Ltr;
-
-            // 3. Return result.
-            return result.release_value();
-        }
-    }
-    // -> undefined
-    VERIFY(!maybe_dir.has_value());
-
-    // If element is a bdi element:
-    if (has_auto_directionality()) {
-        // 1. Let result be the auto directionality of element.
-        auto result = auto_directionality();
-
-        // 2. If result is null, then return 'ltr'.
-        if (!result.has_value())
-            return Directionality::Ltr;
-
-        // 3. Return result.
-        return result.release_value();
-    }
-
-    // If element is an input element whose type attribute is in the Telephone state:
-    if (is<HTML::HTMLInputElement>(this) && static_cast<HTML::HTMLInputElement const&>(*this).type_state() == HTML::HTMLInputElement::TypeAttributeState::Telephone) {
-        // Return 'ltr'.
-        return Directionality::Ltr;
-    }
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality-form-associated-elements
-bool Element::is_auto_directionality_form_associated_element() const
-{
-    // The auto-directionality form-associated elements are:
-    // input elements whose type attribute is in the Hidden, Text, Search, Telephone, URL, Email, Password, Submit Button, Reset Button, or Button state,
-    // and textarea elements.
-    return is<HTML::HTMLTextAreaElement>(this)
-        || (is<HTML::HTMLInputElement>(this) && first_is_one_of(static_cast<HTML::HTMLInputElement const&>(*this).type_state(), HTML::HTMLInputElement::TypeAttributeState::Hidden, HTML::HTMLInputElement::TypeAttributeState::Text, HTML::HTMLInputElement::TypeAttributeState::Search, HTML::HTMLInputElement::TypeAttributeState::Telephone, HTML::HTMLInputElement::TypeAttributeState::URL, HTML::HTMLInputElement::TypeAttributeState::Email, HTML::HTMLInputElement::TypeAttributeState::Password, HTML::HTMLInputElement::TypeAttributeState::SubmitButton, HTML::HTMLInputElement::TypeAttributeState::ResetButton, HTML::HTMLInputElement::TypeAttributeState::Button));
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
-Optional<Element::Directionality> Element::auto_directionality() const
-{
-    // 1. If element is an auto-directionality form-associated element:
-    if (is_auto_directionality_form_associated_element()) {
-        auto const& form_associated_element = as<HTML::FormAssociatedElement>(*this);
-        auto const& value = form_associated_element.form_value();
-
-        // 1. If element's value contains a character of bidirectional character type AL or R,
-        //    and there is no character of bidirectional character type L anywhere before it in the element's value, then return 'rtl'.
-        for (auto code_point : value) {
-            auto bidi_class = Unicode::bidirectional_class(code_point);
-            if (bidi_class == Unicode::BidiClass::LeftToRight)
-                break;
-            if (bidi_class == Unicode::BidiClass::RightToLeftArabic || bidi_class == Unicode::BidiClass::RightToLeft)
-                return Directionality::Rtl;
-        }
-
-        // 2. If element's value is not the empty string, then return 'ltr'.
-        if (value.is_empty())
-            return Directionality::Ltr;
-
-        // 3. Return null.
+    auto directionality = RustFFI::rust_html_directionality_unless_from_parent(this);
+    if (directionality == RustFFI::DIRECTIONALITY_NULL)
         return {};
-    }
-
-    // 2. If element is a slot element whose root is a shadow root and element's assigned nodes are not empty:
-    if (is<HTML::HTMLSlotElement>(this)) {
-        auto const& slot = static_cast<HTML::HTMLSlotElement const&>(*this);
-        HTML::assign_slottables_if_needed(slot);
-        // NB: Finding the directionality of a child can bring the assigned nodes of slots up to date, so this holds them.
-        Vector<GC::Root<Node>> assigned_nodes;
-        for (auto const& node : HTML::assigned_nodes_internal(slot))
-            assigned_nodes.append(*node);
-        if (slot.root().is_shadow_root() && !assigned_nodes.is_empty()) {
-            // 1 . For each node child of element's assigned nodes:
-            for (auto const& child : assigned_nodes) {
-                // 1. Let childDirection be null.
-                Optional<Directionality> child_direction;
-
-                // 2. If child is a Text node, then set childDirection to the text node directionality of child.
-                if (child->is_text())
-                    child_direction = static_cast<Text const&>(*child).directionality();
-
-                // 3. Otherwise:
-                else {
-                    // 1. Assert: child is an Element node.
-                    VERIFY(child->is_element());
-
-                    // 2. Set childDirection to the contained text auto directionality of child with canExcludeRoot set to true.
-                    child_direction = static_cast<Element const&>(*child).contained_text_auto_directionality(true);
-                }
-
-                // 4. If childDirection is not null, then return childDirection.
-                if (child_direction.has_value())
-                    return child_direction;
-            }
-
-            // 2. Return null.
-            return {};
-        }
-    }
-
-    // 3. Return the contained text auto directionality of element with canExcludeRoot set to false.
-    return contained_text_auto_directionality(false);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#contained-text-auto-directionality
-Optional<Element::Directionality> Element::contained_text_auto_directionality(bool can_exclude_root) const
-{
-    // To compute the contained text auto directionality of an element element with a boolean canExcludeRoot:
-
-    // 1. For each node descendant of element's descendants, in tree order:
-    Optional<Directionality> result;
-    for_each_in_subtree([&](auto& descendant) {
-        // 1. If any of
-        //    - descendant
-        //    - any ancestor element of descendant that is a descendant of element
-        //    - if canExcludeRoot is true, element
-        //    is one of
-        //    - FIXME: a bdi element
-        //    - a script element
-        //    - a style element
-        //    - a textarea element
-        //    - an element whose dir attribute is not in the undefined state
-        //    then continue.
-        // NOTE: "any ancestor element of descendant that is a descendant of element" will be iterated already.
-        auto is_one_of_the_filtered_elements = [](DOM::Node const& descendant) -> bool {
-            return is<HTML::HTMLScriptElement>(descendant)
-                || is<HTML::HTMLStyleElement>(descendant)
-                || is<HTML::HTMLTextAreaElement>(descendant)
-                || (is<Element>(descendant) && static_cast<Element const&>(descendant).dir().has_value());
-        };
-        if (is_one_of_the_filtered_elements(descendant)
-            || (can_exclude_root && is_one_of_the_filtered_elements(*this))) {
-            return TraversalDecision::SkipChildrenAndContinue;
-        }
-
-        // 2. If descendant is a slot element whose root is a shadow root, then return the directionality of that shadow root's host.
-        if (is<HTML::HTMLSlotElement>(descendant)) {
-            auto const& root = static_cast<HTML::HTMLSlotElement const&>(descendant).root();
-            if (root.is_shadow_root()) {
-                auto const& host = static_cast<ShadowRoot const&>(root).host();
-                VERIFY(host);
-                result = host->directionality();
-                return TraversalDecision::Break;
-            }
-        }
-
-        // 3. If descendant is not a Text node, then continue.
-        if (!descendant.is_text())
-            return TraversalDecision::Continue;
-
-        // 4. Let result be the text node directionality of descendant.
-        result = static_cast<Text const&>(descendant).directionality();
-
-        // 5. If result is not null, then return result.
-        if (result.has_value())
-            return TraversalDecision::Break;
-
-        return TraversalDecision::Continue;
-    });
-
-    if (result.has_value())
-        return result;
-
-    // 2. Return null.
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#parent-directionality
-Element::Directionality Element::parent_directionality() const
-{
-    // 1. Let parentNode be element's parent node.
-    auto const* parent_node = this->parent_node();
-
-    // 2. If parentNode is a shadow root, then return the directionality of parentNode's host.
-    if (is<ShadowRoot>(parent_node)) {
-        auto const& host = static_cast<ShadowRoot const&>(*parent_node).host();
-        VERIFY(host);
-        return host->directionality();
-    }
-
-    // 3. If parentNode is an element, then return the directionality of parentNode.
-    if (is<Element>(parent_node))
-        return static_cast<Element const&>(*parent_node).directionality();
-
-    // 4. Return 'ltr'.
-    return Directionality::Ltr;
+    return static_cast<Directionality>(directionality);
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
