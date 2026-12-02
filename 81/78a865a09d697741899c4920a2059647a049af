@@ -1,0 +1,5 @@
+Ladybird now keeps the block size a fieldset forces on its content
+box. Chrome 158, Firefox 151 and WebKit 26.5 grow the issue’s child
+to 200px (run with engine-compare). Blink’s FieldsetLayoutAlgorithm::
+CreateConstraintSpaceForFieldsetContent() makes the content box’s
+height fixed, and Gecko’s nsFieldSetFrame::Reflow() assigns it.
