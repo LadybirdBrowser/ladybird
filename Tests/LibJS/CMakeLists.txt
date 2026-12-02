@@ -3,6 +3,14 @@ ladybird_utility(test-js-runtime SOURCES test-js-runtime.cpp LIBS test_js_runtim
 
 ladybird_test(TestVMThreads.cpp LibJS LIBS LibJSStandalone LibGC LibThreading)
 
+# The test steps the unwinder that macOS has through frames of its choosing, which other unwinders have no way to do.
+# It names both interpreters: one only exists with the JIT, and a LibJS that is a shared library of its own hides both.
+if (APPLE AND ENABLE_JS_JIT AND (ENABLE_GUI_TARGETS OR NOT BUILD_SHARED_LIBS))
+    ladybird_test(TestInterpreterUnwinding.cpp LibJS LIBS LibJSStandalone LibGC)
+    # The unwinder only starts in code that has unwind information, which the build does not ask for.
+    target_compile_options(TestInterpreterUnwinding PRIVATE -funwind-tables)
+endif()
+
 ladybird_utility(test-js SOURCES test-js-main.cpp LIBS LibMain)
 ladybird_windows_bin(test-js CONSOLE)
 target_compile_definitions(test-js PRIVATE TEST_JS_PYTHON="${Python3_EXECUTABLE}")

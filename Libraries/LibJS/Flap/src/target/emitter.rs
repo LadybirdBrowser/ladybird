@@ -440,10 +440,15 @@ pub(crate) fn emit_program(
         seh_indentation,
         &program.interpreter_symbol(""),
     );
+    let procedure_start = out.len();
     emit_entry(&mut out);
     emit_fallback(&mut out);
     emit_handler_bodies(&mut out);
     emit_exit(&mut out);
+    if program.has_alternate_entries() {
+        let procedure = out.split_off(procedure_start);
+        out.push_str(&mark_alternate_entries(&procedure));
+    }
     emit_proc_end(&mut out, program.target.object_format);
     if program.profile == crate::Profile::WebAssembly {
         // Runtimes recognize faults inside the interpreter by its code range. Mach-O does not allow global labels
@@ -453,7 +458,26 @@ pub(crate) fn emit_program(
         w!(out, "CSYM({end}):");
     }
     emit_file_trailer(&mut out, program.target.object_format);
+    if program.has_alternate_entries() {
+        // A linker only heeds alternate entries in a file that says its symbols divide it.
+        w!(out, ".subsections_via_symbols");
+    }
     out
+}
+
+/// The assembly of a procedure, with each label in it that has a symbol marked as an alternate entry.
+fn mark_alternate_entries(procedure: &str) -> String {
+    let mut marked = String::with_capacity(procedure.len());
+    for line in procedure.lines() {
+        // A label that is a number has no symbol.
+        if let Some(label) = line.strip_suffix(':')
+            && !label.starts_with(|first: char| first.is_ascii_digit())
+        {
+            w!(marked, ".alt_entry {label}");
+        }
+        w!(marked, "{line}");
+    }
+    marked
 }
 
 pub(crate) fn emit_proc_start(out: &mut String, format: ObjectFormat, seh_indentation: &str, entry: &str) {
@@ -477,5 +501,20 @@ pub(crate) fn emit_proc_end(out: &mut String, format: ObjectFormat) {
 pub(crate) fn emit_file_trailer(out: &mut String, format: ObjectFormat) {
     if matches!(format, ObjectFormat::Elf) {
         w!(out, ".section .note.GNU-stack,\"\",@progbits");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark_alternate_entries;
+
+    #[test]
+    fn marks_the_labels_that_have_symbols_as_alternate_entries() {
+        let procedure = "asm_handler_Nop:\n    tbz x0, #63, 1f\n    b .Lexit\n1:\n.Lasm_Nop.block_1:\n    ret\n";
+        assert_eq!(
+            mark_alternate_entries(procedure),
+            ".alt_entry asm_handler_Nop\nasm_handler_Nop:\n    tbz x0, #63, 1f\n    b .Lexit\n1:\n\
+             .alt_entry .Lasm_Nop.block_1\n.Lasm_Nop.block_1:\n    ret\n"
+        );
     }
 }

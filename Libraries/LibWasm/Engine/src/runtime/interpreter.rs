@@ -327,9 +327,8 @@ pub fn install_fault_handler() {
     fault::install();
 }
 
-// A Mach-O linker gives each handler of the interpreter an unwind table entry of its own, with no unwind information
-// in it, so the unwinder of macOS does not get to the interpreter's.
-#[cfg(all(test, wasm_interpreter, target_os = "linux"))]
+// The unwind codes of Windows have no way to follow the links between the interpreter's frames.
+#[cfg(all(test, wasm_interpreter, unix))]
 mod tests {
     use crate::runtime::test_backtrace::functions_of_frames;
     use crate::runtime::{ExternValue, FunctionAddress, MarkedValues, Store, Trap, Value};

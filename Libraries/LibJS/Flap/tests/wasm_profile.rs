@@ -252,11 +252,9 @@ fn links_the_entry_frame_and_follows_the_links_to_it_on_aarch64() {
         "{assembly}"
     );
 
-    // Mach-O has no unwind information for the exit.
     let assembly = compile_for_with_constants(target(ObjectFormat::MachO), PROGRAM, &constants).unwrap();
     let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
     assert!(entry.contains(links), "{entry}");
-    assert!(assembly.contains(".Lexit:\n    mov sp, x29\n"), "{assembly}");
 
     // A runtime whose frames have no links keeps `fp` at the entry frame, which the frame's address then comes from.
     let assembly = compile_aarch64(PROGRAM).unwrap();
@@ -322,6 +320,66 @@ fn does_not_link_the_entry_frame_on_windows() {
         code_at(&assembly, ".Lexit:\n").starts_with("    lea rsp, [rbp - 40]\n    pop r15\n"),
         "{assembly}"
     );
+}
+
+#[test]
+fn makes_the_labels_inside_the_interpreter_alternate_entries_in_mach_o() {
+    for architecture in [Architecture::Aarch64, Architecture::X86_64] {
+        let target = |object_format| Target {
+            architecture,
+            object_format,
+        };
+        let assembly = compile_for(target(ObjectFormat::MachO), PROGRAM).unwrap();
+        let (_, procedure) = assembly.split_once(".cfi_startproc\n").unwrap();
+        let (procedure, after_procedure) = procedure.split_once(".cfi_endproc\n").unwrap();
+        let lines: Vec<&str> = procedure.lines().collect();
+        let mut labels = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            if let Some(label) = line.strip_suffix(':') {
+                assert_eq!(lines[index - 1], format!(".alt_entry {label}"), "{procedure}");
+                labels.push(label);
+            }
+        }
+        for label in ["asm_handler_Nop", "asm_handler_Nop_cold", ".Lexit"] {
+            assert!(labels.contains(&label), "{label} in {labels:?}");
+        }
+        // The symbol at the end of the interpreter is not part of it.
+        assert!(!after_procedure.contains(".alt_entry"), "{after_procedure}");
+        assert!(assembly.ends_with(".subsections_via_symbols\n"), "{after_procedure}");
+
+        let assembly = compile_for(target(ObjectFormat::Elf), PROGRAM).unwrap();
+        assert!(!assembly.contains(".alt_entry"), "{assembly}");
+        assert!(!assembly.contains(".subsections_via_symbols"), "{assembly}");
+    }
+}
+
+#[test]
+fn has_the_unwind_rules_for_the_exit_in_mach_o_that_it_has_in_elf() {
+    for (architecture, first_rule, last_rule) in [
+        (
+            Architecture::Aarch64,
+            "    .cfi_def_cfa x29, 112\n    mov sp, x29\n",
+            "    .cfi_def_cfa sp, 0\n    ret",
+        ),
+        (
+            Architecture::X86_64,
+            "    .cfi_def_cfa rbp, 16\n    mov rsp, rbp\n",
+            "    .cfi_def_cfa rsp, 8\n    ret",
+        ),
+    ] {
+        let exit_in = |object_format| {
+            let target = Target {
+                architecture,
+                object_format,
+            };
+            let assembly = compile_for_with_constants(target, PROGRAM, FRAME_LINKS).unwrap();
+            code_at(&assembly, ".Lexit:\n").to_owned()
+        };
+        let elf = exit_in(ObjectFormat::Elf);
+        assert!(elf.contains(first_rule), "{elf}");
+        assert!(elf.ends_with(last_rule), "{elf}");
+        assert_eq!(exit_in(ObjectFormat::MachO), elf);
+    }
 }
 
 #[test]

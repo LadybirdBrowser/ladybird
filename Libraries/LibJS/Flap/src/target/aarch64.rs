@@ -822,7 +822,7 @@ fn emit_saved_register_pairs(out: &mut String, fmt: ObjectFormat, action: FrameA
         } else if saving {
             w!(out, "    .cfi_offset {first}, {}", cfi_offset(fmt, offset));
             w!(out, "    .cfi_offset {second}, {}", cfi_offset(fmt, offset + 8));
-        } else if fmt == ObjectFormat::Elf {
+        } else {
             w!(out, "    .cfi_restore {first}");
             w!(out, "    .cfi_restore {second}");
         }
@@ -889,10 +889,8 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
 }
 
 fn generate_exit_point(out: &mut String, fmt: ObjectFormat) {
-    // Shared exit path: restore callee-saved registers and return.
-    // Keep this at the end of the proc so its CFI state does not affect
-    // later handler PCs. Mach-O's assembler rejects epilogue CFI directives,
-    // so only emit those for ELF.
+    // Shared exit path: restore callee-saved registers and return. Keep this at the end of the proc so its CFI state
+    // does not affect later handler PCs.
     let frame_size = frame_size_for_format(fmt);
     w!(out, ".Lexit:");
     if matches!(fmt, ObjectFormat::Coff) {
@@ -900,19 +898,19 @@ fn generate_exit_point(out: &mut String, fmt: ObjectFormat) {
     }
     emit_saved_register_pairs(out, fmt, FrameAction::Restore);
     w!(out, "    ldr d8, [sp, #96]");
-    if matches!(fmt, ObjectFormat::Elf) {
-        w!(out, "    .cfi_restore d8");
-    } else if matches!(fmt, ObjectFormat::Coff) {
+    if matches!(fmt, ObjectFormat::Coff) {
         w!(out, "    .seh_save_freg d8, 96");
+    } else {
+        w!(out, "    .cfi_restore d8");
     }
     w!(out, "    ldp x29, x30, [sp], #{frame_size}");
-    if matches!(fmt, ObjectFormat::Elf) {
+    if matches!(fmt, ObjectFormat::Coff) {
+        w!(out, "    .seh_save_fplr_x {frame_size}");
+        w!(out, "    .seh_endepilogue");
+    } else {
         w!(out, "    .cfi_restore x29");
         w!(out, "    .cfi_restore x30");
         w!(out, "    .cfi_def_cfa sp, 0");
-    } else if matches!(fmt, ObjectFormat::Coff) {
-        w!(out, "    .seh_save_fplr_x {frame_size}");
-        w!(out, "    .seh_endepilogue");
     }
     w!(out, "    ret");
     w!(out);
@@ -980,26 +978,26 @@ fn generate_wasm_exit_point(out: &mut String, program: &Program, fmt: ObjectForm
     if matches!(fmt, ObjectFormat::Coff) {
         w!(out, "    .seh_startepilogue");
     }
-    if matches!(fmt, ObjectFormat::Elf) && FrameLinks::of(runtime(program), fmt).is_some() {
+    if FrameLinks::of(runtime(program), fmt).is_some() {
         // The frame gives up its links here, so its address comes from `fp`, which handlers have restored to it.
         w!(out, "    .cfi_def_cfa x29, {frame_size}");
     }
     w!(out, "    mov sp, x29");
     emit_saved_register_pairs(out, fmt, FrameAction::Restore);
     w!(out, "    ldr d8, [sp, #96]");
-    if matches!(fmt, ObjectFormat::Elf) {
-        w!(out, "    .cfi_restore d8");
-    } else if matches!(fmt, ObjectFormat::Coff) {
+    if matches!(fmt, ObjectFormat::Coff) {
         w!(out, "    .seh_save_freg d8, 96");
+    } else {
+        w!(out, "    .cfi_restore d8");
     }
     w!(out, "    ldp x29, x30, [sp], #{frame_size}");
-    if matches!(fmt, ObjectFormat::Elf) {
+    if matches!(fmt, ObjectFormat::Coff) {
+        w!(out, "    .seh_save_fplr_x {frame_size}");
+        w!(out, "    .seh_endepilogue");
+    } else {
         w!(out, "    .cfi_restore x29");
         w!(out, "    .cfi_restore x30");
         w!(out, "    .cfi_def_cfa sp, 0");
-    } else if matches!(fmt, ObjectFormat::Coff) {
-        w!(out, "    .seh_save_fplr_x {frame_size}");
-        w!(out, "    .seh_endepilogue");
     }
     w!(out, "    ret");
     w!(out);
