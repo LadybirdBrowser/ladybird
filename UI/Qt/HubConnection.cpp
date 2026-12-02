@@ -1187,6 +1187,25 @@ void HubConnection::view_cancel_permission_prompt(u64 view_id, WebView::Permissi
         view->on_cancel_permission_prompt(move(request));
 }
 
+void HubConnection::view_request_paste_confirmation(u64 view_id, u64 answer_id)
+{
+    auto* view = RemoteView::find(view_id);
+    if (!view || !view->on_request_paste_confirmation) {
+        async_view_answer(view_id, answer_id, false);
+        return;
+    }
+    view->on_request_paste_confirmation([view_id, answer_id](bool answer) {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_view_answer(view_id, answer_id, answer);
+    });
+}
+
+void HubConnection::view_cancel_paste_confirmation(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_cancel_paste_confirmation)
+        view->on_cancel_paste_confirmation();
+}
+
 void HubConnection::view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_tab_indicator_change)

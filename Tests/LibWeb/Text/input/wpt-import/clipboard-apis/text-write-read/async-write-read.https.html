@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>
+  Async Clipboard write ([text/plain ClipboardItem]) ->
+        read ([text/plain ClipboardItem]) tests
+</title>
+<link rel="help" href="https://w3c.github.io/clipboard-apis/#async-clipboard-api">
+<body>Body needed for test_driver.click()</body>
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<script src="../../resources/testdriver.js"></script>
+<script src="../../resources/testdriver-vendor.js"></script>
+<script src="../resources/user-activation.js"></script>
+<script>
+async function readWriteTest(textInput) {
+  promise_test(async t => {
+    await tryGrantReadPermission();
+    await tryGrantWritePermission();
+
+    const blobInput = new Blob([textInput], {type: 'text/plain'});
+    const clipboardItemInput = new ClipboardItem({'text/plain': blobInput});
+
+    await waitForUserActivation();
+    await navigator.clipboard.write([clipboardItemInput]);
+    await waitForUserActivation();
+    const clipboardItems = await navigator.clipboard.read();
+    assert_equals(clipboardItems.length, 1);
+    const clipboardItemOutput = clipboardItems[0];
+    assert_true(clipboardItemOutput instanceof ClipboardItem);
+    assert_equals(clipboardItemOutput.types.length, 1);
+    const blobOutput = await clipboardItemOutput.getType('text/plain');
+    assert_equals(blobOutput.type, 'text/plain');
+
+    const textOutput = await (new Response(blobOutput)).text();
+    assert_equals(textOutput, textInput);
+  }, 'Verify write and read clipboard given text: ' + textInput);
+}
+
+// Writing a text/plain blob UTF-8 decodes its bytes, so a UTF-8 byte order mark
+// is stripped and a UTF-16 one is decoded as two U+FFFD.
+async function readWriteBytesTest(bytes, expectedText, description) {
+  promise_test(async t => {
+    await tryGrantReadPermission();
+    await tryGrantWritePermission();
+
+    const blobInput = new Blob([new Uint8Array(bytes)], {type: 'text/plain'});
+    const clipboardItemInput = new ClipboardItem({'text/plain': blobInput});
+
+    await waitForUserActivation();
+    await navigator.clipboard.write([clipboardItemInput]);
+    await waitForUserActivation();
+    const clipboardItems = await navigator.clipboard.read();
+    assert_equals(clipboardItems.length, 1);
+    const blobOutput = await clipboardItems[0].getType('text/plain');
+
+    const textOutput = await (new Response(blobOutput)).text();
+    assert_equals(textOutput, expectedText);
+  }, 'Verify write and read clipboard decodes text/plain as UTF-8: ' + description);
+}
+
+readWriteTest('Clipboard write ([text/plain ClipboardItem]) -> read ([text/plain ClipboardItem]) test');
+readWriteTest('non-Latin1 text encoding test データ');
+readWriteBytesTest([0xEF, 0xBB, 0xBF, 0x50, 0x41], 'PA', 'a UTF-8 byte order mark is stripped');
+readWriteBytesTest([0xFF, 0xFE, 0x50, 0x41], '\ufffd\ufffdPA', 'a UTF-16LE byte order mark is not used');
+readWriteBytesTest([0xFE, 0xFF, 0x50, 0x41], '\ufffd\ufffdPA', 'a UTF-16BE byte order mark is not used');
+</script>

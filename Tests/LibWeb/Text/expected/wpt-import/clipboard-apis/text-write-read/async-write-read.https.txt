@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Verify write and read clipboard given text: Clipboard write ([text/plain ClipboardItem]) -> read ([text/plain ClipboardItem]) test
+Pass	Verify write and read clipboard given text: non-Latin1 text encoding test データ
+Pass	Verify write and read clipboard decodes text/plain as UTF-8: a UTF-8 byte order mark is stripped
+Pass	Verify write and read clipboard decodes text/plain as UTF-8: a UTF-16LE byte order mark is not used
+Pass	Verify write and read clipboard decodes text/plain as UTF-8: a UTF-16BE byte order mark is not used

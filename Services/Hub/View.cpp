@@ -628,6 +628,23 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
+        auto* ui = ConnectionFromUI::the();
+        if (!ui) {
+            on_answer(false);
+            return;
+        }
+        auto answer_id = m_next_answer_id++;
+        m_pending_answers.set(answer_id, move(on_answer));
+        push_state_to_ui();
+        ui->async_view_request_paste_confirmation(view_id(), answer_id);
+    };
+
+    on_cancel_paste_confirmation = [this] {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_cancel_paste_confirmation(view_id());
+    };
+
     on_tab_indicator_change = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

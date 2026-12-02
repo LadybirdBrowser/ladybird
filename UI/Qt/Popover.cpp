@@ -21,6 +21,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
@@ -28,6 +29,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QShowEvent>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 #include <QWindow>
@@ -462,6 +464,74 @@ void MessagePopover::update_chrome_style(QPalette const& palette)
 {
     setPalette(palette);
     setStyleSheet(ChromeStyle::message_popover_style_sheet(palette));
+}
+
+// The Paste button stays disabled this long after the popover opens, and after each key pressed meanwhile, so a click
+// or a key press meant for the page can't press it.
+static constexpr int PASTE_BUTTON_ENABLE_DELAY_MS = 1000;
+
+PastePopover::PastePopover(QWidget* parent)
+    : Popover(parent)
+{
+    card().setObjectName("LadybirdMessagePopover");
+
+    auto* layout = new QVBoxLayout(&card());
+    layout->setContentsMargins(6, 6, 6, 6);
+
+    m_paste_button = new QPushButton("Paste", &card());
+    m_paste_button->setObjectName("LadybirdMessagePopoverAcceptButton");
+    m_paste_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    m_paste_button->setDefault(true);
+    QObject::connect(m_paste_button, &QPushButton::clicked, this, [this] {
+        answer(true);
+        close();
+    });
+    layout->addWidget(m_paste_button);
+
+    m_enable_timer = new QTimer(this);
+    m_enable_timer->setSingleShot(true);
+    m_enable_timer->setInterval(PASTE_BUTTON_ENABLE_DELAY_MS);
+    QObject::connect(m_enable_timer, &QTimer::timeout, this, [this] {
+        m_paste_button->setEnabled(true);
+        m_paste_button->setFocus();
+    });
+}
+
+void PastePopover::update_chrome_style(QPalette const& palette)
+{
+    setPalette(palette);
+    setStyleSheet(ChromeStyle::message_popover_style_sheet(palette));
+}
+
+void PastePopover::ask(Function<void(bool)> on_answer)
+{
+    answer(false);
+    m_on_answer = AK::move(on_answer);
+    m_paste_button->setEnabled(false);
+    m_enable_timer->start();
+}
+
+void PastePopover::answer(bool accepted)
+{
+    if (!m_on_answer)
+        return;
+    auto on_answer = AK::move(m_on_answer);
+    m_on_answer = nullptr;
+    on_answer(accepted);
+}
+
+void PastePopover::hideEvent(QHideEvent* event)
+{
+    Popover::hideEvent(event);
+    m_enable_timer->stop();
+    answer(false);
+}
+
+void PastePopover::keyPressEvent(QKeyEvent* event)
+{
+    if (!m_paste_button->isEnabled() && event->key() != Qt::Key_Escape)
+        m_enable_timer->start();
+    Popover::keyPressEvent(event);
 }
 
 void MessagePopover::hideEvent(QHideEvent* event)

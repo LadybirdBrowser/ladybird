@@ -256,7 +256,7 @@ fn write_blobs_and_option_to_clipboard(window: &CppWindow, items: &[AnyBlob], pr
 enum ClipboardReadPermission {
     Denied,
     Granted,
-    GrantedForOwnOriginData,
+    AskThroughPasteElement,
 }
 
 fn relevant_window(realm: Gc<Realm>) -> CppWindow {
@@ -288,9 +288,10 @@ fn check_clipboard_read_permission(realm: Gc<Realm>, is_running_from_paste: bool
             return ClipboardReadPermission::Granted;
         }
 
-        // AD-HOC: Reading back data that the reader's own origin wrote to the clipboard tells it nothing new, so allow
-        //         that without a "Paste" element.
-        return ClipboardReadPermission::GrantedForOwnOriginData;
+        // AD-HOC: The user interacts with the user agent's "Paste" element only after the script that reads has returned:
+        //         The Hub has the browser show it, and hands over the system clipboard data once the user presses it.
+        //         Data that the reader's own origin wrote, which tells it nothing new, it hands over without one.
+        return ClipboardReadPermission::AskThroughPasteElement;
     }
 
     // 3. Otherwise, return false.
@@ -497,8 +498,8 @@ impl Clipboard {
                 return;
             }
 
-            // AD-HOC: For any other read, the UI process hands over the system clipboard data only if all of it is data that
-            //         the reading document's origin wrote.
+            // AD-HOC: For any other read, the Hub hands over the system clipboard data once the user presses its "Paste"
+            //         element, or at once if all of it is data that the reading document's origin wrote.
             request_system_clipboard_data(request.realm, request, read_with_requested_data);
         });
         Ok(())
@@ -540,8 +541,8 @@ impl Clipboard {
                 return;
             }
 
-            // AD-HOC: For any other read, the UI process hands over the system clipboard data only if all of it is data that
-            //         the reading document's origin wrote.
+            // AD-HOC: For any other read, the Hub hands over the system clipboard data once the user presses its "Paste"
+            //         element, or at once if all of it is data that the reading document's origin wrote.
             request_system_clipboard_data(request.realm, request, read_text_with_requested_data);
         });
         Ok(())

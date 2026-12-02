@@ -390,6 +390,7 @@ private:
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_request_permission_snapshot(URL::Origin const& top_level_origin) override;
     virtual Optional<Web::Permissions::PermissionSnapshot> page_did_set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state) override;
     virtual void page_did_set_next_permission_prompt_outcome_for_testing(String const& name, String const& outcome, bool held) override;
+    virtual void page_did_set_paste_confirmation_answer_for_testing(String const& answer, u32 reads) override;
     virtual void page_did_set_system_microphone_authorization_for_testing(String const& authorization, String const& answer, bool held) override;
     virtual void page_did_release_system_microphone_answer_for_testing() override;
     virtual String page_did_request_microphone_state_for_testing() override;

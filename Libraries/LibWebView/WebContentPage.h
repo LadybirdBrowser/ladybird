@@ -145,6 +145,7 @@ public:
 
     Web::Permissions::PermissionSnapshot set_permission_for_testing(Web::HTML::CrossProcessId document_id, String const& name, String const& state);
     void set_next_permission_prompt_outcome_for_testing(String const& name, String const& outcome, bool held);
+    void set_paste_confirmation_answer_for_testing(String const& answer, u32 reads);
     void set_system_microphone_authorization_for_testing(String const& authorization, String const& answer, bool held);
     void release_system_microphone_answer_for_testing();
     String microphone_state_for_testing() const;

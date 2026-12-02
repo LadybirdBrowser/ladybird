@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Clipboard Paste popup test</title>
+<button onclick="read()">Read</button>
+<button onclick="writeThenRead()">Write then read</button>
+<input id="result" aria-label="Result" readonly value="loading">
+<script>
+const result = document.getElementById("result");
+window.onload = () => { result.value = "ready"; };
+let serial = 0;
+function report(promise) {
+    const id = ++serial;
+    result.value = `${id} pending`;
+    promise.then(text => { result.value = `${id} resolved ${text}`; }, error => { result.value = `${id} rejected ${error.name}`; });
+}
+function read() {
+    report(navigator.clipboard.readText());
+}
+async function writeThenRead() {
+    await navigator.clipboard.writeText("written by the page");
+    report(navigator.clipboard.readText());
+}
+</script>

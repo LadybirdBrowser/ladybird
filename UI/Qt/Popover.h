@@ -18,6 +18,9 @@
 #include <QWidget>
 
 class QFrame;
+class QKeyEvent;
+class QPushButton;
+class QTimer;
 class QCloseEvent;
 class QHideEvent;
 class QMouseEvent;
@@ -90,6 +93,26 @@ private:
     virtual void hideEvent(QHideEvent*) override;
 
     bool m_is_accepted { false };
+};
+
+class PastePopover final : public Popover {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit PastePopover(QWidget* parent);
+
+    void update_chrome_style(QPalette const&);
+    void ask(Function<void(bool)> on_answer);
+
+private:
+    virtual void hideEvent(QHideEvent*) override;
+    virtual void keyPressEvent(QKeyEvent*) override;
+
+    void answer(bool accepted);
+
+    QPushButton* m_paste_button { nullptr };
+    QTimer* m_enable_timer { nullptr };
+    Function<void(bool)> m_on_answer;
 };
 
 // A small switch in the style of the system's, for settings in popovers.

@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"></div>
+<script>
+    promiseTest(async () => {
+        const describe = promise =>
+            promise.then(
+                value => (Array.isArray(value) ? `resolved with types ${JSON.stringify(value.map(item => item.types))}` : `resolved with ${JSON.stringify(value)}`),
+                error => `rejected with ${error.name}`
+            );
+        const activate = () => internals.dispatchUserActivatedEvent(editor, new Event("mousedown"));
+
+        editor.focus();
+        internals.setClipboardText("other application");
+
+        internals.setPastePopupAnswer("paste");
+        println(`readText() without activation: ${await describe(navigator.clipboard.readText())}`);
+        activate();
+        println(`readText() after a click, Paste pressed: ${await describe(navigator.clipboard.readText())}`);
+
+        internals.setPastePopupAnswer("paste");
+        activate();
+        println(`read(), Paste pressed: ${await describe(navigator.clipboard.read())}`);
+
+        internals.setPastePopupAnswer("dismiss");
+        activate();
+        println(`readText(), popup dismissed: ${await describe(navigator.clipboard.readText())}`);
+
+        internals.setPastePopupAnswer("paste", 2);
+        activate();
+        let reads = [navigator.clipboard.readText(), navigator.clipboard.read()];
+        println(`Two reads, Paste pressed: ${(await Promise.all(reads.map(describe))).join(", ")}`);
+
+        internals.setPastePopupAnswer("dismiss", 2);
+        activate();
+        reads = [navigator.clipboard.readText(), navigator.clipboard.readText()];
+        println(`Two reads, popup dismissed: ${(await Promise.all(reads.map(describe))).join(", ")}`);
+
+        activate();
+        println(`readText() with no answer: ${await describe(navigator.clipboard.readText())}`);
+    });
+</script>

@@ -530,9 +530,32 @@ void Tab::initialize(Optional<u64> hub_view_id)
         }
         if (m_external_url_confirmation_dialog)
             m_external_url_confirmation_dialog->close();
+        if (m_paste_popover)
+            m_paste_popover->close();
         m_permission_prompts.ignore_all();
         if (m_passkey_popover)
             m_passkey_popover->abandon();
+    };
+
+    view().on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
+        if (!m_paste_popover)
+            m_paste_popover = new PastePopover(this);
+        m_paste_popover->close();
+        m_paste_popover->update_chrome_style(palette());
+        m_paste_popover->ask(AK::move(on_answer));
+        m_paste_popover->adjustSize();
+
+        auto anchor = view().mapFromGlobal(QCursor::pos());
+        if (!view().rect().contains(anchor))
+            anchor = QPoint(view().width() / 2, 0);
+        move_popover_below(*m_paste_popover, view(), PopoverAlignment::Leading, QRect(anchor, QSize(1, 1)));
+        m_paste_popover->show();
+        m_paste_popover->raise();
+    };
+
+    view().on_cancel_paste_confirmation = [this] {
+        if (m_paste_popover)
+            m_paste_popover->close();
     };
 
     view().on_request_external_url_confirmation = [this](auto const& url, auto const& initiator_origin, String const& handler_name, auto on_complete) {

@@ -155,6 +155,7 @@ interface Internals {
     boolean isDimmedForFindInPage();
 
     undefined setClipboardFile(DOMString name, DOMString mimeType, DOMString data);
+    undefined setClipboardText(DOMString text);
 
     // Test-only entry point for the browser's "Copy Link to Highlight" generator.
     DOMString? generateTextFragmentURL(Range range, USVString currentURL);
@@ -343,6 +344,7 @@ interface Internals {
     Promise<DOMString> requestPermission(DOMString name);
     Promise<undefined> setPermission(DOMString name, DOMString state);
     undefined setNextPermissionPromptOutcome(DOMString name, DOMString outcome, optional boolean held = false);
+    undefined setPastePopupAnswer(DOMString answer, optional unsigned long reads = 1);
     undefined setSystemMicrophoneAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
     undefined releaseSystemMicrophoneAnswer();
     DOMString microphoneState();

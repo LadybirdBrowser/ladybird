@@ -56,6 +56,12 @@ void WebContentTestClient::set_next_permission_prompt_outcome_for_testing(Web::P
         page->set_next_permission_prompt_outcome_for_testing(name, outcome, held);
 }
 
+void WebContentTestClient::set_paste_confirmation_answer_for_testing(Web::PageId page_id, String answer, u32 reads)
+{
+    if (auto* page = m_client.page(page_id))
+        page->set_paste_confirmation_answer_for_testing(answer, reads);
+}
+
 void WebContentTestClient::set_system_microphone_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held)
 {
     if (auto* page = m_client.page(page_id))
