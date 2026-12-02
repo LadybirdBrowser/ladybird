@@ -171,6 +171,7 @@ if (NOT WIN32)
         TestCrashReportSubmission.cpp
         TestFavicon.cpp
         TestFileDownloader.cpp
+        TestFindInPageResults.cpp
         TestFocusWithoutSystemFocus.cpp
         TestFormValidationMessage.cpp
         TestFreshTabNavigatesRemoteFrame.cpp

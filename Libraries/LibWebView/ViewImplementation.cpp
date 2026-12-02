@@ -403,6 +403,8 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
     set_title(Utf16String::from_utf8(url().serialize()));
     set_favicon({});
     did_update_url();
+    if (on_find_in_page)
+        on_find_in_page(0, {});
 }
 
 void ViewImplementation::update_displayed_url()
