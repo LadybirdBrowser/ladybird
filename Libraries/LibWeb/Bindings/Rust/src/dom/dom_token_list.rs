@@ -28,6 +28,7 @@ pub(crate) struct DOMTokenList {
     associated_attribute: Utf16FlyString,
     #[gc(untraced)]
     token_set: RefCell<Vec<Utf16String>>,
+    needs_sync: Cell<bool>,
     is_running_update_steps: Cell<bool>,
 }
 
@@ -47,50 +48,57 @@ impl Wrappable for DOMTokenList {
 impl DOMTokenList {
     // https://dom.spec.whatwg.org/#ref-for-domtokenlist%E2%91%A0%E2%91%A2
     fn new(associated_element: CppElement, associated_attribute: Utf16FlyString) -> Self {
-        let list = Self {
-            associated_element,
-            associated_attribute,
-            token_set: RefCell::new(Vec::new()),
-            is_running_update_steps: Cell::new(false),
-        };
-
         // When a DOMTokenList object set is created:
         // 1. Let element be set’s element.
         // 2. Let attributeName be set’s attribute name.
         // 3. Let value be the result of getting an attribute value given element and attributeName.
-        let value = list
-            .associated_element
-            .get_attribute_ns(None, &list.associated_attribute);
-
         // 4. Run the attribute change steps for element, attributeName, value, value, and null.
-        list.associated_attribute_changed(value);
-        list
+        // OPTIMIZATION: Defer steps 3-4 until the token set is actually queried or mutated.
+        Self {
+            associated_element,
+            associated_attribute,
+            token_set: RefCell::new(Vec::new()),
+            needs_sync: Cell::new(true),
+            is_running_update_steps: Cell::new(false),
+        }
     }
 
-    // https://dom.spec.whatwg.org/#ref-for-domtokenlist%E2%91%A0%E2%91%A1
-    fn associated_attribute_changed(&self, value: Option<Utf16String>) {
+    fn ensure_synced(&self) {
+        if !self.needs_sync.get() {
+            return;
+        }
+        self.needs_sync.set(false);
+        let value = self
+            .associated_element
+            .get_attribute_ns(None, &self.associated_attribute);
+        let mut token_set = self.token_set.borrow_mut();
         // 1. If localName is set’s attribute name, namespace is null, and value is null, then empty token set.
         // 2. Otherwise, if localName is set’s attribute name and namespace is null, then set set’s token set to value,
         //    parsed.
+        match value {
+            Some(value) => *token_set = parse_ordered_set(Utf16View::of_string(&value)),
+            None => token_set.clear(),
+        }
+    }
+
+    // https://dom.spec.whatwg.org/#ref-for-domtokenlist%E2%91%A0%E2%91%A1
+    fn associated_attribute_changed(&self) {
         // AD-HOC: The caller is responsible for checking the name and namespace.
         // OPTIMIZATION: The update steps just wrote this value from the token set, so there is nothing new to parse.
         if self.is_running_update_steps.get() {
             return;
         }
-        let mut token_set = self.token_set.borrow_mut();
-        *token_set = Vec::new();
-        let Some(value) = value else {
-            return;
-        };
-        *token_set = parse_ordered_set(Utf16View::of_string(&value));
+        self.needs_sync.set(true);
     }
 
     pub(crate) fn length(&self, _: &mut CallContext) -> WebIdlResult<u32> {
+        self.ensure_synced();
         Ok(u32::try_from(self.token_set.borrow().len()).expect("a token list has fewer than 2^32 tokens"))
     }
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-item
     pub(crate) fn item(&self, _: &mut CallContext, index: u32) -> WebIdlResult<Option<Utf16String>> {
+        self.ensure_synced();
         let token_set = self.token_set.borrow();
         let index = index as usize;
 
@@ -105,6 +113,7 @@ impl DOMTokenList {
 
     // https://dom.spec.whatwg.org/#dom-domtokenlist-contains
     pub(crate) fn contains(&self, _: &mut CallContext, token: Utf16String) -> WebIdlResult<bool> {
+        self.ensure_synced();
         Ok(self.token_set.borrow().contains(&token))
     }
 
@@ -120,6 +129,8 @@ impl DOMTokenList {
             // b. If token contains any ASCII whitespace, then throw an "InvalidCharacterError" DOMException.
             validate_token(token)?;
         }
+
+        self.ensure_synced();
 
         // 2. For each token of tokens: append token to this’s token set.
         for token in tokens {
@@ -144,6 +155,8 @@ impl DOMTokenList {
             validate_token(token)?;
         }
 
+        self.ensure_synced();
+
         // 2. For each token of tokens: remove token from this’s token set.
         for token in tokens {
             remove_from_ordered_set(&mut self.token_set.borrow_mut(), Utf16View::of_string(token));
@@ -163,6 +176,8 @@ impl DOMTokenList {
         // 1. If token is the empty string, then throw a "SyntaxError" DOMException.
         // 2. If token contains any ASCII whitespace, then throw an "InvalidCharacterError" DOMException.
         validate_token(&token)?;
+
+        self.ensure_synced();
 
         // 3. If this’s token set[token] exists:
         if self.token_set.borrow().contains(&token) {
@@ -202,6 +217,8 @@ impl DOMTokenList {
         // 2. If either token or newToken contains any ASCII whitespace, then throw an "InvalidCharacterError" DOMException.
         validate_token_not_whitespace(&token)?;
         validate_token_not_whitespace(&new_token)?;
+
+        self.ensure_synced();
 
         // 3. If this’s token set does not contain token, then return false.
         if !self.token_set.borrow().contains(&token) {
@@ -320,16 +337,20 @@ impl DOMTokenList {
     // https://dom.spec.whatwg.org/#concept-dtl-update
     fn run_update_steps(&self) {
         // 1. If get an attribute by namespace and local name given null, set’s attribute name, and set’s element returns null and set’s token set is empty, then return.
-        let attribute = self
-            .associated_element
-            .get_attribute_ns(None, &self.associated_attribute);
-        if attribute.is_none() && self.token_set.borrow().is_empty() {
+        let token_set = self.token_set.borrow();
+        if token_set.is_empty()
+            && self
+                .associated_element
+                .get_attribute_ns(None, &self.associated_attribute)
+                .is_none()
+        {
             return;
         }
 
         // 2. Set an attribute value given set’s element, set’s attribute name, and the result of running the ordered set
         //    serializer for set’s token set.
-        let serialized = serialize_ordered_set(&self.token_set.borrow());
+        let serialized = serialize_ordered_set(&token_set);
+        drop(token_set);
         let was_running_update_steps = self.is_running_update_steps.replace(true);
         self.associated_element
             .set_attribute_value(&self.associated_attribute, serialized);
@@ -457,9 +478,9 @@ pub extern "C" fn web_dom_token_list_create(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_token_list_attribute_changed(list: &InterfaceCell, value: Option<Utf16String>) {
+pub extern "C" fn web_dom_token_list_attribute_changed(list: &InterfaceCell) {
     let list = list.object::<DOMTokenList>();
-    list.associated_attribute_changed(value);
+    list.associated_attribute_changed();
 }
 
 #[unsafe(no_mangle)]
