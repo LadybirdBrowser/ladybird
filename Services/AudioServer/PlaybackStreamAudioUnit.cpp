@@ -146,6 +146,50 @@ static ErrorOr<AudioDeviceID> output_device_of_audio_unit(AudioComponentInstance
     return device;
 }
 
+// The time between the host time of a render and the moment the rendered audio is heard.
+static AK::Duration hardware_latency_of_output(AudioComponentInstance& audio_unit, AudioDeviceID device, u32 sample_rate)
+{
+    Float64 audio_unit_latency_in_seconds = 0;
+    UInt32 size = sizeof(audio_unit_latency_in_seconds);
+    if (AudioUnitGetProperty(audio_unit, kAudioUnitProperty_Latency, kAudioUnitScope_Global, AUDIO_UNIT_OUTPUT_BUS, &audio_unit_latency_in_seconds, &size) != noErr)
+        audio_unit_latency_in_seconds = 0;
+
+    AudioObjectPropertyAddress address { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain };
+    UInt32 device_latency_in_frames = 0;
+    size = sizeof(device_latency_in_frames);
+    if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &device_latency_in_frames) != noErr)
+        device_latency_in_frames = 0;
+
+    // A device can have several streams with different latencies. We can only account for one, so we take the first.
+    UInt32 stream_latency_in_frames = 0;
+    address.mSelector = kAudioDevicePropertyStreams;
+    if (AudioObjectGetPropertyDataSize(device, &address, 0, nullptr, &size) == noErr && size >= sizeof(AudioStreamID)) {
+        Vector<AudioStreamID> streams;
+        streams.resize(size / sizeof(AudioStreamID));
+        if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, streams.data()) == noErr && size >= sizeof(AudioStreamID)) {
+            address.mSelector = kAudioStreamPropertyLatency;
+            address.mScope = kAudioObjectPropertyScopeGlobal;
+            size = sizeof(stream_latency_in_frames);
+            if (AudioObjectGetPropertyData(streams[0], &address, 0, nullptr, &size, &stream_latency_in_frames) != noErr)
+                stream_latency_in_frames = 0;
+        }
+    }
+
+    // The device counts its frames at its own sample rate, which may not be the one we render at.
+    Float64 device_sample_rate = 0;
+    address = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    size = sizeof(device_sample_rate);
+    if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &device_sample_rate) == noErr && device_sample_rate >= 1 && device_sample_rate <= NumericLimits<u32>::max())
+        sample_rate = static_cast<u32>(device_sample_rate);
+
+    AK::Duration latency;
+    if (audio_unit_latency_in_seconds > 0)
+        latency += AK::Duration::from_seconds_f64(audio_unit_latency_in_seconds);
+    if (sample_rate > 0)
+        latency += AK::Duration::from_time_units(static_cast<i64>(device_latency_in_frames) + static_cast<i64>(stream_latency_in_frames), 1, sample_rate);
+    return latency;
+}
+
 static bool every_channel_has_a_known_position(ChannelMap const& channel_map)
 {
     for (u8 i = 0; i < channel_map.channel_count(); i++) {
@@ -184,7 +228,8 @@ public:
 
         // Without an output device the audio unit still starts but never asks for audio. Failing here lets the caller
         // play into a stream whose clock keeps running instead.
-        if (TRY(output_device_of_audio_unit(state->m_audio_unit)) == kAudioObjectUnknown)
+        auto device = TRY(output_device_of_audio_unit(state->m_audio_unit));
+        if (device == kAudioObjectUnknown)
             return Error::from_string_literal("No audio output device");
 
         auto description = TRY(get_audio_unit_property<AudioStreamBasicDescription>(state->m_audio_unit, kAudioUnitProperty_StreamFormat));
@@ -225,6 +270,8 @@ public:
             sizeof(callbackStruct)));
 
         AU_TRY(AudioUnitInitialize(state->m_audio_unit));
+        // FIXME: Update the latency when the output device changes.
+        state->m_hardware_latency = hardware_latency_of_output(state->m_audio_unit, device, description->mSampleRate);
         AU_TRY(AudioOutputUnitStart(state->m_audio_unit));
 
         return state;
@@ -318,9 +365,9 @@ private:
         output_buffer = output_buffer.trim(static_cast<size_t>(frames_to_render) * state.m_sample_specification.channel_count());
 
         if (state.m_paused == Paused::No) {
-            auto buffer_starts_playing_at = MonotonicTime::now();
+            auto buffer_starts_playing_at = MonotonicTime::now() + state.m_hardware_latency;
             if (time_stamp->mFlags & kAudioTimeStampHostTimeValid) {
-                // The buffer rendered here is played at the host time stamp.
+                // The buffer rendered here reaches the output device at the host time stamp.
                 auto host_now = mach_absolute_time();
                 if (time_stamp->mHostTime > host_now)
                     buffer_starts_playing_at += AK::Duration::from_nanoseconds(host_ticks_to_nanoseconds(time_stamp->mHostTime - host_now));
@@ -340,6 +387,7 @@ private:
 
     AudioComponentInstance m_audio_unit { nullptr };
     SampleSpecification m_sample_specification;
+    AK::Duration m_hardware_latency;
 
     Mutex m_task_queue_mutex;
     Vector<AudioTask, 4> m_task_queue;
