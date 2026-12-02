@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
@@ -195,6 +196,28 @@ TEST_CASE(closing_without_reporting_reports_nothing)
     });
     EXPECT_EQ(report.calls, 1);
     EXPECT(!report.selected_item_id.has_value());
+}
+
+TEST_CASE(deleting_the_dropdown_while_it_is_open_reports_nothing)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    auto* dropdown = new Ladybird::SelectDropdown(&web_view);
+    QPointer guard { dropdown };
+    Report report;
+    record_reports(*dropdown, report);
+
+    // A deferred deletion requested from inside the menu's event loop runs in that loop, as when a tab closes.
+    QTimer::singleShot(0, dropdown, [&] {
+        dropdown->setActiveAction(dropdown->actions()[1]);
+        dropdown->deleteLater();
+    });
+    dropdown->open(QPoint { 10, 10 }, 100, three_options());
+
+    EXPECT(guard.isNull());
+    EXPECT_EQ(report.calls, 0);
 }
 
 TEST_CASE(long_dropdown_limits_its_height_and_keeps_the_last_option_reachable)

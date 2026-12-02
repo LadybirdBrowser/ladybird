@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QPointer>
 #include <QScreen>
 #include <QScrollBar>
 #include <QVariant>
@@ -132,8 +133,14 @@ void SelectDropdown::open(QPoint const& global_position, int minimum_width, Vect
         list->setFocus();
     }
 
+    // NB: The menu's event loop can delete the dropdown, along with the view it reports to.
+    QPointer self { this };
+    auto* action = exec(global_position);
+    if (!self)
+        return;
+
     // A highlighted action alone does not indicate a choice: Escape and an outside click also dismiss the menu.
-    if (auto* action = exec(global_position); action && action->data().isValid())
+    if (action && action->data().isValid())
         chosen_item_id = action->data().toUInt();
 
     if (exchange(m_suppress_close_report, false))
