@@ -997,24 +997,24 @@ impl Intrinsics {
         self.console_object.get().expect("the console object was just created")
     }
 
-    pub fn default_collator(&self, vm: &Vm) -> Gc<Collator> {
+    pub fn default_collator(&self, vm: &Vm) -> ThrowCompletionOr<Gc<Collator>> {
         if self.default_collator.get().is_none() {
             let collator = construct(
                 vm,
                 self.intl_collator_constructor(vm),
                 &[Value::UNDEFINED, Value::UNDEFINED],
                 None,
-            )
-            .must();
+            )?;
             self.default_collator.set(Some(
                 collator
                     .downcast::<Collator>()
                     .expect("the Intl.Collator constructor creates an Intl.Collator"),
             ));
         }
-        self.default_collator
+        Ok(self
+            .default_collator
             .get()
-            .expect("the default collator was just created")
+            .expect("the default collator was just created"))
     }
 }
 

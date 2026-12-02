@@ -740,7 +740,7 @@ impl StringPrototype {
                 return Ok(Value::from_i32(0));
             }
             // NB: The views are taken again after making the collator, which may collect garbage.
-            let collator = realm.intrinsics().default_collator(vm);
+            let collator = realm.intrinsics().default_collator(vm)?;
             return Ok(Value::from_i32(compare_strings(
                 &collator,
                 string.utf16_string_view(),
@@ -774,7 +774,7 @@ impl StringPrototype {
             {
                 return Ok(Value::from_i32(result));
             }
-            realm.intrinsics().default_collator(vm)
+            realm.intrinsics().default_collator(vm)?
         } else {
             construct(
                 vm,
