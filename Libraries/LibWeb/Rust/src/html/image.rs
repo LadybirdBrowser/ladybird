@@ -19,6 +19,8 @@
 
 use core::cell::Cell;
 
+use ak::Utf16StringUnits;
+
 use crate::dom::hooks;
 use crate::dom::hooks::IMAGE_CONTINUATION_DELAYS_LOAD_EVENT;
 use crate::dom::hooks::IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET;
@@ -36,6 +38,10 @@ use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::BorrowedString;
+use crate::dom::strings::units_equal;
+use crate::dom::strings::units_slice;
+use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::source_set;
@@ -1115,6 +1121,105 @@ fn complete(main_thread: &mut MainThread<'_>, image: Image<'_>) -> bool {
         && image.pending_request(main_thread).is_none()
 }
 
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
+pub(crate) fn allows_auto_sizes(main_thread: &MainThread<'_>, img: NodeRef) -> bool {
+    // An img element allows auto-sizes if:
+    // - its loading attribute is in the Lazy state, and
+    // - its sizes attribute's value is "auto" (ASCII case-insensitive), or starts with "auto," (ASCII
+    //   case-insensitive).
+    if loading_attribute_is_eager(main_thread, img) {
+        return false;
+    }
+    let element = img
+        .read(main_thread)
+        .as_element()
+        .expect("an img element is an element");
+    attribute(element, "sizes").is_some_and(|sizes| {
+        let sizes = sizes.units();
+        equals_ignoring_case(sizes, "auto")
+            || (units_length(sizes) >= 5 && equals_ignoring_case(units_slice(sizes, 0, 5), "auto,"))
+    })
+}
+
+/// Steps 4 and 5 of determining the dimensions of `img`, which set `width` and `height` to its width and height
+/// attributes where these parse.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#determine-dimensions
+fn apply_dimension_attributes(main_thread: &MainThread<'_>, img: NodeRef, width: &mut f64, height: &mut f64) {
+    let element = img
+        .read(main_thread)
+        .as_element()
+        .expect("an img element is an element");
+    for (name, dimension) in [("width", width), ("height", height)] {
+        // 4. If element has a width attribute:
+        // 5. If element has a height attribute:
+        if let Some(value) = attribute(element, name) {
+            // 1. Let attributeWidth be the result of parsing that attribute's value.
+            // 2. If attributeWidth is not an error, then set width to attributeWidth.
+            // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
+            if let Some(parsed) = parse_non_negative_integer_units(value.units())
+                && parsed <= 2147483647
+            {
+                *dimension = f64::from(parsed);
+            }
+        }
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-hash-name-reference
+fn parse_a_hash_name_reference_to_a_map_element(
+    main_thread: &MainThread<'_>,
+    string: Utf16StringUnits<'_>,
+    scope: NodeRef,
+) -> Option<NodeRef> {
+    // 1. If the string being parsed does not contain a U+0023 NUMBER SIGN character, or if the first such character in
+    //    the string is the last character in the string, then return null.
+    let length = units_length(string);
+    let hash_offset = (0..length).find(|&position| unit_at(string, position) == u16::from(b'#'))?;
+    if hash_offset == length - 1 {
+        return None;
+    }
+
+    // 2. Let s be the string from the character immediately after the first U+0023 NUMBER SIGN character in the string
+    //    being parsed up to the end of that string.
+    let s = units_slice(string, hash_offset + 1, length);
+
+    // 3. Return the first element of type type in scope's tree, in tree order, that has an id or name attribute whose
+    //    value is s, or null if there is no such element.
+    let root = scope.root();
+    let mut node = Some(root);
+    while let Some(current) = node {
+        if current.class_id() == NodeClassId::HTMLMapElement {
+            let element = current
+                .read(main_thread)
+                .as_element()
+                .expect("a map element is an element");
+            if element.id().is_some_and(|id| units_equal(id.units(), s))
+                || attribute(element, "name").is_some_and(|name| units_equal(name.units(), s))
+            {
+                return Some(current);
+            }
+        }
+        node = current.next_in_subtree(root);
+    }
+    None
+}
+
+#[inline(always)]
+fn units_length(units: Utf16StringUnits<'_>) -> usize {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
+        Utf16StringUnits::Utf16(units) => units.len(),
+    }
+}
+
+#[inline(always)]
+fn unit_at(units: Utf16StringUnits<'_>, position: usize) -> u16 {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[position]),
+        Utf16StringUnits::Utf16(units) => units[position],
+    }
+}
+
 /// The img element `img` and its core `core`.
 ///
 /// # Safety
@@ -1244,4 +1349,55 @@ pub unsafe extern "C" fn rust_html_image_complete(img: &NodeCell, core: &ImageCo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_image_finalize(core: &ImageCore) {
     core.set_last_selected_source(None);
+}
+
+/// Sets `width` and `height`, the width and height of `img` so far, to its width and height attributes where these
+/// parse, as steps 4 and 5 of determining its dimensions do. Runs no script.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#determine-dimensions
+///
+/// # Safety
+///
+/// The img element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_apply_dimension_attributes(img: &NodeCell, width: &mut f64, height: &mut f64) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    apply_dimension_attributes(&main_thread, img, width, height);
+}
+
+/// Whether `img` allows auto-sizes. Runs no script.
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes
+///
+/// # Safety
+///
+/// The img element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_allows_auto_sizes(img: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    allows_auto_sizes(&main_thread, img)
+}
+
+/// The map element that parsing `usemap`, the raw word of the live value of the usemap attribute of `img`, as a
+/// hash-name reference to a map element with `img` as the context node gives, or null. Runs no script.
+/// https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
+///
+/// # Safety
+///
+/// The img element and the string must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_image_map_element_for_usemap(img: &NodeCell, usemap: usize) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let img = unsafe { NodeRef::from_cell(img, &main_thread) };
+    // SAFETY: Guaranteed by the caller.
+    let usemap = unsafe { BorrowedString::from_raw(usemap) };
+    parse_a_hash_name_reference_to_a_map_element(&main_thread, usemap.units(), img)
+        // SAFETY: The map element is in the tree of the img element, which keeps it alive.
+        .map(|map| unsafe { &*core::ptr::from_ref(map.cell()) })
 }

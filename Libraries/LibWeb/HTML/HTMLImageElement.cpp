@@ -37,7 +37,6 @@
 #include <LibWeb/HTML/HTMLSourceElement.h>
 #include <LibWeb/HTML/ImageRequest.h>
 #include <LibWeb/HTML/ListOfAvailableImages.h>
-#include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -417,26 +416,8 @@ HTMLImageElement::Dimensions HTMLImageElement::determine_the_dimensions(Optional
     }
 
     // 4. If element has a width attribute:
-    if (auto width_attribute = get_attribute(HTML::AttributeNames::width); width_attribute.has_value()) {
-        // 1. Let attributeWidth be the result of parsing that attribute's value.
-        auto attribute_width = parse_non_negative_integer(*width_attribute);
-
-        // 2. If attributeWidth is not an error, then set width to attributeWidth.
-        // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
-        if (attribute_width.has_value() && *attribute_width <= 2147483647)
-            width = *attribute_width;
-    }
-
     // 5. If element has a height attribute:
-    if (auto height_attribute = get_attribute(HTML::AttributeNames::height); height_attribute.has_value()) {
-        // 1. Let attributeHeight be the result of parsing that attribute's value.
-        auto attribute_height = parse_non_negative_integer(*height_attribute);
-
-        // 2. If attributeHeight is not an error, then set height to attributeHeight.
-        // AD-HOC: Like the reflection of an unsigned long, a value above 2147483647 counts as an error.
-        if (attribute_height.has_value() && *attribute_height <= 2147483647)
-            height = *attribute_height;
-    }
+    DOM::RustFFI::rust_html_image_apply_dimension_attributes(this, &width, &height);
 
     // 6. Return a width of width and a height of height, in CSS pixels.
     return { width, height };
@@ -739,33 +720,6 @@ void HTMLImageElement::decode(GC::Ref<WebIDL::Promise> promise) const
     // 3. Return promise.
 }
 
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-hash-name-reference
-static GC::Ptr<HTMLMapElement> parse_hash_name_reference_to_map_element(Utf16View string, DOM::Node& scope)
-{
-    // 1. If the string being parsed does not contain a U+0023 NUMBER SIGN character, or if the first such character
-    //    in the string is the last character in the string, then return null.
-    auto hash_offset = string.find_code_unit_offset('#');
-    if (!hash_offset.has_value() || *hash_offset == string.length_in_code_units() - 1)
-        return {};
-
-    // 2. Let s be the string from the character immediately after the first U+0023 NUMBER SIGN character in the
-    //    string being parsed up to the end of that string.
-    auto s = string.substring_view(*hash_offset + 1);
-
-    // 3. Return the first element of type type in scope's tree, in tree order, that has an id or name attribute
-    //    whose value is s, or null if there is no such element.
-    GC::Ptr<HTMLMapElement> result;
-    scope.root().for_each_in_inclusive_subtree_of_type<HTMLMapElement>([&](HTMLMapElement& map_element) {
-        auto name = map_element.attribute(HTML::AttributeNames::name);
-        if ((map_element.id().has_value() && *map_element.id() == s) || (name.has_value() && name->utf16_view() == s)) {
-            result = map_element;
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    });
-    return result;
-}
-
 // https://html.spec.whatwg.org/multipage/image-maps.html#image-map-processing-model
 GC::Ptr<HTMLImageElement> HTMLImageElement::first_associated_with_area(HTMLElement const& area, Function<bool(HTMLImageElement&)> const& predicate)
 {
@@ -808,7 +762,7 @@ GC::Ptr<HTMLMapElement> HTMLImageElement::associated_map_element()
     // 2. If that returned null, then return. The image is not associated with an image map after all.
     // NB: Step 3 is performed when the image's areas are published for hit testing, and the Rust
     //     ImageMapAreaColumn::area_for_point() answers which of them a pointing device interacts with.
-    m_cached_associated_map_element = parse_hash_name_reference_to_map_element(usemap->utf16_view(), *this);
+    m_cached_associated_map_element = static_cast<HTMLMapElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_image_map_element_for_usemap(this, usemap->raw_identity())));
     m_cached_associated_map_element_dom_tree_version = dom_tree_version();
     return m_cached_associated_map_element;
 }
@@ -1239,8 +1193,6 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
         return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
     case DOM::RustFFI::ImageStep::IsSupportedImageType:
         return is_supported_image_type(Utf16String::from_raw(string));
-    case DOM::RustFFI::ImageStep::AllowsAutoSizes:
-        return as<HTMLImageElement>(*node).allows_auto_sizes();
     case DOM::RustFFI::ImageStep::SetDimensionAttributeSource:
         as<HTMLImageElement>(*node).set_dimension_attribute_source(as_if<DOM::Element>(other));
         return 0;
@@ -1267,16 +1219,7 @@ Optional<CSSPixels> HTMLImageElement::concrete_object_size_width_if_rendered() c
 
 bool HTMLImageElement::allows_auto_sizes() const
 {
-    // An img element allows auto-sizes if:
-    // - its loading attribute is in the Lazy state, and
-    // - its sizes attribute's value is "auto" (ASCII case-insensitive), or starts with "auto," (ASCII case-insensitive).
-    if (lazy_loading_attribute() != LazyLoading::Lazy)
-        return false;
-    auto sizes = attribute(HTML::AttributeNames::sizes);
-    if (!sizes.has_value())
-        return false;
-    return sizes->equals_ignoring_ascii_case(u"auto"sv)
-        || (sizes->length_in_code_units() >= 5 && sizes->substring_view(0, 5).equals_ignoring_ascii_case(u"auto,"sv));
+    return DOM::RustFFI::rust_html_image_allows_auto_sizes(this);
 }
 
 GC::Ptr<DecodedImageData> HTMLImageElement::decoded_image_data() const

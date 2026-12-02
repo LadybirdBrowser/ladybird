@@ -22,6 +22,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
+use crate::html::image;
 use crate::html::microsyntaxes::is_ascii_digit;
 use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
@@ -613,7 +614,7 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
         //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
         //         "If the img element allows auto-sizes, then the sizes attribute can be omitted on previous sibling
         //         source elements. In such cases, it is equivalent to specifying auto."
-        if sizes.is_none() && hooks::image_step(main_thread, element, ImageStep::AllowsAutoSizes, 0, None) != 0.0 {
+        if sizes.is_none() && image::allows_auto_sizes(main_thread, element) {
             sizes = Some(ak::Utf16String::from_ascii(b"auto"));
         }
         let source_size = parse_a_sizes_attribute(main_thread, element, &sizes.unwrap_or_else(empty_string), img);
