@@ -10,7 +10,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerNavigator.h>
-#include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 
 namespace Web::HTML {
@@ -20,18 +19,12 @@ extern "C" {
 void* web_rust_worker_navigator_create(JSVM*, WorkerGlobalScope*);
 
 // Called by Bindings/Rust/src/html/worker_navigator.rs.
-MediaCapabilitiesAPI::MediaCapabilities* web_html_create_media_capabilities();
 ServiceWorker::ServiceWorkerContainer* web_html_create_service_worker_container(EnvironmentSettingsObject*);
 }
 
 GC::Ref<WorkerNavigator> WorkerNavigator::create(WorkerGlobalScope& global_scope)
 {
     return *static_cast<WorkerNavigator*>(web_rust_worker_navigator_create(JS::HostABI::vm_to_abi(JS::VM::the()), &global_scope));
-}
-
-MediaCapabilitiesAPI::MediaCapabilities* web_html_create_media_capabilities()
-{
-    return MediaCapabilitiesAPI::MediaCapabilities::create().ptr();
 }
 
 ServiceWorker::ServiceWorkerContainer* web_html_create_service_worker_container(EnvironmentSettingsObject* settings)

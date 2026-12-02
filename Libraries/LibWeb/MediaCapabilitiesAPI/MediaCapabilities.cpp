@@ -5,66 +5,36 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibJS/Runtime/Object.h>
+#include <LibCore/Promise.h>
+#include <LibGC/Weak.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibMedia/MediaSupport.h>
 #include <LibMediaClient/Client.h>
 #include <LibMediaCodecs/CodecParameters.h>
-#include <LibWeb/HTML/EventLoop/Task.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/Window.h>
+#include <LibMediaCodecs/DecoderCapabilities.h>
 #include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
-#include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
-
-GC_UNTRACED_CAPTURE(Media::DecoderCapabilities);
 
 namespace Web::MediaCapabilitiesAPI {
 
-// https://w3c.github.io/media-capabilities/#queue-a-media-capabilities-task
-static void queue_a_media_capabilities_task(JS::Object& global_object, GC::Ref<GC::Function<void()>> steps)
-{
-    // When an algorithm queues a Media Capabilities task T, the user agent MUST queue a global task T on the
-    // media capabilities task source using the global object of the the current realm record.
-    HTML::queue_global_task(HTML::Task::Source::MediaCapabilities, global_object, steps);
+using MediaDecodingType = Bindings::MediaDecodingType;
+using DecoderCapabilitiesPromise = Core::Promise<Optional<Media::DecoderCapabilities>>;
+
+extern "C" {
+// Defined in Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
+void* web_rust_media_capabilities_create(JSVM*);
+void web_rust_media_capabilities_decoding_capabilities_answered(JSVM*, MediaCapabilities*, u64 request, bool supported, bool smooth, bool power_efficient);
+
+// Called by Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
+bool web_media_capabilities_is_valid_mime_type(size_t content_type, bool is_video);
+void web_media_capabilities_request_decoding_capabilities(MediaCapabilities*, u64 request, size_t video_content_type, size_t audio_content_type, MediaDecodingType);
 }
 
-// https://w3c.github.io/media-capabilities/#valid-mediaconfiguration
-static bool is_valid_media_configuration(MediaDecodingConfiguration const& configuration)
+GC::Ref<MediaCapabilities> MediaCapabilities::create()
 {
-    //  For a MediaConfiguration to be a valid MediaConfiguration, all of the following conditions MUST be true:
-
-    // 1. audio and/or video MUST exist.
-    if (!configuration.audio.has_value() && !configuration.video.has_value())
-        return false;
-
-    // 2. audio MUST be a valid audio configuration if it exists.
-    if (configuration.audio.has_value() && !is_valid_audio_configuration(configuration.audio.value()))
-        return false;
-
-    // 3. video MUST be a valid video configuration if it exists.
-    if (configuration.video.has_value() && !is_valid_video_configuration(configuration.video.value()))
-        return false;
-
-    return true;
-}
-
-// https://w3c.github.io/media-capabilities/#valid-mediadecodingconfiguration
-bool is_valid_media_decoding_configuration(MediaDecodingConfiguration const& configuration)
-{
-    // For a MediaDecodingConfiguration to be a valid MediaDecodingConfiguration, all of the following
-    // conditions MUST be true:
-
-    // 1. It MUST be a valid MediaConfiguration.
-    if (!is_valid_media_configuration(configuration))
-        return false;
-
-    // 2. If keySystemConfiguration exists:
-    // FIXME: Implement this.
-
-    return true;
+    return *static_cast<MediaCapabilities*>(web_rust_media_capabilities_create(JS::HostABI::vm_to_abi(JS::VM::the())));
 }
 
 // https://w3c.github.io/media-capabilities/#check-mime-type-validity
@@ -114,7 +84,7 @@ static bool check_mime_type_validity(MimeSniff::MimeType const& mime_type, Media
 }
 
 // https://w3c.github.io/media-capabilities/#valid-audio-mime-type
-bool is_valid_audio_mime_type(Utf16View string)
+static bool is_valid_audio_mime_type(Utf16View string)
 {
     // 1. Let mimeType be the result of running parse a MIME type with configuration's contentType.
     auto mime_type = MimeSniff::MimeType::parse(string);
@@ -128,7 +98,7 @@ bool is_valid_audio_mime_type(Utf16View string)
 }
 
 // https://w3c.github.io/media-capabilities/#valid-video-mime-type
-bool is_valid_video_mime_type(Utf16View string)
+static bool is_valid_video_mime_type(Utf16View string)
 {
     // 1. Let mimeType be the result of running parse a MIME type with configuration's contentType.
     auto mime_type = MimeSniff::MimeType::parse(string);
@@ -139,136 +109,6 @@ bool is_valid_video_mime_type(Utf16View string)
 
     // 3. Return the result of running check MIME type validity with mimeType and video.
     return check_mime_type_validity(*mime_type, Media::TrackType::Video);
-}
-
-// https://w3c.github.io/media-capabilities/#valid-video-configuration
-bool is_valid_video_configuration(VideoConfiguration const& configuration)
-{
-    // To check if a VideoConfiguration configuration is a valid video configuration, the following steps MUST be
-    // run:
-
-    // 1. If configuration’s contentType is not a valid video MIME type, return false and abort these steps.
-    if (!is_valid_video_mime_type(configuration.content_type))
-        return false;
-
-    // 2. If framerate is not finite or is not greater than 0, return false and abort these steps.
-    if (!isfinite(configuration.framerate) || configuration.framerate <= 0)
-        return false;
-
-    // 3. If an optional member is specified for a MediaDecodingType or MediaEncodingType to which it’s not
-    //    applicable, return false and abort these steps. See applicability rules in the member definitions below.
-    // FIXME: Implement this.
-
-    // 4. Return true.
-    return true;
-}
-
-// https://w3c.github.io/media-capabilities/#valid-video-configuration
-bool is_valid_audio_configuration(AudioConfiguration const& configuration)
-{
-    // To check if a AudioConfiguration configuration is a valid audio configuration, the following steps MUST be
-    // run:
-
-    // 1. If configuration’s contentType is not a valid audio MIME type, return false and abort these steps.
-    if (!is_valid_audio_mime_type(configuration.content_type))
-        return false;
-
-    // 2. Return true.
-    return true;
-}
-
-GC_DEFINE_ALLOCATOR(MediaCapabilities);
-
-GC::Ref<MediaCapabilities> MediaCapabilities::create()
-{
-    return GC::Heap::the().allocate<MediaCapabilities>();
-}
-
-MediaCapabilities::MediaCapabilities()
-{
-}
-
-void MediaCapabilities::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_pending_decoding_info_promises);
-}
-
-// https://w3c.github.io/media-capabilities/#dom-mediacapabilities-decodinginfo
-void MediaCapabilities::decoding_info(MediaDecodingConfiguration const& configuration, GC::Ref<WebIDL::Promise> promise)
-{
-    // The decodingInfo() method MUST run the following steps:
-
-    // 1. If configuration is not a valid MediaDecodingConfiguration, return a Promise rejected with a newly created
-    //    TypeError.
-    if (!is_valid_media_decoding_configuration(configuration)) {
-        WebIDL::reject_promise(promise, JS::TypeError::create(WebIDL::promise_realm(promise), "The given configuration is not a valid MediaDecodingConfiguration"sv));
-        return;
-    }
-
-    // 2. If configuration.keySystemConfiguration exists, run the following substeps:
-    // FIXME: Implement this.
-
-    // 4. Run the following steps in parallel:
-    m_pending_decoding_info_promises.append(promise);
-    auto resolve_with_capabilities = [weak_this = GC::Weak { *this }, weak_promise = GC::Weak { *promise }, configuration](Optional<Media::DecoderCapabilities> const& capabilities) {
-        auto self = weak_this.ptr();
-        auto pending_promise = weak_promise.ptr();
-        if (!self || !pending_promise)
-            return;
-        self->m_pending_decoding_info_promises.remove_first_matching([&](auto const& promise) { return promise.ptr() == pending_promise.ptr(); });
-
-        // 1. Run the Create a MediaCapabilitiesDecodingInfo algorithm with configuration.
-        // 2. Queue a Media Capabilities task to resolve p with its result.
-        queue_a_media_capabilities_task(WebIDL::promise_realm(*pending_promise).global_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *pending_promise }, configuration, capabilities), [](auto& promise, auto& configuration, auto& capabilities) {
-            auto& realm = WebIDL::promise_realm(*promise);
-            HTML::TemporaryExecutionContext context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-            auto result = Bindings::media_capabilities_decoding_info_to_value(realm, create_a_media_capabilities_decoding_info(configuration, capabilities));
-            WebIDL::resolve_promise(*promise, result);
-        }));
-    };
-    request_media_decoding_capabilities(configuration)
-        ->when_resolved([resolve_with_capabilities](Optional<Media::DecoderCapabilities>& capabilities) {
-            resolve_with_capabilities(capabilities);
-        })
-        .when_rejected([resolve_with_capabilities](Error&) {
-            resolve_with_capabilities({});
-        });
-}
-
-// https://w3c.github.io/media-capabilities/#create-media-capabilities-decoding-info
-MediaCapabilitiesDecodingInfo create_a_media_capabilities_decoding_info(MediaDecodingConfiguration const& configuration, Optional<Media::DecoderCapabilities> const& capabilities)
-{
-    // 1. Let info be a new MediaCapabilitiesDecodingInfo instance. Unless stated otherwise, reading and
-    //    writing apply to info for the next steps.
-    MediaCapabilitiesDecodingInfo info = {};
-
-    // 2. Set configuration to be a new MediaDecodingConfiguration. For every property in configuration create
-    //    a new property with the same name and value in configuration.
-    MediaDecodingConfiguration info_configuration {};
-    info_configuration.audio = configuration.audio;
-    info_configuration.video = configuration.video;
-    info_configuration.type = configuration.type;
-    info_configuration.key_system_configuration = configuration.key_system_configuration;
-    info.configuration = move(info_configuration);
-
-    // NB: Steps 3. and 4. run in request_media_decoding_capabilities().
-
-    // 5. Set supported to true.
-    // NB: Step 4's substep 6 sets it to false instead when a content type is unsupported, which an empty result
-    //     stands for.
-    info.supported = capabilities.has_value();
-
-    // 6. If the user agent is able to decode the media represented by configuration at the indicated framerate without
-    //    dropping frames, set smooth to true. Otherwise set it to false.
-    info.smooth = capabilities.has_value() && capabilities->smooth;
-
-    // 7. If the user agent is able to decode the media represented by configuration in a power efficient manner, set
-    //    powerEfficient to true. Otherwise set it to false.
-    info.power_efficient = capabilities.has_value() && capabilities->power_efficient;
-
-    // 8. Return info.
-    return info;
 }
 
 static NonnullRefPtr<DecoderCapabilitiesPromise> unsupported()
@@ -383,7 +223,7 @@ static NonnullRefPtr<DecoderCapabilitiesPromise> combine_capability_answers(Nonn
 }
 
 // https://w3c.github.io/media-capabilities/#create-a-mediacapabilitiesdecodinginfo
-NonnullRefPtr<DecoderCapabilitiesPromise> request_media_decoding_capabilities(MediaDecodingConfiguration const& configuration)
+static NonnullRefPtr<DecoderCapabilitiesPromise> request_media_decoding_capabilities(Optional<Utf16String> const& video_content_type, Optional<Utf16String> const& audio_content_type, MediaDecodingType decoding_type)
 {
     // FIXME: 3. If configuration.keySystemConfiguration exists:
     if (false) {
@@ -403,21 +243,49 @@ NonnullRefPtr<DecoderCapabilitiesPromise> request_media_decoding_capabilities(Me
 
         // 3. If video is present in configuration, [...] set videoSupported to the result of running check MIME
         //   type support with videoMimeType, configuration's type, colorGamut, and transferFunction.
-        if (configuration.video.has_value())
-            video_capabilities = check_mime_type_support(configuration.video->content_type, Media::TrackType::Video, configuration.type);
+        if (video_content_type.has_value())
+            video_capabilities = check_mime_type_support(*video_content_type, Media::TrackType::Video, decoding_type);
 
         // 4. Let audioSupported be unknown.
         auto audio_capabilities = unconstrained();
 
         // 5. If audio is present in configuration, [...] set audioSupported to the result of running check MIME type
         //    support with audioMimeType and configuration's type.
-        if (configuration.audio.has_value())
-            audio_capabilities = check_mime_type_support(configuration.audio->content_type, Media::TrackType::Audio, configuration.type);
+        if (audio_content_type.has_value())
+            audio_capabilities = check_mime_type_support(*audio_content_type, Media::TrackType::Audio, decoding_type);
 
         // 6. If videoSupported or audioSupported is unsupported, set supported to false, smooth to false,
         //    powerEfficient to false, and return info.
         return combine_capability_answers(video_capabilities, audio_capabilities);
     }
+}
+
+bool web_media_capabilities_is_valid_mime_type(size_t content_type, bool is_video)
+{
+    auto string = Utf16String::from_raw(content_type);
+    return is_video ? is_valid_video_mime_type(string) : is_valid_audio_mime_type(string);
+}
+
+void web_media_capabilities_request_decoding_capabilities(MediaCapabilities* media_capabilities, u64 request, size_t video_content_type, size_t audio_content_type, MediaDecodingType decoding_type)
+{
+    auto content_type_from_raw = [](size_t content_type) -> Optional<Utf16String> {
+        if (content_type == 0)
+            return {};
+        return Utf16String::from_raw(content_type);
+    };
+    auto answer = [weak_media_capabilities = GC::Weak { *media_capabilities }, request](Optional<Media::DecoderCapabilities> const& capabilities) {
+        auto media_capabilities = weak_media_capabilities.ptr();
+        if (!media_capabilities)
+            return;
+        web_rust_media_capabilities_decoding_capabilities_answered(JS::HostABI::vm_to_abi(JS::VM::the()), media_capabilities.ptr(), request, capabilities.has_value(), capabilities.has_value() && capabilities->smooth, capabilities.has_value() && capabilities->power_efficient);
+    };
+    request_media_decoding_capabilities(content_type_from_raw(video_content_type), content_type_from_raw(audio_content_type), decoding_type)
+        ->when_resolved([answer](Optional<Media::DecoderCapabilities>& capabilities) {
+            answer(capabilities);
+        })
+        .when_rejected([answer](Error&) {
+            answer({});
+        });
 }
 
 }

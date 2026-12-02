@@ -26,13 +26,12 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::html::navigator_mixins;
+use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
 use crate::permissions_api::permissions::Permissions;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
 
 unsafe extern "C" {
-    /// A new MediaCapabilities.
-    safe fn web_html_create_media_capabilities() -> *mut c_void;
     /// A new ServiceWorkerContainer of the settings object.
     fn web_html_create_service_worker_container(settings: *mut c_void) -> *mut c_void;
 }
@@ -43,7 +42,7 @@ pub(crate) struct WorkerNavigator {
     global_scope: CppWorkerGlobalScope,
 
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
-    media_capabilities: OnceCell<CppCell>,
+    media_capabilities: OnceCell<Ref<MediaCapabilities>>,
 
     service_worker_container: OnceCell<CppCell>,
 
@@ -60,12 +59,10 @@ impl WorkerNavigator {
         relevant_settings_object(cx.realm().global_object())
     }
 
-    pub(crate) fn media_capabilities(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        let media_capabilities = self.media_capabilities.get_or_init(|| {
-            // SAFETY: LibWeb returns a live MediaCapabilities.
-            unsafe { CppCell::from_raw(web_html_create_media_capabilities()) }
-        });
-        Ok(wrap_cpp_cell(cx, media_capabilities))
+    pub(crate) fn media_capabilities(&self, cx: &mut CallContext) -> WebIdlResult<Ref<MediaCapabilities>> {
+        Ok(*self
+            .media_capabilities
+            .get_or_init(|| media_capabilities::create(cx.vm())))
     }
 
     pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {

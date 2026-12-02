@@ -106,7 +106,7 @@ dictionary MediaCapabilitiesEncodingInfo : MediaCapabilitiesInfo {
 };
 
 // https://w3c.github.io/media-capabilities/#mediacapabilities
-[Exposed=(Window, Worker)]
+[Exposed=(Window, Worker), ImplementedIn=Rust]
 interface MediaCapabilities {
     [NewObject, CreatesPromise] Promise<MediaCapabilitiesDecodingInfo> decodingInfo(MediaDecodingConfiguration configuration);
     [FIXME, NewObject] Promise<MediaCapabilitiesEncodingInfo> encodingInfo(MediaEncodingConfiguration configuration);

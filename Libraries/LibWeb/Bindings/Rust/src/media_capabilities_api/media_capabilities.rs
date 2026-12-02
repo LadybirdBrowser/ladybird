@@ -1,0 +1,468 @@
+/*
+ * Copyright (c) 2024, Jamie Mansfield <jmansfield@cadixdev.org>
+ * Copyright (c) 2025, Psychpsyo <psychpsyo@gmail.com>
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! MediaCapabilities, https://w3c.github.io/media-capabilities/#media-capabilities-interface
+//!
+//! What the user agent can decode is a question for LibMedia and the media process, which C++ asks in
+//! MediaCapabilitiesAPI/MediaCapabilities.cpp: it checks the content types and answers each decodingInfo() call
+//! through web_rust_media_capabilities_decoding_capabilities_answered().
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use std::rc::Rc;
+
+use ak::Utf16String;
+use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value, Vm};
+
+#[cfg(web_idl_bindings)]
+use crate::bindings::conversions::ToJs;
+use crate::bindings::interface::{
+    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
+};
+use crate::bindings::promise::{
+    TaskSource, WebIdlPromise, promise_realm, queue_a_global_task, reject_promise, reject_promise_with_exception,
+    resolve_promise,
+};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
+
+unsafe extern "C" {
+    /// Whether the content type is a valid audio MIME type, or a valid video MIME type if `is_video` is set. The
+    /// content type is the raw word of a string that the call borrows.
+    fn web_media_capabilities_is_valid_mime_type(content_type: usize, is_video: bool) -> bool;
+    /// Asks what the user agent can decode for the content types, which are the raw words of strings that the call
+    /// borrows, or 0 where the configuration has none, and the decoding type. LibWeb answers through
+    /// web_rust_media_capabilities_decoding_capabilities_answered() with the request, unless the MediaCapabilities
+    /// is gone by then.
+    fn web_media_capabilities_request_decoding_capabilities(
+        media_capabilities: *mut c_void,
+        request: u64,
+        video_content_type: usize,
+        audio_content_type: usize,
+        decoding_type: MediaDecodingType,
+    );
+}
+
+// https://w3c.github.io/media-capabilities/#enumdef-mediadecodingtype
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaDecodingType {
+    File = 0,
+    MediaSource = 1,
+    Webrtc = 2,
+}
+
+// https://w3c.github.io/media-capabilities/#enumdef-hdrmetadatatype
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HdrMetadataType {
+    SmpteSt2086,
+    SmpteSt209410,
+    SmpteSt209440,
+}
+
+// https://w3c.github.io/media-capabilities/#enumdef-colorgamut
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColorGamut {
+    Srgb,
+    P3,
+    Rec2020,
+}
+
+// https://w3c.github.io/media-capabilities/#enumdef-transferfunction
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransferFunction {
+    Srgb,
+    Pq,
+    Hlg,
+}
+
+// https://w3c.github.io/media-capabilities/#mediaconfiguration
+#[derive(Clone)]
+pub(crate) struct MediaConfiguration {
+    pub(crate) audio: Option<AudioConfiguration>,
+    pub(crate) video: Option<VideoConfiguration>,
+}
+
+// https://w3c.github.io/media-capabilities/#dictdef-mediadecodingconfiguration
+#[derive(Clone)]
+pub(crate) struct MediaDecodingConfiguration {
+    pub(crate) parent: MediaConfiguration,
+    pub(crate) key_system_configuration: Option<MediaCapabilitiesKeySystemConfiguration>,
+    pub(crate) r#type: MediaDecodingType,
+}
+
+// https://w3c.github.io/media-capabilities/#dictdef-videoconfiguration
+#[derive(Clone)]
+pub(crate) struct VideoConfiguration {
+    pub(crate) bitrate: u64,
+    pub(crate) color_gamut: Option<ColorGamut>,
+    pub(crate) content_type: Utf16String,
+    pub(crate) framerate: f64,
+    pub(crate) has_alpha_channel: Option<bool>,
+    pub(crate) hdr_metadata_type: Option<HdrMetadataType>,
+    pub(crate) height: u32,
+    pub(crate) scalability_mode: Option<Utf16String>,
+    pub(crate) spatial_scalability: Option<bool>,
+    pub(crate) transfer_function: Option<TransferFunction>,
+    pub(crate) width: u32,
+}
+
+// https://w3c.github.io/media-capabilities/#dictdef-audioconfiguration
+#[derive(Clone)]
+pub(crate) struct AudioConfiguration {
+    pub(crate) bitrate: Option<u64>,
+    pub(crate) channels: Option<Utf16String>,
+    pub(crate) content_type: Utf16String,
+    pub(crate) samplerate: Option<u32>,
+    pub(crate) spatial_rendering: Option<bool>,
+}
+
+// https://w3c.github.io/media-capabilities/#mediacapabilitieskeysystemconfiguration
+#[derive(Clone)]
+pub(crate) struct MediaCapabilitiesKeySystemConfiguration {
+    pub(crate) audio: Option<KeySystemTrackConfiguration>,
+    pub(crate) distinctive_identifier: MediaKeysRequirement,
+    pub(crate) init_data_type: Utf16String,
+    pub(crate) key_system: Utf16String,
+    pub(crate) persistent_state: MediaKeysRequirement,
+    pub(crate) session_types: Option<Vec<Utf16String>>,
+    pub(crate) video: Option<KeySystemTrackConfiguration>,
+}
+
+// https://w3c.github.io/media-capabilities/#keysystemtrackconfiguration
+#[derive(Clone)]
+pub(crate) struct KeySystemTrackConfiguration {
+    pub(crate) encryption_scheme: Option<Utf16String>,
+    pub(crate) robustness: Utf16String,
+}
+
+// https://w3c.github.io/media-capabilities/#media-capabilities-info
+pub(crate) struct MediaCapabilitiesInfo {
+    pub(crate) power_efficient: bool,
+    pub(crate) smooth: bool,
+    pub(crate) supported: bool,
+}
+
+// https://w3c.github.io/media-capabilities/#dictdef-mediacapabilitiesdecodinginfo
+pub(crate) struct MediaCapabilitiesDecodingInfo {
+    pub(crate) parent: MediaCapabilitiesInfo,
+    pub(crate) configuration: MediaDecodingConfiguration,
+    pub(crate) key_system_access: Option<Ref<MediaKeySystemAccess>>,
+}
+
+impl MediaCapabilitiesDecodingInfo {
+    fn into_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        // NB: The generated bindings convert the dictionary, which a build of the crate on its own leaves out.
+        #[cfg(web_idl_bindings)]
+        return ToJs::to_js(self, cx);
+        #[cfg(not(web_idl_bindings))]
+        {
+            let _ = (self, cx);
+            unreachable!("only the generated bindings resolve a promise with the dictionary")
+        }
+    }
+}
+
+/// What the user agent can do with a configuration, as LibMedia answers it: nothing if it cannot decode it.
+#[derive(Clone, Copy)]
+struct DecoderCapabilities {
+    smooth: bool,
+    power_efficient: bool,
+}
+
+/// A promise that decodingInfo() returned, which waits for the answer to the request with the id.
+#[derive(Trace)]
+struct PendingDecodingInfo {
+    #[gc(untraced)]
+    request: u64,
+    promise: WebIdlPromise,
+    #[gc(untraced)]
+    configuration: Rc<MediaDecodingConfiguration>,
+}
+
+/// What the task that resolves a promise of decodingInfo() captures.
+#[derive(Clone, Trace)]
+struct ResolveDecodingInfo {
+    promise: WebIdlPromise,
+    #[gc(untraced)]
+    configuration: Rc<MediaDecodingConfiguration>,
+    #[gc(untraced)]
+    capabilities: Option<DecoderCapabilities>,
+}
+
+// https://w3c.github.io/media-capabilities/#media-capabilities-interface
+#[derive(Trace)]
+pub(crate) struct MediaCapabilities {
+    this: Cell<Option<Ref<MediaCapabilities>>>,
+    pending_decoding_info_promises: GcRefCell<Vec<PendingDecodingInfo>>,
+    #[gc(untraced)]
+    next_request: Cell<u64>,
+}
+
+impl Wrappable for MediaCapabilities {}
+
+/// Whether the content type is a valid audio MIME type or a valid video MIME type.
+fn is_valid_mime_type(content_type: &Utf16String, is_video: bool) -> bool {
+    // SAFETY: The content type outlives the call.
+    unsafe { web_media_capabilities_is_valid_mime_type(content_type.raw_identity(), is_video) }
+}
+
+// https://w3c.github.io/media-capabilities/#valid-video-configuration
+fn is_valid_video_configuration(configuration: &VideoConfiguration) -> bool {
+    // To check if a VideoConfiguration configuration is a valid video configuration, the following steps MUST be
+    // run:
+
+    // 1. If configuration’s contentType is not a valid video MIME type, return false and abort these steps.
+    if !is_valid_mime_type(&configuration.content_type, true) {
+        return false;
+    }
+
+    // 2. If framerate is not finite or is not greater than 0, return false and abort these steps.
+    if !configuration.framerate.is_finite() || configuration.framerate <= 0.0 {
+        return false;
+    }
+
+    // 3. If an optional member is specified for a MediaDecodingType or MediaEncodingType to which it’s not
+    //    applicable, return false and abort these steps. See applicability rules in the member definitions below.
+    // FIXME: Implement this.
+
+    // 4. Return true.
+    true
+}
+
+// https://w3c.github.io/media-capabilities/#valid-audio-configuration
+fn is_valid_audio_configuration(configuration: &AudioConfiguration) -> bool {
+    // To check if a AudioConfiguration configuration is a valid audio configuration, the following steps MUST be
+    // run:
+
+    // 1. If configuration’s contentType is not a valid audio MIME type, return false and abort these steps.
+    if !is_valid_mime_type(&configuration.content_type, false) {
+        return false;
+    }
+
+    // 2. Return true.
+    true
+}
+
+// https://w3c.github.io/media-capabilities/#valid-mediaconfiguration
+fn is_valid_media_configuration(configuration: &MediaConfiguration) -> bool {
+    //  For a MediaConfiguration to be a valid MediaConfiguration, all of the following conditions MUST be true:
+
+    // 1. audio and/or video MUST exist.
+    if configuration.audio.is_none() && configuration.video.is_none() {
+        return false;
+    }
+
+    // 2. audio MUST be a valid audio configuration if it exists.
+    if let Some(audio) = &configuration.audio
+        && !is_valid_audio_configuration(audio)
+    {
+        return false;
+    }
+
+    // 3. video MUST be a valid video configuration if it exists.
+    if let Some(video) = &configuration.video
+        && !is_valid_video_configuration(video)
+    {
+        return false;
+    }
+
+    true
+}
+
+// https://w3c.github.io/media-capabilities/#valid-mediadecodingconfiguration
+fn is_valid_media_decoding_configuration(configuration: &MediaDecodingConfiguration) -> bool {
+    // For a MediaDecodingConfiguration to be a valid MediaDecodingConfiguration, all of the following
+    // conditions MUST be true:
+
+    // 1. It MUST be a valid MediaConfiguration.
+    if !is_valid_media_configuration(&configuration.parent) {
+        return false;
+    }
+
+    // 2. If keySystemConfiguration exists:
+    // FIXME: Implement this.
+
+    true
+}
+
+// https://w3c.github.io/media-capabilities/#create-media-capabilities-decoding-info
+fn create_a_media_capabilities_decoding_info(
+    configuration: &MediaDecodingConfiguration,
+    capabilities: Option<DecoderCapabilities>,
+) -> MediaCapabilitiesDecodingInfo {
+    // 1. Let info be a new MediaCapabilitiesDecodingInfo instance. Unless stated otherwise, reading and
+    //    writing apply to info for the next steps.
+    // 2. Set configuration to be a new MediaDecodingConfiguration. For every property in configuration create
+    //    a new property with the same name and value in configuration.
+    let configuration = configuration.clone();
+
+    // NB: Steps 3. and 4. run in request_media_decoding_capabilities() in C++.
+
+    MediaCapabilitiesDecodingInfo {
+        parent: MediaCapabilitiesInfo {
+            // 5. Set supported to true.
+            // NB: Step 4's substep 6 sets it to false instead when a content type is unsupported, which an empty
+            //     result stands for.
+            supported: capabilities.is_some(),
+
+            // 6. If the user agent is able to decode the media represented by configuration at the indicated
+            //    framerate without dropping frames, set smooth to true. Otherwise set it to false.
+            smooth: capabilities.is_some_and(|capabilities| capabilities.smooth),
+
+            // 7. If the user agent is able to decode the media represented by configuration in a power efficient
+            //    manner, set powerEfficient to true. Otherwise set it to false.
+            power_efficient: capabilities.is_some_and(|capabilities| capabilities.power_efficient),
+        },
+        configuration,
+        key_system_access: None,
+    }
+    // 8. Return info.
+}
+
+impl MediaCapabilities {
+    // https://w3c.github.io/media-capabilities/#dom-mediacapabilities-decodinginfo
+    pub(crate) fn decoding_info(
+        &self,
+        cx: &mut CallContext,
+        promise: WebIdlPromise,
+        configuration: MediaDecodingConfiguration,
+    ) -> WebIdlResult<()> {
+        let vm = cx.vm();
+
+        // The decodingInfo() method MUST run the following steps:
+
+        // 1. If configuration is not a valid MediaDecodingConfiguration, return a Promise rejected with a newly
+        //    created TypeError.
+        if !is_valid_media_decoding_configuration(&configuration) {
+            reject_promise_with_exception(
+                vm,
+                promise,
+                Exception::TypeError(Utf16String::from_ascii(
+                    b"The given configuration is not a valid MediaDecodingConfiguration",
+                )),
+            );
+            return Ok(());
+        }
+
+        // 2. If configuration.keySystemConfiguration exists, run the following substeps:
+        // FIXME: Implement this.
+
+        // 4. Run the following steps in parallel:
+        let request = self.next_request.get();
+        self.next_request.set(request + 1);
+        let video_content_type = configuration
+            .parent
+            .video
+            .as_ref()
+            .map(|video| video.content_type.clone());
+        let audio_content_type = configuration
+            .parent
+            .audio
+            .as_ref()
+            .map(|audio| audio.content_type.clone());
+        let decoding_type = configuration.r#type;
+        self.pending_decoding_info_promises
+            .borrow_mut(vm)
+            .push(PendingDecodingInfo {
+                request,
+                promise,
+                configuration: Rc::new(configuration),
+            });
+        // SAFETY: The cell of this MediaCapabilities is live, and the content types outlive the call.
+        unsafe {
+            web_media_capabilities_request_decoding_capabilities(
+                self.cell_ptr(),
+                request,
+                video_content_type.as_ref().map_or(0, Utf16String::raw_identity),
+                audio_content_type.as_ref().map_or(0, Utf16String::raw_identity),
+                decoding_type,
+            );
+        }
+        Ok(())
+    }
+
+    /// The cell of this MediaCapabilities, which C++ keeps weakly while it waits for an answer.
+    fn cell_ptr(&self) -> *mut c_void {
+        cell_into_abi(self.this.get().expect("a MediaCapabilities knows itself once created"))
+    }
+
+    fn decoding_capabilities_answered(&self, vm: &Vm, request: u64, capabilities: Option<DecoderCapabilities>) {
+        let pending = {
+            let mut pending_promises = self.pending_decoding_info_promises.borrow_mut(vm);
+            let Some(index) = pending_promises.iter().position(|pending| pending.request == request) else {
+                return;
+            };
+            pending_promises.remove(index)
+        };
+
+        // 1. Run the Create a MediaCapabilitiesDecodingInfo algorithm with configuration.
+        // 2. Queue a Media Capabilities task to resolve p with its result.
+        // https://w3c.github.io/media-capabilities/#queue-a-media-capabilities-task
+        // When an algorithm queues a Media Capabilities task T, the user agent MUST queue a global task T on the
+        // media capabilities task source using the global object of the the current realm record.
+        let global = promise_realm(pending.promise).global_object();
+        queue_a_global_task(
+            vm,
+            global,
+            TaskSource::MediaCapabilities,
+            ResolveDecodingInfo {
+                promise: pending.promise,
+                configuration: pending.configuration,
+                capabilities,
+            },
+            |vm, captures| {
+                let realm = promise_realm(captures.promise);
+                with_temporary_execution_context_and_callbacks(realm, || {
+                    let info =
+                        create_a_media_capabilities_decoding_info(&captures.configuration, captures.capabilities);
+                    match info.into_js(&CallContext::new(vm, realm)) {
+                        Ok(value) => resolve_promise(vm, captures.promise, value),
+                        Err(throw) => reject_promise(vm, captures.promise, throw.value()),
+                    }
+                });
+            },
+        );
+    }
+}
+
+/// A new MediaCapabilities.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_capabilities_create(vm: &Vm) -> *mut c_void {
+    cell_into_abi(create(vm))
+}
+
+pub(crate) fn create(vm: &Vm) -> Ref<MediaCapabilities> {
+    let media_capabilities = allocate(vm, |_| MediaCapabilities {
+        this: Cell::new(None),
+        pending_decoding_info_promises: GcRefCell::new(Vec::new()),
+        next_request: Cell::new(0),
+    });
+    media_capabilities.this.set(Some(media_capabilities));
+    media_capabilities
+}
+
+/// The answer to a request of decodingInfo(): whether the user agent can decode the configuration, and if so, whether
+/// smoothly and power efficiently.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_capabilities_decoding_capabilities_answered(
+    vm: &Vm,
+    media_capabilities: &InterfaceCell,
+    request: u64,
+    supported: bool,
+    smooth: bool,
+    power_efficient: bool,
+) {
+    let capabilities = supported.then_some(DecoderCapabilities {
+        smooth,
+        power_efficient,
+    });
+    media_capabilities
+        .implementation::<MediaCapabilities>()
+        .decoding_capabilities_answered(vm, request, capabilities);
+}
