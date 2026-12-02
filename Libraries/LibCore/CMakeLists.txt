@@ -165,6 +165,7 @@ endif()
 
 if (WIN32)
     target_link_libraries(LibCore PRIVATE ntdll.dll)
+    ladybird_delay_load(LibCore user32.dll)
     find_path(DIRENT_INCLUDE_DIR dirent.h REQUIRED)
     target_include_directories(LibCore PRIVATE ${DIRENT_INCLUDE_DIR})
 endif()
