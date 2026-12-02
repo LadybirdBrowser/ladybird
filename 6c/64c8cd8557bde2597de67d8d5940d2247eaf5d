@@ -1,0 +1,11 @@
+Ladybird applies site-specific hiding in the user cascade so a page
+can still style its other banners. In Firefox, the webcompat
+ContentScriptRegistrationsBuilder selects the user origin for CSS
+interventions that request user styles. In Chromium, the extension
+renderer passes that same origin to Blink when
+ScriptInjection::InjectOrRemoveCss inserts a user stylesheet.
+
+WebKit puts its element-hiding selectors in the user cascade through
+ExtensionStyleSheets::addDisplayNoneSelector. Its general site-quirk
+stylesheets use the author cascade. Ladybird uses the user cascade
+here so an author declaration cannot keep a matched banner visible.
