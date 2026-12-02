@@ -1,0 +1,14 @@
+Ladybird uses an unused button title as a description and omits a title
+that supplied the button’s name. Chromium 149.0.7827.0, Firefox 151.0
+and WebKitGTK 2.53.3 all returned the title for the button named by its
+text, and an empty description for the button named by its title.
+Chromium and Firefox gave aria-description precedence over the title.
+WebKitGTK returned the title in that case.
+
+Blink’s AXNodeObject::Description() accounts for the name source when
+considering a title. Gecko’s LocalAccessible::Description() considers
+its Tooltip() and suppresses a duplicate of the name. WebKitGTK’s
+AccessibilityObjectAtspi::description() uses a title when another text
+alternative supplies the name. When two distinct sources have identical
+text, Ladybird follows HTML-AAM’s source-based rule, as WebKitGTK did.
+Chromium and Firefox omitted the duplicate text.
