@@ -7,6 +7,9 @@ set(package Ladybird)
 if (APPLE)
     set(ladybird_executable_install_dir bundle/Ladybird.app/Contents/MacOS)
     set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
+elseif (WIN32)
+    set(ladybird_executable_install_dir ${CMAKE_INSTALL_BINDIR})
+    set(ladybird_helper_install_dir ${ladybird_executable_install_dir})
 else()
     set(ladybird_executable_install_dir ${CMAKE_INSTALL_BINDIR})
     set(ladybird_helper_install_dir ${CMAKE_INSTALL_LIBEXECDIR})
@@ -112,6 +115,8 @@ install(TARGETS ${all_required_lagom_libraries}
     COMPONENT ladybird_Runtime
     NAMELINK_COMPONENT ladybird_Development
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE
+    COMPONENT ladybird_Development
   FILE_SET server
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
   FILE_SET ladybird
@@ -136,6 +141,20 @@ if (vcpkg_runtime_dependencies)
                 platforms/QCocoaIntegrationPlugin
                 styles/QMacStylePlugin
             )
+        endif()
+    elseif (WIN32)
+        set(vcpkg_library_install_dir ${ladybird_executable_install_dir})
+        set(qt_plugins_dir ${ladybird_executable_install_dir})
+        set(qt_plugins
+            imageformats/QGifPlugin
+            imageformats/QICOPlugin
+            imageformats/QJpegPlugin
+            platforms/QOffscreenIntegrationPlugin
+            platforms/QWindowsIntegrationPlugin
+            styles/QModernWindowsStylePlugin
+        )
+        if (TARGET Qt6::Positioning)
+            list(APPEND qt_plugins position/QGeoPositionInfoSourceFactoryWinRTPlugin)
         endif()
     elseif (LINUX AND "qt" IN_LIST VCPKG_MANIFEST_FEATURES)
         # Keep the vcpkg plugin layout, whose relative runtime paths point to lib/.
@@ -221,6 +240,12 @@ if (vcpkg_runtime_dependencies)
 
     ladybird_install_vcpkg_libraries(ladybird_vcpkg_libraries
         DESTINATION ${vcpkg_library_install_dir} COMPONENT ladybird_Runtime)
+endif()
+
+if (MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${ladybird_executable_install_dir})
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT ladybird_Runtime)
+    include(InstallRequiredSystemLibraries)
 endif()
 
 if (LADYBIRD_GENERATE_SYMBOL_FILES)
