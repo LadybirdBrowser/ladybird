@@ -4,34 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/External.h>
 
 namespace Web::HTML {
 
-GC_DEFINE_ALLOCATOR(External);
+// Defined in Bindings/Rust/src/html/external.rs.
+extern "C" void* web_rust_external_create(JSVM*);
 
 GC::Ref<External> External::create()
 {
-    return GC::Heap::the().allocate<External>();
-}
-
-External::External()
-{
-}
-
-External::~External() = default;
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external-addsearchprovider
-void External::add_search_provider()
-{
-    // Do nothing
-}
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external-issearchproviderinstalled
-void External::is_search_provider_installed()
-{
-    // Do nothing
+    return *static_cast<External*>(web_rust_external_create(JS::HostABI::vm_to_abi(JS::VM::the())));
 }
 
 }

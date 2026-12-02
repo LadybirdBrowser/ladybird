@@ -90,6 +90,8 @@ pub(crate) mod event_source;
 #[cfg(not(test))]
 pub(crate) mod exports;
 #[cfg(not(test))]
+pub(crate) mod external;
+#[cfg(not(test))]
 pub(crate) mod form_associated_element;
 #[cfg(not(test))]
 pub(crate) mod form_data_event;
