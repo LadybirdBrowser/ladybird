@@ -1,0 +1,7 @@
+Ladybird now lays out a flexed grid against its flexed block size.
+Chrome 158, Firefox 151 and WebKit 26.5 give the issue’s grid 300px
+rows and fr rows of 264 20 316 (run with engine-compare). Blink’s
+FlexLayoutAlgorithm::BuildSpaceForLayout() passes the final main size
+as a fixed block size, Gecko’s final flex-item reflow overrides the
+item’s block size, and WebKit’s layoutFlexItemWithMainSize() installs
+an overriding size that RenderGrid uses for its rows.
