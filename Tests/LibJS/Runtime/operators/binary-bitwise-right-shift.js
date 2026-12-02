@@ -84,3 +84,15 @@ describe("logical right shift on big ints", () => {
     expect(-3n >> -6n).toBe(-192n);
     expect(-3n >> 0n).toBe(-3n);
 });
+
+test("big int operands are converted once", () => {
+    let calls = 0;
+    const lhs = {
+        valueOf() {
+            calls++;
+            return 4n;
+        },
+    };
+    expect(lhs >> 1n).toBe(2n);
+    expect(calls).toBe(1);
+});
