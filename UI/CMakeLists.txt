@@ -160,6 +160,7 @@ function(create_ladybird_bundle target_name)
         endforeach()
 
         set(LADYBIRD_WINDOWS_ICON "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.ico")
+        set_property(GLOBAL PROPERTY LADYBIRD_WINDOWS_ICON "${LADYBIRD_WINDOWS_ICON}")
         add_custom_command(
             OUTPUT "${LADYBIRD_WINDOWS_ICON}"
             COMMAND "${Python3_EXECUTABLE}" "${icon_generator}" -o "${LADYBIRD_WINDOWS_ICON}" ${icon_images}
@@ -177,6 +178,10 @@ function(create_ladybird_bundle target_name)
         configure_file("${LADYBIRD_SOURCE_DIR}/UI/ladybird.rc.in" "${resource_script}" @ONLY)
         set_source_files_properties("${resource_script}" PROPERTIES OBJECT_DEPENDS "${LADYBIRD_WINDOWS_ICON}")
         target_sources(${target_name} PRIVATE "${resource_script}")
+
+        set(mutex_held_while_running "org.ladybird.Ladybird.Running")
+        set_property(GLOBAL PROPERTY LADYBIRD_MUTEX_HELD_WHILE_RUNNING "${mutex_held_while_running}")
+        target_compile_definitions(${target_name} PRIVATE LADYBIRD_MUTEX_HELD_WHILE_RUNNING="${mutex_held_while_running}")
     endif()
 
     if (APPLE)

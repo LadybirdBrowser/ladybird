@@ -68,12 +68,18 @@ static void print_to_console_of_parent_process_if_asked_to()
         open_console_as(stderr, STD_ERROR_HANDLE);
     use_utf8_console_output();
 }
+
+static void hold_mutex_that_tells_installer_the_browser_is_running()
+{
+    (void)CreateMutexA(nullptr, FALSE, LADYBIRD_MUTEX_HELD_WHILE_RUNNING);
+}
 #endif
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
 #if defined(AK_OS_WINDOWS)
     print_to_console_of_parent_process_if_asked_to();
+    hold_mutex_that_tells_installer_the_browser_is_running();
 #else
     MUST(Core::System::signal(SIGPIPE, SIG_IGN));
 #endif
