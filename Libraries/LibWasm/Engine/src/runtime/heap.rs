@@ -92,6 +92,8 @@ pub struct GcInterface {
     pub gc_root_create: unsafe extern "C" fn(cell: *mut c_void) -> *mut c_void,
     pub gc_root_destroy: unsafe extern "C" fn(root: *mut c_void),
     pub gc_visitor_visit_cell: unsafe extern "C" fn(visitor: *mut c_void, cell: *mut c_void),
+    pub gc_visitor_visit_conservatively:
+        unsafe extern "C" fn(visitor: *mut c_void, heap: *const c_void, words: *const usize, count: usize),
     pub gc_primitive_storage_reserve: unsafe extern "C" fn(
         size: usize,
         capacity: usize,
@@ -484,6 +486,19 @@ impl Visitor {
 
     pub(crate) fn visit_cell(&self, cell: *mut u8) {
         unsafe { ((*self.interface).gc_visitor_visit_cell)(self.raw, cell.cast()) };
+    }
+
+    /// Visits the cells of `heap` that one of the `count` words at `words` may refer to, which a collection then
+    /// leaves where they are.
+    ///
+    /// # Safety
+    ///
+    /// The words must be valid to read, `heap` the LibGC heap whose cells are being visited, and the thread the one
+    /// that owns that heap.
+    #[cfg(wasm_suspendable_calls)]
+    pub(crate) unsafe fn visit_conservatively(&self, heap: *const c_void, words: *const usize, count: usize) {
+        // SAFETY: The caller keeps the contract.
+        unsafe { ((*self.interface).gc_visitor_visit_conservatively)(self.raw, heap, words, count) };
     }
 
     /// Visit a value of a type whose TRACE_* kind is `trace`.

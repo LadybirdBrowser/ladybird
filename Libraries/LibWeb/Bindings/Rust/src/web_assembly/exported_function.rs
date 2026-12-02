@@ -20,7 +20,8 @@ use libjs_rust::api::{
 };
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
 use libwasm_engine::runtime::{
-    FunctionAddress, FunctionInstance, FunctionKind, HostCallback, HostFunction, Store, Trap, Value as WasmValue,
+    FunctionAddress, FunctionInstance, FunctionKind, HostCallback, HostFunction, HostOutcome, Store, Trap,
+    Value as WasmValue,
 };
 use libwasm_engine::types::{FuncType, ValType};
 
@@ -226,14 +227,14 @@ impl HostFunction for HostFunctionSteps {
     // https://webassembly.github.io/spec/js-api/#create-a-host-function
     // NB: The store the engine passes is the agent's. The JavaScript function reaches it through the agent as well,
     //     and may call back into WebAssembly, so the steps reach it the same way and never through both at once.
-    fn call(&self, _: &mut Store, arguments: &[WasmValue]) -> Result<Vec<WasmValue>, Trap> {
+    fn call(&self, _: &mut Store, arguments: &[WasmValue]) -> Result<HostOutcome, Trap> {
         let agent = Agent::current();
         let vm = agent.vm();
         // FIXME: The settings steps around the call.
         let result = run_a_host_function(vm, self.function, &self.ty, arguments, self.use_stack_arguments);
 
         let throw = match result {
-            Ok(results) => return Ok(results),
+            Ok(results) => return Ok(HostOutcome::Return(results)),
             Err(throw) => throw,
         };
         let value = throw.value();

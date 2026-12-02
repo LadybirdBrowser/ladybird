@@ -82,6 +82,7 @@ unsafe extern "C" {
     fn gc_root_create(cell: *mut c_void) -> *mut c_void;
     fn gc_root_destroy(root: *mut c_void);
     pub(crate) fn gc_visitor_visit_cell(visitor: *mut c_void, cell: *mut c_void);
+    fn gc_visitor_visit_conservatively(visitor: *mut c_void, heap: *const c_void, words: *const usize, count: usize);
     fn gc_primitive_storage_reserve(
         size: usize,
         capacity: usize,
@@ -114,6 +115,7 @@ fn gc_interface(heap: *mut c_void) -> GcInterface {
         gc_root_create,
         gc_root_destroy,
         gc_visitor_visit_cell,
+        gc_visitor_visit_conservatively,
         gc_primitive_storage_reserve,
         gc_primitive_storage_resize,
         gc_primitive_storage_free,

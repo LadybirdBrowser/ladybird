@@ -14,7 +14,7 @@ use std::rc::Rc;
 use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, Must, Object, PrimitiveString, PropertyKey, Value, Vm};
 use libwasm_engine::module::{Import, ImportDescription};
-use libwasm_engine::runtime::{FunctionAddress, HostFunction, Store, Trap, Value as WasmValue};
+use libwasm_engine::runtime::{FunctionAddress, HostFunction, HostOutcome, Store, Trap, Value as WasmValue};
 use libwasm_engine::types::{GlobalType, HeapType, RefType, ValType};
 
 use crate::bindings::conversions::UsvString;
@@ -721,9 +721,9 @@ struct BuiltinFunction {
 }
 
 impl HostFunction for BuiltinFunction {
-    fn call(&self, _: &mut Store, arguments: &[WasmValue]) -> Result<Vec<WasmValue>, Trap> {
+    fn call(&self, _: &mut Store, arguments: &[WasmValue]) -> Result<HostOutcome, Trap> {
         let vm = Agent::current().vm();
-        (self.steps)(vm, arguments).map(|result| vec![result])
+        (self.steps)(vm, arguments).map(|result| HostOutcome::Return(vec![result]))
     }
 
     fn user_data(&self) -> *mut c_void {

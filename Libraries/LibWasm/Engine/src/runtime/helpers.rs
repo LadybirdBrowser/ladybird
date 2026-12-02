@@ -43,18 +43,22 @@ unsafe fn memory_grow(context: *mut ExecutionContext) -> u64 {
         if (*data).shared != 0 {
             // NB: Nothing is told that the memory grew: an agent finds the size where it finds the bytes, and the
             //     embedder gives each of them a buffer of the new size once it is asked for one.
-            return SharedMemory::from_data(data).grow(delta).unwrap_or(u64::MAX);
+            let memory = SharedMemory::from_data(data);
+            // The memory's storage is LibGC's to resize.
+            return store_of(context).libgc_on_thread_stack(|| memory.grow(delta).unwrap_or(u64::MAX));
         }
-        let store = store_of(context);
         // The data of a memory that is not shared is at the memory's handle, see MemoryInstance::data().
         let memory = MemoryAddress::from_ptr(data.cast());
-        let Some(previous) = store.memory_mut(memory).grow(delta) else {
-            return u64::MAX;
-        };
-        if let Some(callback) = store.memory_grow_callback.clone() {
-            callback(memory);
-        }
-        previous
+        // LibGC resizes the memory's storage, and then the embedder hears that it grew.
+        store_of(context).embedder_on_thread_stack(|store| {
+            let Some(previous) = store.memory_mut(memory).grow(delta) else {
+                return u64::MAX;
+            };
+            if let Some(callback) = store.memory_grow_callback.clone() {
+                callback(memory);
+            }
+            previous
+        })
     }
 }
 
@@ -304,9 +308,11 @@ unsafe fn wait(context: *mut ExecutionContext) -> u64 {
 ///
 /// # Safety
 ///
-/// Only the interpreter calls this.
+/// The interpreter or compiled code calls this, with the context of the store it runs in.
 unsafe fn notify(context: *mut ExecutionContext) -> u64 {
     let (address, count) = unsafe { ((*context).arguments[0], (*context).arguments[1]) };
     let word = unsafe { &*(address as *const std::sync::atomic::AtomicU32) };
-    waiter_list::atomic_notify(word, usize::try_from(count).unwrap_or(usize::MAX)) as u64
+    let count = usize::try_from(count).unwrap_or(usize::MAX);
+    // A waiter that does not block is the embedder's, and waking it runs the embedder's code.
+    unsafe { store_of(context) }.embedder_on_thread_stack(|_| waiter_list::atomic_notify(word, count)) as u64
 }

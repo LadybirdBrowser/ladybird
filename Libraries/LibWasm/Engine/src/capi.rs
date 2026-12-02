@@ -14,7 +14,7 @@
 use crate::module::{ImportDescription, Module};
 use crate::runtime::entity::{Entity, Handle};
 use crate::runtime::heap::{GcInterface, TRACE_NONE, Visitor};
-use crate::runtime::{ExternValue, HostFunction, InstantiationError, Store, Trap, Value};
+use crate::runtime::{ExternValue, HostFunction, HostOutcome, InstantiationError, Store, Trap, Value};
 use crate::types::{AddressType, FuncType, GlobalType, HeapType, Limits, MemoryType, RefType, TableType, ValType};
 use core::ffi::c_void;
 use std::rc::Rc;
@@ -611,7 +611,7 @@ impl Drop for HostFunctionData {
 }
 
 impl HostFunction for HostFunctionData {
-    fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<Vec<Value>, Trap> {
+    fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<HostOutcome, Trap> {
         let arguments: Vec<WasmValue> = arguments
             .iter()
             .zip(&self.parameter_types)
@@ -652,7 +652,9 @@ impl HostFunction for HostFunctionData {
             message
         };
         match status {
-            WasmStatus::Ok => Ok(results.into_iter().map(WasmValue::to_value).collect()),
+            WasmStatus::Ok => Ok(HostOutcome::Return(
+                results.into_iter().map(WasmValue::to_value).collect(),
+            )),
             WasmStatus::Exception => Err(Trap::UncaughtException(exception)),
             _ => Err(Trap::Host(message)),
         }
