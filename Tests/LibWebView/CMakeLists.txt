@@ -261,6 +261,9 @@ if (TARGET wasm_callback_test)
     # The reports name this executable's frames from its dynamic symbol table.
     set_target_properties(TestCrashReportGeneratedCode PROPERTIES ENABLE_EXPORTS ON)
     set_tests_properties(TestCrashReportGeneratedCode PROPERTIES TIMEOUT 120)
+    if (cpptrace_FOUND AND LADYBIRD_ENABLE_CPPTRACE)
+        target_compile_definitions(TestCrashReportGeneratedCode PRIVATE TEST_HAS_CPPTRACE=1)
+    endif()
 endif()
 
 if (APPLE OR LINUX)

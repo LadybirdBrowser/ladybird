@@ -47,6 +47,9 @@ public:
     FlatPtr program_counter() const { return m_program_counter; }
     FlatPtr frame_pointer() const { return m_frame_pointer; }
 
+    // Whether a stack frame walker knew the frame that the walk last left.
+    bool left_frame_of_walker() const { return m_left_frame_of_walker; }
+
     // Moves to the caller of the frame. The outermost caller has no frame pointer. Returns false where the caller
     // cannot be told.
     bool move_to_caller();
@@ -59,6 +62,7 @@ private:
     FlatPtr m_frame_pointer { 0 };
     StackWordsReader m_read_words { nullptr };
     void* m_reader_context { nullptr };
+    bool m_left_frame_of_walker { false };
     bool m_shares_frame_pointer_with_callee { false };
 };
 

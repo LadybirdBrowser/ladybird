@@ -103,7 +103,12 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
             return;
         }
     }
+#if defined(AK_OS_WINDOWS)
+    // Windows unwinds with function tables, and has no walk of frame pointers to continue a backtrace with.
     s_backtrace_frame_count = count;
+#else
+    s_backtrace_frame_count = continue_backtrace_past_generated_code(frames.trim(count));
+#endif
     if (provisional) {
         s_captured_backtrace_generation = __atomic_add_fetch(&s_backtrace_generation, 1, __ATOMIC_RELAXED);
 #if defined(AK_OS_WINDOWS)

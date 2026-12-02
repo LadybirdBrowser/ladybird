@@ -119,6 +119,74 @@ ReportFrame CrashHandler::frame_for_address(FlatPtr address)
     return frame;
 }
 
+struct WrittenFrames {
+    size_t count { 0 };
+    bool has_binary_identity { false };
+};
+
+// The walk has nothing to check the step to the outermost caller against, whose frame pointer is 0, so a report leaves
+// that caller out.
+static bool move_to_caller_with_frame_pointer(AK::StackFrameWalk& walk)
+{
+    return walk.move_to_caller() && walk.frame_pointer();
+}
+
+// Writes the frames that a walk finds, from the one it is at on, as the report's frames from `count` on.
+static WrittenFrames write_frames_of_walk(AK::StackFrameWalk& walk, size_t count)
+{
+    WrittenFrames written { count };
+    while (written.count < maximum_frames && walk.program_counter()) {
+        auto frame = CrashHandler::frame_for_address(walk.program_counter());
+        if (!CrashHandler::write_record(&frame, sizeof(frame), sizeof(ReportHeader) + written.count * sizeof(frame)))
+            break;
+        written.has_binary_identity |= frame.binary.size != 0;
+        ++written.count;
+        if (!move_to_caller_with_frame_pointer(walk))
+            break;
+    }
+    return written;
+}
+
+// Continues a backtrace that lost its way at generated code with a walk's frames, and returns the report's frame count.
+size_t CrashHandler::continue_backtrace_past_generated_code(ReadonlySpan<AK::AssertionBacktraceFrame> frames)
+{
+    // The walk starts in this function's own frame, a few frames below the one the backtrace starts at.
+    AK::StackFrameWalk walk { reinterpret_cast<FlatPtr>(&continue_backtrace_past_generated_code), reinterpret_cast<FlatPtr>(__builtin_frame_address(0)), read_stack_frame, nullptr };
+    constexpr size_t maximum_frames_below_backtrace = 16;
+    for (size_t i = 0; walk.program_counter() != frames[0].address; ++i) {
+        if (i == maximum_frames_below_backtrace || !move_to_caller_with_frame_pointer(walk) || !walk.program_counter())
+            return frames.size();
+    }
+
+    // Keep the frames of the backtrace for as long as the walk finds them too.
+    size_t count = 0;
+    auto left_frame_of_walker = false;
+    auto left_frame_in_no_image = false;
+    for (;;) {
+        // Inline entries precede their enclosing physical frame, and have its address.
+        auto physical_frame = count;
+        while (physical_frame < frames.size() && frames[physical_frame].is_inline)
+            ++physical_frame;
+        auto backtrace_ended = physical_frame == frames.size();
+        if (backtrace_ended || frames[physical_frame].address != walk.program_counter()) {
+            // A backtrace that goes on from a frame in no image had unwind information for it, as it has for a library
+            // that was loaded after the images were listed.
+            auto backtrace_lost_its_way = left_frame_of_walker || (left_frame_in_no_image && backtrace_ended);
+            if (!backtrace_lost_its_way || !walk.program_counter())
+                return frames.size();
+            break;
+        }
+        count = physical_frame + 1;
+
+        left_frame_in_no_image = frame_for_address(walk.program_counter()).binary.size == 0;
+        if (!move_to_caller_with_frame_pointer(walk))
+            return frames.size();
+        left_frame_of_walker = walk.left_frame_of_walker();
+    }
+
+    return write_frames_of_walk(walk, count).count;
+}
+
 u32 CrashHandler::capture_native_stack(void* context)
 {
     FlatPtr program_counter = 0;
@@ -153,20 +221,8 @@ u32 CrashHandler::capture_native_stack(void* context)
     (void)context;
 #endif
 
-    u32 frame_count = 0;
-    [[maybe_unused]] bool has_binary_identity = false;
     AK::StackFrameWalk walk { program_counter, frame_pointer, read_stack_frame, nullptr };
-    for (; frame_count < maximum_frames && walk.program_counter();) {
-        auto frame = frame_for_address(walk.program_counter());
-        if (!write_record(&frame, sizeof(frame), sizeof(ReportHeader) + frame_count * sizeof(frame)))
-            break;
-        has_binary_identity |= frame.binary.size != 0;
-        ++frame_count;
-        // The walk bounds each step, so that a corrupt frame chain ends it, but not the step to the outermost caller,
-        // which has no frame pointer. That caller is left out.
-        if (!walk.move_to_caller() || !walk.frame_pointer())
-            break;
-    }
+    [[maybe_unused]] auto [frame_count, has_binary_identity] = write_frames_of_walk(walk, 0);
 
 #if defined(AK_OS_LINUX)
     // Without a usable frame chain, retain bounded candidate code addresses from the stack.
