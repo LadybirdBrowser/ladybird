@@ -25,6 +25,7 @@
 #include <LibMedia/MediaSourceExtensions/SourceBufferProcessor.h>
 #include <LibMedia/MediaTime.h>
 #include <LibMedia/MediaTimeline.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/PlaybackStates/AvailableData.h>
 #include <LibMedia/PlaybackStates/PlaybackState.h>
 #include <LibMedia/SeekMode.h>
@@ -124,6 +125,9 @@ public:
 
     void set_volume(double);
     void set_playback_rate(float);
+
+    // While a reporter is set, the server describes the playback to it at an interval.
+    void set_debug_info_reporter(Function<void(Media::PlaybackDebugInfo)>);
     void set_audio_group(Audio::PlaybackGroupId);
 
     Function<void()> on_playback_state_change;
@@ -147,6 +151,7 @@ public:
     void source_buffer_media_source_added(Badge<Client>, u64 source_buffer_id, Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Optional<Media::Track> preferred_audio_track, Optional<Media::Track> preferred_video_track, Optional<AK::UnixDateTime> start_time_realtime, AK::Duration earliest_possible_position);
     void media_stream_source_failed(Badge<Client>, u64 stream_id, Media::DecoderError);
     void duration_changed(Badge<Client>, AK::Duration);
+    void debug_info_reported(Badge<Client>, Media::PlaybackDebugInfo);
     void seek_decided(Badge<Client>, u64 seek_request_id, Media::SeekDecision);
     void state_changed(Badge<Client>, u64 applied_seek_request_id, Media::PlaybackState, bool is_playing, Media::AvailableData, bool server_playback_state_is_settled, AK::Duration current_time);
     void media_stream_scan_state_changed(Badge<Client>, u64 stream_id, Media::DemuxerScanState);
@@ -205,6 +210,7 @@ private:
     Vector<Media::CombinedScanState> enabled_source_scan_states() const;
 
     RefPtr<Client> m_client;
+    Function<void(Media::PlaybackDebugInfo)> m_debug_info_reporter;
     u64 m_session_id { 0 };
 
     Optional<Media::MediaTimeReader> m_time_reader;

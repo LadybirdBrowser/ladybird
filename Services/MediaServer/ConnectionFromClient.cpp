@@ -403,6 +403,12 @@ void ConnectionFromClient::set_volume(u64 session_id, double volume)
         session->manager().set_volume(volume);
 }
 
+void ConnectionFromClient::set_playback_session_reports_debug_info(u64 session_id, bool reports)
+{
+    if (auto* session = find_playback_session(session_id))
+        session->set_reports_debug_info(reports);
+}
+
 void ConnectionFromClient::set_playback_rate(u64 session_id, float rate)
 {
     if (!isfinite(rate) || rate < 0) {

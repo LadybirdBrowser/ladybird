@@ -40,6 +40,8 @@ endpoint MediaServer
     seek(u64 session_id, u64 seek_request_id, AK::Duration timestamp, Media::SeekMode mode) =|
     set_volume(u64 session_id, double volume) =|
     set_playback_rate(u64 session_id, float rate) =|
+    // While reporting, the session sends playback_session_debug_info_reported at an interval.
+    set_playback_session_reports_debug_info(u64 session_id, bool reports) =|
     set_audio_group(u64 session_id, Audio::PlaybackGroupId audio_group) =|
     set_duration(u64 session_id, AK::Duration duration) =|
     set_live_seekable_range(u64 session_id, Optional<Media::TimeRanges::Range> range) =|

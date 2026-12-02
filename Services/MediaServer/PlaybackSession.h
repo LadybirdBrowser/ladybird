@@ -47,6 +47,9 @@ public:
     void reserve_video_sink(u64 seek_request_id, Media::Track const&, Media::VideoSinkHandle, bool resume_ended_playback);
     void disable_video_sink(u64 seek_request_id, Media::VideoSinkHandle);
 
+    // While reporting, the manager's description of the playback is sent to the renderer at an interval.
+    void set_reports_debug_info(bool);
+
     // Whether the ID has been used for a live source, which an ended source's ID still counts as.
     bool has_live_source(u64 source_id) const { return m_live_sources.contains(source_id) || m_ended_live_sources.contains(source_id); }
     // The sources that have not ended.
