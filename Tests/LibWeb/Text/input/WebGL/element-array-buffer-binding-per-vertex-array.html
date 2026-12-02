@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // ELEMENT_ARRAY_BUFFER_BINDING belongs to the bound vertex array object, and deleting a buffer unbinds it.
+    test(() => {
+        for (const kind of ["webgl", "webgl2"]) {
+            const gl = document.createElement("canvas").getContext(kind);
+            const extension = kind === "webgl" ? gl.getExtension("OES_vertex_array_object") : null;
+            const createVertexArray = () => (extension ? extension.createVertexArrayOES() : gl.createVertexArray());
+            const bindVertexArray = array =>
+                extension ? extension.bindVertexArrayOES(array) : gl.bindVertexArray(array);
+            const deleteVertexArray = array =>
+                extension ? extension.deleteVertexArrayOES(array) : gl.deleteVertexArray(array);
+
+            const inArray = gl.createBuffer();
+            const inDefault = gl.createBuffer();
+            function name(buffer) {
+                if (buffer === null) return "null";
+                if (buffer === inArray) return "inArray";
+                if (buffer === inDefault) return "inDefault";
+                return "unknown";
+            }
+            const binding = () => name(gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING));
+
+            const array = createVertexArray();
+            bindVertexArray(array);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, inArray);
+            println(`${kind} with the array bound: ${binding()}`);
+            bindVertexArray(null);
+            println(`${kind} with the default array bound: ${binding()}`);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, inDefault);
+            bindVertexArray(array);
+            println(`${kind} with the array bound again: ${binding()}`);
+            deleteVertexArray(array);
+            println(`${kind} after deleting the bound array: ${binding()}`);
+
+            gl.deleteBuffer(inDefault);
+            println(`${kind} after deleting the bound buffer of indices: ${binding()}`);
+            const data = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, data);
+            gl.deleteBuffer(data);
+            println(`${kind} ARRAY_BUFFER_BINDING after deleting it: ${gl.getParameter(gl.ARRAY_BUFFER_BINDING)}`);
+            if (kind === "webgl2") {
+                const copied = gl.createBuffer();
+                gl.bindBuffer(gl.COPY_READ_BUFFER, copied);
+                gl.bindBuffer(gl.UNIFORM_BUFFER, copied);
+                gl.deleteBuffer(copied);
+                println(
+                    `${kind} COPY_READ_BUFFER_BINDING and UNIFORM_BUFFER_BINDING after deleting it: ` +
+                        `${gl.getParameter(gl.COPY_READ_BUFFER_BINDING)} ${gl.getParameter(gl.UNIFORM_BUFFER_BINDING)}`
+                );
+            }
+        }
+    });
+</script>
