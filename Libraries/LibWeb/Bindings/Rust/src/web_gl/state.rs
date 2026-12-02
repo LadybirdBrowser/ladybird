@@ -532,14 +532,9 @@ impl ContextState {
         }
     }
 
+    /// NB: An is*() function answers false for an object of another context, and generates no error for it.
     pub(crate) fn handle_for_query_of<O: Interface + Inherits<WebGLObject>>(&self, object: Ref<O>) -> Option<u32> {
-        match object.parent().handle_for_query(self) {
-            Ok(handle) => handle,
-            Err(_) => {
-                self.set_error(GL_INVALID_OPERATION);
-                None
-            }
-        }
+        object.parent().handle_for_query(self).ok().flatten()
     }
 
     pub(crate) fn read_texture_image_source(

@@ -10,4 +10,4 @@ isTransformFeedback() before bindTransformFeedback(): false
 isTransformFeedback() after bindTransformFeedback(): true
 isTransformFeedback() after deleteTransformFeedback(): false
 isSampler() of a sampler of another context: false
-INVALID_OPERATION for it: true
+INVALID_OPERATION for it: false
