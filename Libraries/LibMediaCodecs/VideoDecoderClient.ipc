@@ -5,6 +5,7 @@
 
 endpoint VideoDecoderClient
 {
+    decoder_created(u64 decoder_id, u32 hosted_decoder_index) =|
     frame_decoded(u64 decoder_id, u32 generation, u64 frame_id, Media::VideoFrameMetadata metadata, Media::VideoFramePixels pixels) =|
     coded_frame_consumed(u64 decoder_id) =|
     // A decode that a coded frame starts is reported in progress before the frame is reported consumed.

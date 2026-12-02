@@ -744,7 +744,7 @@ TEST_CASE(a_decoder_that_cannot_be_created_is_passed_over_for_the_next_one)
             return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "This decoder can never be created"sv);
         },
     };
-    Media::install_video_decoders({ { &uncreatable_decoder, 1 }, Media::ffmpeg_video_decoders() });
+    Media::install_video_decoders({ ReadonlySpan<Media::VideoDecoderRegistration> { &uncreatable_decoder, 1 }, Media::ffmpeg_video_decoders() });
     ScopeGuard restore_decoders = [] {
         Media::install_video_decoders({ WithholdingVideoDecoder::registrations(), Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() });
     };

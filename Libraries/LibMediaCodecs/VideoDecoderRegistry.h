@@ -9,6 +9,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
@@ -31,8 +32,26 @@ struct CreatedVideoDecoder {
     VideoDecoderSelection selection;
 };
 
-// Each process installs the sets of video decoders it hosts, in priority order, before it decodes anything.
-MEDIACODECS_API void install_video_decoders(Vector<ReadonlySpan<VideoDecoderRegistration>>);
+struct VideoDecoderInSet {
+    NonnullOwnPtr<VideoDecoder> decoder;
+    u32 index { 0 };
+};
+
+// A set of decoders that another process hosts. Creating one asks that process to create the first decoder of its set,
+// starting at the given index, that can decode the codec.
+struct DelegatedVideoDecoderSet {
+    DecoderCapabilitiesFunction capabilities;
+    DecoderErrorOr<VideoDecoderInSet> (*create)(ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency, u32 first_decoder_index);
+};
+
+using VideoDecoderSet = Variant<ReadonlySpan<VideoDecoderRegistration>, DelegatedVideoDecoderSet>;
+
+// Each process installs the sets of video decoders it uses, in priority order, before it decodes anything.
+MEDIACODECS_API void install_video_decoders(Vector<VideoDecoderSet>);
+
+// For the decoders of a set that this process hosts, including on behalf of a process that delegates to it.
+MEDIACODECS_API Optional<DecoderCapabilities> video_decoder_set_capabilities(ReadonlySpan<VideoDecoderRegistration>, ParsedCodec const&);
+MEDIACODECS_API DecoderErrorOr<VideoDecoderInSet> create_first_video_decoder_in_set(ReadonlySpan<VideoDecoderRegistration>, ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency, u32 first_decoder_index);
 
 MEDIACODECS_API Optional<DecoderCapabilities> video_decoder_capabilities(ParsedCodec const&);
 

@@ -18,24 +18,26 @@
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
 #include <LibMediaCodecs/VideoDecoder.h>
+#include <LibMediaCodecs/VideoDecoderRegistry.h>
 
 namespace Media {
 
-// Decodes in the VideoDecoderServer. Coded frames are written to a shared-memory ring and submitted without waiting,
+// Decodes in the VideoDecoderServer, with the first of the server's decoders that can decode the codec, starting at a
+// given index. Creating the decoder waits for the server to have created its own. Coded frames are written to a
+// shared-memory ring and submitted without waiting,
 // and the server answers each one once it has consumed it. Output is waited for once the current generation's frames
 // the server has yet to answer reach the maximum in flight, unless the server waits for one of its slots to be
 // released here, which is answered with TryAgain.
 //
 // If the server is lost, or makes no progress for too long while it is waited on, the next call reports
 // NeedsResubmission, and the coded frames submitted after it, starting from a keyframe, go to a new server. A decoder
-// that loses its server too many times, or cannot get a new one, answers NotImplemented instead, so that its stream
+// that cannot get a new server, which whoever launches them decides, answers NotImplemented instead, so that its stream
 // falls back to the next decoder. A server found stuck is reported, so that whoever launched it can end it.
 class MEDIA_API RemoteVideoDecoder final : public VideoDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
     static constexpr size_t MAXIMUM_FRAMES_IN_FLIGHT = 2;
-    static constexpr u32 MAXIMUM_SERVER_LOSSES = 2;
 
     // The requester is called on the event loop of the thread installing it, and answers through the callback on that
     // thread, at once or later. Decoders are created and asked for capabilities on other threads, which wait for the
@@ -48,7 +50,8 @@ public:
     static void set_time_without_progress_until_server_is_stuck(AK::Duration);
 
     static Optional<DecoderCapabilities> capabilities(ParsedCodec const&);
-    static DecoderErrorOr<NonnullOwnPtr<RemoteVideoDecoder>> try_create(CodecID, ReadonlyBytes codec_initialization_data, DecoderLatency = DecoderLatency::Default);
+    // Returns the decoder along with the index of the server's decoder it decodes with.
+    static DecoderErrorOr<VideoDecoderInSet> try_create(ParsedCodec const&, ReadonlyBytes codec_initialization_data, DecoderLatency = DecoderLatency::Default, u32 first_hosted_decoder_index = 0);
 
     virtual ~RemoteVideoDecoder() override;
 
@@ -64,21 +67,26 @@ public:
     struct State;
 
 private:
-    RemoteVideoDecoder(CodecID, ByteBuffer codec_configuration, DecoderLatency, NonnullRefPtr<State>);
+    RemoteVideoDecoder(ParsedCodec, ByteBuffer codec_configuration, DecoderLatency, u32 first_hosted_decoder_index, NonnullRefPtr<State>);
 
     DecoderErrorOr<void> start_server_decoder();
+    DecoderErrorOr<void> request_server_decoder();
+    // Returns false if the server was lost before it answered.
+    DecoderErrorOr<bool> wait_for_server_decoder_creation();
     DecoderErrorOr<u64> write_to_ring(ReadonlyBytes);
     DecoderError report_server_loss();
 
-    CodecID const m_codec_id;
+    ParsedCodec const m_codec;
     ByteBuffer m_codec_configuration;
     DecoderLatency m_latency { DecoderLatency::Default };
+    // The decoder to start from on the server, which, once the server has created one, is the one it created, so that
+    // a replacement server creates the same one again.
+    u32 m_hosted_decoder_index { 0 };
     NonnullRefPtr<State> m_state;
 
     // Only the caller's thread uses these.
     bool m_reached_end_of_stream { false };
     bool m_server_loss_was_reported { false };
-    u32 m_server_loss_count { 0 };
     Optional<AK::Duration> m_output_target;
     Core::AnonymousBuffer m_ring;
     u64 m_ring_serial { 0 };
