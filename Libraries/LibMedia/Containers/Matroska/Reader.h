@@ -48,6 +48,7 @@ public:
     static DecoderErrorOr<Block> parse_block_group(Streamer&, AK::Duration cluster_timestamp, u64 segment_timestamp_scale, TrackBlockContexts&);
 
     Optional<AK::Duration> duration() const { return m_segment_information.duration(); }
+    bool is_webm() const { return m_header.has_value() && m_header->doc_type == "webm"sv; }
 
     DecoderErrorOr<void> for_each_track(TrackEntryCallback);
     DecoderErrorOr<void> for_each_track_of_type(TrackEntry::TrackType, TrackEntryCallback);

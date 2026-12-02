@@ -73,6 +73,7 @@ public:
     virtual DecoderErrorOr<Vector<Track>> get_tracks_for_type(TrackType) override;
     virtual DecoderErrorOr<Optional<Track>> get_preferred_track_for_type(TrackType) override;
     virtual DecoderErrorOr<CodedFrame> get_next_sample_for_track(Track const&) override;
+    virtual String name() const override { return "Live Source"_string; }
     virtual DecoderLatency decoder_latency() const override { return DecoderLatency::Low; }
     virtual AK::Duration select_fast_seek_target_for_track(Track const&, AK::Duration target, SeekMode) override;
     virtual DecoderErrorOr<DemuxerSeekResult> seek_to_most_recent_keyframe(Track const&, AK::Duration timestamp, DemuxerSeekOptions) override;

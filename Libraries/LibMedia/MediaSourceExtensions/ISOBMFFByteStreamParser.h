@@ -37,6 +37,7 @@ public:
     virtual Media::DecoderErrorOr<void> parse_initialization_segment(Media::MediaStreamCursor&) override;
     virtual Media::DecoderErrorOr<ParseMediaSegmentResult> parse_media_segment(Media::MediaStreamCursor&) override;
     virtual void reset_parser_state() override;
+    virtual Media::ContainerID container_id() const override { return Media::ContainerID::ISOBMFF; }
 
     virtual Optional<AK::Duration> duration() const override { return m_duration; }
 

@@ -91,3 +91,14 @@ TEST_CASE(seek_past_eos)
     EXPECT(sample_result_after_seek.is_error());
     EXPECT_EQ(sample_result_after_seek.error().category(), Media::DecoderErrorCategory::EndOfStream);
 }
+
+TEST_CASE(the_demuxer_tells_webm_apart_from_other_matroska)
+{
+    auto name_of_demuxer_for = [](StringView path) {
+        auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+        auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+        return MUST(Media::Matroska::MatroskaDemuxer::from_stream(stream))->name();
+    };
+    EXPECT_EQ(name_of_demuxer_for("./vp9_in_webm.webm"sv), "WebM Demuxer"sv);
+    EXPECT_EQ(name_of_demuxer_for("./avc_in_matroska.mkv"sv), "Matroska Demuxer"sv);
+}

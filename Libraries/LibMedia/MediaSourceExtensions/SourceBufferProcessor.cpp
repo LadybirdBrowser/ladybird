@@ -68,6 +68,8 @@ void SourceBufferProcessor::execute(Command& command)
     command.visit(
         [&](Commands::SetParser& set_parser) {
             m_parser = move(set_parser.parser);
+            if (m_demuxer != nullptr)
+                m_demuxer->set_container_id(m_parser->container_id());
         },
         [&](Commands::BufferAppend& buffer_append) {
             // https://w3c.github.io/media-source/#dom-sourcebuffer-appendbuffer
@@ -474,6 +476,7 @@ SourceBufferProcessor::InitializationSegmentOutcome SourceBufferProcessor::initi
         all_tracks.extend(m_parser->video_tracks());
         all_tracks.extend(m_parser->text_tracks());
         auto demuxer = make_ref_counted<SourceBufferDemuxer>(all_tracks);
+        demuxer->set_container_id(m_parser->container_id());
         m_demuxer = demuxer;
 
         auto build_tracks = [&](Vector<Media::Track> const& tracks) {
