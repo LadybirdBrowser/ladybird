@@ -1240,7 +1240,7 @@ static bool should_use_visual_line_boundary(AccessibilityInterface const& iface)
     auto const* data = iface.node_data();
     if (!data)
         return false;
-    return !is_leaf_like_container_role(data->role.bytes_as_string_view());
+    return !is_text_control(*data) && !is_leaf_like_container_role(data->role.bytes_as_string_view());
 }
 
 QString AccessibilityInterface::text_relative_to_offset(int offset, QAccessible::TextBoundaryType boundary, int* start, int* end, TextPosition position) const
