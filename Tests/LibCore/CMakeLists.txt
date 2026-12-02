@@ -33,6 +33,7 @@ endif()
 
 if (WIN32)
     list(APPEND TEST_SOURCES
+        TestLibCoreCrashHandlerWindows.cpp
         TestLibCoreNotifierWindows.cpp
         TestLibCoreProcessWindows.cpp
     )
@@ -40,6 +41,10 @@ if (WIN32)
     # What the process tests spawn, to see from the other side what a spawn hands its child.
     add_executable(TestLibCoreProcessChild WindowsProcessChild.cpp)
     add_dependencies(TestLibCore TestLibCoreProcessChild)
+
+    add_executable(TestLibCoreCrashHandlerChild WindowsCrashHandlerChild.cpp)
+    target_link_libraries(TestLibCoreCrashHandlerChild PRIVATE AK LibCore)
+    add_dependencies(TestLibCore TestLibCoreCrashHandlerChild)
 endif()
 
 target_sources(TestLibCore PRIVATE ${TEST_SOURCES})

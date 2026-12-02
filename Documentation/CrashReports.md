@@ -123,9 +123,20 @@ describing the launch that recovers it.
 
 The capture implementation and bounded record format live in LibCore, so all
 helpers can install the handler before sandboxing without linking browser UI
-code. Browser-owned report formatting and storage remain in LibWebView. Windows
-capture is not implemented yet; it will need native binary IDs, stack capture,
-storage and exit-status handling.
+code. Browser-owned report formatting and storage remain in LibWebView.
+
+On Windows, an unhandled exception filter and a C runtime `SIGABRT` handler
+write the same records. The filter runs after the vectored handlers that recover
+from faults in compiled Wasm code. The handler walks the crashing thread's stack
+with the unwind tables that the Windows x64 ABI requires, which JIT code
+registers as well. It identifies each binary by the GUID and age of its PDB, or
+by its link timestamp and image size when it was linked without debug
+information, and records addresses relative to where the binary was loaded.
+Once the record is written, the process ends with the exception code, or with
+exit code 3 after `abort()`. A `__fastfail`, which Control Flow Guard and stack
+cookie failures and Rust aborts end in, skips every handler in the process.
+Windows does not give helpers or the browser a record yet, so it produces no
+reports so far.
 
 ## Limitations and symbolication
 
@@ -149,3 +160,8 @@ the user's ASLR slide. The report itself contains no local binary paths.
 
 On Linux, use `readelf -n <binary>` to match the ELF build ID, then
 `addr2line -f -C -e <binary> <object-address>` with matching debug symbols.
+
+On Windows, a build ID is the binary's PDB GUID followed by its age as eight
+hex digits, which `llvm-readobj --coff-debug-directory <binary>` prints as
+`PDBGUID` and `PDBAge`. Use `llvm-symbolizer --obj=<binary> --relative-address
+<object-address>` with the matching PDB next to the binary.
