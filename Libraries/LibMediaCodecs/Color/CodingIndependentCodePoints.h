@@ -222,25 +222,25 @@ constexpr StringView color_primaries_to_string(ColorPrimaries color_primaries)
     case ColorPrimaries::Unspecified:
         return "Unspecified"sv;
     case ColorPrimaries::BT470M:
-        return "BT.470 System M"sv;
+        return "BT.470 M"sv;
     case ColorPrimaries::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "BT.470 B/G"sv;
     case ColorPrimaries::BT601:
         return "BT.601"sv;
     case ColorPrimaries::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case ColorPrimaries::GenericFilm:
-        return "Generic film"sv;
+        return "Film"sv;
     case ColorPrimaries::BT2020:
         return "BT.2020"sv;
     case ColorPrimaries::XYZ:
-        return "CIE 1931 XYZ"sv;
+        return "XYZ"sv;
     case ColorPrimaries::SMPTE431:
-        return "SMPTE RP 431"sv;
+        return "DCI-P3"sv;
     case ColorPrimaries::SMPTE432:
-        return "SMPTE EG 432"sv;
+        return "Display P3"sv;
     case ColorPrimaries::EBU3213:
-        return "EBU Tech 3213"sv;
+        return "EBU 3213"sv;
     }
     return "Reserved"sv;
 }
@@ -253,21 +253,21 @@ constexpr StringView transfer_characteristics_to_string(TransferCharacteristics 
     case TransferCharacteristics::Unspecified:
         return "Unspecified"sv;
     case TransferCharacteristics::BT470M:
-        return "BT.470 System M"sv;
+        return "Gamma 2.2"sv;
     case TransferCharacteristics::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "Gamma 2.8"sv;
     case TransferCharacteristics::BT601:
         return "BT.601"sv;
     case TransferCharacteristics::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case TransferCharacteristics::Linear:
         return "Linear"sv;
     case TransferCharacteristics::Log100:
-        return "Logarithmic (100:1 range)"sv;
+        return "Log 100:1"sv;
     case TransferCharacteristics::Log100Sqrt10:
-        return "Logarithmic (100xSqrt(10):1 range)"sv;
+        return "Log 316:1"sv;
     case TransferCharacteristics::IEC61966:
-        return "IEC 61966"sv;
+        return "xvYCC"sv;
     case TransferCharacteristics::BT1361:
         return "BT.1361"sv;
     case TransferCharacteristics::SRGB:
@@ -277,11 +277,11 @@ constexpr StringView transfer_characteristics_to_string(TransferCharacteristics 
     case TransferCharacteristics::BT2020BitDepth12:
         return "BT.2020 (12-bit)"sv;
     case TransferCharacteristics::SMPTE2084:
-        return "SMPTE ST 2084 (PQ)"sv;
+        return "PQ"sv;
     case TransferCharacteristics::SMPTE428:
-        return "SMPTE ST 428"sv;
+        return "SMPTE 428"sv;
     case TransferCharacteristics::HLG:
-        return "ARIB STD-B67 (HLG, BT.2100)"sv;
+        return "HLG"sv;
     }
     return "Reserved"sv;
 }
@@ -296,27 +296,27 @@ constexpr StringView matrix_coefficients_to_string(MatrixCoefficients matrix_coe
     case MatrixCoefficients::Unspecified:
         return "Unspecified"sv;
     case MatrixCoefficients::FCC:
-        return "FCC (CFR 73.682)"sv;
+        return "FCC"sv;
     case MatrixCoefficients::BT470BG:
-        return "BT.470 System B, G"sv;
+        return "BT.470 B/G"sv;
     case MatrixCoefficients::BT601:
         return "BT.601"sv;
     case MatrixCoefficients::SMPTE240:
-        return "SMPTE ST 240"sv;
+        return "SMPTE 240M"sv;
     case MatrixCoefficients::YCgCo:
         return "YCgCo"sv;
     case MatrixCoefficients::BT2020NonConstantLuminance:
-        return "BT.2020, non-constant luminance"sv;
+        return "BT.2020 (NCL)"sv;
     case MatrixCoefficients::BT2020ConstantLuminance:
-        return "BT.2020, constant luminance"sv;
+        return "BT.2020 (CL)"sv;
     case MatrixCoefficients::SMPTE2085:
-        return "SMPTE ST 2085"sv;
+        return "SMPTE 2085"sv;
     case MatrixCoefficients::ChromaticityDerivedNonConstantLuminance:
-        return "Chromaticity-derived, non-constant luminance"sv;
+        return "Chromaticity-derived (NCL)"sv;
     case MatrixCoefficients::ChromaticityDerivedConstantLuminance:
-        return "Chromaticity-derived, constant luminance"sv;
+        return "Chromaticity-derived (CL)"sv;
     case MatrixCoefficients::ICtCp:
-        return "BT.2100 ICtCp"sv;
+        return "ICtCp"sv;
     }
     return "Reserved"sv;
 }

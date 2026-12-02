@@ -82,3 +82,12 @@ TEST_CASE(high_dynamic_range_metadata_is_formatted_in_its_units)
     EXPECT_EQ(ByteString::formatted("{}", Media::ContentLightLevelInformation { 1000, 400 }), "MaxCLL 1000 cd/m², MaxFALL 400 cd/m²"sv);
     EXPECT_EQ(ByteString::formatted("{}", Media::ContentLightLevelInformation { 0, 400 }), "MaxCLL unknown, MaxFALL 400 cd/m²"sv);
 }
+
+TEST_CASE(code_points_are_formatted_by_their_common_names)
+{
+    EXPECT_EQ(ByteString::formatted("{}", Media::TransferCharacteristics::SMPTE2084), "PQ"sv);
+    EXPECT_EQ(ByteString::formatted("{}", Media::TransferCharacteristics::HLG), "HLG"sv);
+    EXPECT_EQ(ByteString::formatted("{}", Media::MatrixCoefficients::BT2020NonConstantLuminance), "BT.2020 (NCL)"sv);
+    EXPECT_EQ(ByteString::formatted("{}", Media::ColorPrimaries::BT470BG), "BT.470 B/G"sv);
+    EXPECT_EQ(ByteString::formatted("{}", Media::ColorPrimaries::SMPTE432), "Display P3"sv);
+}
