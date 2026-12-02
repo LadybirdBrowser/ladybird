@@ -1056,11 +1056,6 @@ public:
 
     [[nodiscard]] bool is_temporary_document_for_fragment_parsing() const { return m_temporary_document_for_fragment_parsing; }
 
-    GC::Ref<NodeIterator> create_node_iterator(Node& root, unsigned what_to_show, GC::Ptr<NodeFilter>);
-    GC::Ref<TreeWalker> create_tree_walker(Node& root, unsigned what_to_show, GC::Ptr<NodeFilter>);
-
-    void register_node_iterator(Badge<NodeIterator>, NodeIterator&);
-
     void attach_range(Badge<Range>, Range&);
     void detach_range(Badge<Range>, Range&);
 
@@ -2239,10 +2234,6 @@ private:
     Optional<u64> m_last_forced_throttled_animation_style_update_task_generation;
     // The inputs the style update that flew was sealed with, which its drain takes its reactions in against.
     Optional<CSS::StyleUpdateInputs> m_flown_style_update_inputs;
-
-    // NB: Every NodeIterator is registered with its root's node document, which keeps them weakly, so that libweb_rust
-    //     can walk them in place, see Rust/src/dom/weak_cells.rs.
-    LazyWeakCellRegistry<NodeIterator> m_node_iterators;
 
     // https://dom.spec.whatwg.org/#concept-live-range
     // NB: A live range keeps its owner document alive, and this keeps the live ranges weakly, so that libweb_rust can

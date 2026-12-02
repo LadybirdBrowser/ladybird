@@ -115,14 +115,12 @@
 #include <LibWeb/DOM/LiveNodeList.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
-#include <LibWeb/DOM/NodeIterator.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/DOM/TreeWalker.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
@@ -1112,7 +1110,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     m_paint_timing_state.visit_edges(visitor);
     m_commit_messages->visit_edges(visitor);
     m_live_ranges.visit_edges(visitor);
-    m_node_iterators.visit_edges(visitor);
     for (auto const& import : m_pending_css_import_rules)
         import->visit_edges(visitor);
     visitor.visit(m_page);
@@ -4057,20 +4054,6 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
         });
     }
 
-    // AD-HOC: Transfer NodeIterators rooted in `node`'s subtree from old_document to this document.
-    if (!old_document.m_node_iterators.is_empty()) {
-        GC::RootVector<GC::Ref<NodeIterator>> node_iterators_to_transfer;
-        old_document.m_node_iterators.for_each([&](NodeIterator& node_iterator) {
-            if (node_iterator.root()->is_shadow_including_inclusive_descendant_of(node))
-                node_iterators_to_transfer.append(node_iterator);
-        });
-
-        for (NodeIterator& node_iterator : node_iterators_to_transfer) {
-            old_document.m_node_iterators.remove(node_iterator);
-            m_node_iterators.add(*this, m_document_core.node_iterators, node_iterator);
-        }
-    }
-
     // AD-HOC: Live ranges are registered with the document their boundary points belong to. The removal in step 2
     //         only clamps ranges anchored in node's own tree, so ranges anchored in a parentless node's tree cross
     //         into this document with their boundaries intact and must be re-registered here.
@@ -5525,23 +5508,6 @@ void Document::set_parser(Badge<HTML::HTMLParser>, HTML::HTMLParser& parser)
 void Document::detach_parser()
 {
     m_parser = nullptr;
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createnodeiterator
-GC::Ref<NodeIterator> Document::create_node_iterator(Node& root, unsigned what_to_show, GC::Ptr<NodeFilter> filter)
-{
-    return NodeIterator::create(root, what_to_show, filter);
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createtreewalker
-GC::Ref<TreeWalker> Document::create_tree_walker(Node& root, unsigned what_to_show, GC::Ptr<NodeFilter> filter)
-{
-    return TreeWalker::create(root, what_to_show, filter);
-}
-
-void Document::register_node_iterator(Badge<NodeIterator>, NodeIterator& node_iterator)
-{
-    m_node_iterators.add(*this, m_document_core.node_iterators, node_iterator);
 }
 
 void Document::attach_range(Badge<Range>, Range& range)

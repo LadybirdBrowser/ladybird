@@ -188,9 +188,7 @@ set(SOURCES
     DOM/NamedNodeMap.cpp
     DOM/Node.cpp
     DOM/NodeClassSteps.cpp
-    DOM/NodeFilter.cpp
     DOM/NodeIdentity.cpp
-    DOM/NodeIterator.cpp
     DOM/NodeList.cpp
     DOM/NodeObjects.cpp
     DOM/ParentNode.cpp
@@ -208,7 +206,6 @@ set(SOURCES
     DOM/SubtreeInsertionScope.cpp
     DOM/StyleElementBase.cpp
     DOM/Text.cpp
-    DOM/TreeWalker.cpp
     DOM/Utils.cpp
     DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp

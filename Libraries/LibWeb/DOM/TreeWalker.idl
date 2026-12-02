@@ -1,18 +1,16 @@
 // https://dom.spec.whatwg.org/#interface-treewalker
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TreeWalker {
-    [DirectGetter, SameObject] readonly attribute Node root;
+    [SameObject] readonly attribute Node root;
     readonly attribute unsigned long whatToShow;
-
-    [ImplementedInBindings, ReturnsJSValue] readonly attribute NodeFilter? filter;
-
+    readonly attribute NodeFilter? filter;
     attribute Node currentNode;
 
-    [ImplementedInBindings] Node? parentNode();
-    [ImplementedInBindings] Node? firstChild();
-    [ImplementedInBindings] Node? lastChild();
-    [ImplementedInBindings] Node? previousSibling();
-    [ImplementedInBindings] Node? nextSibling();
-    [ImplementedInBindings] Node? previousNode();
-    [ImplementedInBindings] Node? nextNode();
+    Node? parentNode();
+    Node? firstChild();
+    Node? lastChild();
+    Node? previousSibling();
+    Node? nextSibling();
+    Node? previousNode();
+    Node? nextNode();
 };

@@ -60,7 +60,6 @@
 #include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeIdentity.h>
-#include <LibWeb/DOM/NodeIterator.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/ProcessingInstruction.h>
 #include <LibWeb/DOM/Range.h>
@@ -2863,17 +2862,6 @@ public:
         as<Document>(*document).live_range_boundary_points_set();
     }
 
-    // https://dom.spec.whatwg.org/#concept-node-filter
-    static RustFFI::NodeFilterCall call_node_filter(void const* filter, Node* node)
-    {
-        // 6. Let result be the return value of call a user object’s operation with traverser’s filter, "acceptNode",
-        //    and « node ».
-        auto result = (*static_cast<TraversalFilter const*>(filter))(*node);
-        if (!result.has_value())
-            return { .result = 0, .threw = true };
-        return { .result = to_underlying(*result), .threw = false };
-    }
-
     // https://dom.spec.whatwg.org/#concept-collection
     static Node* collection_named_item(Bindings::GCAllocatedWrappable const* collection, size_t key)
     {
@@ -4238,7 +4226,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .live_range_boundary_points_set = RustDOMHooks::live_range_boundary_points_set,
     .range_boundary_points_set = RustRangeHooks::range_boundary_points_set,
     .range_collapsed = RustRangeHooks::range_collapsed,
-    .call_node_filter = RustDOMHooks::call_node_filter,
     .collection_filter_matches = RustDOMHooks::collection_filter_matches,
     .collection_named_item = RustDOMHooks::collection_named_item,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,

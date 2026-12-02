@@ -478,9 +478,7 @@ class LiveNodeList;
 class MutationObserver;
 class NamedNodeMap;
 class Node;
-class NodeFilter;
 class NodeIdentity;
-class NodeIterator;
 class NodeList;
 class ParentNode;
 class Position;
@@ -496,7 +494,6 @@ class StaticRange;
 class SubtreeInsertionScope;
 class SyntheticPseudoElement;
 class Text;
-class TreeWalker;
 class XMLDocument;
 
 enum class QuirksMode;

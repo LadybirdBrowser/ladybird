@@ -621,7 +621,10 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
         if is_result:
             return "Gc<FunctionObject>"
         return "PromiseCallbackFunction" if is_promise_type(callback_function.return_type) else "CallbackFunction"
-    if is_callback_interface(idl_type, context) and not is_result:
+    if is_callback_interface(idl_type, context):
+        # NB: A callback interface value that the implementation returns is the object that it represents.
+        if is_result:
+            return "Gc<Object>"
         return callback_interface_rust_type()
     interface = rust_interface(idl_type, context)
     if interface is not None:

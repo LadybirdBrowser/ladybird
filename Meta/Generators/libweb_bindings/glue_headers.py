@@ -26,10 +26,8 @@ def bindings_glue_header_for_interface(interface: Interface, wrapper_interface_n
         "Document",
         "Event",
         "EventTarget",
-        "NodeIterator",
         "NonDocumentTypeChildNode",
         "ShadowRoot",
-        "TreeWalker",
     ):
         return "LibWeb/DOM/BindingsGlue.h"
 

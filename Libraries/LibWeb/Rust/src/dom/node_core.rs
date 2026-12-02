@@ -18,6 +18,7 @@ use super::id_map::IdMapField;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::weak_cells::WeakCellRegistryField;
+use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::render_state::DocumentHost;
@@ -439,11 +440,10 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#concept-live-range
     #[gc(untraced = "the document holds its live ranges weakly")]
     live_ranges: WeakCellRegistryField,
-    /// The NodeIterator objects whose root's node document is the document, as its DOM::WeakCellRegistry of them
-    /// mirrors them.
+    /// The NodeIterator objects whose root's node document is the document, see traversal.rs.
     /// https://dom.spec.whatwg.org/#nodeiterator
     #[gc(untraced = "the document holds its NodeIterators weakly")]
-    node_iterators: WeakCellRegistryField,
+    node_iterators: WeakCoreListField,
     /// The stamp of the last change to the children of a node whose node document is the document, see
     /// tree_version.rs.
     node_tree_version: Cell<u64>,
@@ -481,7 +481,7 @@ impl DocumentCore {
             style_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
             live_ranges: WeakCellRegistryField::empty(),
-            node_iterators: WeakCellRegistryField::empty(),
+            node_iterators: WeakCoreListField::empty(),
             node_tree_version: Cell::new(0),
             element_tree_version: Cell::new(0),
             collection_attribute_versions: Default::default(),
@@ -491,13 +491,15 @@ impl DocumentCore {
         }
     }
 
-    /// Releases the document's map of elements by ID, as LibGC destroys the document.
+    /// Releases the document's map of elements by ID and its NodeIterators, as LibGC destroys the document.
     ///
     /// # Safety
     ///
-    /// The core must be that of a document that is being destroyed, and nothing may read the map after.
+    /// The core must be that of a document that is being destroyed, and nothing may read the map or the NodeIterators
+    /// after.
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
         self.ids.release(main_thread);
+        self.node_iterators.release();
     }
 
     /// The DOCUMENT_* flags.
@@ -572,7 +574,7 @@ impl DocumentCore {
     }
 
     #[inline(always)]
-    pub fn node_iterators(&self) -> &WeakCellRegistryField {
+    pub fn node_iterators(&self) -> &WeakCoreListField {
         &self.node_iterators
     }
 

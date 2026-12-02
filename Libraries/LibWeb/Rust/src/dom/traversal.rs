@@ -4,37 +4,31 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! NodeIterator and TreeWalker: their state, which C++ keeps in cores whose layout is defined here, filtering, their
-//! traversals, and the NodeIterator pre-remove steps.
+//! NodeIterator and TreeWalker: their state but for the filter, which the objects of the Rust bindings hold as cores
+//! defined here, filtering, their traversals, the NodeIterator objects of a document, and the NodeIterator pre-remove
+//! steps.
 //! https://dom.spec.whatwg.org/#traversal
 //!
 //! Filtering calls the traverser's filter, which can run script, which can change the tree, a traverser's state and
 //! anything else. So the traversals hold nodes as [`NodeRef`]s, and read the traverser's core anew after each filter.
-//! The traversers themselves are C++ cells, which never move, and which the C++ caller keeps alive for the call.
+//! The caller keeps the traverser alive for the call.
 
 use core::cell::Cell;
-use core::cell::UnsafeCell;
 use core::ffi::c_void;
-use core::marker::PhantomData;
-use core::marker::PhantomPinned;
 use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use super::hooks;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
+use super::queries::is_shadow_including_inclusive_descendant_of;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Where DOM::NodeIterator and DOM::TreeWalker embed their cores, in bytes from the start of their cells, which
-/// NodeIterator.cpp and TreeWalker.cpp assert.
-pub const TRAVERSER_CORE_OFFSET: usize = 24;
 
 /// https://dom.spec.whatwg.org/#concept-traversal-active
 pub const TRAVERSER_IS_ACTIVE: u8 = 1 << 0;
@@ -52,7 +46,7 @@ pub const FILTER_REJECT: u8 = 2;
 /// https://dom.spec.whatwg.org/#dom-nodefilter-filter_skip
 pub const FILTER_SKIP: u8 = 3;
 
-/// What NodeIterator and TreeWalker objects share, their traverser state, but for the filter, which C++ keeps.
+/// What NodeIterator and TreeWalker objects share, their traverser state, but for the filter, which the objects keep.
 /// https://dom.spec.whatwg.org/#traversal
 #[derive(Trace)]
 #[repr(C)]
@@ -66,6 +60,16 @@ pub struct TraverserCore {
 }
 
 impl TraverserCore {
+    fn new(root: NodeRef, what_to_show: u32, flags: u8) -> Self {
+        let member = NodeMember::null();
+        member.set(Some(root.pointer()));
+        Self {
+            root: member,
+            what_to_show: Cell::new(what_to_show),
+            flags: Cell::new(flags),
+        }
+    }
+
     #[inline(always)]
     fn root(&self) -> NodeRef {
         // SAFETY: A traverser keeps its root alive.
@@ -84,7 +88,7 @@ impl TraverserCore {
     }
 }
 
-/// The state of a NodeIterator, which C++ embeds in DOM::NodeIterator.
+/// The state of a NodeIterator, but for the filter.
 /// https://dom.spec.whatwg.org/#nodeiterator
 #[derive(Trace)]
 #[repr(C)]
@@ -107,6 +111,21 @@ struct NodePointerTuple<N> {
 }
 
 impl NodeIteratorCore {
+    /// The state of a new NodeIterator with `root` and `what_to_show`.
+    /// https://dom.spec.whatwg.org/#dom-document-createnodeiterator
+    fn new(root: NodeRef, what_to_show: u32) -> Self {
+        // 2. Set iterator’s root and iterator’s reference to root.
+        // 3. Set iterator’s pointer before reference to true.
+        // 4. Set iterator’s whatToShow to whatToShow.
+        let reference = NodeMember::null();
+        reference.set(Some(root.pointer()));
+        Self {
+            traverser: TraverserCore::new(root, what_to_show, NODE_ITERATOR_POINTER_BEFORE_REFERENCE),
+            reference,
+            candidate_reference: NodeMember::null(),
+        }
+    }
+
     #[inline(always)]
     fn reference(&self) -> NodePointerTuple<NodeRef> {
         NodePointerTuple {
@@ -145,7 +164,7 @@ impl NodeIteratorCore {
     }
 }
 
-/// The state of a TreeWalker, which C++ embeds in DOM::TreeWalker.
+/// The state of a TreeWalker, but for the filter.
 /// https://dom.spec.whatwg.org/#treewalker
 #[derive(Trace)]
 #[repr(C)]
@@ -156,6 +175,19 @@ pub struct TreeWalkerCore {
 }
 
 impl TreeWalkerCore {
+    /// The state of a new TreeWalker with `root` and `what_to_show`.
+    /// https://dom.spec.whatwg.org/#dom-document-createtreewalker
+    fn new(root: NodeRef, what_to_show: u32) -> Self {
+        // 2. Set walker’s root and walker’s current to root.
+        // 3. Set walker’s whatToShow to whatToShow.
+        let current = NodeMember::null();
+        current.set(Some(root.pointer()));
+        Self {
+            traverser: TraverserCore::new(root, what_to_show, 0),
+            current,
+        }
+    }
+
     #[inline(always)]
     fn current(&self) -> NodeRef {
         // SAFETY: A TreeWalker keeps its current alive.
@@ -168,52 +200,7 @@ impl TreeWalkerCore {
     }
 }
 
-/// A DOM::NodeIterator as C++ allocates it: the start of its cell, with its core TRAVERSER_CORE_OFFSET bytes into it.
-#[repr(C)]
-pub struct NodeIteratorCell {
-    // NB: The cell's state changes behind shared references to it.
-    _opaque: UnsafeCell<[u8; 0]>,
-    // NB: C++ owns the cell, which never moves, and which stays on the main thread.
-    _owned_by_cpp: PhantomData<(*mut u8, PhantomPinned)>,
-}
-
-impl NodeIteratorCell {
-    #[inline(always)]
-    fn core(&self) -> &NodeIteratorCore {
-        // SAFETY: Every NodeIterator embeds its core TRAVERSER_CORE_OFFSET bytes into its cell, which NodeIterator.cpp
-        //         asserts.
-        unsafe {
-            &*(self as *const Self)
-                .byte_add(TRAVERSER_CORE_OFFSET)
-                .cast::<NodeIteratorCore>()
-        }
-    }
-}
-
-/// A DOM::TreeWalker as C++ allocates it: the start of its cell, with its core TRAVERSER_CORE_OFFSET bytes into it.
-#[repr(C)]
-pub struct TreeWalkerCell {
-    // NB: The cell's state changes behind shared references to it.
-    _opaque: UnsafeCell<[u8; 0]>,
-    // NB: C++ owns the cell, which never moves, and which stays on the main thread.
-    _owned_by_cpp: PhantomData<(*mut u8, PhantomPinned)>,
-}
-
-impl TreeWalkerCell {
-    #[inline(always)]
-    fn core(&self) -> &TreeWalkerCore {
-        // SAFETY: Every TreeWalker embeds its core TRAVERSER_CORE_OFFSET bytes into its cell, which TreeWalker.cpp
-        //         asserts.
-        unsafe {
-            &*(self as *const Self)
-                .byte_add(TRAVERSER_CORE_OFFSET)
-                .cast::<TreeWalkerCore>()
-        }
-    }
-}
-
-/// What the filter of a traverser answers when hooks::call_node_filter() calls it: the result, or whether it threw.
-#[repr(C)]
+/// What the filter of a traverser answers as it is called: the result, or whether it threw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NodeFilterCall {
     pub result: u8,
@@ -222,58 +209,21 @@ pub struct NodeFilterCall {
 
 /// Why a traversal stopped without a node or null, which the caller throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TraversalError {
+pub enum TraversalError {
     /// An "InvalidStateError" DOMException, as the traverser is active.
     AlreadyActive,
-    /// The exception the filter threw, which C++ keeps.
+    /// The exception the filter threw, which the caller keeps.
     CallbackException,
 }
 
-/// How a traversal ends, laid out as C++'s DOM::TraversalResult::Type, which is this type.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TraversalResultType {
-    Node,
-    Null,
-    AlreadyActive,
-    CallbackException,
-}
-
-/// The node a traversal returns, or null, which C++ sees as an opaque pointer.
-#[repr(transparent)]
-pub struct TraversedNode(*const NodeCell);
-
-/// How a traversal ends, with the node it returns if it returns one, for C++.
-#[repr(C)]
-pub struct TraversalResult {
-    pub kind: TraversalResultType,
-    pub node: TraversedNode,
-}
-
-impl From<Result<Option<NodeRef>, TraversalError>> for TraversalResult {
-    fn from(result: Result<Option<NodeRef>, TraversalError>) -> Self {
-        let (kind, node) = match result {
-            Ok(Some(node)) => (TraversalResultType::Node, node.cell() as *const NodeCell),
-            Ok(None) => (TraversalResultType::Null, core::ptr::null()),
-            Err(TraversalError::AlreadyActive) => (TraversalResultType::AlreadyActive, core::ptr::null()),
-            Err(TraversalError::CallbackException) => (TraversalResultType::CallbackException, core::ptr::null()),
-        };
-        Self {
-            kind,
-            node: TraversedNode(node),
-        }
-    }
-}
-
-/// The filter of a traverser as C++ hands it over: a DOM::TraversalFilter to call through hooks::call_node_filter(),
-/// or none if the traverser's filter is null.
-type Filter = Option<NonNull<c_void>>;
+/// The filter of a traverser, which the caller calls with a node, or none if the traverser's filter is null.
+pub type Filter<'f> = Option<&'f mut dyn FnMut(&NodeCell) -> NodeFilterCall>;
 
 /// https://dom.spec.whatwg.org/#concept-node-filter
 fn filter(
     main_thread: &mut MainThread<'_>,
     traverser: &TraverserCore,
-    traverser_filter: Filter,
+    traverser_filter: &mut Filter<'_>,
     node: NodeRef,
 ) -> Result<u8, TraversalError> {
     // To filter a node node within a NodeIterator or TreeWalker object traverser:
@@ -293,7 +243,7 @@ fn filter(
     }
 
     // 4. If traverser’s filter is null, then return FILTER_ACCEPT.
-    let Some(traverser_filter) = traverser_filter else {
+    let Some(traverser_filter) = traverser_filter.as_mut() else {
         return Ok(FILTER_ACCEPT);
     };
 
@@ -302,7 +252,9 @@ fn filter(
 
     // 6. Let result be the return value of call a user object’s operation with traverser’s filter, "acceptNode", and
     //    « node ». If this throws an exception, then set traverser’s is active to false and rethrow the exception.
-    let result = hooks::call_node_filter(main_thread, traverser_filter, node);
+    // NB: The caller's filter can run script, which the mutable borrow of the main thread token stands for.
+    let _ = main_thread;
+    let result = traverser_filter(node.cell());
     if result.threw {
         traverser.set_flag(TRAVERSER_IS_ACTIVE, false);
         return Err(TraversalError::CallbackException);
@@ -327,7 +279,7 @@ pub enum NodeIteratorDirection {
 fn traverse(
     main_thread: &mut MainThread<'_>,
     iterator: &NodeIteratorCore,
-    iterator_filter: Filter,
+    iterator_filter: &mut Filter<'_>,
     direction: NodeIteratorDirection,
 ) -> Result<Option<NodeRef>, TraversalError> {
     let to_pointer = |pointer: NodePointerTuple<NodeRef>| NodePointerTuple {
@@ -534,11 +486,10 @@ fn run_node_iterator_pre_remove_steps_slow(main_thread: &MainThread<'_>, node: N
         pointer_before: pointer.pointer_before,
     };
 
-    // SAFETY: The registry's entries are as C++ last mirrored them, as nothing can call into C++ while the main thread
-    //         token is borrowed, and each live entry is a live NodeIterator.
+    // SAFETY: The core of each object of the set is a NodeIteratorCore, and nothing else can read or change the set
+    //         while the main thread token is borrowed.
     unsafe {
-        node_iterators.for_each_cell(|cell| {
-            let iterator = cell.cast::<NodeIteratorCell>().as_ref().core();
+        node_iterators.for_each_core(|iterator: &NodeIteratorCore| {
             let root = iterator.traverser.root().read(main_thread);
 
             // https://dom.spec.whatwg.org/#nodeiterator-pre-removing-steps
@@ -582,7 +533,7 @@ pub enum SiblingTraversalType {
     Previous,
 }
 
-/// The TreeWalker method that rust_dom_tree_walker_traverse() runs.
+/// The TreeWalker method that tree_walker_traverse() runs.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeWalkerTraversal {
@@ -599,7 +550,7 @@ pub enum TreeWalkerTraversal {
 fn parent_node(
     main_thread: &mut MainThread<'_>,
     this: &TreeWalkerCore,
-    this_filter: Filter,
+    this_filter: &mut Filter<'_>,
 ) -> Result<Option<NodeRef>, TraversalError> {
     // OPTIMIZATION: A traverser's root never changes, so it is read once.
     let root = this.traverser.root();
@@ -633,7 +584,7 @@ fn parent_node(
 fn traverse_children(
     main_thread: &mut MainThread<'_>,
     walker: &TreeWalkerCore,
-    walker_filter: Filter,
+    walker_filter: &mut Filter<'_>,
     kind: ChildTraversalType,
 ) -> Result<Option<NodeRef>, TraversalError> {
     // OPTIMIZATION: A traverser's root never changes, so it is read once.
@@ -713,7 +664,7 @@ fn traverse_children(
 fn traverse_siblings(
     main_thread: &mut MainThread<'_>,
     walker: &TreeWalkerCore,
-    walker_filter: Filter,
+    walker_filter: &mut Filter<'_>,
     kind: SiblingTraversalType,
 ) -> Result<Option<NodeRef>, TraversalError> {
     // OPTIMIZATION: A traverser's root never changes, so it is read once.
@@ -789,7 +740,7 @@ fn traverse_siblings(
 fn previous_node(
     main_thread: &mut MainThread<'_>,
     this: &TreeWalkerCore,
-    this_filter: Filter,
+    this_filter: &mut Filter<'_>,
 ) -> Result<Option<NodeRef>, TraversalError> {
     // OPTIMIZATION: A traverser's root never changes, so it is read once.
     let root = this.traverser.root();
@@ -859,7 +810,7 @@ fn previous_node(
 fn next_node(
     main_thread: &mut MainThread<'_>,
     this: &TreeWalkerCore,
-    this_filter: Filter,
+    this_filter: &mut Filter<'_>,
 ) -> Result<Option<NodeRef>, TraversalError> {
     // OPTIMIZATION: A traverser's root never changes, so it is read once.
     let root = this.traverser.root();
@@ -934,47 +885,152 @@ fn next_node(
     }
 }
 
-/// Traverses `iterator` to its next or previous node, as nextNode() and previousNode() do, for DOM::NodeIterator, with
-/// `filter`, its DOM::TraversalFilter, or null if the iterator's filter is null.
+/// The state of a new NodeIterator with `root` and `what_to_show`, which `register_node_iterator()` registers once the
+/// object that holds it is allocated.
 ///
 /// # Safety
 ///
-/// The iterator must be live and kept alive by the caller, `filter` must be null or a live DOM::TraversalFilter, and
-/// the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_node_iterator_traverse(
-    iterator: &NodeIteratorCell,
-    filter: *const c_void,
-    direction: NodeIteratorDirection,
-) -> TraversalResult {
+/// The node must be live, and the call must be made on the main thread.
+pub unsafe fn new_node_iterator_core(root: &NodeCell, what_to_show: u32) -> NodeIteratorCore {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    traverse(
-        &mut main_thread,
-        iterator.core(),
-        NonNull::new(filter.cast_mut()),
-        direction,
-    )
-    .into()
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    NodeIteratorCore::new(unsafe { NodeRef::from_cell(root, &main_thread) }, what_to_show)
 }
 
-/// Runs `traversal` on `walker`, a TreeWalker method, for DOM::TreeWalker, with `filter`, its DOM::TraversalFilter, or
-/// null if the walker's filter is null.
+/// The state of a new TreeWalker with `root` and `what_to_show`.
 ///
 /// # Safety
 ///
-/// The walker must be live and kept alive by the caller, `filter` must be null or a live DOM::TraversalFilter, and the
-/// call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_tree_walker_traverse(
-    walker: &TreeWalkerCell,
-    filter: *const c_void,
-    traversal: TreeWalkerTraversal,
-) -> TraversalResult {
+/// The node must be live, and the call must be made on the main thread.
+pub unsafe fn new_tree_walker_core(root: &NodeCell, what_to_show: u32) -> TreeWalkerCore {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    TreeWalkerCore::new(unsafe { NodeRef::from_cell(root, &main_thread) }, what_to_show)
+}
+
+/// Registers the NodeIterator whose cell starts at `cell`, and which holds `core`, with its root's node document, which
+/// holds it weakly, for the NodeIterator pre-remove steps.
+///
+/// # Safety
+///
+/// `cell` must be the start of a live cell that holds `core`, and the call must be made on the main thread.
+pub unsafe fn register_node_iterator(cell: NonNull<c_void>, core: &NodeIteratorCore) {
+    // SAFETY: Nothing reads the set while the main thread runs this, and the cell holds the core.
+    unsafe {
+        core.traverser
+            .root()
+            .document_core()
+            .node_iterators()
+            .add(cell, NonNull::from(core).cast());
+    }
+}
+
+/// AD-HOC: Moves the NodeIterators of `old_document` whose root is a shadow-including inclusive descendant of `node` to
+///         `document`, which `node` was adopted into.
+pub(crate) fn move_node_iterators(
+    _main_thread: &MainThread<'_>,
+    node: NodeRef,
+    old_document: NodeRef,
+    document: NodeRef,
+) {
+    // SAFETY: The core of each object of either set is a NodeIteratorCore, and nothing can change the sets or read them
+    //         while the main thread token is borrowed.
+    unsafe {
+        old_document.document_core().node_iterators().move_to(
+            document.document_core().node_iterators(),
+            |iterator: &NodeIteratorCore| is_shadow_including_inclusive_descendant_of(iterator.traverser.root(), node),
+        );
+    }
+}
+
+/// The node that a traverser keeps alive for as long as the caller holds the traverser.
+#[inline(always)]
+fn cell_kept_by<T>(_traverser: &T, node: NodeRef) -> &NodeCell {
+    // SAFETY: The node lives as long as the traverser keeps it, which is for as long as the caller runs no script.
+    unsafe { &*core::ptr::from_ref(node.cell()) }
+}
+
+/// The node of the traverser's root.
+pub fn traverser_root(core: &TraverserCore) -> &NodeCell {
+    cell_kept_by(core, core.root())
+}
+
+/// The traverser's whatToShow.
+pub fn traverser_what_to_show(core: &TraverserCore) -> u32 {
+    core.what_to_show.get()
+}
+
+impl NodeIteratorCore {
+    pub fn traverser(&self) -> &TraverserCore {
+        &self.traverser
+    }
+
+    /// The node of the iterator's reference.
+    /// https://dom.spec.whatwg.org/#dom-nodeiterator-referencenode
+    pub fn reference_node(&self) -> &NodeCell {
+        cell_kept_by(self, self.reference().node)
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-nodeiterator-pointerbeforereferencenode
+    pub fn pointer_before_reference_node(&self) -> bool {
+        self.reference().pointer_before
+    }
+}
+
+impl TreeWalkerCore {
+    pub fn traverser(&self) -> &TraverserCore {
+        &self.traverser
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-treewalker-currentnode
+    pub fn current_node(&self) -> &NodeCell {
+        cell_kept_by(self, self.current())
+    }
+
+    /// https://dom.spec.whatwg.org/#dom-treewalker-currentnode
+    ///
+    /// # Safety
+    ///
+    /// The node must be live, and the call must be made on the main thread.
+    pub unsafe fn set_current_node(&self, node: &NodeCell) {
+        // SAFETY: Guaranteed by the caller.
+        let main_thread = unsafe { main_thread() };
+        // SAFETY: The node is live.
+        self.set_current(unsafe { NodeRef::from_cell(node, &main_thread) });
+    }
+}
+
+/// Traverses `iterator` to its next or previous node, as nextNode() and previousNode() do, with `filter`.
+///
+/// # Safety
+///
+/// The caller must keep the object that holds the iterator alive, and the call must be made on the main thread.
+pub unsafe fn node_iterator_traverse(
+    iterator: &NodeIteratorCore,
+    filter: &mut Filter<'_>,
+    direction: NodeIteratorDirection,
+) -> Result<Option<NonNull<NodeCell>>, TraversalError> {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    let (main_thread, walker, filter) = (&mut main_thread, walker.core(), NonNull::new(filter.cast_mut()));
-    match traversal {
+    Ok(traverse(&mut main_thread, iterator, filter, direction)?.map(|node| NonNull::from(node.cell())))
+}
+
+/// Runs `traversal` on `walker`, a TreeWalker method, with `filter`.
+///
+/// # Safety
+///
+/// The caller must keep the object that holds the walker alive, and the call must be made on the main thread.
+pub unsafe fn tree_walker_traverse(
+    walker: &TreeWalkerCore,
+    filter: &mut Filter<'_>,
+    traversal: TreeWalkerTraversal,
+) -> Result<Option<NonNull<NodeCell>>, TraversalError> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let main_thread = &mut main_thread;
+    Ok(match traversal {
         TreeWalkerTraversal::ParentNode => parent_node(main_thread, walker, filter),
         TreeWalkerTraversal::FirstChild => traverse_children(main_thread, walker, filter, ChildTraversalType::First),
         TreeWalkerTraversal::LastChild => traverse_children(main_thread, walker, filter, ChildTraversalType::Last),
@@ -984,8 +1040,8 @@ pub unsafe extern "C" fn rust_dom_tree_walker_traverse(
         TreeWalkerTraversal::NextSibling => traverse_siblings(main_thread, walker, filter, SiblingTraversalType::Next),
         TreeWalkerTraversal::PreviousNode => previous_node(main_thread, walker, filter),
         TreeWalkerTraversal::NextNode => next_node(main_thread, walker, filter),
-    }
-    .into()
+    }?
+    .map(|node| NonNull::from(node.cell())))
 }
 
 #[cfg(test)]
@@ -996,41 +1052,15 @@ mod tests {
     use super::super::test_tree::set_document;
     use super::*;
     use crate::dom::node_core::NodeType;
-    use crate::gc_test_stubs::leaked_weak_impl;
-
-    /// A DOM::NodeIterator for tests: its core, TRAVERSER_CORE_OFFSET bytes into the cell.
-    #[repr(C)]
-    struct TestNodeIteratorCell {
-        header: [u8; TRAVERSER_CORE_OFFSET],
-        core: NodeIteratorCore,
-    }
-
-    fn member(node: Option<Node<'_>>) -> NodeMember {
-        let member = NodeMember::null_for_test();
-        member.set(node.map(Node::pointer));
-        member
-    }
 
     /// A NodeIterator of `document` with `root` and `what_to_show`, registered with the document, which lives for the
-    /// rest of the process.
-    fn node_iterator<'a>(document: Node<'_>, root: Node<'_>, what_to_show: u32) -> &'a NodeIteratorCell {
-        let cell = Box::leak(Box::new(TestNodeIteratorCell {
-            header: [0; TRAVERSER_CORE_OFFSET],
-            core: NodeIteratorCore {
-                traverser: TraverserCore {
-                    root: member(Some(root)),
-                    what_to_show: Cell::new(what_to_show),
-                    flags: Cell::new(NODE_ITERATOR_POINTER_BEFORE_REFERENCE),
-                },
-                reference: member(Some(root)),
-                candidate_reference: member(None),
-            },
-        }));
-        let weak = leaked_weak_impl((cell as *mut TestNodeIteratorCell).cast());
-        let entries = Box::leak(Box::new([weak.cast_const().cast::<c_void>()]));
-        document_core(document).node_iterators().set_for_test(entries);
-        // SAFETY: A test cell starts with the iterator's cell, and lives for the rest of the process.
-        unsafe { &*(cell as *const TestNodeIteratorCell as *const NodeIteratorCell) }
+    /// rest of the process. Its core stands for its cell.
+    fn node_iterator<'a>(document: Node<'_>, root: Node<'_>, what_to_show: u32) -> &'a NodeIteratorCore {
+        let core = Box::leak(Box::new(NodeIteratorCore::new(NodeRef::from(root), what_to_show)));
+        let cell = NonNull::from(&*core);
+        // SAFETY: The core lives for the rest of the process, and nothing reads the set.
+        unsafe { document_core(document).node_iterators().add(cell.cast(), cell.cast()) };
+        core
     }
 
     /// The nodes of a document with this tree, in tree order, each of which has the document as its node document:
@@ -1065,32 +1095,14 @@ mod tests {
         nodes
     }
 
-    fn reference<'a>(main_thread: &'a MainThread<'_>, iterator: &NodeIteratorCell) -> (Node<'a>, bool) {
-        let reference = iterator.core().reference();
+    fn reference<'a>(main_thread: &'a MainThread<'_>, iterator: &NodeIteratorCore) -> (Node<'a>, bool) {
+        let reference = iterator.reference();
         (reference.node.read(main_thread), reference.pointer_before)
-    }
-
-    /// A DOM::TreeWalker for tests: its core, TRAVERSER_CORE_OFFSET bytes into the cell.
-    #[repr(C)]
-    struct TestTreeWalkerCell {
-        header: [u8; TRAVERSER_CORE_OFFSET],
-        core: TreeWalkerCore,
     }
 
     /// A TreeWalker with `root` and `what_to_show`, which lives for the rest of the process.
     fn tree_walker<'a>(root: Node<'_>, what_to_show: u32) -> &'a TreeWalkerCore {
-        let cell = Box::leak(Box::new(TestTreeWalkerCell {
-            header: [0; TRAVERSER_CORE_OFFSET],
-            core: TreeWalkerCore {
-                traverser: TraverserCore {
-                    root: member(Some(root)),
-                    what_to_show: Cell::new(what_to_show),
-                    flags: Cell::new(0),
-                },
-                current: member(Some(root)),
-            },
-        }));
-        &cell.core
+        Box::leak(Box::new(TreeWalkerCore::new(NodeRef::from(root), what_to_show)))
     }
 
     #[test]
@@ -1106,32 +1118,35 @@ mod tests {
             )
         };
 
-        assert_eq!(next_node(main_thread, walker, None), Ok(Some(head)));
-        assert_eq!(next_node(main_thread, walker, None), Ok(Some(body)));
-        assert_eq!(next_node(main_thread, walker, None), Ok(None));
+        assert_eq!(next_node(main_thread, walker, &mut None), Ok(Some(head)));
+        assert_eq!(next_node(main_thread, walker, &mut None), Ok(Some(body)));
+        assert_eq!(next_node(main_thread, walker, &mut None), Ok(None));
         assert_eq!(walker.current(), body);
-        assert_eq!(previous_node(main_thread, walker, None), Ok(Some(head)));
-        assert_eq!(previous_node(main_thread, walker, None), Ok(Some(html)));
-        assert_eq!(previous_node(main_thread, walker, None), Ok(None));
-        assert_eq!(parent_node(main_thread, walker, None), Ok(None));
+        assert_eq!(previous_node(main_thread, walker, &mut None), Ok(Some(head)));
+        assert_eq!(previous_node(main_thread, walker, &mut None), Ok(Some(html)));
+        assert_eq!(previous_node(main_thread, walker, &mut None), Ok(None));
+        assert_eq!(parent_node(main_thread, walker, &mut None), Ok(None));
 
         let first = ChildTraversalType::First;
         let last = ChildTraversalType::Last;
-        assert_eq!(traverse_children(main_thread, walker, None, last), Ok(Some(body)));
-        assert_eq!(traverse_children(main_thread, walker, None, first), Ok(None));
+        assert_eq!(traverse_children(main_thread, walker, &mut None, last), Ok(Some(body)));
+        assert_eq!(traverse_children(main_thread, walker, &mut None, first), Ok(None));
         let previous = SiblingTraversalType::Previous;
         let next = SiblingTraversalType::Next;
-        assert_eq!(traverse_siblings(main_thread, walker, None, previous), Ok(Some(head)));
-        assert_eq!(traverse_siblings(main_thread, walker, None, previous), Ok(None));
-        assert_eq!(traverse_siblings(main_thread, walker, None, next), Ok(Some(body)));
-        assert_eq!(parent_node(main_thread, walker, None), Ok(Some(html)));
-        assert_eq!(traverse_children(main_thread, walker, None, first), Ok(Some(head)));
+        assert_eq!(
+            traverse_siblings(main_thread, walker, &mut None, previous),
+            Ok(Some(head))
+        );
+        assert_eq!(traverse_siblings(main_thread, walker, &mut None, previous), Ok(None));
+        assert_eq!(traverse_siblings(main_thread, walker, &mut None, next), Ok(Some(body)));
+        assert_eq!(parent_node(main_thread, walker, &mut None), Ok(Some(html)));
+        assert_eq!(traverse_children(main_thread, walker, &mut None, first), Ok(Some(head)));
 
         walker.set_current(comment);
-        assert_eq!(parent_node(main_thread, walker, None), Ok(Some(head)));
+        assert_eq!(parent_node(main_thread, walker, &mut None), Ok(Some(head)));
         walker.set_current(text);
-        assert_eq!(traverse_siblings(main_thread, walker, None, previous), Ok(None));
-        assert_eq!(previous_node(main_thread, walker, None), Ok(Some(body)));
+        assert_eq!(traverse_siblings(main_thread, walker, &mut None, previous), Ok(None));
+        assert_eq!(previous_node(main_thread, walker, &mut None), Ok(Some(body)));
     }
 
     #[test]
@@ -1144,13 +1159,16 @@ mod tests {
         };
         walker.traverser.set_flag(TRAVERSER_IS_ACTIVE, true);
         assert_eq!(
-            filter(main_thread, &walker.traverser, None, head),
+            filter(main_thread, &walker.traverser, &mut None, head),
             Err(TraversalError::AlreadyActive)
         );
         walker.traverser.set_flag(TRAVERSER_IS_ACTIVE, false);
-        assert_eq!(filter(main_thread, &walker.traverser, None, head), Ok(FILTER_ACCEPT));
+        assert_eq!(
+            filter(main_thread, &walker.traverser, &mut None, head),
+            Ok(FILTER_ACCEPT)
+        );
         walker.traverser.what_to_show.set(0);
-        assert_eq!(filter(main_thread, &walker.traverser, None, head), Ok(FILTER_SKIP));
+        assert_eq!(filter(main_thread, &walker.traverser, &mut None, head), Ok(FILTER_SKIP));
     }
 
     #[test]
@@ -1160,10 +1178,10 @@ mod tests {
         const SHOW_ELEMENT_AND_TEXT: u32 = 0x1 | 0x4;
         let (iterator, [html, head, body, text]) = {
             let [document, html, head, _, body, text] = document(main_thread);
-            let iterator = node_iterator(document, html, SHOW_ELEMENT_AND_TEXT).core();
+            let iterator = node_iterator(document, html, SHOW_ELEMENT_AND_TEXT);
             (iterator, [html, head, body, text].map(NodeRef::from))
         };
-        let mut step = |direction| traverse(main_thread, iterator, None, direction).unwrap();
+        let mut step = |direction| traverse(main_thread, iterator, &mut None, direction).unwrap();
 
         let next = NodeIteratorDirection::Next;
         let previous = NodeIteratorDirection::Previous;
@@ -1186,7 +1204,7 @@ mod tests {
         let [document, html, head, comment, body, text] = document(&main_thread);
         let iterator = node_iterator(document, html, u32::MAX);
         let set = |node: Node<'_>, pointer_before| {
-            iterator.core().set_reference(NodePointerTuple {
+            iterator.set_reference(NodePointerTuple {
                 node: node.pointer(),
                 pointer_before,
             })
@@ -1214,7 +1232,7 @@ mod tests {
     }
 }
 
-// NB: NodeIterator.cpp and TreeWalker.cpp assert the same layout of the structs they include.
+// NB: The cores take no more room than they did as part of the C++ objects.
 const _: () = assert!(size_of::<TraverserCore>() == 12 && align_of::<TraverserCore>() == 4);
 const _: () = assert!(offset_of!(TraverserCore, root) == 0);
 const _: () = assert!(offset_of!(TraverserCore, what_to_show) == 4);
