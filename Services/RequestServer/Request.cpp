@@ -589,6 +589,9 @@ Request::~Request()
 
     MUST(free_curl_structs());
 
+    m_response_body_state = ResponseBodyState::Failed;
+    finish_response_body_prefix_reads();
+
     // Held readers would block subsequent requests for the same URL.
     if (m_disk_cache.has_value())
         m_disk_cache->close_entries_read_by(*this);
@@ -1149,6 +1152,16 @@ void Request::handle_read_cache_state()
 
     transfer_headers_to_client_if_needed();
 
+    if (m_transfer_lease.has_value()) {
+        auto prefix = m_cache_entry_reader->read_body_prefix(maximum_response_body_prefix_size);
+        if (prefix.is_error()) {
+            m_network_error = Requests::NetworkError::CacheReadFailed;
+            transition_to_state(State::Error);
+            return;
+        }
+        keep_response_body_prefix(prefix.value());
+    }
+
     if (m_cache_entry_reader->body_size() < static_cast<u64>(PAGE_SIZE)) {
         if (inform_client_request_started().is_error())
             return;
@@ -1267,6 +1280,7 @@ void Request::handle_serve_substitution_state()
         return;
     transfer_headers_to_client_if_needed();
 
+    keep_response_body_prefix(content.value());
     auto write_result = m_response_buffer.write_some(content.value());
     if (write_result.is_error()) {
         dbgln("Request::handle_serve_substitution_state: Failed to write content to response buffer: {}", write_result.error());
@@ -1708,6 +1722,9 @@ void Request::handle_complete_state()
         auto timing_info = acquire_timing_info();
         transfer_headers_to_client_if_needed();
 
+        m_response_body_state = ResponseBodyState::Ended;
+        finish_response_body_prefix_reads();
+
         // Finalize the disk cache entry before notifying WebContent that the request is complete, so that a large body
         // can be handed over as a file from the cache.
         close_disk_cache_entry(DiskCacheEntryOutcome::Complete);
@@ -1729,6 +1746,9 @@ void Request::handle_error_state()
     // A transfer lease can keep this request alive long after it has failed.
     close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
 
+    m_response_body_state = ResponseBodyState::Failed;
+    finish_response_body_prefix_reads();
+
     if (m_export.has_value()) {
         write_export_result();
     } else if (delivers_response_to_client()) {
@@ -1737,6 +1757,49 @@ void Request::handle_error_state()
     }
 
     m_client->request_complete({}, *this);
+}
+
+void Request::release_transfer_lease()
+{
+    m_transfer_lease.clear();
+    m_response_body_prefix.clear();
+    auto reads = move(m_response_body_prefix_reads);
+    for (auto& read : reads)
+        read.on_read({});
+}
+
+void Request::read_response_body_prefix(size_t byte_count, Function<void(Optional<ReadonlyBytes>)> on_read)
+{
+    if (!m_transfer_lease.has_value()) {
+        on_read({});
+        return;
+    }
+    m_response_body_prefix_reads.append({ min(byte_count, maximum_response_body_prefix_size), move(on_read) });
+    finish_response_body_prefix_reads();
+}
+
+void Request::keep_response_body_prefix(ReadonlyBytes bytes)
+{
+    if (!m_transfer_lease.has_value() || m_response_body_prefix.size() >= maximum_response_body_prefix_size)
+        return;
+    auto byte_count = min(bytes.size(), maximum_response_body_prefix_size - m_response_body_prefix.size());
+    m_response_body_prefix.append(bytes.trim(byte_count));
+    finish_response_body_prefix_reads();
+}
+
+void Request::finish_response_body_prefix_reads()
+{
+    m_response_body_prefix_reads.remove_all_matching([&](auto& read) {
+        auto has_bytes_to_read = m_response_body_prefix.size() >= read.byte_count;
+        if (!has_bytes_to_read && m_response_body_state == ResponseBodyState::Arriving)
+            return false;
+        if (!has_bytes_to_read && m_response_body_state == ResponseBodyState::Failed) {
+            read.on_read({});
+            return true;
+        }
+        read.on_read(m_response_body_prefix.bytes().trim(read.byte_count));
+        return true;
+    });
 }
 
 // The outcome of an exported transfer, as written to its status socket.
@@ -1839,7 +1902,7 @@ ErrorOr<Requests::ExportedRequest> Request::export_response()
         .status = move(status),
     };
 
-    m_transfer_lease.clear();
+    release_transfer_lease();
     m_client->async_request_transferred(m_request_id);
 
     // A transfer that is already over has its whole body in the pipe.
@@ -1934,6 +1997,7 @@ void Request::read_imported_body()
         mark_activity();
         ReadonlyBytes bytes { buffer, static_cast<size_t>(result.value()) };
         write_to_disk_cache(bytes);
+        keep_response_body_prefix(bytes);
         if (auto write_result = m_response_buffer.write_some(bytes); write_result.is_error()) {
             m_network_error = Requests::NetworkError::Unknown;
             transition_to_state(State::Error);
@@ -2088,6 +2152,7 @@ size_t Request::on_data_received(void* buffer, size_t size, size_t nmemb, void* 
     if (request.m_type == RequestType::BackgroundRevalidation)
         return total_size;
 
+    request.keep_response_body_prefix(bytes);
     auto result = [&] -> ErrorOr<void> {
         TRY(request.m_response_buffer.write_some(bytes));
         return request.write_queued_bytes_without_blocking();
@@ -2156,7 +2221,10 @@ ErrorOr<void> Request::transfer_to_client(ConnectionFromClient& client, u64 requ
 
     m_client = &client;
     m_request_id = request_id;
-    m_transfer_lease = move(transfer_lease);
+    if (transfer_lease.has_value())
+        m_transfer_lease = move(transfer_lease);
+    else
+        release_transfer_lease();
 
     if (m_client_request_pipe.has_value())
         TRY(send_request_pipe_to_client());

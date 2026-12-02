@@ -256,6 +256,34 @@ TEST_CASE(unreadable_entry_is_removed)
     EXPECT_EQ(disk_cache.estimate_cache_size_accessed_since(UnixDateTime::earliest()).total, 0u);
 }
 
+TEST_CASE(entry_whose_body_prefix_is_truncated_is_removed)
+{
+    auto disk_cache = MUST(HTTP::DiskCache::create(HTTP::DiskCache::Mode::Testing, test_cache_root())).release_value();
+    TestCacheRequest request;
+
+    auto url = parse_url("https://example.com/script.js"sv);
+    auto request_headers = create_cacheable_request_headers();
+    store_cache_entry(disk_cache, request, url, *request_headers, create_cacheable_response_headers(), "console.log('hello');"sv);
+
+    auto cache_key = HTTP::create_cache_key(test_partition(), HTTP::serialize_url_for_cache_storage(url), "GET"sv);
+    auto path = HTTP::path_for_cache_entry(disk_cache.cache_directory(), cache_key, {});
+    {
+        auto file = TRY_OR_FAIL(Core::File::open(path.string(), Core::File::OpenMode::ReadWrite));
+        auto contents = TRY_OR_FAIL(file->read_until_eof());
+        auto body_offset = StringView { contents.bytes() }.find("console.log"sv);
+        VERIFY(body_offset.has_value());
+        TRY_OR_FAIL(file->truncate(*body_offset + 5));
+    }
+
+    auto reader = open_cache_entry(disk_cache, request, url, *request_headers);
+    VERIFY(reader.has_value());
+    EXPECT(reader->read_body_prefix(1445).is_error());
+
+    EXPECT(!open_cache_entry(disk_cache, request, url, *request_headers).has_value());
+    EXPECT(!FileSystem::exists(path.string()));
+    EXPECT_EQ(disk_cache.estimate_cache_size_accessed_since(UnixDateTime::earliest()).total, 0u);
+}
+
 TEST_CASE(clearing_the_cache_removes_responses_still_being_written)
 {
     auto disk_cache = MUST(HTTP::DiskCache::create(HTTP::DiskCache::Mode::Testing, test_cache_root())).release_value();

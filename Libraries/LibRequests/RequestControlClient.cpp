@@ -38,6 +38,13 @@ void RequestControlClient::die()
         });
     }
 
+    if (!m_pending_response_body_prefix_reads.is_empty()) {
+        Core::deferred_invoke([pending_response_body_prefix_reads = move(m_pending_response_body_prefix_reads)] {
+            for (auto& [id, promise] : pending_response_body_prefix_reads)
+                promise->reject(Error::from_string_literal("RequestServer process died"));
+        });
+    }
+
     if (auto request_server_died_callback = move(on_request_server_died)) {
         Core::deferred_invoke([request_server_died_callback = move(request_server_died_callback)]() mutable {
             request_server_died_callback();
@@ -197,6 +204,28 @@ void RequestControlClient::request_adopter_designated(u64 designation_id)
 {
     if (auto promise = m_pending_adopter_designations.take(designation_id); promise.has_value())
         (*promise)->resolve({});
+}
+
+NonnullRefPtr<Core::Promise<Optional<ByteBuffer>>> RequestControlClient::read_response_body_prefix(RequestTransferLeaseKey transfer_lease, u32 byte_count)
+{
+    auto promise = Core::Promise<Optional<ByteBuffer>>::construct();
+    if (!is_open()) {
+        promise->reject(Error::from_string_literal("RequestServer process died"));
+        return promise;
+    }
+
+    auto read_id = m_next_response_body_prefix_read_id++;
+    m_pending_response_body_prefix_reads.set(read_id, promise);
+
+    async_read_response_body_prefix(read_id, transfer_lease.source_client_id, transfer_lease.source_request_id, byte_count);
+
+    return promise;
+}
+
+void RequestControlClient::response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix)
+{
+    if (auto promise = m_pending_response_body_prefix_reads.take(read_id); promise.has_value())
+        (*promise)->resolve(move(prefix));
 }
 
 }

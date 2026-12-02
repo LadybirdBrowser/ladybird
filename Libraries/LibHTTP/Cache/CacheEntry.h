@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Error.h>
 #include <AK/LexicalPath.h>
 #include <AK/Optional.h>
@@ -142,6 +143,9 @@ public:
     void send_to(Core::SocketHandle::NativeType socket, Function<void(u64 bytes_sent)> on_complete, Function<void(u64 bytes_sent)> on_error);
 
     ErrorOr<CacheEntryBodyFile> take_body_file();
+
+    // Reads the start of the body, up to max_size bytes, without changing what is sent or taken. Failing closes the entry.
+    ErrorOr<ByteBuffer> read_body_prefix(size_t max_size);
 
     u64 body_size() const { return m_data_size; }
 

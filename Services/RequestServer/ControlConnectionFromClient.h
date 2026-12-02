@@ -46,6 +46,7 @@ private:
     virtual void bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site) override;
 
     virtual void designate_request_adopter(u64 designation_id, int source_client_id, u64 source_request_id, int adopter_client_id) override;
+    virtual void read_response_body_prefix(u64 read_id, int source_client_id, u64 source_request_id, u32 byte_count) override;
 
     virtual void set_disk_cache_settings(HTTP::DiskCacheSettings) override;
 

@@ -36,6 +36,8 @@ public:
     NonnullRefPtr<Core::Promise<Vector<CacheAccessBucket>>> retrieve_cache_access_profile(AK::Duration granularity);
     // Resolves once RequestServer has handled the designation.
     NonnullRefPtr<Core::Promise<Empty>> designate_request_adopter(RequestTransferLeaseKey, int adopter_client_id);
+    // Leaves the bytes for the process that adopts the body.
+    NonnullRefPtr<Core::Promise<Optional<ByteBuffer>>> read_response_body_prefix(RequestTransferLeaseKey, u32 byte_count);
 
     Function<void(Vector<NetworkUsage>, u64 interval_microseconds)> on_network_usage;
     Function<void(ByteString const& host, u16 port, ByteString const& fingerprint, CertificateError, ByteString const& details)> on_rejected_certificate;
@@ -60,6 +62,7 @@ private:
     virtual void disk_cache_size_changed(u64 size) override;
     virtual void retrieved_cache_access_profile(u64 access_profile_request_id, Vector<CacheAccessBucket> buckets) override;
     virtual void request_adopter_designated(u64 designation_id) override;
+    virtual void response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix) override;
     virtual void resolve_host_with_system_resolver(u64 resolution_id, ByteString host, bool ipv6) override;
 
     HashMap<u64, NonnullRefPtr<Core::Promise<CacheSizes>>> m_pending_cache_size_estimations;
@@ -73,6 +76,9 @@ private:
 
     HashMap<u64, NonnullRefPtr<Core::Promise<Empty>>> m_pending_adopter_designations;
     u64 m_next_adopter_designation_id { 0 };
+
+    HashMap<u64, NonnullRefPtr<Core::Promise<Optional<ByteBuffer>>>> m_pending_response_body_prefix_reads;
+    u64 m_next_response_body_prefix_read_id { 0 };
 };
 
 }

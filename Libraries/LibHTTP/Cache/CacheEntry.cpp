@@ -429,6 +429,31 @@ ErrorOr<CacheEntryBodyFile> CacheEntryReader::take_body_file()
     };
 }
 
+ErrorOr<ByteBuffer> CacheEntryReader::read_body_prefix(size_t max_size)
+{
+    ArmedScopeGuard close_entry = [&]() { close_and_destroy_cache_entry(); };
+
+    if (m_marked_for_deletion)
+        return Error::from_string_literal("Cache entry has been deleted");
+
+    auto prefix = TRY(ByteBuffer::create_uninitialized(min(static_cast<u64>(max_size), m_data_size)));
+
+    auto result = [&]() -> ErrorOr<void> {
+        TRY(m_file->seek(m_data_offset, SeekMode::SetPosition));
+        TRY(m_file->read_until_filled(prefix));
+        return {};
+    }();
+
+    if (result.is_error()) {
+        dbgln_if(HTTP_DISK_CACHE_DEBUG, "\033[36m[disk]\033[0m \033[31;1mUnable to read cache entry for\033[0m {}: {}", m_url, result.error());
+        remove();
+        return result.release_error();
+    }
+
+    close_entry.disarm();
+    return prefix;
+}
+
 void CacheEntryReader::send_without_blocking()
 {
     if (m_marked_for_deletion) {
