@@ -1,0 +1,29 @@
+#include <winver.h>
+
+IDI_ICON1 ICON "@LADYBIRD_WINDOWS_ICON@"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @LADYBIRD_WINDOWS_FILE_VERSION@
+PRODUCTVERSION @LADYBIRD_WINDOWS_FILE_VERSION@
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Ladybird Browser Initiative"
+            VALUE "FileDescription", "Ladybird"
+            VALUE "FileVersion", "@LADYBIRD_BROWSER_VERSION@"
+            VALUE "InternalName", "ladybird"
+            VALUE "OriginalFilename", "ladybird.exe"
+            VALUE "ProductName", "Ladybird"
+            VALUE "ProductVersion", "@LADYBIRD_BROWSER_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

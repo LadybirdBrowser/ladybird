@@ -152,6 +152,33 @@ function(create_ladybird_bundle target_name)
         add_custom_command(TARGET ${target_name} POST_BUILD COMMAND ${codesign_command} VERBATIM)
     endif()
 
+    if (WIN32)
+        set(icon_generator "${LADYBIRD_SOURCE_DIR}/Meta/Generators/generate_windows_icon.py")
+        set(icon_images)
+        foreach (image IN ITEMS icon_16x16 icon_32x32 icon_32x32@2x icon_128x128 icon_256x256)
+            list(APPEND icon_images "${LADYBIRD_SOURCE_DIR}/UI/Icons/macos/app_icon.iconset/${image}.png")
+        endforeach()
+
+        set(LADYBIRD_WINDOWS_ICON "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.ico")
+        add_custom_command(
+            OUTPUT "${LADYBIRD_WINDOWS_ICON}"
+            COMMAND "${Python3_EXECUTABLE}" "${icon_generator}" -o "${LADYBIRD_WINDOWS_ICON}" ${icon_images}
+            DEPENDS "${icon_generator}" ${icon_images}
+            COMMENT "Packing the icon of ${target_name}"
+            VERBATIM
+        )
+
+        string(REGEX MATCHALL "[0-9]+" file_version_parts "${LADYBIRD_BROWSER_VERSION}")
+        list(APPEND file_version_parts 0 0 0 0)
+        list(SUBLIST file_version_parts 0 4 file_version_parts)
+        list(JOIN file_version_parts "," LADYBIRD_WINDOWS_FILE_VERSION)
+
+        set(resource_script "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.rc")
+        configure_file("${LADYBIRD_SOURCE_DIR}/UI/ladybird.rc.in" "${resource_script}" @ONLY)
+        set_source_files_properties("${resource_script}" PROPERTIES OBJECT_DEPENDS "${LADYBIRD_WINDOWS_ICON}")
+        target_sources(${target_name} PRIVATE "${resource_script}")
+    endif()
+
     if (APPLE)
         set(resource_base_dir "${LADYBIRD_BUNDLE_DIR}/Contents/Resources")
     else()
