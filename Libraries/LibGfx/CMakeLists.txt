@@ -102,10 +102,12 @@ endif()
 
 if (HAS_DIRECTX)
     target_link_libraries(LibGfx PRIVATE d3d12 dxgi d3dcompiler)
+    ladybird_delay_load(LibGfx d3d12.dll dxgi.dll)
 endif()
 
 if (WIN32)
     target_link_libraries(LibGfx PRIVATE dwrite)
+    ladybird_delay_load(LibGfx dwrite.dll)
 endif()
 
 if (HAS_VULKAN)
