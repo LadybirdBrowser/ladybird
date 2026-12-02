@@ -132,6 +132,7 @@ endif()
 
 if (WIN32)
     target_link_libraries(LibMediaCodecs PRIVATE mfplat mfuuid)
+    ladybird_delay_load(LibMediaCodecs ole32.dll)
 endif()
 
 # libva is loaded at runtime, rather than linked, so only its headers are used.
