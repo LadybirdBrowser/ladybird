@@ -3302,41 +3302,10 @@ int Element::scroll_height()
 }
 
 // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+// NB: libweb_rust works out whether the element is actually disabled, see Rust/src/html/form_controls.rs.
 bool Element::is_actually_disabled() const
 {
-    // An element is said to be actually disabled if it is one of the following:
-    // - a button element that is disabled
-    // - an input element that is disabled
-    // - a select element that is disabled
-    // - a textarea element that is disabled
-    if (is<HTML::HTMLButtonElement>(this) || is<HTML::HTMLInputElement>(this) || is<HTML::HTMLSelectElement>(this) || is<HTML::HTMLTextAreaElement>(this)) {
-        auto const& form_associated_element = as<HTML::FormAssociatedElement>(*this);
-        return !form_associated_element.enabled();
-    }
-
-    auto nearest_ancestor_select_is_disabled = [this] {
-        if (auto select = HTML::get_nearest_ancestor_select(*this))
-            return select->has_attribute(HTML::AttributeNames::disabled);
-        return false;
-    };
-
-    // - an optgroup element that has a disabled attribute or whose nearest ancestor select is disabled
-    if (is<HTML::HTMLOptGroupElement>(this))
-        return has_attribute(HTML::AttributeNames::disabled) || nearest_ancestor_select_is_disabled();
-
-    // - an option element that is disabled or whose nearest ancestor select is disabled
-    if (auto* option = as_if<HTML::HTMLOptionElement>(this))
-        return HTML::option_is_disabled(*option) || nearest_ancestor_select_is_disabled();
-
-    // - a fieldset element that is a disabled fieldset
-    if (is<HTML::HTMLFieldSetElement>(this))
-        return RustFFI::rust_html_is_disabled_field_set(this);
-
-    // - a form-associated custom element that is disabled
-    if (auto const* html_element = as_if<HTML::HTMLElement>(this); html_element && html_element->is_form_associated_custom_element())
-        return !html_element->enabled();
-
-    return false;
+    return RustFFI::rust_html_is_actually_disabled(this);
 }
 
 // A button, input, select, or textarea element, or a form-associated custom element, that's disabled. Unlike a disabled

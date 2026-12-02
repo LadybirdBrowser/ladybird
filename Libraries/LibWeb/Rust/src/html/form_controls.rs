@@ -29,6 +29,8 @@ use crate::html::form_owner::form_attribute_changed;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::set_face_disabled_state;
+use crate::html::option;
+use crate::html::option::nearest_ancestor_select;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
@@ -275,6 +277,58 @@ pub(crate) fn is_disabled_field_set(main_thread: &MainThread<'_>, field_set: Nod
     is_in_disabled_field_set(main_thread, field_set)
 }
 
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
+pub(crate) fn is_actually_disabled(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    // An element is said to be actually disabled if it is one of the following:
+    // - a button element that is disabled
+    // - an input element that is disabled
+    // - a select element that is disabled
+    // - a textarea element that is disabled
+    let class = element.class_id();
+    if class == NodeClassId::HTMLButtonElement
+        || class == NodeClassId::HTMLInputElement
+        || class == NodeClassId::HTMLSelectElement
+        || class == NodeClassId::HTMLTextAreaElement
+    {
+        return is_disabled_form_control(main_thread, element);
+    }
+
+    let nearest_ancestor_select_is_disabled =
+        || nearest_ancestor_select(element).is_some_and(|select| has_disabled_attribute(main_thread, select));
+
+    // - an optgroup element that has a disabled attribute or whose nearest ancestor select is disabled
+    if class == NodeClassId::HTMLOptGroupElement {
+        return has_disabled_attribute(main_thread, element) || nearest_ancestor_select_is_disabled();
+    }
+
+    // - an option element that is disabled or whose nearest ancestor select is disabled
+    if class == NodeClassId::HTMLOptionElement {
+        return option::is_disabled(main_thread, element) || nearest_ancestor_select_is_disabled();
+    }
+
+    // - a fieldset element that is a disabled fieldset
+    if class == NodeClassId::HTMLFieldSetElement {
+        return is_disabled_field_set(main_thread, element);
+    }
+
+    // - a form-associated custom element that is disabled
+    is_form_associated_custom_element(element) && is_disabled_form_control(main_thread, element)
+}
+
+/// Whether `element` is actually disabled, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_actually_disabled(element: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    is_actually_disabled(&main_thread, element)
+}
+
 /// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
 /// changed since its callback was last enqueued.
 // AD-HOC: The specification states that when the disabled state of a form-associated custom element is changed, its
@@ -328,21 +382,6 @@ pub unsafe extern "C" fn rust_html_is_disabled_form_control(element: &NodeCell) 
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     is_disabled_form_control(&main_thread, element)
-}
-
-/// Whether `field_set`, a fieldset element, is a disabled fieldset, for C++.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
-///
-/// # Safety
-///
-/// The element must be a live fieldset element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_disabled_field_set(field_set: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let field_set = unsafe { NodeRef::from_cell(field_set, &main_thread) };
-    is_disabled_field_set(&main_thread, field_set)
 }
 
 /// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
