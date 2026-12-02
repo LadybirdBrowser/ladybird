@@ -1,0 +1,6 @@
+Ladybird now clamps a grid item’s contributions with its maximum size
+converted to an outer size. Chrome 158, Firefox 151 and WebKit 26.5 give
+the issue’s grids 46 46 45 46 46 (run with engine-compare). Gecko’s
+AddIntrinsicSizeOffset() adds the outer difference to the maximum before
+clamping, while Blink’s ContributionSizeForGridItem() and WebKit’s
+logicalHeightForGridItem() add the margins to the size they clamp.
