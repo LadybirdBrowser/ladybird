@@ -5068,7 +5068,7 @@ void ViewImplementation::dump_session_history(StringView reason, SessionHistoryD
 
     Optional<URL::URL> loading_url;
     if (auto navigation = traversable().uncommitted_navigation())
-        loading_url = navigation->url;
+        loading_url = navigation->current_url();
 
     // The page displaying the tab can have lost its process, as when a crash recovery ends.
     auto const* connection = page().routed_connection();
@@ -5232,7 +5232,7 @@ Optional<ViewImplementation::NavigationToRetry> ViewImplementation::navigation_t
         navigation = traversable().navigation_being_finalized();
     if (!navigation)
         return {};
-    return NavigationToRetry { navigation->url, navigation->retry };
+    return NavigationToRetry { navigation->current_url(), navigation->retry };
 }
 
 void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings::NavigationHistoryBehavior history_handling)

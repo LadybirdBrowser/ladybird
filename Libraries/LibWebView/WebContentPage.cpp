@@ -388,79 +388,6 @@ RefPtr<WebContentPage> WebContentPage::endpoint_hosting_navigable_represented_by
     return endpoint;
 }
 
-bool WebContentPage::continue_navigation_population_in_selected_process(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
-{
-    auto navigable = population_worker_navigable(navigable_id);
-    if (!navigable.has_value())
-        return false;
-
-    auto navigation = navigable->navigation_with_id(navigation_id);
-    if (!navigation || !navigation->state.has<CanonicalNavigation::AcquiringResponseBody>())
-        return false;
-
-    navigation->loader()->create_the_permissions_policy(*navigable);
-    navigation->loader()->check_whether_the_response_creates_its_document(*navigable, navigation_response_violation_reporter(*navigable));
-    if (handle_navigation_response_as_a_download(*navigation->loader()))
-        return false;
-
-    NonnullRefPtr history_entry = *navigation->history_entry;
-    auto host_or_error = navigable->obtain_page_to_populate_document(history_entry, *navigation->loader(), *this);
-    if (host_or_error.is_error()) {
-        warnln("Unable to obtain a page to populate the navigation's document: {}", host_or_error.error());
-        return false;
-    }
-    auto host = host_or_error.release_value().page;
-
-    // Obtaining the page can replace the tab's process, whose change callbacks can end the navigation.
-    navigation = navigable->navigation_with_id(navigation_id);
-    if (!navigation || !navigation->state.has<CanonicalNavigation::AcquiringResponseBody>())
-        return false;
-
-    auto& acquiring = navigation->state.get<CanonicalNavigation::AcquiringResponseBody>();
-    auto loader = move(acquiring.loader);
-    auto weak_loader = loader->make_weak_ptr();
-    navigation->state = CanonicalNavigation::Populating { move(loader) };
-    navigation->page = host;
-
-    auto finish_handoff = [host, navigable_id, navigation_id, weak_loader](bool succeeded) {
-        if (!weak_loader || !host->is_open())
-            return;
-        auto navigable = host->traversable().top_level_traversable().find(navigable_id);
-        if (!navigable.has_value())
-            return;
-        auto navigation = navigable->navigation_with_id(navigation_id);
-        if (!navigation || !navigation->state.has<CanonicalNavigation::Populating>() || navigation->loader().ptr() != weak_loader.ptr())
-            return;
-        if (!succeeded) {
-            navigable->did_cancel_navigation(navigation_id);
-            return;
-        }
-        weak_loader->let_host_adopt_response_body(*host, [host, navigable_id, navigation_id, weak_loader](bool designated) {
-            if (!weak_loader || !host->is_open())
-                return;
-            auto navigable = host->traversable().top_level_traversable().find(navigable_id);
-            if (!navigable.has_value())
-                return;
-            auto navigation = navigable->navigation_with_id(navigation_id);
-            if (!navigation || !navigation->state.has<CanonicalNavigation::Populating>() || navigation->loader().ptr() != weak_loader.ptr())
-                return;
-            if (!designated) {
-                navigable->did_cancel_navigation(navigation_id);
-                return;
-            }
-
-            // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-            // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run
-            //    these steps:
-            // NB: The page to host the document runs the task.
-            host->async_populate_navigation(weak_loader->request(), weak_loader->take_result());
-        });
-    };
-    // Wait for the destination RequestServer to acknowledge the import before the host adopts it.
-    weak_loader->move_response_body_to(host->client().request_server_site_bindings(), move(finish_handoff));
-    return true;
-}
-
 // A navigation's population steps run in the process recorded as its population worker at admission, which is
 // the process with the live source document. That is not necessarily the process hosting the target's document.
 Optional<CanonicalNavigable&> WebContentPage::population_worker_navigable(Web::HTML::CrossProcessId navigable_id) const
@@ -3387,17 +3314,28 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         Application::the().allocate_ui_process_cross_process_id());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
-    ongoing_navigation->state = CanonicalNavigation::CreatingNavigationParams { NavigationLoader::create(move(population_request)) };
-    auto& creating = ongoing_navigation->state.get<CanonicalNavigation::CreatingNavigationParams>();
+    NonnullRefPtr loader = NavigationLoader::create(move(population_request));
+    ongoing_navigation->state = CanonicalNavigation::Populating { loader };
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
-    creating.creation = start_creating_navigation_params(*navigable, creating.loader->request(), source, AllowPOST::Yes, MayReadLocalFile::Yes,
-        [page = NonnullRefPtr<WebContentPage>(*this), navigable_id, navigation_id](Web::HTML::NavigationPopulationResult result) {
-            page->did_create_navigation_params(navigable_id, navigation_id, move(result));
+    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes, RedirectsUpdateEntry::Yes,
+        [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
+            if (!weak_navigable)
+                return;
+            if (!host || weak_loader->handled_response_as_a_download()) {
+                weak_navigable->did_cancel_navigation(navigation_id);
+                return;
+            }
+
+            // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
+            // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to
+            //    run these steps:
+            // NB: The page to host the document runs the task.
+            host->async_populate_navigation(weak_loader->request(), weak_loader->take_result());
         });
 
     // A navigation that fetches with a source document the UI process found no record of ends without its navigation
     // params.
-    if (!creating.creation) {
+    if (!started) {
         async_cancel_navigation_params_creation(navigable_id, navigation_id);
         did_fail_navigation_population(navigable_id, navigation_id);
         return;
@@ -3410,35 +3348,6 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         if (displays_tab())
             begin_top_level_load(ongoing_navigation->loader()->request().history_entry.url);
     }
-}
-
-void WebContentPage::did_create_navigation_params(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::NavigationPopulationResult result)
-{
-    auto navigable = population_worker_navigable(navigable_id);
-    if (!navigable.has_value())
-        return;
-    auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
-    auto* creating = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>() : nullptr;
-    if (!creating || !creating->creation || ongoing_navigation->worker() != this)
-        return;
-
-    // Steps 1-4 have produced final navigation params. Keep the pending entry in
-    // sync with redirects before choosing the process that will run step 5.
-    auto response_body_client = creating->creation->response_body_client();
-    auto response_body_request = creating->creation->response_body_request();
-    auto same_site_context = creating->creation->same_site_context();
-    auto loader = move(creating->loader);
-    ongoing_navigation->state = CanonicalNavigation::AcquiringResponseBody { move(loader) };
-    NonnullRefPtr acquiring_loader = *ongoing_navigation->loader();
-    acquiring_loader->did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(*navigable));
-    MUST(ongoing_navigation->history_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(acquiring_loader->request().history_entry, 0)));
-    ongoing_navigation->url = ongoing_navigation->history_entry->url;
-
-    if (acquiring_loader->acquire_response_body_fetched_through(move(response_body_client), move(response_body_request), same_site_context)
-        && continue_navigation_population_in_selected_process(navigable_id, navigation_id))
-        return;
-    if (auto navigable = population_worker_navigable(navigable_id); navigable.has_value())
-        navigable->did_cancel_navigation(navigation_id);
 }
 
 void WebContentPage::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps)
@@ -3480,13 +3389,13 @@ void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId na
     }
 
     // Only the UI process ends a navigation while it creates the navigation params.
-    auto const* creating = ongoing_navigation->state.get_pointer<CanonicalNavigation::CreatingNavigationParams>();
-    if (creating && creating->creation)
+    auto const* populating = ongoing_navigation->state.get_pointer<CanonicalNavigation::Populating>();
+    if (populating && populating->loader->navigation_params_creation())
         return;
 
     // Only a failed population handoff owns the loader's response body.
-    if (ongoing_navigation->state.has<CanonicalNavigation::Populating>() && ongoing_navigation->host() == this)
-        ongoing_navigation->loader()->reclaim_response_body_after_failed_handoff();
+    if (populating && ongoing_navigation->host() == this)
+        populating->loader->reclaim_response_body_after_failed_handoff();
 
     m_history_recorded_url_for_current_load.clear();
     navigable->did_cancel_navigation(move(navigation_id));

@@ -32,9 +32,15 @@
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/WebContentPage.h>
 #include <time.h>
 
 namespace WebView {
+
+enum class RedirectsUpdateEntry : bool {
+    No,
+    Yes,
+};
 
 using NavigationResponseViolationReporter = Function<void(Web::ContentSecurityPolicy::Policy const&, Utf16FlyString const& directive_name, URL::URL const& resource)>;
 
@@ -74,6 +80,17 @@ public:
     };
     Optional<ResponseDocument> response_document() const;
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
+
+    using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
+    [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, RedirectsUpdateEntry, PopulationCompletionSteps);
+    void choose_page_to_populate(WebContentPage&);
+    RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
+    RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
+    RefPtr<CanonicalDocument> take_populated_document();
+    bool handled_response_as_a_download() const { return m_handled_response_as_a_download; }
+    void cancel();
 
     // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
     // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
@@ -117,10 +134,7 @@ public:
     void reclaim_response_body_after_failed_handoff();
 
 private:
-    explicit NavigationLoader(Web::HTML::NavigationPopulationRequest request)
-        : m_request(move(request))
-    {
-    }
+    explicit NavigationLoader(Web::HTML::NavigationPopulationRequest);
 
     bool response_may_be_shown_in_the_pdf_viewer() const;
     void did_acquire(bool succeeded);
@@ -128,6 +142,10 @@ private:
     void did_designate_response_body_adopter(bool designated);
     void release_response_body();
     void report_webdriver_bidi_response_end(StringView error);
+    void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
+    void queue_population_task();
+    void complete_population(RefPtr<WebContentPage>);
+    void abandon_populated_document();
 
     Web::HTML::NavigationPopulationRequest m_request;
     Optional<Web::HTML::NavigationPopulationResult> m_result;
@@ -144,6 +162,16 @@ private:
     Optional<int> m_response_body_adopter_client_id;
     Function<void(bool)> m_completion_steps;
     Function<void(bool)> m_steps_after_adopter_designation;
+    RefPtr<NavigationParamsCreation> m_navigation_params_creation;
+    PopulationCompletionSteps m_population_completion_steps;
+    WeakPtr<CanonicalNavigable> m_navigable;
+    RefPtr<CanonicalSessionHistoryEntry> m_entry;
+    RefPtr<WebContentPage> m_population_page;
+    RedirectsUpdateEntry m_redirects_update_entry { RedirectsUpdateEntry::Yes };
+    RefPtr<CanonicalDocumentState> m_document_state;
+    RefPtr<CanonicalDocument> m_populated_document;
+    RefPtr<WebContentPage> m_page_to_populate;
+    bool m_handled_response_as_a_download { false };
 };
 
 // Reports a violation of a navigation response's policy in the process hosting the navigable's active document.

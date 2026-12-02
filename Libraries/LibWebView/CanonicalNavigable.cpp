@@ -69,12 +69,16 @@ static Utf16String generate_a_random_uuid()
 
 RefPtr<WebContentPage> CanonicalNavigation::worker() const
 {
-    return state.visit([&](auto const& state) { return state.runs_in == RunsIn::Worker ? page : nullptr; });
+    return state.visit(
+        [&](Populating const& populating) -> RefPtr<WebContentPage> { return populating.loader->page_to_populate() ? nullptr : page; },
+        [&](auto const& state) -> RefPtr<WebContentPage> { return state.runs_in == RunsIn::Worker ? page : nullptr; });
 }
 
 RefPtr<WebContentPage> CanonicalNavigation::host() const
 {
-    return state.visit([&](auto const& state) { return state.runs_in == RunsIn::Host ? page : nullptr; });
+    return state.visit(
+        [&](Populating const& populating) { return populating.loader->page_to_populate(); },
+        [&](auto const& state) -> RefPtr<WebContentPage> { return state.runs_in == RunsIn::Host ? page : nullptr; });
 }
 
 RefPtr<NavigationLoader> CanonicalNavigation::loader() const
@@ -85,6 +89,13 @@ RefPtr<NavigationLoader> CanonicalNavigation::loader() const
         else
             return nullptr;
     });
+}
+
+URL::URL const& CanonicalNavigation::current_url() const
+{
+    if (auto loader = this->loader())
+        return loader->request().history_entry.url;
+    return url;
 }
 
 // A navigation made again from the same source — one the user stopped, or a crash cut short — as a GET: A retry
@@ -1835,10 +1846,11 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
 
     // The page that started the navigation holds it until it is told to continue it, or that it creates no document.
     auto waits_for_navigation_params = navigation.state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>()
-        || navigation.state.has<CanonicalNavigation::CreatingNavigationParams>()
-        || navigation.state.has<CanonicalNavigation::AcquiringResponseBody>();
+        || navigation.state.has<CanonicalNavigation::Populating>();
     if (auto worker = navigation.worker(); worker && worker->is_open() && waits_for_navigation_params)
         worker->async_cancel_navigation_params_creation(id(), navigation.navigation_id);
+    if (auto* populating = navigation.state.get_pointer<CanonicalNavigation::Populating>())
+        populating->loader->cancel();
 
     // The document populated for an ended navigation is not going to be activated.
     if (navigation.history_entry)

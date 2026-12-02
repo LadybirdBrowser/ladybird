@@ -24,9 +24,11 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/NavigationLoader.h>
+#include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/WebContentClient.h>
@@ -135,6 +137,11 @@ static Web::HTML::NavigationResponseBodyHandle* response_body_handle(Web::HTML::
     return response.body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
 }
 
+NavigationLoader::NavigationLoader(Web::HTML::NavigationPopulationRequest request)
+    : m_request(move(request))
+{
+}
+
 NavigationLoader::~NavigationLoader()
 {
     release_response_body();
@@ -168,6 +175,126 @@ void NavigationLoader::report_webdriver_bidi_response_end(StringView error)
     auto end = take_webdriver_bidi_response_end();
     if (auto* bidi = WebDriverBiDi::the(); bidi && end.has_value())
         bidi->navigation_response_finished(end->context, end->network_response, 0, nullptr, error);
+}
+
+bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, RedirectsUpdateEntry redirects_update_entry, PopulationCompletionSteps completion_steps)
+{
+    m_entry = entry;
+    m_navigable = navigable.make_weak_ptr();
+    m_population_page = population_page;
+    m_redirects_update_entry = redirects_update_entry;
+    m_population_completion_steps = move(completion_steps);
+    m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, source, allow_POST, may_read_local_file, [weak_this = make_weak_ptr()](Web::HTML::NavigationPopulationResult result) {
+        if (weak_this)
+            weak_this->did_create_navigation_params(move(result));
+    });
+    if (!m_navigation_params_creation) {
+        m_population_completion_steps = nullptr;
+        return false;
+    }
+    return true;
+}
+
+void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulationResult result)
+{
+    if (!m_navigation_params_creation || !m_navigable)
+        return;
+    NonnullRefPtr protector = *this;
+    NonnullRefPtr creation = m_navigation_params_creation.release_nonnull();
+    auto& navigable = *m_navigable;
+    auto& population_page = *m_population_page;
+
+    did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(navigable));
+    if (m_redirects_update_entry == RedirectsUpdateEntry::Yes)
+        MUST(m_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(m_request.history_entry, 0)));
+
+    if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context())) {
+        complete_population(nullptr);
+        return;
+    }
+    create_the_permissions_policy(navigable);
+    check_whether_the_response_creates_its_document(navigable, navigation_response_violation_reporter(navigable));
+
+    if (population_page.handle_navigation_response_as_a_download(*this)) {
+        m_handled_response_as_a_download = true;
+        m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response.body = Empty {};
+        complete_population(population_page);
+        return;
+    }
+
+    m_document_state = m_entry->document_state;
+    auto page_or_error = navigable.obtain_page_to_populate_document(*m_entry, *this, population_page);
+    if (!page_or_error.is_error())
+        m_populated_document = page_or_error.value().document;
+
+    // Obtaining the page can replace the tab's process, whose change callbacks can cancel the population.
+    if (!m_population_completion_steps) {
+        abandon_populated_document();
+        return;
+    }
+    if (page_or_error.is_error()) {
+        warnln("Unable to obtain a page to populate the navigation's document: {}", page_or_error.error());
+        complete_population(nullptr);
+        return;
+    }
+    choose_page_to_populate(page_or_error.value().page);
+    queue_population_task();
+}
+
+void NavigationLoader::choose_page_to_populate(WebContentPage& page)
+{
+    m_page_to_populate = page;
+}
+
+RefPtr<CanonicalDocument> NavigationLoader::take_populated_document()
+{
+    return move(m_populated_document);
+}
+
+void NavigationLoader::queue_population_task()
+{
+    // Wait for the destination RequestServer to acknowledge the import before the page adopts it.
+    move_response_body_to(m_page_to_populate->client().request_server_site_bindings(), [weak_this = make_weak_ptr()](bool succeeded) {
+        if (!weak_this || !weak_this->m_population_completion_steps)
+            return;
+        if (!succeeded || !weak_this->m_page_to_populate->is_open()) {
+            weak_this->complete_population(nullptr);
+            return;
+        }
+        weak_this->let_host_adopt_response_body(*weak_this->m_page_to_populate, [weak_this](bool designated) {
+            if (weak_this)
+                weak_this->complete_population(designated ? weak_this->m_page_to_populate : nullptr);
+        });
+    });
+}
+
+void NavigationLoader::complete_population(RefPtr<WebContentPage> page)
+{
+    if (!m_population_completion_steps)
+        return;
+    if (page && !page->is_open())
+        page = nullptr;
+    if (!page)
+        abandon_populated_document();
+    NonnullRefPtr protector = *this;
+    auto completion_steps = move(m_population_completion_steps);
+    completion_steps(move(page));
+    m_populated_document = nullptr;
+}
+
+void NavigationLoader::cancel()
+{
+    m_navigation_params_creation = nullptr;
+    if (!m_population_completion_steps)
+        return;
+    m_population_completion_steps = nullptr;
+    abandon_populated_document();
+}
+
+void NavigationLoader::abandon_populated_document()
+{
+    if (auto document = move(m_populated_document); document && m_navigable)
+        m_navigable->abandon_populated_document(*m_document_state, *document);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
