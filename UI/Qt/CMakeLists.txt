@@ -300,7 +300,7 @@ endif()
 create_ladybird_bundle(ladybird)
 
 if (WIN32)
-    ladybird_windows_bin(ladybird)
+    ladybird_windows_bin(ladybird MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/ladybird.manifest")
     qt_generate_deploy_script(
         TARGET ladybird
         OUTPUT_SCRIPT ladybird_deploy_script
