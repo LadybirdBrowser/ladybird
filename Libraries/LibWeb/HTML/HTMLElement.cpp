@@ -924,6 +924,12 @@ u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
         return raw_aria_role(element.role_from_role_attribute_value());
     case DOM::RustFFI::AriaStep::DefaultRole:
         return raw_aria_role(element.default_role());
+    case DOM::RustFFI::AriaStep::AccessibleNameWithoutRoleIsEmpty:
+        return element.accessible_name(element.document(), DOM::ShouldComputeRole::No).value().is_empty();
+    case DOM::RustFFI::AriaStep::IsFocusable:
+        return element.is_focusable();
+    case DOM::RustFFI::AriaStep::HasGlobalAriaAttribute:
+        return element.has_global_aria_attribute();
     }
     VERIFY_NOT_REACHED();
 }
