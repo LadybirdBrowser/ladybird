@@ -293,7 +293,7 @@ def write_html_constructor_steps(
     // 8. Otherwise (i.e., if definition is for a customized built-in element):
     else {{
         // 1. Let valid local names be the list of local names for elements defined in this specification or in other applicable specifications that use the active function object as their element interface.
-        static auto const& valid_local_names = *new auto(MUST(DOM::valid_local_names_for_given_html_element_interface(Utf16View {{ "{interface.name}"sv }})));
+        static auto const& valid_local_names = *new auto(MUST(DOM::valid_local_names_for_given_html_element_interface("{interface.name}"sv)));
 
         // 2. If valid local names does not contain definition's local name, then throw a TypeError.
         if (!valid_local_names.contains_slow(definition->local_name()))

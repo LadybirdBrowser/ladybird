@@ -6,156 +6,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashMap.h>
-#include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
+#include <LibWeb/DOM/NodeClassHeadersGenerated.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/CustomElements/CustomElementAlgorithms.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/HTMLAnchorElement.h>
-#include <LibWeb/HTML/HTMLAreaElement.h>
-#include <LibWeb/HTML/HTMLAudioElement.h>
-#include <LibWeb/HTML/HTMLBRElement.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
-#include <LibWeb/HTML/HTMLBodyElement.h>
-#include <LibWeb/HTML/HTMLButtonElement.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/HTMLDListElement.h>
-#include <LibWeb/HTML/HTMLDataElement.h>
-#include <LibWeb/HTML/HTMLDataListElement.h>
-#include <LibWeb/HTML/HTMLDetailsElement.h>
-#include <LibWeb/HTML/HTMLDialogElement.h>
-#include <LibWeb/HTML/HTMLDirectoryElement.h>
-#include <LibWeb/HTML/HTMLDivElement.h>
-#include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLFontElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/HTMLFrameElement.h>
-#include <LibWeb/HTML/HTMLFrameSetElement.h>
-#include <LibWeb/HTML/HTMLHRElement.h>
-#include <LibWeb/HTML/HTMLHeadElement.h>
-#include <LibWeb/HTML/HTMLHeadingElement.h>
-#include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLIFrameElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLLIElement.h>
-#include <LibWeb/HTML/HTMLLabelElement.h>
-#include <LibWeb/HTML/HTMLLegendElement.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWeb/HTML/HTMLMapElement.h>
-#include <LibWeb/HTML/HTMLMarqueeElement.h>
-#include <LibWeb/HTML/HTMLMenuElement.h>
-#include <LibWeb/HTML/HTMLMetaElement.h>
-#include <LibWeb/HTML/HTMLMeterElement.h>
-#include <LibWeb/HTML/HTMLModElement.h>
-#include <LibWeb/HTML/HTMLOListElement.h>
-#include <LibWeb/HTML/HTMLObjectElement.h>
-#include <LibWeb/HTML/HTMLOptGroupElement.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLOutputElement.h>
-#include <LibWeb/HTML/HTMLParagraphElement.h>
-#include <LibWeb/HTML/HTMLParamElement.h>
-#include <LibWeb/HTML/HTMLPictureElement.h>
-#include <LibWeb/HTML/HTMLPreElement.h>
-#include <LibWeb/HTML/HTMLProgressElement.h>
-#include <LibWeb/HTML/HTMLQuoteElement.h>
-#include <LibWeb/HTML/HTMLScriptElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLSelectedContentElement.h>
-#include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLSourceElement.h>
-#include <LibWeb/HTML/HTMLSpanElement.h>
-#include <LibWeb/HTML/HTMLStyleElement.h>
-#include <LibWeb/HTML/HTMLSummaryElement.h>
-#include <LibWeb/HTML/HTMLTableCaptionElement.h>
-#include <LibWeb/HTML/HTMLTableCellElement.h>
-#include <LibWeb/HTML/HTMLTableColElement.h>
-#include <LibWeb/HTML/HTMLTableElement.h>
-#include <LibWeb/HTML/HTMLTableRowElement.h>
-#include <LibWeb/HTML/HTMLTableSectionElement.h>
-#include <LibWeb/HTML/HTMLTemplateElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/HTMLTimeElement.h>
-#include <LibWeb/HTML/HTMLTitleElement.h>
-#include <LibWeb/HTML/HTMLTrackElement.h>
-#include <LibWeb/HTML/HTMLUListElement.h>
-#include <LibWeb/HTML/HTMLUnknownElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
-#include <LibWeb/MathML/MathMLAnchorElement.h>
-#include <LibWeb/MathML/MathMLElement.h>
-#include <LibWeb/MathML/MathMLMiElement.h>
-#include <LibWeb/MathML/MathMLMspaceElement.h>
-#include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/SVG/SVGAElement.h>
-#include <LibWeb/SVG/SVGAnimateElement.h>
-#include <LibWeb/SVG/SVGAnimateMotionElement.h>
-#include <LibWeb/SVG/SVGCircleElement.h>
-#include <LibWeb/SVG/SVGClipPathElement.h>
-#include <LibWeb/SVG/SVGDefsElement.h>
-#include <LibWeb/SVG/SVGDescElement.h>
-#include <LibWeb/SVG/SVGEllipseElement.h>
-#include <LibWeb/SVG/SVGFEBlendElement.h>
-#include <LibWeb/SVG/SVGFEColorMatrixElement.h>
-#include <LibWeb/SVG/SVGFEComponentTransferElement.h>
-#include <LibWeb/SVG/SVGFECompositeElement.h>
-#include <LibWeb/SVG/SVGFEConvolveMatrixElement.h>
-#include <LibWeb/SVG/SVGFEDiffuseLightingElement.h>
-#include <LibWeb/SVG/SVGFEDisplacementMapElement.h>
-#include <LibWeb/SVG/SVGFEDistantLightElement.h>
-#include <LibWeb/SVG/SVGFEDropShadowElement.h>
-#include <LibWeb/SVG/SVGFEFloodElement.h>
-#include <LibWeb/SVG/SVGFEFuncAElement.h>
-#include <LibWeb/SVG/SVGFEFuncBElement.h>
-#include <LibWeb/SVG/SVGFEFuncGElement.h>
-#include <LibWeb/SVG/SVGFEFuncRElement.h>
-#include <LibWeb/SVG/SVGFEGaussianBlurElement.h>
-#include <LibWeb/SVG/SVGFEImageElement.h>
-#include <LibWeb/SVG/SVGFEMergeElement.h>
-#include <LibWeb/SVG/SVGFEMergeNodeElement.h>
-#include <LibWeb/SVG/SVGFEMorphologyElement.h>
-#include <LibWeb/SVG/SVGFEOffsetElement.h>
-#include <LibWeb/SVG/SVGFEPointLightElement.h>
-#include <LibWeb/SVG/SVGFESpecularLightingElement.h>
-#include <LibWeb/SVG/SVGFESpotLightElement.h>
-#include <LibWeb/SVG/SVGFETurbulenceElement.h>
-#include <LibWeb/SVG/SVGFilterElement.h>
-#include <LibWeb/SVG/SVGForeignObjectElement.h>
-#include <LibWeb/SVG/SVGGElement.h>
-#include <LibWeb/SVG/SVGImageElement.h>
-#include <LibWeb/SVG/SVGLineElement.h>
-#include <LibWeb/SVG/SVGLinearGradientElement.h>
-#include <LibWeb/SVG/SVGMPathElement.h>
-#include <LibWeb/SVG/SVGMarkerElement.h>
-#include <LibWeb/SVG/SVGMaskElement.h>
-#include <LibWeb/SVG/SVGMetadataElement.h>
-#include <LibWeb/SVG/SVGPathElement.h>
-#include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGPolygonElement.h>
-#include <LibWeb/SVG/SVGPolylineElement.h>
-#include <LibWeb/SVG/SVGRadialGradientElement.h>
-#include <LibWeb/SVG/SVGRectElement.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/SVG/SVGScriptElement.h>
-#include <LibWeb/SVG/SVGSetElement.h>
-#include <LibWeb/SVG/SVGStopElement.h>
-#include <LibWeb/SVG/SVGStyleElement.h>
-#include <LibWeb/SVG/SVGSwitchElement.h>
-#include <LibWeb/SVG/SVGSymbolElement.h>
-#include <LibWeb/SVG/SVGTSpanElement.h>
-#include <LibWeb/SVG/SVGTextElement.h>
-#include <LibWeb/SVG/SVGTextPathElement.h>
-#include <LibWeb/SVG/SVGTitleElement.h>
-#include <LibWeb/SVG/SVGUseElement.h>
-#include <LibWeb/SVG/SVGViewElement.h>
-#include <LibWeb/SVG/TagNames.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::DOM {
@@ -171,149 +33,14 @@ static GC::Ref<ElementType> create_element_on_heap(Document& document, Qualified
     return element;
 }
 
-ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(Utf16View html_element_interface_name)
+// NB: libweb_rust has the lists, see Rust/src/dom/element_interface.rs.
+ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(StringView html_element_interface_name)
 {
-    if (html_element_interface_name == Utf16View { "HTMLAnchorElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::a });
-    if (html_element_interface_name == Utf16View { "HTMLAreaElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::area });
-    if (html_element_interface_name == Utf16View { "HTMLAudioElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::audio });
-    if (html_element_interface_name == Utf16View { "HTMLBaseElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::base });
-    if (html_element_interface_name == Utf16View { "HTMLBodyElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::body });
-    if (html_element_interface_name == Utf16View { "HTMLBRElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::br });
-    if (html_element_interface_name == Utf16View { "HTMLButtonElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::button });
-    if (html_element_interface_name == Utf16View { "HTMLCanvasElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::canvas });
-    if (html_element_interface_name == Utf16View { "HTMLDataElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::data });
-    if (html_element_interface_name == Utf16View { "HTMLDataListElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::datalist });
-    if (html_element_interface_name == Utf16View { "HTMLDetailsElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::details });
-    if (html_element_interface_name == Utf16View { "HTMLDialogElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::dialog });
-    if (html_element_interface_name == Utf16View { "HTMLDirectoryElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::dir });
-    if (html_element_interface_name == Utf16View { "HTMLDivElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::div });
-    if (html_element_interface_name == Utf16View { "HTMLDListElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::dl });
-    if (html_element_interface_name == Utf16View { "HTMLEmbedElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::embed });
-    if (html_element_interface_name == Utf16View { "HTMLFieldSetElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::fieldset });
-    if (html_element_interface_name == Utf16View { "HTMLFontElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::font });
-    if (html_element_interface_name == Utf16View { "HTMLFormElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::form });
-    if (html_element_interface_name == Utf16View { "HTMLFrameElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::frame });
-    if (html_element_interface_name == Utf16View { "HTMLFrameSetElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::frameset });
-    if (html_element_interface_name == Utf16View { "HTMLHeadElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::head });
-    if (html_element_interface_name == Utf16View { "HTMLHeadingElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::h1, HTML::TagNames::h2, HTML::TagNames::h3, HTML::TagNames::h4, HTML::TagNames::h5, HTML::TagNames::h6 });
-    if (html_element_interface_name == Utf16View { "HTMLHRElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::hr });
-    if (html_element_interface_name == Utf16View { "HTMLHtmlElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::html });
-    if (html_element_interface_name == Utf16View { "HTMLIFrameElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::iframe });
-    if (html_element_interface_name == Utf16View { "HTMLImageElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::img });
-    if (html_element_interface_name == Utf16View { "HTMLInputElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::input });
-    if (html_element_interface_name == Utf16View { "HTMLLabelElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::label });
-    if (html_element_interface_name == Utf16View { "HTMLLegendElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::legend });
-    if (html_element_interface_name == Utf16View { "HTMLLIElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::li });
-    if (html_element_interface_name == Utf16View { "HTMLLinkElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::link });
-    if (html_element_interface_name == Utf16View { "HTMLMapElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::map });
-    if (html_element_interface_name == Utf16View { "HTMLMarqueeElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::marquee });
-    if (html_element_interface_name == Utf16View { "HTMLMenuElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::menu });
-    if (html_element_interface_name == Utf16View { "HTMLMetaElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::meta });
-    if (html_element_interface_name == Utf16View { "HTMLMeterElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::meter });
-    if (html_element_interface_name == Utf16View { "HTMLModElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::ins, HTML::TagNames::del });
-    if (html_element_interface_name == Utf16View { "HTMLOListElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::ol });
-    if (html_element_interface_name == Utf16View { "HTMLObjectElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::object });
-    if (html_element_interface_name == Utf16View { "HTMLOptGroupElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::optgroup });
-    if (html_element_interface_name == Utf16View { "HTMLOptionElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::option });
-    if (html_element_interface_name == Utf16View { "HTMLOutputElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::output });
-    if (html_element_interface_name == Utf16View { "HTMLParagraphElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::p });
-    if (html_element_interface_name == Utf16View { "HTMLParamElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::param });
-    if (html_element_interface_name == Utf16View { "HTMLPictureElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::picture });
-    if (html_element_interface_name == Utf16View { "HTMLPreElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::pre, HTML::TagNames::listing, HTML::TagNames::xmp });
-    if (html_element_interface_name == Utf16View { "HTMLProgressElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::progress });
-    if (html_element_interface_name == Utf16View { "HTMLQuoteElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::blockquote, HTML::TagNames::q });
-    if (html_element_interface_name == Utf16View { "HTMLScriptElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::script });
-    if (html_element_interface_name == Utf16View { "HTMLSelectedContentElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::selectedcontent });
-    if (html_element_interface_name == Utf16View { "HTMLSelectElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::select });
-    if (html_element_interface_name == Utf16View { "HTMLSlotElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::slot });
-    if (html_element_interface_name == Utf16View { "HTMLSourceElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::source });
-    if (html_element_interface_name == Utf16View { "HTMLSpanElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::span });
-    if (html_element_interface_name == Utf16View { "HTMLStyleElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::style });
-    if (html_element_interface_name == Utf16View { "HTMLTableCaptionElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::caption });
-    if (html_element_interface_name == Utf16View { "HTMLTableCellElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::td, HTML::TagNames::th });
-    if (html_element_interface_name == Utf16View { "HTMLTableColElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::colgroup, HTML::TagNames::col });
-    if (html_element_interface_name == Utf16View { "HTMLTableRowElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::tr });
-    if (html_element_interface_name == Utf16View { "HTMLTableElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::table });
-    if (html_element_interface_name == Utf16View { "HTMLTableSectionElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::tbody, HTML::TagNames::thead, HTML::TagNames::tfoot });
-    if (html_element_interface_name == Utf16View { "HTMLTemplateElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::template_ });
-    if (html_element_interface_name == Utf16View { "HTMLTextAreaElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::textarea });
-    if (html_element_interface_name == Utf16View { "HTMLTimeElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::time });
-    if (html_element_interface_name == Utf16View { "HTMLTitleElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::title });
-    if (html_element_interface_name == Utf16View { "HTMLTrackElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::track });
-    if (html_element_interface_name == Utf16View { "HTMLUListElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::ul });
-    if (html_element_interface_name == Utf16View { "HTMLVideoElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::video });
-    if (html_element_interface_name == Utf16View { "HTMLElement"sv })
-        return FixedArray<Utf16FlyString>::create({ HTML::TagNames::article, HTML::TagNames::search, HTML::TagNames::section, HTML::TagNames::nav, HTML::TagNames::aside, HTML::TagNames::hgroup, HTML::TagNames::header, HTML::TagNames::footer, HTML::TagNames::address, HTML::TagNames::dt, HTML::TagNames::dd, HTML::TagNames::figure, HTML::TagNames::figcaption, HTML::TagNames::main, HTML::TagNames::em, HTML::TagNames::strong, HTML::TagNames::small, HTML::TagNames::s, HTML::TagNames::cite, HTML::TagNames::dfn, HTML::TagNames::abbr, HTML::TagNames::ruby, HTML::TagNames::rt, HTML::TagNames::rp, HTML::TagNames::code, HTML::TagNames::var, HTML::TagNames::samp, HTML::TagNames::kbd, HTML::TagNames::sub, HTML::TagNames::sup, HTML::TagNames::i, HTML::TagNames::b, HTML::TagNames::u, HTML::TagNames::mark, HTML::TagNames::bdi, HTML::TagNames::bdo, HTML::TagNames::wbr, HTML::TagNames::summary, HTML::TagNames::noscript, HTML::TagNames::acronym, HTML::TagNames::basefont, HTML::TagNames::big, HTML::TagNames::center, HTML::TagNames::nobr, HTML::TagNames::noembed, HTML::TagNames::noframes, HTML::TagNames::plaintext, HTML::TagNames::rb, HTML::TagNames::rtc, HTML::TagNames::strike, HTML::TagNames::tt });
-    return FixedArray<Utf16FlyString>::create({});
+    Vector<Utf16FlyString> names;
+    RustFFI::rust_dom_valid_local_names_for_given_html_element_interface(html_element_interface_name.bytes(), &names, [](void* context, ReadonlyBytes name) {
+        static_cast<Vector<Utf16FlyString>*>(context)->append(Utf16FlyString::from_ascii_without_validation(StringView { name }));
+    });
+    return FixedArray<Utf16FlyString>::create(names.span());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
@@ -343,339 +70,46 @@ bool is_unknown_html_element(Utf16FlyString const& tag_name)
     return true;
 }
 
+template<typename T>
+static GC::Ref<Element> create_element_of_class_on_heap(Document& document, QualifiedName qualified_name)
+{
+    if constexpr (IsBaseOf<Element, T> && !__is_abstract(T))
+        return create_element_on_heap<T>(document, move(qualified_name));
+    else
+        VERIFY_NOT_REACHED();
+}
+
+static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& document, QualifiedName qualified_name)
+{
+    switch (class_id) {
+#define __CREATE_ELEMENT_OF_CLASS(T) \
+    case NodeClassTraits<T>::id:     \
+        return create_element_of_class_on_heap<T>(document, move(qualified_name));
+        ENUMERATE_NODE_CLASSES(__CREATE_ELEMENT_OF_CLASS)
+#undef __CREATE_ELEMENT_OF_CLASS
+    default:
+        VERIFY_NOT_REACHED();
+    }
+}
+
 // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
-using HTMLElementFactory = GC::Ref<Element> (*)(Document&, QualifiedName);
-
-template<typename ElementType>
-static GC::Ref<Element> create_html_element_on_heap(Document& document, QualifiedName qualified_name)
-{
-    return create_element_on_heap<ElementType>(document, move(qualified_name));
-}
-
-static HashMap<FlatPtr, HTMLElementFactory> const& html_element_factories()
-{
-    static NeverDestroyed<HashMap<FlatPtr, HTMLElementFactory>> factories = [] {
-        HashMap<FlatPtr, HTMLElementFactory> factories;
-
-#define __ENUMERATE_HTML_TAG(name, tag) factories.set(HTML::TagNames::name.raw_identity(), &create_html_element_on_heap<HTML::HTMLUnknownElement>);
-        ENUMERATE_HTML_TAGS
-#undef __ENUMERATE_HTML_TAG
-
-#define REGISTER_HTML_ELEMENT(tag_name, element_type) factories.set(HTML::TagNames::tag_name.raw_identity(), &create_html_element_on_heap<HTML::element_type>)
-        REGISTER_HTML_ELEMENT(a, HTMLAnchorElement);
-        REGISTER_HTML_ELEMENT(area, HTMLAreaElement);
-        REGISTER_HTML_ELEMENT(audio, HTMLAudioElement);
-        REGISTER_HTML_ELEMENT(base, HTMLBaseElement);
-        REGISTER_HTML_ELEMENT(body, HTMLBodyElement);
-        REGISTER_HTML_ELEMENT(br, HTMLBRElement);
-        REGISTER_HTML_ELEMENT(button, HTMLButtonElement);
-        REGISTER_HTML_ELEMENT(canvas, HTMLCanvasElement);
-        REGISTER_HTML_ELEMENT(data, HTMLDataElement);
-        REGISTER_HTML_ELEMENT(datalist, HTMLDataListElement);
-        REGISTER_HTML_ELEMENT(details, HTMLDetailsElement);
-        REGISTER_HTML_ELEMENT(dialog, HTMLDialogElement);
-        REGISTER_HTML_ELEMENT(dir, HTMLDirectoryElement);
-        REGISTER_HTML_ELEMENT(div, HTMLDivElement);
-        REGISTER_HTML_ELEMENT(dl, HTMLDListElement);
-        REGISTER_HTML_ELEMENT(embed, HTMLEmbedElement);
-        REGISTER_HTML_ELEMENT(fieldset, HTMLFieldSetElement);
-        REGISTER_HTML_ELEMENT(font, HTMLFontElement);
-        REGISTER_HTML_ELEMENT(form, HTMLFormElement);
-        REGISTER_HTML_ELEMENT(frame, HTMLFrameElement);
-        REGISTER_HTML_ELEMENT(frameset, HTMLFrameSetElement);
-        REGISTER_HTML_ELEMENT(head, HTMLHeadElement);
-        REGISTER_HTML_ELEMENT(h1, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(h2, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(h3, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(h4, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(h5, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(h6, HTMLHeadingElement);
-        REGISTER_HTML_ELEMENT(hr, HTMLHRElement);
-        REGISTER_HTML_ELEMENT(html, HTMLHtmlElement);
-        REGISTER_HTML_ELEMENT(iframe, HTMLIFrameElement);
-        REGISTER_HTML_ELEMENT(img, HTMLImageElement);
-        REGISTER_HTML_ELEMENT(input, HTMLInputElement);
-        REGISTER_HTML_ELEMENT(label, HTMLLabelElement);
-        REGISTER_HTML_ELEMENT(legend, HTMLLegendElement);
-        REGISTER_HTML_ELEMENT(li, HTMLLIElement);
-        REGISTER_HTML_ELEMENT(link, HTMLLinkElement);
-        REGISTER_HTML_ELEMENT(map, HTMLMapElement);
-        REGISTER_HTML_ELEMENT(marquee, HTMLMarqueeElement);
-        REGISTER_HTML_ELEMENT(menu, HTMLMenuElement);
-        REGISTER_HTML_ELEMENT(meta, HTMLMetaElement);
-        REGISTER_HTML_ELEMENT(meter, HTMLMeterElement);
-        REGISTER_HTML_ELEMENT(ins, HTMLModElement);
-        REGISTER_HTML_ELEMENT(del, HTMLModElement);
-        REGISTER_HTML_ELEMENT(object, HTMLObjectElement);
-        REGISTER_HTML_ELEMENT(ol, HTMLOListElement);
-        REGISTER_HTML_ELEMENT(optgroup, HTMLOptGroupElement);
-        REGISTER_HTML_ELEMENT(option, HTMLOptionElement);
-        REGISTER_HTML_ELEMENT(output, HTMLOutputElement);
-        REGISTER_HTML_ELEMENT(p, HTMLParagraphElement);
-        REGISTER_HTML_ELEMENT(param, HTMLParamElement);
-        REGISTER_HTML_ELEMENT(picture, HTMLPictureElement);
-        REGISTER_HTML_ELEMENT(pre, HTMLPreElement);
-        REGISTER_HTML_ELEMENT(listing, HTMLPreElement);
-        REGISTER_HTML_ELEMENT(xmp, HTMLPreElement);
-        REGISTER_HTML_ELEMENT(progress, HTMLProgressElement);
-        REGISTER_HTML_ELEMENT(blockquote, HTMLQuoteElement);
-        REGISTER_HTML_ELEMENT(q, HTMLQuoteElement);
-        REGISTER_HTML_ELEMENT(script, HTMLScriptElement);
-        REGISTER_HTML_ELEMENT(selectedcontent, HTMLSelectedContentElement);
-        REGISTER_HTML_ELEMENT(select, HTMLSelectElement);
-        REGISTER_HTML_ELEMENT(slot, HTMLSlotElement);
-        REGISTER_HTML_ELEMENT(source, HTMLSourceElement);
-        REGISTER_HTML_ELEMENT(span, HTMLSpanElement);
-        REGISTER_HTML_ELEMENT(style, HTMLStyleElement);
-        REGISTER_HTML_ELEMENT(summary, HTMLSummaryElement);
-        REGISTER_HTML_ELEMENT(caption, HTMLTableCaptionElement);
-        REGISTER_HTML_ELEMENT(td, HTMLTableCellElement);
-        REGISTER_HTML_ELEMENT(th, HTMLTableCellElement);
-        REGISTER_HTML_ELEMENT(colgroup, HTMLTableColElement);
-        REGISTER_HTML_ELEMENT(col, HTMLTableColElement);
-        REGISTER_HTML_ELEMENT(table, HTMLTableElement);
-        REGISTER_HTML_ELEMENT(tr, HTMLTableRowElement);
-        REGISTER_HTML_ELEMENT(tbody, HTMLTableSectionElement);
-        REGISTER_HTML_ELEMENT(thead, HTMLTableSectionElement);
-        REGISTER_HTML_ELEMENT(tfoot, HTMLTableSectionElement);
-        REGISTER_HTML_ELEMENT(template_, HTMLTemplateElement);
-        REGISTER_HTML_ELEMENT(textarea, HTMLTextAreaElement);
-        REGISTER_HTML_ELEMENT(time, HTMLTimeElement);
-        REGISTER_HTML_ELEMENT(title, HTMLTitleElement);
-        REGISTER_HTML_ELEMENT(track, HTMLTrackElement);
-        REGISTER_HTML_ELEMENT(ul, HTMLUListElement);
-        REGISTER_HTML_ELEMENT(video, HTMLVideoElement);
-
-#define REGISTER_GENERIC_HTML_ELEMENT(tag_name) REGISTER_HTML_ELEMENT(tag_name, HTMLElement)
-        REGISTER_GENERIC_HTML_ELEMENT(article);
-        REGISTER_GENERIC_HTML_ELEMENT(search);
-        REGISTER_GENERIC_HTML_ELEMENT(section);
-        REGISTER_GENERIC_HTML_ELEMENT(nav);
-        REGISTER_GENERIC_HTML_ELEMENT(aside);
-        REGISTER_GENERIC_HTML_ELEMENT(hgroup);
-        REGISTER_GENERIC_HTML_ELEMENT(header);
-        REGISTER_GENERIC_HTML_ELEMENT(footer);
-        REGISTER_GENERIC_HTML_ELEMENT(address);
-        REGISTER_GENERIC_HTML_ELEMENT(dt);
-        REGISTER_GENERIC_HTML_ELEMENT(dd);
-        REGISTER_GENERIC_HTML_ELEMENT(figure);
-        REGISTER_GENERIC_HTML_ELEMENT(figcaption);
-        REGISTER_GENERIC_HTML_ELEMENT(main);
-        REGISTER_GENERIC_HTML_ELEMENT(em);
-        REGISTER_GENERIC_HTML_ELEMENT(strong);
-        REGISTER_GENERIC_HTML_ELEMENT(small);
-        REGISTER_GENERIC_HTML_ELEMENT(s);
-        REGISTER_GENERIC_HTML_ELEMENT(cite);
-        REGISTER_GENERIC_HTML_ELEMENT(dfn);
-        REGISTER_GENERIC_HTML_ELEMENT(abbr);
-        REGISTER_GENERIC_HTML_ELEMENT(ruby);
-        REGISTER_GENERIC_HTML_ELEMENT(rt);
-        REGISTER_GENERIC_HTML_ELEMENT(rp);
-        REGISTER_GENERIC_HTML_ELEMENT(code);
-        REGISTER_GENERIC_HTML_ELEMENT(var);
-        REGISTER_GENERIC_HTML_ELEMENT(samp);
-        REGISTER_GENERIC_HTML_ELEMENT(kbd);
-        REGISTER_GENERIC_HTML_ELEMENT(sub);
-        REGISTER_GENERIC_HTML_ELEMENT(sup);
-        REGISTER_GENERIC_HTML_ELEMENT(i);
-        REGISTER_GENERIC_HTML_ELEMENT(b);
-        REGISTER_GENERIC_HTML_ELEMENT(u);
-        REGISTER_GENERIC_HTML_ELEMENT(mark);
-        REGISTER_GENERIC_HTML_ELEMENT(bdi);
-        REGISTER_GENERIC_HTML_ELEMENT(bdo);
-        REGISTER_GENERIC_HTML_ELEMENT(wbr);
-        REGISTER_GENERIC_HTML_ELEMENT(noscript);
-        REGISTER_GENERIC_HTML_ELEMENT(acronym);
-        REGISTER_GENERIC_HTML_ELEMENT(basefont);
-        REGISTER_GENERIC_HTML_ELEMENT(big);
-        REGISTER_GENERIC_HTML_ELEMENT(center);
-        REGISTER_GENERIC_HTML_ELEMENT(nobr);
-        REGISTER_GENERIC_HTML_ELEMENT(noembed);
-        REGISTER_GENERIC_HTML_ELEMENT(noframes);
-        REGISTER_GENERIC_HTML_ELEMENT(plaintext);
-        REGISTER_GENERIC_HTML_ELEMENT(rb);
-        REGISTER_GENERIC_HTML_ELEMENT(rtc);
-        REGISTER_GENERIC_HTML_ELEMENT(strike);
-        REGISTER_GENERIC_HTML_ELEMENT(tt);
-#undef REGISTER_GENERIC_HTML_ELEMENT
-#undef REGISTER_HTML_ELEMENT
-
-        return factories;
-    }();
-
-    return *factories;
-}
-
+// NB: libweb_rust finds the element interface for a name, see Rust/src/dom/element_interface.rs.
 static GC::Ref<Element> create_html_element(Document& document, QualifiedName qualified_name)
 {
-    auto const& tag_name = qualified_name.local_name();
-
-    if (auto factory = html_element_factories().get(tag_name.raw_identity()); factory.has_value())
-        return factory.value()(document, move(qualified_name));
-
-    if (HTML::is_valid_custom_element_name(qualified_name.local_name()))
-        return create_element_on_heap<HTML::HTMLElement>(document, move(qualified_name));
-
-    return create_element_on_heap<HTML::HTMLUnknownElement>(document, move(qualified_name));
+    auto class_id = RustFFI::rust_dom_html_element_interface(qualified_name.identity());
+    return create_element_of_class(class_id, document, move(qualified_name));
 }
 
-static GC::Ref<SVG::SVGElement> create_svg_element(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_svg_element(Document& document, QualifiedName qualified_name)
 {
-    auto const& local_name = qualified_name.local_name();
-
-    if (local_name == SVG::TagNames::svg)
-        return create_element_on_heap<SVG::SVGSVGElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::animate)
-        return create_element_on_heap<SVG::SVGAnimateElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::animateMotion)
-        return create_element_on_heap<SVG::SVGAnimateMotionElement>(document, move(qualified_name));
-    // FIXME: Support SVG's mixedCase tag names properly.
-    if (local_name.equals_ignoring_ascii_case(SVG::TagNames::clipPath))
-        return create_element_on_heap<SVG::SVGClipPathElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::circle)
-        return create_element_on_heap<SVG::SVGCircleElement>(document, move(qualified_name));
-    if (local_name.equals_ignoring_ascii_case(SVG::TagNames::defs))
-        return create_element_on_heap<SVG::SVGDefsElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::desc)
-        return create_element_on_heap<SVG::SVGDescElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::ellipse)
-        return create_element_on_heap<SVG::SVGEllipseElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feBlend)
-        return create_element_on_heap<SVG::SVGFEBlendElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feColorMatrix)
-        return create_element_on_heap<SVG::SVGFEColorMatrixElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feComponentTransfer)
-        return create_element_on_heap<SVG::SVGFEComponentTransferElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feComposite)
-        return create_element_on_heap<SVG::SVGFECompositeElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feConvolveMatrix)
-        return create_element_on_heap<SVG::SVGFEConvolveMatrixElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feDiffuseLighting)
-        return create_element_on_heap<SVG::SVGFEDiffuseLightingElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feDisplacementMap)
-        return create_element_on_heap<SVG::SVGFEDisplacementMapElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feDistantLight)
-        return create_element_on_heap<SVG::SVGFEDistantLightElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feDropShadow)
-        return create_element_on_heap<SVG::SVGFEDropShadowElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feFlood)
-        return create_element_on_heap<SVG::SVGFEFloodElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feFuncA)
-        return create_element_on_heap<SVG::SVGFEFuncAElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feFuncB)
-        return create_element_on_heap<SVG::SVGFEFuncBElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feFuncG)
-        return create_element_on_heap<SVG::SVGFEFuncGElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feFuncR)
-        return create_element_on_heap<SVG::SVGFEFuncRElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feGaussianBlur)
-        return create_element_on_heap<SVG::SVGFEGaussianBlurElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feImage)
-        return create_element_on_heap<SVG::SVGFEImageElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feMerge)
-        return create_element_on_heap<SVG::SVGFEMergeElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feMergeNode)
-        return create_element_on_heap<SVG::SVGFEMergeNodeElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feMorphology)
-        return create_element_on_heap<SVG::SVGFEMorphologyElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feOffset)
-        return create_element_on_heap<SVG::SVGFEOffsetElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::fePointLight)
-        return create_element_on_heap<SVG::SVGFEPointLightElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feSpecularLighting)
-        return create_element_on_heap<SVG::SVGFESpecularLightingElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feSpotLight)
-        return create_element_on_heap<SVG::SVGFESpotLightElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::feTurbulence)
-        return create_element_on_heap<SVG::SVGFETurbulenceElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::filter)
-        return create_element_on_heap<SVG::SVGFilterElement>(document, move(qualified_name));
-    if (local_name.equals_ignoring_ascii_case(SVG::TagNames::foreignObject))
-        return create_element_on_heap<SVG::SVGForeignObjectElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::line)
-        return create_element_on_heap<SVG::SVGLineElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::linearGradient)
-        return create_element_on_heap<SVG::SVGLinearGradientElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::marker)
-        return create_element_on_heap<SVG::SVGMarkerElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::mask)
-        return create_element_on_heap<SVG::SVGMaskElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::metadata)
-        return create_element_on_heap<SVG::SVGMetadataElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::mpath)
-        return create_element_on_heap<SVG::SVGMPathElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::path)
-        return create_element_on_heap<SVG::SVGPathElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::pattern)
-        return create_element_on_heap<SVG::SVGPatternElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::polygon)
-        return create_element_on_heap<SVG::SVGPolygonElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::polyline)
-        return create_element_on_heap<SVG::SVGPolylineElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::radialGradient)
-        return create_element_on_heap<SVG::SVGRadialGradientElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::rect)
-        return create_element_on_heap<SVG::SVGRectElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::g)
-        return create_element_on_heap<SVG::SVGGElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::set)
-        return create_element_on_heap<SVG::SVGSetElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::stop)
-        return create_element_on_heap<SVG::SVGStopElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::style)
-        return create_element_on_heap<SVG::SVGStyleElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::switch_)
-        return create_element_on_heap<SVG::SVGSwitchElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::symbol)
-        return create_element_on_heap<SVG::SVGSymbolElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::text)
-        return create_element_on_heap<SVG::SVGTextElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::textPath)
-        return create_element_on_heap<SVG::SVGTextPathElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::title)
-        return create_element_on_heap<SVG::SVGTitleElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::tspan)
-        return create_element_on_heap<SVG::SVGTSpanElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::use)
-        return create_element_on_heap<SVG::SVGUseElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::script)
-        return create_element_on_heap<SVG::SVGScriptElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::view)
-        return create_element_on_heap<SVG::SVGViewElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::a)
-        return create_element_on_heap<SVG::SVGAElement>(document, move(qualified_name));
-    if (local_name == SVG::TagNames::image)
-        return create_element_on_heap<SVG::SVGImageElement>(document, move(qualified_name));
-
-    // https://svgwg.org/svg2-draft/types.html#ElementsInTheSVGDOM
-    // Elements in the SVG namespace whose local name does not match an element defined in any
-    // specification supported by the software must nonetheless implement the SVGElement interface.
-    return create_element_on_heap<SVG::SVGElement>(document, move(qualified_name));
+    auto class_id = RustFFI::rust_dom_svg_element_interface(qualified_name.identity());
+    return create_element_of_class(class_id, document, move(qualified_name));
 }
 
-static GC::Ref<MathML::MathMLElement> create_mathml_element(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_mathml_element(Document& document, QualifiedName qualified_name)
 {
-
-    auto const& local_name = qualified_name.local_name();
-
-    // https://w3c.github.io/mathml-core/#dom-mathmlanchorelement
-    // The <a> element must implement, and expose to scripts, the following MathMLAnchorElement interface.
-    if (local_name == MathML::TagNames::a)
-        return create_element_on_heap<MathML::MathMLAnchorElement>(document, move(qualified_name));
-
-    if (local_name == MathML::TagNames::mi)
-        return create_element_on_heap<MathML::MathMLMiElement>(document, move(qualified_name));
-    if (local_name == MathML::TagNames::mspace)
-        return create_element_on_heap<MathML::MathMLMspaceElement>(document, move(qualified_name));
-
-    // https://w3c.github.io/mathml-core/#dom-and-javascript
-    // All the nodes representing MathML elements in the DOM must implement, and expose to scripts,
-    // the following MathMLElement interface.
-
-    // https://w3c.github.io/mathml-core/#mathml-elements-and-attributes
-    // The term MathML element refers to any element in the MathML namespace.
-
-    return create_element_on_heap<MathML::MathMLElement>(document, move(qualified_name));
+    auto class_id = RustFFI::rust_dom_mathml_element_interface(qualified_name.identity());
+    return create_element_of_class(class_id, document, move(qualified_name));
 }
 
 // https://dom.spec.whatwg.org/#create-an-element-internal
