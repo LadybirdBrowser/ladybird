@@ -30,6 +30,7 @@ set(SOURCES
     HTML/CrossOrigin/OpenerPolicy.cpp
     HTML/CrossOrigin/OpenerPolicyEnforcement.cpp
     HTML/CrossProcessId.cpp
+    HTML/DocumentLoading.cpp
     HTML/EmbedderPolicy.cpp
     HTML/FileFilter.cpp
     HTML/HistoryOperation.cpp
