@@ -2555,7 +2555,8 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     /// Resolves the block size of the box `sized_child` sizes where it is treated as automatic. `children` sums up the
-    /// children of the box this flow laid out, where it laid them out.
+    /// children of the box this flow laid out, where it laid them out. Returns the automatic block size it computed
+    /// for the box, if it computed one.
     pub(crate) fn resolve_used_block_size_if_treated_as_auto(
         &self,
         sized_child: ChildSizedHere<'_>,
@@ -2563,27 +2564,31 @@ impl<'pass> BlockFormattingContext<'pass> {
         constraints: ContainingBlockConstraints,
         child_automatic_block_size: Option<CssPixels>,
         children: Option<&ChildrenSummary>,
-    ) {
+    ) -> Option<CssPixels> {
         let node = sized_child.node;
+        let automatic_block_size = Cell::new(None);
         let resolved = self.sizing().used_block_size_if_treated_as_auto(
             sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
             available_space,
             constraints,
             child_automatic_block_size,
             || {
-                self.compute_automatic_block_size_for_block_level_element(
+                let block_size = self.compute_automatic_block_size_for_block_level_element(
                     sized_child,
                     self.metrics_of(sized_child)
                         .available_inner_space_or_constraints_from(available_space),
                     constraints,
                     None,
                     children,
-                )
+                );
+                automatic_block_size.set(Some(block_size));
+                block_size
             },
         );
         if let Some(resolved) = resolved {
             self.update_cells_of(sized_child, |cells| resolved.apply_to_cells(cells));
         }
+        automatic_block_size.get()
     }
 
     fn band_index_at(&self, block_offset: CssPixels) -> usize {
@@ -3438,9 +3443,16 @@ impl<'pass> BlockFormattingContext<'pass> {
         children: Option<&ChildrenSummary>,
     ) {
         let node = sized_child.node;
+        let mut automatic_block_size = None;
         // NB: Tables set their block size during their run in every case.
         if !self.style(node).display().is_table_inside() {
-            self.resolve_used_block_size_if_treated_as_auto(sized_child, available_space, constraints, None, children);
+            automatic_block_size = self.resolve_used_block_size_if_treated_as_auto(
+                sized_child,
+                available_space,
+                constraints,
+                None,
+                children,
+            );
         }
         if self.sizing().block_size_is_ratio_dependent(
             sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
@@ -3455,12 +3467,20 @@ impl<'pass> BlockFormattingContext<'pass> {
                 None,
                 children,
             );
+            automatic_block_size = Some(content_block_size);
             self.sizing().apply_automatic_minimum_block_size_from_aspect_ratio(
                 self.sized_cells_of(sized_child),
                 available_space,
                 constraints,
                 Some(content_block_size),
             );
+        }
+        // AD-HOC: CSS 2 lets the bottom margin of a box collapse with its last in-flow child's only where the box has a
+        //         'min-height' of zero. Like other engines, keep the child's margin inside the box only where a
+        //         'min-height' or 'max-height' makes the box another size than its contents would.
+        let used_block_size = self.metrics_of(sized_child).content_block_size;
+        if automatic_block_size.is_some_and(|block_size| block_size != used_block_size) {
+            self.margin_state_mut().box_last_in_flow_child_margin_bottom_collapsed = false;
         }
     }
 
@@ -6815,7 +6835,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             available_space,
             constraints,
         );
-        used.set_content_block_size((clamped - consumed).max(CssPixels::default()));
+        let used_block_size = (clamped - consumed).max(CssPixels::default());
+        used.set_content_block_size(used_block_size);
+        // The same AD-HOC as in resolve_block_size_after_contents(), for the box's fragment.
+        if used_block_size != content_block_size {
+            self.margin_state_mut().box_last_in_flow_child_margin_bottom_collapsed = false;
+        }
     }
 
     pub(crate) fn line_root_fragmentation(&self, line_root: Node) -> Option<fragmentation::LineRootFragmentation> {

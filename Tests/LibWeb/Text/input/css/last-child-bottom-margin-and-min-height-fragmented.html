@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; font: 16px/20px sans-serif; }
+    .mc { columns: 2; column-gap: 0; column-fill: auto; height: 100px; width: 400px; margin-bottom: 20px; }
+</style>
+<div class="mc" id="a"><div style="min-height: 150px"><div style="height: 100px"></div><div style="height: 20px; margin-bottom: 40px"></div></div><div class="after" style="height: 10px"></div></div>
+<div class="mc" id="b"><div style="max-height: 130px"><div style="height: 100px"></div><div style="height: 40px; margin-bottom: 40px"></div></div><div class="after" style="height: 10px"></div></div>
+<div class="mc" id="c"><div><div style="height: 100px"></div><div style="height: 20px; margin-bottom: 40px"></div></div><div class="after" style="height: 10px"></div></div>
+<script>
+    test(() => {
+        for (const multicol of document.querySelectorAll(".mc")) {
+            const container = multicol.getBoundingClientRect();
+            const after = multicol.querySelector(".after").getBoundingClientRect();
+            println(`${multicol.id}: after at x=${Math.round(after.left - container.left)} y=${Math.round(after.top - container.top)}`);
+        }
+    });
+</script>

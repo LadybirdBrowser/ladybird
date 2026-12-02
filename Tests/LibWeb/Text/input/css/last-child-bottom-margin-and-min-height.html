@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { font: 16px/20px sans-serif; }
+    .case { margin-bottom: 40px; }
+    .child { margin-bottom: 24px; }
+    .after { height: 20px; }
+</style>
+<div class="case"><div class="wrap" id="a" style="min-height: 100px"><div class="child"></div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="b" style="min-height: 100px"><div class="child" style="display: flex"></div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="c" style="min-height: 100px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="d" style="min-height: 10px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="e"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="f" style="min-height: 30px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="g" style="max-height: 10px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="h" style="height: 100px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="i" style="min-height: 100px; padding-bottom: 1px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="j" style="min-height: 20px"><div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="k" style="min-height: 100px">text<div class="child">text</div></div><div class="after"></div></div>
+<div class="case"><div class="wrap" id="l" style="min-height: 100px"><div style="min-height: 50px"><div class="child">text</div></div></div><div class="after"></div></div>
+<script>
+    test(() => {
+        for (const wrap of document.querySelectorAll(".wrap")) {
+            const after = wrap.nextElementSibling;
+            const height = wrap.getBoundingClientRect().height;
+            const gap = after.getBoundingClientRect().top - wrap.getBoundingClientRect().bottom;
+            println(`${wrap.id}: height ${height}, gap below it ${gap}`);
+        }
+    });
+</script>

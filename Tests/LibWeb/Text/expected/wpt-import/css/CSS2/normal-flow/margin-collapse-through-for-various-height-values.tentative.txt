@@ -1,0 +1,77 @@
+Harness status: OK
+
+Found 72 tests
+
+72 Pass
+Pass	{"height":"auto"}
+Pass	{"height":"0px"}
+Pass	{"height":"1px"}
+Pass	{"height":"0%","parentHeight":"auto"}
+Pass	{"height":"0%","parentHeight":"0px"}
+Pass	{"height":"0%","parentHeight":"100px"}
+Pass	{"height":"1%","parentHeight":"auto"}
+Pass	{"height":"1%","parentHeight":"0px"}
+Pass	{"height":"1%","parentHeight":"100px"}
+Pass	{"height":"calc(0px + 0%)","parentHeight":"auto"}
+Pass	{"height":"calc(0px + 0%)","parentHeight":"0px"}
+Pass	{"height":"calc(0px + 0%)","parentHeight":"100px"}
+Pass	{"height":"calc(0px + 1%)","parentHeight":"auto"}
+Pass	{"height":"calc(0px + 1%)","parentHeight":"0px"}
+Pass	{"height":"calc(0px + 1%)","parentHeight":"100px"}
+Pass	{"height":"calc(1px + 0%)","parentHeight":"auto"}
+Pass	{"height":"calc(1px + 0%)","parentHeight":"0px"}
+Pass	{"height":"calc(1px + 0%)","parentHeight":"100px"}
+Pass	{"height":"calc(1px + 1%)","parentHeight":"auto"}
+Pass	{"height":"calc(1px + 1%)","parentHeight":"0px"}
+Pass	{"height":"calc(1px + 1%)","parentHeight":"100px"}
+Pass	{"height":"stretch","parentHeight":"auto"}
+Pass	{"height":"stretch","parentHeight":"0px"}
+Pass	{"height":"stretch","parentHeight":"100px"}
+Pass	{"minHeight":"auto"}
+Pass	{"minHeight":"0px"}
+Pass	{"minHeight":"1px"}
+Pass	{"minHeight":"0%","parentHeight":"auto"}
+Pass	{"minHeight":"0%","parentHeight":"0px"}
+Pass	{"minHeight":"0%","parentHeight":"100px"}
+Pass	{"minHeight":"1%","parentHeight":"auto"}
+Pass	{"minHeight":"1%","parentHeight":"0px"}
+Pass	{"minHeight":"1%","parentHeight":"100px"}
+Pass	{"minHeight":"calc(0px + 0%)","parentHeight":"auto"}
+Pass	{"minHeight":"calc(0px + 0%)","parentHeight":"0px"}
+Pass	{"minHeight":"calc(0px + 0%)","parentHeight":"100px"}
+Pass	{"minHeight":"calc(0px + 1%)","parentHeight":"auto"}
+Pass	{"minHeight":"calc(0px + 1%)","parentHeight":"0px"}
+Pass	{"minHeight":"calc(0px + 1%)","parentHeight":"100px"}
+Pass	{"minHeight":"calc(1px + 0%)","parentHeight":"auto"}
+Pass	{"minHeight":"calc(1px + 0%)","parentHeight":"0px"}
+Pass	{"minHeight":"calc(1px + 0%)","parentHeight":"100px"}
+Pass	{"minHeight":"calc(1px + 1%)","parentHeight":"auto"}
+Pass	{"minHeight":"calc(1px + 1%)","parentHeight":"0px"}
+Pass	{"minHeight":"calc(1px + 1%)","parentHeight":"100px"}
+Pass	{"minHeight":"stretch","parentHeight":"auto"}
+Pass	{"minHeight":"stretch","parentHeight":"0px"}
+Pass	{"minHeight":"stretch","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"none"}
+Pass	{"height":"1px","maxHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"1px"}
+Pass	{"height":"1px","maxHeight":"0%","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"0%","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"0%","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"1%","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"1%","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"1%","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 0%)","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 0%)","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 0%)","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 1%)","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 1%)","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"calc(0px + 1%)","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 0%)","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 0%)","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 0%)","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 1%)","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 1%)","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"calc(1px + 1%)","parentHeight":"100px"}
+Pass	{"height":"1px","maxHeight":"stretch","parentHeight":"auto"}
+Pass	{"height":"1px","maxHeight":"stretch","parentHeight":"0px"}
+Pass	{"height":"1px","maxHeight":"stretch","parentHeight":"100px"}
