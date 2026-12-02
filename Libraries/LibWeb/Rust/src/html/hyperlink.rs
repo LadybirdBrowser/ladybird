@@ -212,7 +212,7 @@ fn ensure_hyperlink_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) 
 }
 
 /// The units of `string` as the URL parser takes them.
-fn url_input(units: Utf16StringUnits<'_>) -> UrlInput<'_> {
+pub(super) fn url_input(units: Utf16StringUnits<'_>) -> UrlInput<'_> {
     match units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => UrlInput::Latin1(units),
         Utf16StringUnits::Utf16(units) => UrlInput::Utf16(units),
@@ -220,12 +220,12 @@ fn url_input(units: Utf16StringUnits<'_>) -> UrlInput<'_> {
 }
 
 /// `string`, a serialization of a URL or a part of one, which is ASCII, as a string of the DOM.
-fn dom_string(string: &str) -> ak::Utf16String {
+pub(super) fn dom_string(string: &str) -> ak::Utf16String {
     ak::Utf16String::from_ascii(string.as_bytes())
 }
 
 /// `prefix` followed by `string`, a part of the serialization of a URL, which is ASCII.
-fn dom_string_with_prefix(prefix: u8, string: &str) -> ak::Utf16String {
+pub(super) fn dom_string_with_prefix(prefix: u8, string: &str) -> ak::Utf16String {
     ak::Utf16String::from_ascii_with(string.len() + 1, |units| {
         units[0] = prefix;
         units[1..].copy_from_slice(string.as_bytes());
@@ -411,11 +411,29 @@ pub(crate) fn protocol(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak
     // 1. Reinitialize url.
     // 2. If this element's url is null, return ":".
     // 3. Return this element's url's scheme, followed by ":".
-    let scheme = reinitialized_url(main_thread, element).map_or("", Url::scheme);
+    scheme_followed_by_colon(reinitialized_url(main_thread, element).map_or("", Url::scheme))
+}
+
+/// `scheme` followed by ":".
+pub(super) fn scheme_followed_by_colon(scheme: &str) -> ak::Utf16String {
     ak::Utf16String::from_ascii_with(scheme.len() + 1, |units| {
         units[..scheme.len()].copy_from_slice(scheme.as_bytes());
         units[scheme.len()] = b':';
     })
+}
+
+/// Basic URL parses `value`, followed by ":", with `url` as url and scheme start state as state override, and returns
+/// whether that did not result in failure.
+pub(super) fn basic_parse_scheme(url: &mut Url, value: Utf16StringUnits<'_>) -> bool {
+    let mut input: SmallVec<[u16; 32]> = SmallVec::new();
+    match value {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            input.extend(units.iter().map(|&unit| u16::from(unit)));
+        }
+        Utf16StringUnits::Utf16(units) => input.extend_from_slice(units),
+    }
+    input.push(u16::from(b':'));
+    liburl_rust::basic_parse_with_state_override(UrlInput::Utf16(&input), url, State::SchemeStart, None)
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-protocol
@@ -425,15 +443,7 @@ pub(crate) fn set_protocol(main_thread: &mut MainThread<'_>, element: NodeRef, v
     change_url(main_thread, element, |url| {
         // 3. Basic URL parse the given value, followed by ":", with this element's url as url and scheme start state as
         //    state override.
-        let mut input: SmallVec<[u16; 32]> = SmallVec::new();
-        match value.as_units() {
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                input.extend(units.iter().map(|&unit| u16::from(unit)));
-            }
-            Utf16StringUnits::Utf16(units) => input.extend_from_slice(units),
-        }
-        input.push(u16::from(b':'));
-        liburl_rust::basic_parse_with_state_override(UrlInput::Utf16(&input), url, State::SchemeStart, None);
+        basic_parse_scheme(url, value.as_units());
 
         // 4. Update href.
         true
@@ -652,7 +662,7 @@ pub(crate) fn search(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::
 }
 
 /// The given value with a single leading `prefix` removed, if any.
-fn without_leading(units: Utf16StringUnits<'_>, prefix: u8) -> Utf16StringUnits<'_> {
+pub(super) fn without_leading(units: Utf16StringUnits<'_>, prefix: u8) -> Utf16StringUnits<'_> {
     match units {
         Utf16StringUnits::Ascii(units) if units.first() == Some(&prefix) => Utf16StringUnits::Ascii(&units[1..]),
         Utf16StringUnits::Latin1(units) if units.first() == Some(&prefix) => Utf16StringUnits::Latin1(&units[1..]),

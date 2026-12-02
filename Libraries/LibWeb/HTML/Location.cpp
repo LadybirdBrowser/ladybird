@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/HostClassBuilder.h>
@@ -16,10 +15,10 @@
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/PropertyDescriptor.h>
 #include <LibJS/Runtime/PropertyKey.h>
-#include <LibURL/Parser.h>
 #include <LibWeb/Bindings/Location.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -389,354 +388,125 @@ WebIDL::ExceptionOr<Utf16String> Location::origin() const
     return utf16_string_from_url_ascii(url().origin().serialize());
 }
 
+// NB: libweb_rust runs the steps after the security check, see Rust/src/html/location.rs.
+WebIDL::ExceptionOr<Utf16String> Location::member(DOM::RustFFI::LocationMember member) const
+{
+    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
+    auto const relevant_document = this->relevant_document();
+    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    auto url = this->url();
+    auto rust_url = url.to_rust();
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_location_member(&rust_url, member));
+}
+
+// NB: libweb_rust runs the steps that change copyURL, see Rust/src/html/location.rs.
+WebIDL::ExceptionOr<void> Location::set_member(DOM::RustFFI::LocationMember member, Utf16String const& value)
+{
+    // 1. If this's relevant Document is null, then return.
+    auto const relevant_document = this->relevant_document();
+    if (!relevant_document)
+        return {};
+
+    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
+    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    // 3. Let copyURL be a copy of this's url.
+    auto url = this->url();
+    auto rust_url = url.to_rust();
+    URL::URL copy_url;
+    auto result = DOM::RustFFI::rust_html_location_set_member(&rust_url, member, value.raw_identity(), &copy_url, [](void* copy_url, void const* rust_url) {
+        URL::URL::set_from_rust_callback(copy_url, static_cast<URL::FFI::RustUrl const*>(rust_url));
+    });
+    switch (result) {
+    case DOM::RustFFI::LocationSetterResult::Return:
+        return {};
+    case DOM::RustFFI::LocationSetterResult::SyntaxError:
+        return WebIDL::SyntaxError::create(Utf16String::formatted("Failed to set protocol. '{}' is an invalid protocol", value));
+    case DOM::RustFFI::LocationSetterResult::Navigate:
+        // Location-object navigate this to copyURL.
+        return navigate(move(copy_url));
+    }
+    VERIFY_NOT_REACHED();
+}
+
 // https://html.spec.whatwg.org/multipage/history.html#dom-location-protocol
 WebIDL::ExceptionOr<Utf16String> Location::protocol() const
 {
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 2. Return this's url's scheme, followed by ":".
-    return Utf16String::formatted("{}:", url().scheme());
+    return member(DOM::RustFFI::LocationMember::Protocol);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-protocol
 WebIDL::ExceptionOr<void> Location::set_protocol(Utf16String const& value)
 {
-    auto relevant_document = this->relevant_document();
-
-    // 1. If this's relevant Document is null, then return.
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. Let possibleFailure be the result of basic URL parsing the given value, followed by ":", with copyURL as url and scheme start state as state override.
-    auto value_with_colon = Utf16String::formatted("{}:", value);
-    auto possible_failure = URL::Parser::basic_parse(value_with_colon.utf16_view(), copy_url, URL::Parser::State::SchemeStart);
-
-    // 5. If possibleFailure is failure, then throw a "SyntaxError" DOMException.
-    if (!possible_failure)
-        return WebIDL::SyntaxError::create(Utf16String::formatted("Failed to set protocol. '{}' is an invalid protocol", value));
-
-    // 6. if copyURL's scheme is not an HTTP(S) scheme, then terminate these steps.
-    if (!(copy_url.scheme() == "http"sv || copy_url.scheme() == "https"sv))
-        return {};
-
-    // 7. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-host
-WebIDL::ExceptionOr<Utf16String> Location::host() const
-{
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 2. Let url be this's url.
-    auto url = this->url();
-
-    // 3. If url's host is null, return the empty string.
-    if (!url.host().has_value())
-        return Utf16String {};
-
-    // 4. If url's port is null, return url's host, serialized.
-    if (!url.port().has_value())
-        return utf16_string_from_url_ascii(url.serialized_host());
-
-    // 5. Return url's host, serialized, followed by ":" and url's port, serialized.
-    return Utf16String::formatted("{}:{}", url.serialized_host(), *url.port());
+    return set_member(DOM::RustFFI::LocationMember::Protocol, value);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-host
-WebIDL::ExceptionOr<void> Location::set_host(Utf16String const& value)
+WebIDL::ExceptionOr<Utf16String> Location::host() const
 {
-    // 1. If this's relevant Document is null, then return.
-    auto const relevant_document = this->relevant_document();
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. If copyURL has an opaque path, then return.
-    if (copy_url.has_an_opaque_path())
-        return {};
-
-    // 5. Basic URL parse the given value, with copyURL as url and host state as state override.
-    (void)URL::Parser::basic_parse(value.utf16_view(), copy_url, URL::Parser::State::Host);
-
-    // 6. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
+    return member(DOM::RustFFI::LocationMember::Host);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-hostname
-WebIDL::ExceptionOr<Utf16String> Location::hostname() const
+WebIDL::ExceptionOr<void> Location::set_host(Utf16String const& value)
 {
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    auto url = this->url();
-
-    // 2. If this's url's host is null, return the empty string.
-    if (!url.host().has_value())
-        return Utf16String {};
-
-    // 3. Return this's url's host, serialized.
-    return utf16_string_from_url_ascii(url.serialized_host());
+    return set_member(DOM::RustFFI::LocationMember::Host, value);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hostname
-WebIDL::ExceptionOr<void> Location::set_hostname(Utf16String const& value)
+WebIDL::ExceptionOr<Utf16String> Location::hostname() const
 {
-    // 1. If this's relevant Document is null, then return.
-    auto const relevant_document = this->relevant_document();
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. If copyURL has an opaque path, then return.
-    if (copy_url.has_an_opaque_path())
-        return {};
-
-    // 5. Basic URL parse the given value, with copyURL as url and hostname state as state override.
-    (void)URL::Parser::basic_parse(value.utf16_view(), copy_url, URL::Parser::State::Hostname);
-
-    // 6. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
+    return member(DOM::RustFFI::LocationMember::Hostname);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-port
-WebIDL::ExceptionOr<Utf16String> Location::port() const
+WebIDL::ExceptionOr<void> Location::set_hostname(Utf16String const& value)
 {
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    auto url = this->url();
-
-    // 2. If this's url's port is null, return the empty string.
-    if (!url.port().has_value())
-        return Utf16String {};
-
-    // 3. Return this's url's port, serialized.
-    return Utf16String::number(*url.port());
+    return set_member(DOM::RustFFI::LocationMember::Hostname, value);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-port
+WebIDL::ExceptionOr<Utf16String> Location::port() const
+{
+    return member(DOM::RustFFI::LocationMember::Port);
+}
+
 WebIDL::ExceptionOr<void> Location::set_port(Utf16String const& value)
 {
-    // 1. If this's relevant Document is null, then return.
-    auto const relevant_document = this->relevant_document();
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. If copyURL cannot have a username/password/port, then return.
-    if (copy_url.cannot_have_a_username_or_password_or_port())
-        return {};
-
-    // 5. If the given value is the empty string, then set copyURL's port to null.
-    if (value.is_empty()) {
-        copy_url.set_port({});
-    }
-    // 5. Otherwise, basic URL parse the given value, with copyURL as url and port state as state override.
-    else {
-        (void)URL::Parser::basic_parse(value.utf16_view(), copy_url, URL::Parser::State::Port);
-    }
-
-    // 6. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
+    return set_member(DOM::RustFFI::LocationMember::Port, value);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-pathname
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-pathname
 WebIDL::ExceptionOr<Utf16String> Location::pathname() const
 {
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 2. Return the result of URL path serializing this Location object's url.
-    return utf16_string_from_url_ascii(url().serialize_path());
+    return member(DOM::RustFFI::LocationMember::Pathname);
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
 WebIDL::ExceptionOr<void> Location::set_pathname(Utf16String const& value)
 {
-    // 1. If this's relevant Document is null, then return.
-    auto const relevant_document = this->relevant_document();
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. If copyURL has an opaque path, then return.
-    if (copy_url.has_an_opaque_path())
-        return {};
-
-    // 5. Set copyURL's path to the empty list.
-    copy_url.set_path({});
-
-    // 6. Basic URL parse the given value, with copyURL as url and path start state as state override.
-    (void)URL::Parser::basic_parse(value.utf16_view(), copy_url, URL::Parser::State::PathStart);
-
-    // 7. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-search
-WebIDL::ExceptionOr<Utf16String> Location::search() const
-{
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    auto url = this->url();
-
-    // 2. If this's url's query is either null or the empty string, return the empty string.
-    if (!url.query().has_value() || url.query()->is_empty())
-        return Utf16String {};
-
-    // 3. Return "?", followed by this's url's query.
-    return Utf16String::formatted("?{}", url.query());
+    return set_member(DOM::RustFFI::LocationMember::Pathname, value);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
-WebIDL::ExceptionOr<void> Location::set_search(Utf16String const& value)
+WebIDL::ExceptionOr<Utf16String> Location::search() const
 {
-    // The search setter steps are:
-    auto const relevant_document = this->relevant_document();
-
-    // 1. If this's relevant Document is null, then return.
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. If the given value is the empty string, set copyURL's query to null.
-    if (value.is_empty()) {
-        copy_url.set_query({});
-    }
-    // 5. Otherwise, run these substeps:
-    else {
-        // 1. Let input be the given value with a single leading "?" removed, if any.
-        auto input = value.substring_view(value.starts_with(u"?"sv));
-
-        // 2. Set copyURL's query to the empty string.
-        copy_url.set_query(""sv);
-
-        // 3. Basic URL parse input, with null, the relevant Document's document's character encoding, copyURL as url, and query state as state override.
-        (void)URL::Parser::basic_parse(input, copy_url, URL::Parser::State::Query);
-    }
-
-    // 6. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
+    return member(DOM::RustFFI::LocationMember::Search);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-location-hash
-WebIDL::ExceptionOr<Utf16String> Location::hash() const
+WebIDL::ExceptionOr<void> Location::set_search(Utf16String const& value)
 {
-    // 1. If this's relevant Document is non-null and its origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    auto const relevant_document = this->relevant_document();
-    if (relevant_document && !relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    auto url = this->url();
-
-    // 2. If this's url's fragment is either null or the empty string, return the empty string.
-    if (!url.fragment().has_value() || url.fragment()->is_empty())
-        return Utf16String {};
-
-    // 3. Return "#", followed by this's url's fragment.
-    return Utf16String::formatted("#{}", *url.fragment());
+    return set_member(DOM::RustFFI::LocationMember::Search, value);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-hash
+WebIDL::ExceptionOr<Utf16String> Location::hash() const
+{
+    return member(DOM::RustFFI::LocationMember::Hash);
+}
+
 WebIDL::ExceptionOr<void> Location::set_hash(Utf16String const& value)
 {
-    // 1. If this's relevant Document is null, then return.
-    auto const relevant_document = this->relevant_document();
-    if (!relevant_document)
-        return {};
-
-    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then throw a "SecurityError" DOMException.
-    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
-        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
-
-    // 3. Let copyURL be a copy of this's url.
-    auto copy_url = this->url();
-
-    // 4. Let thisURLFragment be copyURL's fragment if it is non-null; otherwise the empty string.
-    auto this_url_fragment = String::from_utf8_without_validation(copy_url.fragment().value_or({}).bytes());
-
-    // 5. Let input be the given value with a single leading "#" removed, if any.
-    auto input = value.substring_view(value.starts_with(u"#"sv));
-
-    // 6. Set copyURL's fragment to the empty string.
-    copy_url.set_fragment(""sv);
-
-    // 7. Basic URL parse input, with copyURL as url and fragment state as state override.
-    (void)URL::Parser::basic_parse(input, copy_url, URL::Parser::State::Fragment);
-
-    // 8. If copyURL's fragment is thisURLFragment, then return.
-    if (copy_url.fragment() == this_url_fragment)
-        return {};
-
-    // 9. Location-object navigate this to copyURL.
-    TRY(navigate(copy_url));
-
-    return {};
+    return set_member(DOM::RustFFI::LocationMember::Hash, value);
 }
 
 // https://html.spec.whatwg.org/multipage/history.html#dom-location-reload
