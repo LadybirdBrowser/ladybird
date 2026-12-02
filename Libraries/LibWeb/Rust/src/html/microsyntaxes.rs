@@ -1156,3 +1156,177 @@ mod tests {
         assert_eq!(parse_legacy_color_value(&units("\u{1D11E}1")), Some([0, 0, 1, 0xff]));
     }
 }
+
+/// The parts of the input of the shared declarative refresh steps that its steps read before they act on them.
+pub(crate) struct DeclarativeRefresh {
+    pub(crate) time: u32,
+    /// The start and length of urlString within the input, if the input names a URL.
+    pub(crate) url: Option<(usize, usize)>,
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
+/// NB: Steps 2 to 11.1, up to the parsing of urlString. None means that the steps return.
+pub(crate) fn parse_declarative_refresh<T: Copy + Into<u16>>(input: &[T]) -> Option<DeclarativeRefresh> {
+    let unit_at = |position: usize| input.get(position).map(|&unit| Into::<u16>::into(unit));
+    let is = |position: usize, ascii: u8| unit_at(position) == Some(u16::from(ascii));
+    let skip_while = |position: &mut usize, predicate: &dyn Fn(u16) -> bool| {
+        while unit_at(*position).is_some_and(predicate) {
+            *position += 1;
+        }
+    };
+
+    // 2. Let position point at the first code point of input.
+    let mut position = 0;
+
+    // 3. Skip ASCII whitespace within input given position.
+    skip_while(&mut position, &is_ascii_whitespace);
+
+    // 4. Let time be 0.
+    let mut time = 0;
+
+    // 5. Collect a sequence of code points that are ASCII digits from input given position, and let timeString be the result.
+    let time_string_start = position;
+    skip_while(&mut position, &is_ascii_digit);
+    let time_string = &input[time_string_start..position];
+
+    // 6. If timeString is the empty string, then:
+    if time_string.is_empty() {
+        // 1. If the code point in input pointed to by position is not U+002E (.), then return.
+        if !is(position, b'.') {
+            return None;
+        }
+    }
+
+    // 7. Otherwise, set time to the result of parsing timeString using the rules for parsing non-negative integers.
+    // FIXME: Since we only collected ASCII digits, this can only fail because of overflow. What do we do when that happens? For now, default to 0.
+    if let Some(parsed_time) = parse_non_negative_integer(time_string)
+        && parsed_time < i32::MAX as u32
+        && (parsed_time as i32).checked_mul(1000).is_some()
+    {
+        time = parsed_time;
+    }
+
+    // 8. Collect a sequence of code points that are ASCII digits and U+002E FULL STOP characters (.) from input given
+    //    position. Ignore any collected characters.
+    skip_while(&mut position, &|unit| is_ascii_digit(unit) || unit == u16::from(b'.'));
+
+    // 9. Let urlRecord be document's URL.
+    // NB: The caller does this.
+
+    // 10. If position is not past the end of input, then:
+    if position < input.len() {
+        // 1. If the code point in input pointed to by position is not U+003B (;), U+002C (,), or ASCII whitespace, then return.
+        if !is(position, b';') && !is(position, b',') && !unit_at(position).is_some_and(is_ascii_whitespace) {
+            return None;
+        }
+
+        // 2. Skip ASCII whitespace within input given position.
+        skip_while(&mut position, &is_ascii_whitespace);
+
+        // 3. If the code point in input pointed to by position is U+003B (;) or U+002C (,), then advance position to the next code point.
+        if is(position, b';') || is(position, b',') {
+            position += 1;
+        }
+
+        // 4. Skip ASCII whitespace within input given position.
+        skip_while(&mut position, &is_ascii_whitespace);
+    }
+
+    // 11. If position is not past the end of input, then:
+    if position >= input.len() {
+        return Some(DeclarativeRefresh { time, url: None });
+    }
+
+    // 1. Let urlString be the substring of input from the code point at position to the end of the string.
+    let mut url_string = (position, input.len() - position);
+
+    // NB: Steps 2 to 7 either jump to the step labeled skip quotes, or to the step labeled parse.
+    let mut skip_quotes = true;
+
+    // 2. If the code point in input pointed to by position is U+0055 (U) or U+0075 (u), then advance position to the next code point. Otherwise, jump to the step labeled skip quotes.
+    if is(position, b'U') || is(position, b'u') {
+        position += 1;
+
+        // 3. If the code point in input pointed to by position is U+0052 (R) or U+0072 (r), then advance position to the next code point. Otherwise, jump to the step labeled parse.
+        // 4. If the code point in input pointed to by position is U+004C (L) or U+006C (l), then advance position to the next code point. Otherwise, jump to the step labeled parse.
+        // 5. Skip ASCII whitespace within input given position.
+        // 6. If the code point in input pointed to by position is U+003D (=), then advance position to the next code point. Otherwise, jump to the step labeled parse.
+        // 7. Skip ASCII whitespace within input given position.
+        if is(position, b'R') || is(position, b'r') {
+            position += 1;
+            if is(position, b'L') || is(position, b'l') {
+                position += 1;
+                skip_while(&mut position, &is_ascii_whitespace);
+                if is(position, b'=') {
+                    position += 1;
+                    skip_while(&mut position, &is_ascii_whitespace);
+                } else {
+                    skip_quotes = false;
+                }
+            } else {
+                skip_quotes = false;
+            }
+        } else {
+            skip_quotes = false;
+        }
+    }
+
+    if skip_quotes {
+        // 8. Skip quotes: If the code point in input pointed to by position is U+0027 (') or U+0022 ("), then let
+        //    quote be that code point, and advance position to the next code point. Otherwise, let quote be the empty
+        //    string.
+        let mut quote = None;
+        if is(position, b'\'') || is(position, b'"') {
+            quote = unit_at(position);
+            position += 1;
+        }
+
+        // 9. Set urlString to the substring of input from the code point at position to the end of the string.
+        // 10. If quote is not the empty string, and there is a code point in urlString equal to quote, then truncate
+        //     urlString at that code point, so that it and all subsequent code points are removed.
+        let start = position;
+        skip_while(&mut position, &|unit| quote != Some(unit));
+        url_string = (start, position - start);
+    }
+
+    // 11. Parse: Set urlRecord to the result of encoding-parsing a URL given urlString, relative to document.
+    // NB: The caller does this and the remaining steps.
+    Some(DeclarativeRefresh {
+        time,
+        url: Some(url_string),
+    })
+}
+
+/// # Safety
+/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_parse_declarative_refresh(
+    latin1: *const u8,
+    utf16: *const u16,
+    length: usize,
+    time: &mut u32,
+    has_url: &mut bool,
+    url_start: &mut usize,
+    url_length: &mut usize,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let result = unsafe {
+        with_view(
+            latin1,
+            utf16,
+            length,
+            parse_declarative_refresh,
+            parse_declarative_refresh,
+        )
+    };
+    let Some(result) = result else {
+        return false;
+    };
+    *time = result.time;
+    *has_url = result.url.is_some();
+    if let Some((start, length)) = result.url {
+        *url_start = start;
+        *url_length = length;
+    }
+    true
+}
