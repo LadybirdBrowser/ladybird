@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+    .resizable {
+        display: inline-block;
+        width: 100px;
+        height: 100px;
+        overflow: auto;
+        resize: both;
+    }
+    .list-item {
+        display: list-item;
+        list-style: none;
+    }
+    .content {
+        height: 100px;
+        background: green;
+    }
+</style>
+<p>Each green box should show a resize handle.</p>
+<div class="resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable list-item">
+    <div class="content"></div>
+</div>
+<div class="resizable">
+    <div class="content"></div>
+</div>
+<div class="resizable">
+    <div class="content"></div>
+</div>

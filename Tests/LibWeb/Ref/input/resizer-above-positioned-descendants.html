@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/resizer-above-positioned-descendants-ref.html" />
+<style>
+    .resizable {
+        width: 100px;
+        height: 100px;
+        overflow: auto;
+        resize: both;
+    }
+    .content {
+        position: relative;
+        z-index: 1;
+        height: 100px;
+        background: green;
+    }
+</style>
+<p>The green box should show a resize handle.</p>
+<div class="resizable">
+    <div class="content"></div>
+</div>

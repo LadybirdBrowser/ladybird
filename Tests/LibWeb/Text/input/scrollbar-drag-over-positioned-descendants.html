@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .scroller {
+        width: 200px;
+        height: 200px;
+        overflow-y: scroll;
+    }
+    .row {
+        position: relative;
+        height: 100px;
+        background: green;
+    }
+</style>
+<div class="scroller" id="auto-z-index">
+    <div class="row"></div>
+    <div class="row"></div>
+    <div class="row"></div>
+    <div class="row"></div>
+</div>
+<div class="scroller" id="positive-z-index">
+    <div class="row" style="z-index: 1"></div>
+    <div class="row" style="z-index: 1"></div>
+    <div class="row" style="z-index: 1"></div>
+    <div class="row" style="z-index: 1"></div>
+</div>
+<script>
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+
+        for (const scroller of document.querySelectorAll(".scroller")) {
+            const rect = scroller.getBoundingClientRect();
+            await internals.mouseEventThroughUIProcess("mousedown", rect.right - 5, rect.top + 10);
+            await internals.mouseEventThroughUIProcess("mousemove", rect.right - 5, rect.bottom + 200, { buttons: 1 });
+            await internals.mouseEventThroughUIProcess("mouseup", rect.right - 5, rect.bottom + 200);
+            await animationFrame();
+            await animationFrame();
+            println(`#${scroller.id} scrollTop after dragging its scrollbar to the end: ${scroller.scrollTop}`);
+        }
+    });
+</script>

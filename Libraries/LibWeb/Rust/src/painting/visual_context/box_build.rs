@@ -77,6 +77,12 @@ impl PaintableVisualContextAssignment {
             }
             None => (false, false),
         };
+        let is_scroll_container = crate::painting::style_queries::is_scroll_container(layout_arena, self.slot);
+        let scroll_container_flipped = layout_arena
+            .paintable_data(self.slot)
+            .has_flag(PaintableFlag::ScrollContainer)
+            != is_scroll_container;
+        let enclosing_stacking_context = self.record.stacking_context.enclosing_stacking_context;
         {
             let mut data = layout_arena.paintable_data_mut(self.slot);
             data.establishes_stacking_context = self.record.stacking_context.establishes_stacking_context;
@@ -93,11 +99,15 @@ impl PaintableVisualContextAssignment {
                 PaintableFlag::HiddenByEmptySvgMaskOrClip,
                 self.hidden_by_empty_svg_mask_or_clip,
             );
+            data.set_flag(PaintableFlag::ScrollContainer, is_scroll_container);
         }
         layout_arena.set_paintable_visual_context_record(self.slot, self.record, self.node_handles);
         if scroll_nodes_changed {
             layout_arena.note_paint_change(self.slot, RowPaintChange::EVERYTHING_IT_PAINTS);
             layout_arena.note_paint_change_in_paint_subtree(self.slot, RowPaintChange::SCROLL_METADATA);
+        }
+        if scroll_container_flipped {
+            layout_arena.note_overlays_of_stacking_context_may_move(enclosing_stacking_context);
         }
         if non_invertible_transform_flipped {
             layout_arena.note_paint_change(self.slot, RowPaintChange::ORDER | RowPaintChange::EVERYTHING_IT_PAINTS);
